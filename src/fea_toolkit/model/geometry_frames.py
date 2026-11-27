@@ -761,6 +761,98 @@ def beam_load_to_nodal_loads(
     }
 
 
+def _trapezoid_integrals(
+    wa: float,
+    wb: float,
+    span: float,
+    a: float,
+    a_eff: float,
+    b_eff: float,
+    ts: float,
+) -> tuple[float, float]:
+    """Closed-form ``(∫w dt, ∫w(t−ts) dt)`` of a trapezoid over ``[a_eff, b_eff]``.
+
+    The intensity is ``w(t) = wa + slope·(t − a)`` over ``[a, b]``
+    (``slope = (wb − wa) / span``); only the part inside ``[a_eff, b_eff]``
+    (``a ≤ a_eff < b_eff ≤ b``) is integrated.  The second moment is taken about
+    the section at parametric ``ts``.
+    """
+    u1 = a_eff - a
+    u2 = b_eff - a
+    d = u2 - u1
+    slope = (wb - wa) / span
+    i1 = wa * d + slope * (u2 * u2 - u1 * u1) / 2.0
+    c = a - ts
+    i2 = wa * c * d + (wa + slope * c) * (u2 * u2 - u1 * u1) / 2.0 + slope * (u2**3 - u1**3) / 3.0
+    return i1, i2
+
+
+def member_force_at_t(end_force_i, span_loads, t, length):
+    """Local interior force/moment at parametric position *t* (0..1).
+
+    Reconstructs the section force from the I-end force and the span loads by
+    transporting the end force to *t* (force constant, moment linear) and adding
+    the resultant of every span load between the I-end and the section — the
+    inverse of collapsing a distributed load to an end pair, and the same
+    superposition the element performs internally.  Exact for a member still in
+    its elastic range; for a yielded member it is the elastic reference (see
+    ``docs/_pending_work.md`` P19 Option A / P50).
+
+    Args:
+        end_force_i: The I-end local force ``(N, Vy, Vz, T, My, Mz)``, in the
+            element's local frame (x along the member, i→j), as returned by
+            ``eleResponse(tag, "localForces")``.
+        span_loads: Iterable of ``{"a", "b", "wx_a", "wy_a", "wz_a", "wx_b",
+            "wy_b", "wz_b"}`` — one trapezoidal distributed load over the
+            parametric span ``[a, b]``, local intensities (force/length) varying
+            linearly from the ``_a`` values (at ``a``) to the ``_b`` values (at
+            ``b``).
+        t: Parametric position (clamped to 0..1).
+        length: Member length in model units.
+
+    Returns:
+        ``(N, Vy, Vz, T, My, Mz)`` at the section.
+
+    Sign convention: ``N`` axial (tension +ve), ``Vy``/``Vz`` transverse shears,
+    ``T`` torsion, ``My``/``Mz`` bending.  For a simply-supported beam under a
+    downward ``wz`` load, midspan ``My = wL²/8`` (sagging, +ve) and ``Vz = 0``.
+    """
+    N, Vy, Vz, T, My, Mz = (float(c) for c in end_force_i[:6])
+    L = float(length)
+    ts = min(max(float(t), 0.0), 1.0)
+    x = ts * L
+
+    # Transport the I-end force to the section: force constant, moment linear.
+    My += x * Vz
+    Mz += -x * Vy
+
+    for ld in span_loads:
+        a = min(max(float(ld["a"]), 0.0), 1.0)
+        b = min(max(float(ld["b"]), 0.0), 1.0)
+        if b <= a:
+            continue
+        a_eff, b_eff = a, min(b, ts)
+        if b_eff <= a_eff:
+            continue
+        span = b - a
+        for w_a_key, w_b_key in (("wx_a", "wx_b"), ("wy_a", "wy_b"), ("wz_a", "wz_b")):
+            wa = float(ld[w_a_key])
+            wb = float(ld[w_b_key])
+            if abs(wa) < 1e-15 and abs(wb) < 1e-15:
+                continue
+            i1, i2 = _trapezoid_integrals(wa, wb, span, a, a_eff, b_eff, ts)
+            if w_a_key == "wx_a":
+                N += L * i1
+            elif w_a_key == "wy_a":
+                Vy += L * i1
+                Mz += L * L * i2
+            else:  # wz
+                Vz += L * i1
+                My += -L * L * i2
+
+    return (N, Vy, Vz, T, My, Mz)
+
+
 def beam_moment_to_nodal_moments(
     load: FrameDistributedLoad,
     elem: FrameElement,

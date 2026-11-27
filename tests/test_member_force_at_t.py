@@ -1,0 +1,79 @@
+"""Unit tests for the closed-form interior-force reconstruction (P19 Option A).
+
+``member_force_at_t`` re-expands the I-end local force + span loads back into
+the interior distribution.  These tests pin the sign convention with the
+hand-checkable validation cases from ``docs/_pending_work.md`` P19.
+"""
+
+import pytest
+
+from fea_toolkit.model.geometry_frames import member_force_at_t
+
+
+def _load(a, b, wx_a=0.0, wy_a=0.0, wz_a=0.0, wx_b=None, wy_b=None, wz_b=None):
+    """One trapezoidal span load in local intensities."""
+    return {
+        "a": a,
+        "b": b,
+        "wx_a": wx_a,
+        "wy_a": wy_a,
+        "wz_a": wz_a,
+        "wx_b": wx_a if wx_b is None else wx_b,
+        "wy_b": wy_a if wy_b is None else wy_b,
+        "wz_b": wz_a if wz_b is None else wz_b,
+    }
+
+
+def test_simply_supported_uniform_load_midspan_moment():
+    # L = 5, w = 10 downward (local -z): midspan Vz = 0, My = wL^2/8 = 31.25.
+    L, w = 5.0, 10.0
+    end_i = (0.0, 0.0, w * L / 2.0, 0.0, 0.0, 0.0)  # reaction Vz_i = +wL/2
+    loads = [_load(0.0, 1.0, wz_a=-w)]
+    _N, _Vy, Vz, _T, My, _Mz = member_force_at_t(end_i, loads, 0.5, L)
+    assert Vz == pytest.approx(0.0)
+    assert My == pytest.approx(w * L * L / 8.0)
+
+
+def test_simply_supported_uniform_load_end_moments_vanish():
+    # At the two supports the bending moment must be zero.
+    L, w = 6.0, 8.0
+    end_i = (0.0, 0.0, w * L / 2.0, 0.0, 0.0, 0.0)
+    loads = [_load(0.0, 1.0, wz_a=-w)]
+    assert member_force_at_t(end_i, loads, 0.0, L)[4] == pytest.approx(0.0)
+    assert member_force_at_t(end_i, loads, 1.0, L)[4] == pytest.approx(0.0)
+
+
+def test_cantilever_tip_load_is_a_linear_moment():
+    # No span load: the moment is the linear transport My_i + x*Vz_i.
+    P, L = 12.0, 4.0
+    end_i = (0.0, 0.0, P, 0.0, -P * L, 0.0)  # fixed end: Vz = +P, My = -PL
+    _N, _Vy, Vz, _T, My, _Mz = member_force_at_t(end_i, [], 0.5, L)
+    assert Vz == pytest.approx(P)
+    assert My == pytest.approx(-P * L + 0.5 * L * P)
+
+
+def test_column_self_weight_is_a_linear_axial():
+    # Axial load wx over the full span: N(t) = N_i + L*t*wx (linear).
+    L, wx = 3.0, -5.0  # self-weight compresses (negative axial intensity)
+    end_i = (20.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    loads = [_load(0.0, 1.0, wx_a=wx)]
+    N, *_ = member_force_at_t(end_i, loads, 1.0, L)
+    assert pytest.approx(20.0 + L * wx) == N
+
+
+def test_partial_span_uniform_load_ignored_before_it_starts():
+    # A load over [0.5, 1.0] contributes nothing at t = 0.25.
+    L, w = 4.0, 7.0
+    end_i = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    loads = [_load(0.5, 1.0, wz_a=-w)]
+    assert member_force_at_t(end_i, loads, 0.25, L) == pytest.approx((0.0, 0.0, 0.0, 0.0, 0.0, 0.0))
+
+
+def test_uniform_load_recovers_its_resultant():
+    # Uniform load wy over [a, b]: the shear step at the far end equals the load
+    # resultant w*(b-a)*L.
+    L, w, a, b = 5.0, 6.0, 0.2, 0.8
+    end_i = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    loads = [_load(a, b, wy_a=w)]
+    _N, Vy, _Vz, _T, _My, _Mz = member_force_at_t(end_i, loads, 1.0, L)
+    assert Vy == pytest.approx(w * (b - a) * L)
