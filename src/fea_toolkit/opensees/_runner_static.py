@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any, Optional
 import numpy as np
 import openseespy.opensees as ops
 
-from ..model.geometry import polygon_area_3d
+from ..model.geometry import global_to_local, polygon_area_3d
 from ..model.sap_data import FrameElement, SAPModelData
 from ..model.tree_utils import collect_descendants
 from ..utils import g_from_units
@@ -989,8 +989,10 @@ class StaticRunnerMixin:
         """Extract the per-corner local nodal forces of each shell element.
 
         For each active (non-inactive, non-loads-only) area element, queries
-        ``ops.eleResponse(tag, 'forces')`` — the raw local nodal-force vector —
-        and returns its 24 entries (four corners × six DOF, in the order
+        ``ops.eleResponse(tag, 'forces')`` — the raw **global** nodal-force
+        vector — and rotates each corner's force and moment triples into the
+        ShellMITC4 element's local basis, returning its 24 entries (four
+        corners × six DOF, in the order
         ``[n1: fx, fy, fz, mx, my, mz, n2: …, n3: …, n4: …]``).  The corner
         node ids are already in the archive's geometry (``shell_node_1..4``), so
         they are not duplicated here.
@@ -1024,7 +1026,12 @@ class StaticRunnerMixin:
             if not f or len(f) < 24:
                 # Missing/short response — skip this element before slicing.
                 continue
-            results[aid] = {"forces": [float(value) for value in f[:24]]}
+            corners = [
+                (nd.x, nd.y, nd.z)
+                for nid in area.node_ids[:4]
+                if (nd := self.mesh_model.nodes.get(nid)) is not None
+            ]
+            results[aid] = {"forces": _shell_corner_forces_local(corners, f[:24])}
         return results
 
     def get_local_axes(self, elem: FrameElement) -> tuple[np.ndarray, ...]:
@@ -1229,8 +1236,9 @@ class StaticRunnerMixin:
         results: dict[str, Any],
         case_name: str = "Static",
         shell_forces: Optional[dict[str, Any]] = None,
-        shell_corner_forces: Optional[dict[str, Any]] = None,
         fmt: str = "npz",
+        *,
+        shell_corner_forces: Optional[dict[str, Any]] = None,
     ) -> str:
         """Export a static case together with its element forces.
 
@@ -1255,9 +1263,9 @@ class StaticRunnerMixin:
             case_name: Static case name recorded in the archive.
             shell_forces: Optional dict from
                 :meth:`extract_static_shell_forces`.
-            shell_corner_forces: Optional dict from
-                :meth:`extract_static_shell_corner_forces`.
             fmt: ``"npz"`` (default) or ``"h5"``.
+            shell_corner_forces: Optional keyword-only dict from
+                :meth:`extract_static_shell_corner_forces`.
 
         Returns:
             Absolute path to the written file.
@@ -1323,3 +1331,72 @@ def _normalise_frame_response(f) -> Optional[list[float]]:
     if len(f) < 12:
         return None
     return list(f[:12])
+
+
+# ── Module-level helper: shell corner-force basis ────────────────
+
+
+def _shell_mitc4_axes(
+    vertices: list[tuple[float, float, float]],
+) -> Optional[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The ShellMITC4 local basis ``(v1, v2, v3)`` for a four-corner face.
+
+    Mirrors ``ShellMITC4::computeBasis``: ``v1`` and ``v2`` are the averaged
+    mid-edge vectors, Gram-Schmidt-orthogonalised, and ``v3 = v1 × v2``
+    completes the right-handed frame.  The basis depends on the element's
+    corner ordering, so *vertices* must be the corners in the same order they
+    were passed to ``ops.element``.
+
+    Args:
+        vertices: The four corner coordinates ``(x, y, z)`` in element order.
+
+    Returns:
+        ``(v1, v2, v3)`` unit vectors, or ``None`` for fewer than four corners
+        or a degenerate face.
+    """
+    if len(vertices) < 4:
+        return None
+    c0, c1, c2, c3 = (np.asarray(v, dtype=float) for v in vertices[:4])
+    v1 = 0.5 * (c1 + c2 - c3 - c0)
+    v2 = 0.5 * (c2 + c3 - c1 - c0)
+    n1 = float(np.linalg.norm(v1))
+    if not math.isfinite(n1) or n1 < 1e-12:
+        return None
+    v1 = v1 / n1
+    v2 = v2 - np.dot(v2, v1) * v1
+    n2 = float(np.linalg.norm(v2))
+    if not math.isfinite(n2) or n2 < 1e-12:
+        return None
+    v2 = v2 / n2
+    return v1, v2, np.cross(v1, v2)
+
+
+def _shell_corner_forces_local(
+    vertices: list[tuple[float, float, float]],
+    forces: Any,
+) -> list[float]:
+    """Rotate a 24-entry global corner-force vector into the shell local basis.
+
+    ``ops.eleResponse(tag, 'forces')`` on a shell returns **global** nodal
+    forces (four corners × ``[Fx, Fy, Fz, Mx, My, Mz]``); the archive's corner
+    block is documented as local, so each corner's force and moment triple is
+    rotated into the ShellMITC4 basis before storage.  When the basis is the
+    global basis — or cannot be computed — the values are returned unchanged.
+
+    Args:
+        vertices: The four corner coordinates ``(x, y, z)`` in element order.
+        forces: The 24-entry global force vector.
+
+    Returns:
+        The 24 entries expressed in the shell's local basis (a plain ``list``
+        of floats).
+    """
+    axes = _shell_mitc4_axes(vertices)
+    if axes is None or all(np.allclose(axis, eye) for axis, eye in zip(axes, np.eye(3))):
+        return [float(value) for value in forces]
+    local: list[float] = []
+    for corner in range(4):
+        base = corner * 6
+        local.extend(global_to_local(axes, forces[base : base + 3]).tolist())
+        local.extend(global_to_local(axes, forces[base + 3 : base + 6]).tolist())
+    return local
