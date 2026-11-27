@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Vent ladder frame — OpenSees modal + static analysis via fea_toolkit.
 
-A parallel check of the hand/FE results in pySeismic's ``local/E-Module``:
+A parallel check of hand/FE reference results:
 
 * two RHS 160x80x4 posts (4 m tall, 0.8 m apart),
 * four SHS 50x50x4 rungs (split at mid-span for the pipe stubs),
@@ -15,9 +15,9 @@ Produces:
 * ``output/vent_ladder_results.npz``  — modal + static results archive
   (open in fea-gui, or ``python examples/view_model.py <npz>``).
 
-Run (OpenSees is only available in this env)::
+Run (requires an OpenSees-enabled Python environment)::
 
-    source /Users/andrew/Projects/OpenSeesPy/venv_opensees/bin/activate
+    source <path-to-opensees-venv>/bin/activate
     python examples/vent_ladder_frame.py
 """
 
