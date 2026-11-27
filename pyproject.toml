@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 name = "fea_toolkit"
 dynamic = ["version"]
 description = "FEA to OpenSees/Rhino conversion toolkit"
-authors = [{name = "Andrew Mole"}]
+authors = [{name = "boustrephon"}]
 license = "GPL-3.0-or-later"
 license-files = ["LICENSE"]
 readme = "README.md"
