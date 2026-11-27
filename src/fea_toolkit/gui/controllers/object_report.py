@@ -7,10 +7,11 @@ picked entity's SAP label, it distils the case's arrays into a
 same split as :mod:`fea_toolkit.gui.views.property_inspector`, so it is
 unit-tested without the ``[gui]`` extra.
 
-The frame (member) end-force (with whole-member aggregation), node
-six-displacement and area corner-force reports are implemented.
+The frame (member) end-force (with whole-member aggregation and a 2-D force
+diagram), node six-displacement and area corner-force reports are implemented.
 """
 
+import math
 from typing import Any, Optional
 
 import numpy as np
@@ -20,6 +21,7 @@ from ...workflow.steps import Table
 __all__ = [
     "area_report",
     "force_unit_label",
+    "frame_diagram_figure",
     "frame_force_report",
     "frame_member_elements",
     "frame_member_root",
@@ -294,6 +296,121 @@ def frame_report_scopes(repository: Any, case: str, elem_id: str) -> dict:
         if member is not None:
             scopes["Whole member"] = member
     return scopes
+
+
+def _node_coords(repository: Any) -> dict:
+    """``{node_tag: (x, y, z)}`` for the geometry's nodes."""
+    geometry = repository.display_geometry()
+    tags = [str(int(value)) for value in geometry.get("node_tag", [])]
+    xs = [float(value) for value in geometry.get("node_x", [])]
+    ys = [float(value) for value in geometry.get("node_y", [])]
+    zs = [float(value) for value in geometry.get("node_z", [])]
+    return {
+        tag: (
+            xs[i] if i < len(xs) else 0.0,
+            ys[i] if i < len(ys) else 0.0,
+            zs[i] if i < len(zs) else 0.0,
+        )
+        for i, tag in enumerate(tags)
+    }
+
+
+def _frame_member_stations(repository: Any, elements: list) -> list:
+    """The ordered node positions along the member's sub-elements, deduplicated."""
+    coords = _node_coords(repository)
+    geometry = repository.display_geometry()
+    frame_ids = [str(value) for value in geometry.get("frame_sap_id", [])]
+    frame_i = [int(value) for value in geometry.get("frame_node_i", [])]
+    frame_j = [int(value) for value in geometry.get("frame_node_j", [])]
+    stations = []
+    for elem in elements:
+        if elem not in frame_ids:
+            continue
+        index = frame_ids.index(elem)
+        for tag in (
+            str(frame_i[index]) if index < len(frame_i) else "",
+            str(frame_j[index]) if index < len(frame_j) else "",
+        ):
+            pos = coords.get(tag)
+            if pos is None:
+                continue
+            if not stations or stations[-1] != pos:
+                stations.append(pos)
+    return stations
+
+
+def frame_diagram_figure(
+    repository: Any, case: str, elem_id: str, *, scope: str = "element", quantity: str = "mz"
+) -> Any:
+    """Build a 2-D ``quantity``-vs-position diagram for one frame member.
+
+    The x-axis is the running distance along the member; each sub-element
+    contributes its I→J segment in its own local values (the per-element form,
+    matching the legacy 2-D mode of
+    :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram`).  The diagram
+    is what lets an aggregated parent show the interior stations its end-force
+    table alone cannot.
+
+    Args:
+        repository: The results repository.
+        case: Static load-case label, as in ``repository.cases()``.
+        elem_id: The frame's SAP label, as the archive keys it.
+        scope: ``"element"`` or ``"member"`` — which sub-elements to draw.
+        quantity: A lower-case component key (``"fx"`` … ``"mz"``) matching the
+            archive's ``{quantity}_{end}`` arrays.
+
+    Returns:
+        A ``matplotlib.figure.Figure``, or ``None`` when the member has no
+        drawable geometry or no recorded forces for *quantity*.
+    """
+    from matplotlib.figure import Figure
+
+    elements = frame_member_elements(repository, elem_id) if scope == "member" else [elem_id]
+    forces = repository.element_forces(case)
+    stations = _frame_member_stations(repository, elements)
+    if len(stations) < 2:
+        return None
+
+    lengths = [0.0]
+    for a, b in zip(stations[:-1], stations[1:]):
+        lengths.append(lengths[-1] + math.dist(a, b))
+    pos_to_x = dict(zip(stations, lengths))
+
+    coords = _node_coords(repository)
+    geometry = repository.display_geometry()
+    frame_ids = [str(value) for value in geometry.get("frame_sap_id", [])]
+    frame_i = [int(value) for value in geometry.get("frame_node_i", [])]
+    frame_j = [int(value) for value in geometry.get("frame_node_j", [])]
+
+    xs: list = []
+    ys: list = []
+    for elem in elements:
+        entry = forces.get(elem)
+        if not entry or elem not in frame_ids:
+            continue
+        index = frame_ids.index(elem)
+        i_pos = coords.get(str(frame_i[index]) if index < len(frame_i) else "")
+        j_pos = coords.get(str(frame_j[index]) if index < len(frame_j) else "")
+        if i_pos is None or j_pos is None or i_pos not in pos_to_x or j_pos not in pos_to_x:
+            continue
+        value_i = entry.get(f"{quantity}_i")
+        value_j = entry.get(f"{quantity}_j")
+        if value_i is None or value_j is None:
+            continue
+        xs.extend([pos_to_x[i_pos], pos_to_x[j_pos]])
+        ys.extend([float(value_i), float(value_j)])
+
+    if not xs:
+        return None
+
+    figure = Figure(figsize=(4.0, 2.8), tight_layout=True)
+    ax = figure.add_subplot(111)
+    ax.plot(xs, ys, marker="o", markersize=3, linewidth=1.5)
+    ax.axhline(0.0, color="0.6", linewidth=0.6)
+    ax.set_xlabel("Position along member")
+    ax.set_ylabel(quantity)
+    ax.set_title(f"{frame_member_root(repository, elem_id)} \u00b7 {case}")
+    return figure
 
 
 def node_report(repository: Any, case: str, node_id: str) -> Optional[Table]:

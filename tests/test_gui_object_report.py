@@ -71,7 +71,9 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
         window._interaction, "pick_at", lambda *_: PickResult(actor=frame_actor, index=0)
     )
 
-    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes, diagram = window._report_for_pick(
+        window._interaction, (0.0, 0.0)
+    )
 
     assert action_label == "Report end forces…"
     assert units == "kN · m"
@@ -80,6 +82,9 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
     assert table.rows[1][0] == "J (node 20)"
     # F1 is unsplit, so the scope mapping carries a single entry (no toggle).
     assert set(scopes) == {"This element"}
+    # The diagram builder builds a Matplotlib figure for the member.
+    assert diagram is not None
+    assert diagram(quantity="mz") is not None
 
 
 def test_report_for_pick_returns_none_without_a_model(window):
@@ -133,6 +138,35 @@ def test_the_dialog_switches_scope_with_the_toggle(qapp):
     assert dialog.windowTitle().startswith("Member 1")
 
 
+def test_the_dialog_draws_the_force_diagram_when_given_a_builder(qapp):
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    table = Table(
+        title="Frame F1 · DEAD",
+        columns=("End", "Fx"),
+        rows=(("I (node 10)", "1"),),
+    )
+    calls = []
+
+    def builder(scope="element", quantity="mz"):
+        from matplotlib.figure import Figure
+
+        calls.append((scope, quantity))
+        figure = Figure()
+        figure.add_subplot(111)
+        return figure
+
+    dialog = ObjectReportDialog(table, units="kN · m", diagram_builder=builder)
+
+    assert dialog._quantity_combo is not None
+    assert dialog._canvas is not None
+    assert calls == [("element", "mz")]
+
+    dialog._quantity_combo.setCurrentIndex(0)  # "Fx"
+    assert calls[-1] == ("element", "fx")
+
+
 def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monkeypatch):
     """The menu action passes the assembled table — not Qt's ``checked`` bool.
 
@@ -148,16 +182,20 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
         rows=(("I (node 10)", "1"),),
     )
     shown = []
-    monkeypatch.setattr(window, "_show_object_report", lambda t, u, s=None: shown.append((t, u, s)))
     monkeypatch.setattr(
-        window, "_report_for_pick", lambda *_: ("Report end forces…", table, "kN · m", None)
+        window, "_show_object_report", lambda t, u, s=None, d=None: shown.append((t, u, s, d))
+    )
+    monkeypatch.setattr(
+        window,
+        "_report_for_pick",
+        lambda *_: ("Report end forces…", table, "kN · m", None, None),
     )
 
     menu = window._build_viewport_context_menu((0.0, 0.0), window._interaction)
     action = next(a for a in menu.actions() if a.text() == "Report end forces…")
     action.trigger()
 
-    assert shown == [(table, "kN · m", None)]
+    assert shown == [(table, "kN · m", None, None)]
 
 
 def _open_node_archive(window, tmp_path):
@@ -203,10 +241,13 @@ def test_report_for_pick_reads_the_picked_nodes_displacements(window, tmp_path, 
         lambda *_: PickResult(actor=node_actor, index=0, node=True),
     )
 
-    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes, diagram = window._report_for_pick(
+        window._interaction, (0.0, 0.0)
+    )
 
     assert action_label == "Report displacements…"
     assert scopes is None
+    assert diagram is None
     assert units == "m"
     assert table.columns == ("Dx", "Dy", "Dz", "Rx", "Ry", "Rz")
     assert table.rows[0] == ("0.01", "0.02", "0.03", "0.001", "0.002", "0.003")
@@ -262,10 +303,13 @@ def test_report_for_pick_reads_the_picked_areas_corner_forces(window, tmp_path, 
         lambda *_: PickResult(actor=shell_actor, index=0),
     )
 
-    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes, diagram = window._report_for_pick(
+        window._interaction, (0.0, 0.0)
+    )
 
     assert action_label == "Report corner forces…"
     assert scopes is None
+    assert diagram is None
     assert units == "kN · m"
     assert table.columns == ("Corner", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0] == ("Corner 1 (node 10)", "1", "2", "3", "4", "5", "6")

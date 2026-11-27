@@ -4,14 +4,16 @@ Read-only, like :class:`~fea_toolkit.gui.views.property_inspector.PropertyInspec
 the cells are pre-formatted by
 :mod:`fea_toolkit.gui.controllers.object_report`, so this widget lays them out
 verbatim.  A ``QTableWidget`` is the right fit (a handful of rows for one object)
-— the Inspector's own reasoning.  The planned graphics pane (a force diagram) will
-be added here alongside the table.
+— the Inspector's own reasoning.  For the frame report a 2-D force diagram (built
+by the controller's ``frame_diagram_figure``) is drawn beside the table on a
+Matplotlib canvas, with a quantity selector.
 """
 
 from typing import Any, Optional
 
 from qtpy.QtWidgets import (
     QAbstractItemView,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QHBoxLayout,
@@ -26,9 +28,20 @@ from qtpy.QtWidgets import (
 
 __all__ = ["ObjectReportDialog"]
 
+#: Diagram quantities the selector offers — ``(display label, schema key)`` in
+#: the same spelling the controller's ``frame_diagram_figure`` expects.
+_QUANTITY_OPTIONS = (
+    ("Fx", "fx"),
+    ("Fy", "fy"),
+    ("Fz", "fz"),
+    ("Mx", "mx"),
+    ("My", "my"),
+    ("Mz", "mz"),
+)
+
 
 class ObjectReportDialog(QDialog):
-    """Show one object's results table, read-only, with an optional scope toggle.
+    """Show one object's results table, read-only, with a scope toggle and diagram.
 
     Args:
         table: The default :class:`~fea_toolkit.workflow.steps.Table` whose cells
@@ -39,6 +52,9 @@ class ObjectReportDialog(QDialog):
             one entry, a radio toggle switches between them (the frame report's
             "This element" / "Whole member" choice).  ``None`` or a single entry
             renders the table with no toggle.
+        diagram_builder: Optional ``(scope, quantity) -> Figure`` callable that
+            builds the frame report's 2-D force diagram; when given, a quantity
+            selector and a Matplotlib canvas are shown beside the table.
         parent: Optional Qt parent widget.
     """
 
@@ -48,9 +64,14 @@ class ObjectReportDialog(QDialog):
         units: str = "",
         parent: Optional[QWidget] = None,
         scopes: Optional[dict] = None,
+        diagram_builder: Optional[Any] = None,
     ) -> None:
         super().__init__(parent)
         self._scopes = dict(scopes) if scopes else {}
+        self._diagram_builder = diagram_builder
+        self._current_scope = 0
+        self._current_quantity = _QUANTITY_OPTIONS[-1][1]  # "mz"
+        self._canvas: Any = None
         title = str(getattr(table, "title", "") or "Object report")
         self.setWindowTitle(f"{title} \u2014 results")
         self.resize(480, 220)
@@ -81,11 +102,30 @@ class ObjectReportDialog(QDialog):
         layout.addWidget(widget, 1)
         self._table = widget
 
+        self._quantity_combo: Any = None
+        self._diagram_layout: Any = None
+        if self._diagram_builder is not None:
+            row = QHBoxLayout()
+            row.addWidget(QLabel("Diagram:"))
+            combo = QComboBox(self)
+            for label, key in _QUANTITY_OPTIONS:
+                combo.addItem(label, key)
+            combo.setCurrentIndex(len(_QUANTITY_OPTIONS) - 1)
+            combo.currentIndexChanged.connect(self._on_quantity_changed)
+            row.addWidget(combo)
+            row.addStretch(1)
+            layout.addLayout(row)
+            self._quantity_combo = combo
+
+            self._diagram_layout = QVBoxLayout()
+            layout.addLayout(self._diagram_layout, 1)
+
         buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Close)
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
         self._render_table(table)
+        self._rebuild_diagram()
 
     def _render_table(self, table: Any) -> None:
         """Fill the table widget with *table*'s pre-formatted cells."""
@@ -98,10 +138,45 @@ class ObjectReportDialog(QDialog):
             for column, cell in enumerate(cells):
                 widget.setItem(row, column, QTableWidgetItem(str(cell)))
 
+    def _current_scope_name(self) -> Optional[str]:
+        """The label of the currently selected scope, or ``None``."""
+        names = list(self._scopes)
+        if not names:
+            return None
+        return names[self._current_scope]
+
+    def _diagram_scope(self) -> str:
+        """The controller's ``scope`` spelling for the current toggle."""
+        return "member" if self._current_scope_name() == "Whole member" else "element"
+
     def _render_scope(self, index: int) -> None:
-        """Show the scope at *index*, updating the table and title."""
+        """Show the scope at *index*, updating the table, title and diagram."""
+        self._current_scope = index
         table = list(self._scopes.values())[index]
         self._render_table(table)
         title = str(getattr(table, "title", "") or "Object report")
         self._title_label.setText(f"<b>{title}</b>")
         self.setWindowTitle(f"{title} \u2014 results")
+        self._rebuild_diagram()
+
+    def _on_quantity_changed(self, index: int) -> None:
+        """Rebuild the diagram for the newly selected quantity."""
+        self._current_quantity = self._quantity_combo.itemData(index)
+        self._rebuild_diagram()
+
+    def _rebuild_diagram(self) -> None:
+        """(Re)draw the force diagram for the current scope and quantity."""
+        if self._diagram_builder is None or self._diagram_layout is None:
+            return
+        from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
+
+        figure = self._diagram_builder(scope=self._diagram_scope(), quantity=self._current_quantity)
+        if self._canvas is not None:
+            self._diagram_layout.removeWidget(self._canvas)
+            self._canvas.deleteLater()
+            self._canvas = None
+        if figure is None:
+            return
+        self._canvas = FigureCanvasQTAgg(figure)
+        self._diagram_layout.addWidget(self._canvas)
+        self._canvas.draw()

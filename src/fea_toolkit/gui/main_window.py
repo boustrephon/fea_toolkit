@@ -84,6 +84,7 @@ from .controllers.marquee import (
 from .controllers.object_report import (
     area_report,
     force_unit_label,
+    frame_diagram_figure,
     frame_report_scopes,
     length_unit_label,
     node_report,
@@ -977,10 +978,12 @@ class MainWindow(QMainWindow):
 
         report = self._report_for_pick(interaction, device_xy)
         if report is not None:
-            action_label, table, units, scopes = report
+            action_label, table, units, scopes, diagram = report
             report_action = menu.addAction(action_label)
             report_action.triggered.connect(
-                lambda _checked=False, t=table, u=units, s=scopes: self._show_object_report(t, u, s)
+                lambda _checked=False, t=table, u=units, s=scopes, d=diagram: (
+                    self._show_object_report(t, u, s, d)
+                )
             )
 
         menu.addSeparator()
@@ -992,8 +995,8 @@ class MainWindow(QMainWindow):
 
     def _report_for_pick(
         self, interaction: Any, device_xy: Any
-    ) -> Optional[tuple[str, Any, str, Optional[dict]]]:
-        """``(action_label, table, units, scopes)`` for the picked object, or ``None``.
+    ) -> Optional[tuple[str, Any, str, Optional[dict], Any]]:
+        """``(action_label, table, units, scopes, diagram_builder)``, or ``None``.
 
         Reports the object under the cursor — not merely the current selection —
         by picking at *device_xy*.  A frame (member) end-force, node
@@ -1001,8 +1004,9 @@ class MainWindow(QMainWindow):
         picked category, and only while the active view is a results view that
         recorded that quantity; otherwise this returns ``None`` so the menu omits
         the action.  ``scopes`` is the frame report's ``{label: Table}`` mapping
-        (so a split member can offer a ``"Whole member"`` scope) and ``None`` for
-        the node and area reports.
+        (so a split member can offer a ``"Whole member"`` scope) and
+        ``diagram_builder`` a ``(scope, quantity) -> Figure`` callable — both
+        ``None`` for the node and area reports.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1020,25 +1024,35 @@ class MainWindow(QMainWindow):
         if repository is None:
             return None
         if category == "frames":
-            scopes = frame_report_scopes(repository, active.case, label)
+            case_name = active.case
+            scopes = frame_report_scopes(repository, case_name, label)
             if scopes:
+
+                def diagram(scope="element", quantity="mz"):
+                    return frame_diagram_figure(
+                        repository, case_name, label, scope=scope, quantity=quantity
+                    )
+
                 return (
                     "Report end forces…",
                     scopes["This element"],
                     force_unit_label(repository),
                     scopes,
+                    diagram,
                 )
         elif category == "nodes":
             table = node_report(repository, active.case, label)
             if table is not None:
-                return "Report displacements…", table, length_unit_label(repository), None
+                return "Report displacements…", table, length_unit_label(repository), None, None
         elif category == "shells":
             table = area_report(repository, active.case, label)
             if table is not None:
-                return "Report corner forces…", table, force_unit_label(repository), None
+                return "Report corner forces…", table, force_unit_label(repository), None, None
         return None
 
-    def _show_object_report(self, table: Any, units: str, scopes: Any = None) -> None:
+    def _show_object_report(
+        self, table: Any, units: str, scopes: Any = None, diagram_builder: Any = None
+    ) -> None:
         """Open the read-only results dialog for *table*.
 
         Args:
@@ -1046,10 +1060,14 @@ class MainWindow(QMainWindow):
             units: Optional ``"force · length"`` label shown under the title.
             scopes: Optional ``{label: Table}`` mapping; the dialog renders a
                 scope toggle when it carries more than one entry.
+            diagram_builder: Optional ``(scope, quantity) -> Figure`` callable
+                that builds the frame report's force diagram.
         """
         from .views.object_report_dialog import ObjectReportDialog
 
-        ObjectReportDialog(table, units=units, scopes=scopes, parent=self).exec()
+        ObjectReportDialog(
+            table, units=units, scopes=scopes, diagram_builder=diagram_builder, parent=self
+        ).exec()
 
     # ── Select / Orbit mode (the SAP2000 arrangement) ─────────────────
 

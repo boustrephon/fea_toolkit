@@ -728,9 +728,11 @@ the active case's arrays into a `workflow.steps.Table` via a Qt-free controller
 (`gui/controllers/object_report.py`), rendered by `gui/views/object_report_dialog.py`.
 
 **Landed (2026-11):** the **frame member** report (six local end forces
-`Fx Fy Fz Mx My Mz`, one row per end, each end labelled with its node, plus a
+`Fx Fy Fz Mx My Mz`, one row per end, each end labelled with its node, a
 **This element / Whole member** scope toggle that aggregates a split member's
-sub-elements), the **node** report (six displacements `Dx Dy Dz Rx Ry Rz`,
+sub-elements, and a 2-D **force diagram** — quantity vs position along the member,
+with an `Fx` … `Mz` selector — so an aggregated member's interior stations are
+visible), the **node** report (six displacements `Dx Dy Dz Rx Ry Rz`,
 rotations in radians) and the **area** report (per-corner forces
 `Fx Fy Fz Mx My Mz`, one row per corner, each labelled with its node).  The frame
 report reads the archive's existing `fx_i … mz_j` arrays through
@@ -742,9 +744,3 @@ producers (via `ops.nodeDisp` / `ops.eleResponse(tag, "forces")`) and read back
 through `ResultsRepository.nodal_displacements_6dof` /
 `ResultsRepository.shell_corner_forces`.  Documented in [`gui.md`](gui.md) →
 *Reporting an object's results*.
-
-**Planned slices:**
-
-| Slice | Why it is not yet built |
-|---|---|
-| **Force diagram in the dialog** | a graphics pane beside the table, reusing `ModelViewer.overlay_forces` — most valuable for an aggregated parent, whose interior stations the table alone cannot show |

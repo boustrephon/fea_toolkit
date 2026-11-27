@@ -198,7 +198,9 @@ recorded:
   (`I (node 12)` / `J (node 15)`), with the archive's units (`Units: kN · m`).
   When the picked element is a sub-element of a split member, a **This element /
   Whole member** toggle aggregates every sub-element (one row per end, each
-  prefixed by the sub-element id).
+  prefixed by the sub-element id).  A 2-D **force diagram** (quantity vs position
+  along the member, with an `Fx` … `Mz` selector) is drawn beside the table, so an
+  aggregated member's interior stations are visible.
 * a **node** — **Report displacements…** opens the node's **six displacements**
   (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
 * an **area** — **Report corner forces…** opens the area's **corner forces**, one
@@ -216,8 +218,7 @@ same `ResultsRepository` seam the overlays read, and the dialog
 (`gui/views/object_report_dialog.py`) only lays them out.  The end forces and
 corner forces are the recorded OpenSees local-force vectors, so — like the
 force-diagram flags — they keep the local-axis convention rather than SAP2000's
-output sign convention.  The force diagram inside the dialog is the remaining
-planned follow-on ([Desktop GUI Roadmap](gui_roadmap.md)).
+output sign convention.
 
 ### Running an analysis
 

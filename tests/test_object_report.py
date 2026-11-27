@@ -11,6 +11,7 @@ import numpy as np
 from fea_toolkit.gui.controllers.object_report import (
     area_report,
     force_unit_label,
+    frame_diagram_figure,
     frame_force_report,
     frame_member_elements,
     frame_member_root,
@@ -156,6 +157,22 @@ def test_frame_report_scopes_offers_the_toggle_only_when_split():
 
     single = frame_report_scopes(_repository(), "DEAD", "F1")
     assert set(single) == {"This element"}
+
+
+def test_frame_diagram_figure_draws_the_member_stations():
+    figure = frame_diagram_figure(_split_repository(), "DEAD", "1-0", scope="member", quantity="mz")
+
+    assert figure is not None
+    assert len(figure.axes) == 1
+    lines = figure.axes[0].get_lines()
+    # The data line is drawn first, the zero axis second.
+    assert list(lines[0].get_ydata()) == [4.0, 5.0, 5.0, 6.0]
+    assert list(lines[0].get_xdata()) == [0.0, 1.5, 1.5, 3.0]
+
+
+def test_frame_diagram_figure_returns_none_for_an_unrecorded_quantity():
+    # "F1" carries no forces when ``with_forces=False``.
+    assert frame_diagram_figure(_repository(with_forces=False), "DEAD", "F1") is None
 
 
 def test_force_unit_label_joins_the_recorded_units():
