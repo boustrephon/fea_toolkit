@@ -434,8 +434,39 @@ def _npz_frame_angles(source, n_frames: int) -> list:
     return vals[:n_frames]
 
 
+def _extract_npz_span_loads(source, case_prefix: str, frames: list) -> dict:
+    """``{frame_idx: [span_load_dict, ...]}`` from the NPZ span-load block.
+
+    The per-case ``span_load_*`` arrays are indexed by ``span_load_frame_sap_id``;
+    these are re-keyed to the frame *index* the storey-series builder iterates,
+    matching ``frame_sap_id`` against each frame's ``id``.  Returns ``{}`` when
+    the archive carries no span-load block (a pre-v6 archive, or a
+    nodal-fallback case).
+    """
+    import numpy as np
+
+    ids = source.get(f"{case_prefix}span_load_frame_sap_id")
+    if ids is None:
+        return {}
+    sap_to_idx = {fr["id"]: idx for idx, fr in enumerate(frames)}
+    keys = ("a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b", "wz_b")
+    columns = {}
+    for key in keys:
+        arr = source.get(f"{case_prefix}span_load_{key}")
+        if arr is None:
+            return {}
+        columns[key] = np.asarray(arr, dtype=float)
+    out: dict = {}
+    for i, raw_id in enumerate(ids):
+        idx = sap_to_idx.get(str(raw_id))
+        if idx is None:
+            continue
+        out.setdefault(idx, []).append({key: float(columns[key][i]) for key in keys})
+    return out
+
+
 def _build_storey_series(
-    geometry, force_map, source=None, cm_method: str = "bbox", mode: str = "cut"
+    geometry, force_map, source=None, cm_method: str = "bbox", mode: str = "cut", span_load_map=None
 ) -> list:
     """Sum a case's member forces by storey level into a 2D profile.
 
@@ -457,6 +488,10 @@ def _build_storey_series(
             without a node there still contributes; or ``"end"`` — only member
             ends, each credited to its own node's level (the load-path view: a
             restrained base reads the reaction).
+        span_load_map: Optional ``{frame_idx: [span_load_dict, ...]}`` of the
+            case's element-local span loads.  When present, ``mode="cut"``
+            reconstructs the interior force from them (P19 Option A) instead of
+            the force-constant transport.
 
     Returns:
         List of ``{elevation, cx, cy, n_ends, forces}`` records ascending by
@@ -500,6 +535,16 @@ def _build_storey_series(
                 "node_j": int(nd_j["tag"]),
                 "f_i": ends[0],
                 "f_j": ends[1],
+                "span_loads": span_load_map.get(idx) if span_load_map else None,
+                "local_f_i": (
+                    tuple(
+                        _force_component(entry, c, "i")
+                        for c in ("FX", "FY", "FZ", "MX", "MY", "MZ")
+                    )
+                    if span_load_map and idx in span_load_map
+                    else None
+                ),
+                "angle": angles[idx] if span_load_map and idx in span_load_map else None,
             }
         )
 
@@ -912,7 +957,14 @@ def _resolve_source(
                     source, f"static/{member}/", geometry["frames"]
                 )
                 member_series = _build_storey_series(
-                    geometry, member_map, source, cm_method, storey_mode
+                    geometry,
+                    member_map,
+                    source,
+                    cm_method,
+                    storey_mode,
+                    span_load_map=_extract_npz_span_loads(
+                        source, f"static/{member}/", geometry["frames"]
+                    ),
                 )
                 if not member_series:
                     continue
@@ -931,7 +983,14 @@ def _resolve_source(
             frames=geometry["frames"],
             force_map=force_map,
             series=series,
-            storey_series=_build_storey_series(geometry, force_map, source, cm_method, storey_mode),
+            storey_series=_build_storey_series(
+                geometry,
+                force_map,
+                source,
+                cm_method,
+                storey_mode,
+                span_load_map=_extract_npz_span_loads(source, case_prefix, geometry["frames"]),
+            ),
             storey_cm=cm_method,
             storey_mode=storey_mode,
             storey_extras=extras,

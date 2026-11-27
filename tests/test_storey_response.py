@@ -728,3 +728,72 @@ class TestPeakInterstoreyDrift:
 
         d = {1: field(0.0), 2: field(2.0), 3: field(5.0)}
         assert peak_interstorey_drift(node_z, d, [0.0, 10.0], node_xy=node_xy) == pytest.approx(0.0)
+
+
+def test_cut_mode_reconstructs_the_interior_force_from_span_loads():
+    """A loaded member's cut force is reconstructed (P19 Option A), not just transported.
+
+    A vertical column carries a local span load; the mid-height cut force must
+    match ``member_force_at_t`` rotated to global — i.e. include the span-load
+    resultant between the base and the cut, which the force-constant transport
+    would omit.
+    """
+    from fea_toolkit.model.geometry import get_local_axes, member_force_at_t
+
+    nodes = {1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 4.0)}
+    angle = 30.0
+    local_f_i = (10.0, 2.0, -3.0, 0.5, 1.0, -1.0)
+    span_loads = [
+        {
+            "a": 0.0,
+            "b": 1.0,
+            "wx_a": 0.4,
+            "wy_a": 0.0,
+            "wz_a": -1.0,
+            "wx_b": 0.4,
+            "wy_b": 0.0,
+            "wz_b": -1.0,
+        }
+    ]
+    member = {
+        "node_i": 1,
+        "node_j": 2,
+        "f_i": [0.0] * 6,
+        "f_j": [0.0] * 6,
+        "span_loads": span_loads,
+        "local_f_i": local_f_i,
+        "angle": angle,
+    }
+
+    mid = sum_storey_forces(nodes, [member], levels=[2.0], mode="cut")[0]
+
+    # Manual reconstruction at mid-height (t = 0.5 from the lower end), with the
+    # level reference point at (0, 0, 2) so the lever-arm term vanishes.
+    length = 4.0
+    n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, 0.5, length)
+    vx, vy_ax, vz_ax = get_local_axes(np.array([0.0, 0.0, length]), angle)
+    rot = np.vstack([vx, vy_ax, vz_ax]).T
+    f_g = rot @ np.array([n, vy, vz])
+    m_g = rot @ np.array([tor, my, mz])
+
+    assert mid["Fx"] == pytest.approx(f_g[0])
+    assert mid["Fy"] == pytest.approx(f_g[1])
+    assert mid["Fz"] == pytest.approx(f_g[2])
+    assert mid["Mx"] == pytest.approx(m_g[0])
+    assert mid["My"] == pytest.approx(m_g[1])
+    assert mid["Mz"] == pytest.approx(m_g[2])
+    assert mid["n_crossing"] == 1
+
+
+def test_cut_mode_falls_back_to_transport_without_span_loads():
+    """No span-load block -> the straight force-constant transport (unchanged)."""
+    nodes = {1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 4.0)}
+    member = {
+        "node_i": 1,
+        "node_j": 2,
+        "f_i": [0.0, 0.0, -5.0, 0.0, 0.0, 0.0],
+        "f_j": [0.0, 0.0, 5.0, 0.0, 0.0, 0.0],
+    }
+    mid = sum_storey_forces(nodes, [member], levels=[2.0], mode="cut")[0]
+    # Force constant along the member; the moment gains r x F about (0,0,2).
+    assert mid["Fz"] == pytest.approx(-5.0)

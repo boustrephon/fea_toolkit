@@ -1190,7 +1190,13 @@ def sum_storey_forces(
         node_xyz: ``{node_tag: (x, y, z)}`` node coordinates (model units).
         members: Iterable of ``{"node_i", "node_j", "f_i", "f_j"}``, where
             each force vector is a 6-component **global**
-            ``[Fx, Fy, Fz, Mx, My, Mz]`` at the I- and J-end.
+            ``[Fx, Fy, Fz, Mx, My, Mz]`` at the I- and J-end.  A member may
+            additionally carry ``span_loads`` (the element-local span-load
+            trapezoids ``member_force_at_t`` consumes), ``local_f_i`` (the
+            local I-end 6-tuple ``(N, Vy, Vz, T, My, Mz)``) and ``angle`` (the
+            section rotation in degrees) — when all three are present,
+            ``mode="cut"`` reconstructs the interior force from them instead of
+            the force-constant / moment-linear transport.
         z_tolerance: Elevations within this distance are treated as one level.
             The default (a numerical coincidence tolerance) makes **every**
             distinct node elevation its own level, so no member is lost; pass
@@ -1222,6 +1228,7 @@ def sum_storey_forces(
         >>> levels[0]["Fx"], levels[0]["Mz"]  # base shear and torsion
     """
     from .._cqc import lever_arm_moment
+    from .geometry import get_local_axes, member_force_at_t
 
     node_xyz = {tag: tuple(xyz) for tag, xyz in node_xyz.items()}
     node_tags = list(node_xyz)
@@ -1288,6 +1295,37 @@ def sum_storey_forces(
         fx, fy, fz = force[0], force[1], force[2]
         dmx, dmy, dmz = lever_arm_moment(fx, fy, fz, dx, dy, dz)
         return (fx, fy, fz, force[3] + dmx, force[4] + dmy, force[5] + dmz)
+
+    def _reconstruct_member_force(member, p_i, p_j, t):
+        """Reconstruct the member's interior force at cut ``t`` (P19 Option A).
+
+        *t* is the parametric position measured from the member's **lower** end
+        (the frame ``sum_storey_forces`` uses).  When the member carries the
+        local I-end force, its span-load trapezoids and its section angle, the
+        local interior force is re-expanded with
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` and rotated
+        to global; otherwise ``None`` is returned so the caller falls back to
+        the force-constant transport.
+        """
+        local_f_i = member.get("local_f_i")
+        span_loads = member.get("span_loads")
+        angle = member.get("angle")
+        if local_f_i is None or not span_loads or angle is None:
+            return None
+        L = math.sqrt((p_j[0] - p_i[0]) ** 2 + (p_j[1] - p_i[1]) ** 2 + (p_j[2] - p_i[2]) ** 2)
+        if L <= 0.0:
+            return None
+        # ``member_force_at_t`` measures from the I-end (node_i); flip when
+        # node_i is the upper end.
+        t_i = t if p_i[2] <= p_j[2] else 1.0 - t
+        n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L)
+        vx, vy_ax, vz_ax = get_local_axes(
+            np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
+        )
+        rot = np.vstack([vx, vy_ax, vz_ax]).T  # local -> global
+        f_g = rot @ np.array([n, vy, vz])
+        m_g = rot @ np.array([tor, my, mz])
+        return (f_g[0], f_g[1], f_g[2], m_g[0], m_g[1], m_g[2])
 
     def _credit(level, point, force, crossing):
         """Add *force*, acting at *point*, about the level's reference point."""
@@ -1367,19 +1405,27 @@ def sum_storey_forces(
             if t <= t_band:
                 _credit(level, p_lo, f_lo, False)
                 continue
-            # Interior cut: carry the lower end force along the member.  The
-            # force is unchanged; the moment gains r x F.
+            # Interior cut: evaluate the member's internal force at the cut.
+            # With span loads recorded (and the local I-end force + section
+            # angle available) the local interior force is reconstructed
+            # exactly (P19 Option A) and rotated to global; otherwise fall back
+            # to carrying the lower end force along the member (force constant,
+            # moment linear).
             point = (
                 p_lo[0] + t * (p_hi[0] - p_lo[0]),
                 p_lo[1] + t * (p_hi[1] - p_lo[1]),
                 level["elevation"],
             )
-            _credit(
-                level,
-                point,
-                _transport(f_lo, point[0] - p_lo[0], point[1] - p_lo[1], point[2] - p_lo[2]),
-                True,
-            )
+            interior = _reconstruct_member_force(member, p_i, p_j, t)
+            if interior is not None:
+                _credit(level, point, interior, True)
+            else:
+                _credit(
+                    level,
+                    point,
+                    _transport(f_lo, point[0] - p_lo[0], point[1] - p_lo[1], point[2] - p_lo[2]),
+                    True,
+                )
 
     return acc
 
