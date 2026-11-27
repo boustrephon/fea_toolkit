@@ -5,7 +5,7 @@ status: "draft"
 tags: [planning, work-log, internal]
 category: [planning]
 ---
-# Pending work — fea_toolkit (2026-11-26)
+# Pending work — fea_toolkit (2026-11-28)
 
 ## Strategy — the next steps
 
@@ -59,13 +59,15 @@ parsing, per-DOF emitters, bearing elements, the `check_hysteretic_backbone` +
 `isolate_base` verbs, and the E-Defense LRB-CLB / TPB + Morgan & Mahin FP
 benchmarks — only its *deferred limitations* remain, see the P49 entry).  The
 remaining physics/feature tranche, in order: **P19** (member-interior force
-stations), **P6b / P39** (SD-section fidelity), **P7** (Python-native NLD),
-then **P23** (GUI polish; the classic support symbols — **P25** — landed
-2026-11-28).  **P43** (the
+stations — Option A's reporting reconstruction landed 2026-11-28; the
+`sum_storey_forces(mode="cut")` wiring and Option B remain), **P6b / P39**
+(SD-section fidelity), **P7** (Python-native NLD), then **P23** (GUI polish; the
+classic support symbols — **P25** — landed 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
 are now closed out — P42b leaves *collapse-capacity calibration* as the open
 research question.  **P50** is decided (subdivision for demand correctness;
-reconstruction via P19 Option A for reporting) and awaits implementation.
+reconstruction via P19 Option A for reporting) — its reporting half is landed,
+Option 1 (subdivision) awaits implementation.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -209,7 +211,7 @@ warranted — `pushover_step_stride` and the per-block flags are the answer):
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-11-26).  Every
+> Priority-ordered register of **open** work (maintained 2026-11-28).  Every
 > item is cross-referenced to its source document.  Completed work — the
 > Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
 > deferred-housekeeping closures — is recorded in the
@@ -451,6 +453,16 @@ Tcl/Xara path on the same record; cover the runner-failure metadata path
 
 Source: `docs/force_diagram_unification.md` → *Storey profile (2D default)*;
 internal benchmark notes.
+
+**Landed (2026-11-28) — Option A's reporting reconstruction.**  The per-case
+span-load block is stored (schema v6: ``static/<case>/span_load_*``), projected
+to element-local intensities via ``span_load_local_intensities`` and read back
+through ``ResultsRepository.span_loads()``; ``member_force_at_t`` +
+``sample_member_forces`` re-expand the I-end force + span loads; and the
+per-member 2-D diagram / object report reconstruct the interior instead of a
+straight I→J line, degrading gracefully when the block is absent.  Remaining:
+point ``sum_storey_forces(mode="cut")`` at the same reconstruction, then
+Option B (post-yield ``eleResponse`` section-force sampling).
 
 **What.** Every element-force archive stores **two samples per member** — the
 I- and J-end local forces (`eleResponse(tag, "localForces")`, 12 components) —
@@ -1295,6 +1307,11 @@ so it is only exact when the member ends are actually fixed.
    keep it opt-in via `fiber_element_type`); post-processing reconstruction
    alone (does not fix nonlinear fiber demands); scope-and-warn alone (already
    the interim state).
+
+**Landed (2026-11-28) — reporting half (P19 Option A).**  Span-load storage
+(schema v6), ``member_force_at_t`` / ``sample_member_forces``, and the
+per-member diagram / object-report wiring are in.  The
+`sum_storey_forces(mode="cut")` consumer and Option 1 (subdivision) remain.
 
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
