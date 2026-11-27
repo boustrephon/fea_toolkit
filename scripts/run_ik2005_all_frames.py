@@ -89,7 +89,12 @@ def _seed_existing(summary: dict, out_dir: str) -> None:
 
     An archive that cannot be read (``np.load`` fails on a corrupt or
     interrupted write) is treated as incomplete: it is left out of the summary,
-    so the main loop re-runs that frame and later frames keep processing.
+    so the main loop re-runs that frame and later frames keep processing.  A
+    readable archive with an ``ida/record_id`` array is complete even when its
+    ``ida/median_collapse_Sa_T1_gamma`` / ``ida/sigma_ln`` scalars are absent —
+    a censored frame (records that survived the ladder) stores those as
+    ``None``, which the writer omits — so they are back-filled as ``None``
+    rather than dropping the frame from the summary.
     """
     for code in FRAME_CODES:
         if code in summary:
@@ -104,8 +109,12 @@ def _seed_existing(summary: dict, out_dir: str) -> None:
                     "N": FRAME_DATA[code]["N"],
                     "T1": FRAME_DATA[code]["T1"],
                     "n_records": int(z["ida/record_id"].size),
-                    "median_collapse_sa_gamma": float(z["ida/median_collapse_Sa_T1_gamma"]),
-                    "sigma_ln": float(z["ida/sigma_ln"]),
+                    "median_collapse_sa_gamma": (
+                        float(z["ida/median_collapse_Sa_T1_gamma"])
+                        if "ida/median_collapse_Sa_T1_gamma" in z.files
+                        else None
+                    ),
+                    "sigma_ln": (float(z["ida/sigma_ln"]) if "ida/sigma_ln" in z.files else None),
                     "elapsed_s": None,
                     "source": "archive",
                 }
