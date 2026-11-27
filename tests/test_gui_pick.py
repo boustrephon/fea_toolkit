@@ -306,7 +306,9 @@ def test_the_qt_filter_ignores_the_other_button(window, monkeypatch):
         window._interaction, "pick_at", lambda x, y: (seen.append((x, y)), PickResult())[1]
     )
     menu_positions = []
-    monkeypatch.setattr(window._mouse_filter, "_on_context_menu", menu_positions.append)
+    monkeypatch.setattr(
+        window._mouse_filter, "_on_context_menu", lambda *args: menu_positions.append(args)
+    )
 
     widget = window._interactor
     other = Qt.MouseButton.RightButton
@@ -326,7 +328,7 @@ def test_a_clean_right_click_opens_the_context_menu(window, monkeypatch):
     from qtpy.QtCore import QEvent, Qt
 
     seen = []
-    monkeypatch.setattr(window._mouse_filter, "_on_context_menu", seen.append)
+    monkeypatch.setattr(window._mouse_filter, "_on_context_menu", lambda *args: seen.append(args))
 
     widget = window._interactor
     window._mouse_filter.eventFilter(

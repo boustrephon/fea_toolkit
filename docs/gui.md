@@ -16,7 +16,7 @@ message log and two-way selection between the tree and the 3-D view.
 [Desktop GUI Roadmap](gui_roadmap.md) have landed — viewport, application
 chrome, lazy Model Tree + inspector, and bidirectional selection with
 configurable mouse interaction — and milestone 5's **analysis** slice is in:
-**Analysis ▸ Run static…** solves the model's own load cases in the
+**Analysis ▸ Static** solves the model's own load cases in the
 application and shows each as a results view, and **File ▸ Save
 results…** writes one out.  **Modal analysis** / **Response spectrum** /
 **Pushover** / **Nonlinear time-history** / **IDA** are wired up as recipe
@@ -57,7 +57,7 @@ results, figures and views).
 | **Inspector** dock (left, bottom) | Every field of the selected object, read-only — plus a node's supports, an element's section/material/groups and its applied loads |
 | **Messages** dock (bottom) | Log of what the application did, including any settings-file problems |
 | Status bar | Unit system, cursor coordinates, a busy indicator while preprocessing runs, and read-outs reserved for the analysis milestone |
-| Toolbars | Top: Open, Save results, Run static, Stop, Mesh.  Right edge: camera views, display toggles and results controls (Deform %, Flags %) |
+| Toolbars | Top: Open, Save results, Static, Stop, Mesh.  Right edge: camera views, display toggles and results controls (Deform %, Flags %) |
 
 The Model Tree is **lazy**: groups (Nodes, Frame Elements, Materials, …) list
 their entities only when expanded, so a model with hundreds of thousands of
@@ -187,13 +187,42 @@ whole-building flag diagram no longer overwhelms the scene.  Switching views and
 **Results ▸ Clear results** drop it.  The two overlays are independent, so
 turning off the shape leaves the diagram drawn and vice versa.
 
+### Reporting an object's results
+
+**Right-clicking an object in a results view** opens the context menu with a
+report action when the object under the cursor has a result the active case
+recorded:
+
+* a **frame member** — **Report end forces…** opens the member's **six local end
+  forces** (`Fx Fy Fz Mx My Mz`), one row per end, each end labelled with its node
+  (`I (node 12)` / `J (node 15)`), with the archive's units (`Units: kN · m`).
+* a **node** — **Report displacements…** opens the node's **six displacements**
+  (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
+* an **area** — **Report corner forces…** opens the area's **corner forces**, one
+  row per corner (`Fx Fy Fz Mx My Mz`), each labelled with its node (`Corner 1
+  (node 12)`), with the archive's units (`Units: kN · m`).
+
+Each action appears only while a **results view** is active *and* the cursor is
+over an object the active case recorded that quantity for — a node report needs a
+case that recorded rotations (a static solve; a translations-only mode shape has
+none), an area report needs a case that recorded corner forces, and an object the
+archive drew but recorded nothing for reports nothing rather than fabricating
+zeros.  The rows are assembled by a Qt-free controller
+(`gui/controllers/object_report.py`) from the active case's arrays through the
+same `ResultsRepository` seam the overlays read, and the dialog
+(`gui/views/object_report_dialog.py`) only lays them out.  The end forces and
+corner forces are the recorded OpenSees local-force vectors, so — like the
+force-diagram flags — they keep the local-axis convention rather than SAP2000's
+output sign convention.  A member's whole *parent* (all its split sub-elements)
+is the planned follow-on ([Desktop GUI Roadmap](gui_roadmap.md)).
+
 ### Running an analysis
 
-**Analysis ▸ Run static…** solves the model's own load cases inside the application.
+**Analysis ▸ Static** solves the model's own load cases inside the application.
 
-1. **Model ▸ Mesh…** must have been run first.  Run static
+1. **Model ▸ Mesh…** must have been run first.  **Static**
    deliberately does *not* preprocess for you — a topology change is something
-   to see reported, not something to happen silently — so until then Run static stays
+   to see reported, not something to happen silently — so until then **Static** stays
    greyed and its tooltip names the step it needs.  **The shells matter:**
    in a building-shell model the walls and slabs are what tie the members
    together, so *create shells* must be on (the dialog's default) — a split-only mesh
@@ -211,7 +240,7 @@ turning off the shape leaves the diagram drawn and vice versa.
 3. Optionally author a **custom case**: name it, then tick load patterns and set
    each one's factor — the `{"ULT": {"Dead": 1.4, "Live": 1.6}}` form as a UI.
    It is one more solve, of factored patterns.
-4. **Run static** solves on a worker, with a progress bar, a **Stop** that takes effect
+4. **Static** solves on a worker, with a progress bar, a **Stop** that takes effect
    at the next case boundary, and a Message Log line per case.  The factor is a
    **load** multiplier, not a post-scaling of results — scaling results is what a
    *combination* does.
@@ -430,7 +459,7 @@ traceback in the Message Log.
 Every OpenSees solve verb — `run_static`, `modal`, `response_spectrum` and
 `pushover` — uses this path when `openseespy` cannot be imported in-process; a
 `response_spectrum` / `pushover` step ships the modal result its `modal` step
-produced to the subprocess rather than re-running it.  The **Analysis ▸ Run static**
+produced to the subprocess rather than re-running it.  The **Analysis ▸ Static**
 dialog (static cases) uses the same out-of-process solve.
 
 At start-up the Message Log reports where OpenSeesPy was found and its version
@@ -455,8 +484,11 @@ workflow step.
 
 **Right-clicking** the viewport opens a context menu: **Copy selection** puts the
 selection on the clipboard as a selection expression (`type=Frame …`), **Mass /
-weight of selection…** reports the selected elements' self-weight, and **Hide
-selected** / **Isolate selected** / **Show all** dig into a crowded model.  The
+weight of selection…** reports the selected elements' self-weight, **Hide
+selected** / **Isolate selected** / **Show all** dig into a crowded model, and —
+on a results view, with a member or node under the cursor — **Report end
+forces…** / **Report displacements…** open that object's results table
+([Reporting an object's results](#reporting-an-objects-results)).  The
 menu appears only when the right button is *not* the selecting button — under the
 `right_click` preset the right button still selects, and the menu is not shown.
 
@@ -601,7 +633,7 @@ Each step is a *verb* applied to a *selection*, with its own parameters:
 The panel offers **Add** (a menu of verbs), **Remove**, **Up / Down** to reorder,
 and a one-line summary of the selected step.  Double-clicking a step, or the
 **Edit step…** button, opens a **Step dialog** — the same shape as
-**Analysis ▸ Run static…** — with the step's **selection** (the same expression language
+**Analysis ▸ Static** — with the step's **selection** (the same expression language
 as a derived view, e.g. `section=brick wall type=Area`, with a `…` button that
 opens the selection composer) and a **parameter form built from the verb's own
 declaration**, so the form cannot drift from what the verb accepts.  **Add**
@@ -621,7 +653,7 @@ choices / help, its `needs` prerequisite, and clickable **Documentation** /
 the Qt-free `STEP_SPECS`, so the dialog cannot drift from what the verb accepts.  **Copy
 command** puts the step's command-string spelling (`mesh create_shells=true`) on
 the clipboard, and **Copy as Python** a one-step `RECIPE` literal.  The same
-**Configuration (optional)** group appears at the foot of the **Analysis ▸ Run static…**
+**Configuration (optional)** group appears at the foot of the **Analysis ▸ Static**
 dialog.
 
 The **Add** menu lists every verb the registry declares — beyond the four in the
@@ -641,7 +673,7 @@ combination — as a **result view**.  Nothing is written to disk: the views rea
 the run's in-memory archive through the same `ResultsRepository` an opened `.npz`
 is served from.
 
-> **Which one to use.**  **Analysis ▸ Run static…** solves a case set against the model
+> **Which one to use.**  **Analysis ▸ Static** solves a case set against the model
 > as currently displayed, and is the quicker route once the model's *preparation*
 > is settled.  Use a **recipe** when the preparation is itself part of the answer:
 > it records the mesh, the loads-only selection and the section changes *beside*
@@ -687,11 +719,11 @@ jarring than a greyed-out one.
 | **Edit** | Duplicate view, Edit view selection… | Copy, Preferences |
 | **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
 | **Model** | Mesh… (composes a `mesh` step in a dialog and runs it on OK), Combinations (Edit… / Open… / Save…), Name selection… | Units |
-| **Analysis** | Run static… (`Ctrl+R`), Modal analysis, Response spectrum (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
+| **Analysis** | Static (`Ctrl+R`), Modal analysis, Response spectrum (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
 | **Recipe** | Run recipe (`Ctrl+Shift+R`), Open recipe…, Save recipe…, Export as Python…, Import script…, Command… (`Ctrl+K`), Clear recipe | — |
 | **Results** | Deformed shape (+ Deform %), Force diagrams (+ Force selector + Flags %), Shell results (+ Shell selector), Animate deformed shape, Clear results | Storey response, Pushover curve |
 | **Help** | Documentation, Modeling guidance, Benchmark register, LLM guide, Source repository, Copy model context…, About | — |
-| Toolbars | Open; Save results; Run static / Stop; Mesh | Save results (until a result is shown), Export Tcl |
+| Toolbars | Open; Save results; Static / Stop; Mesh | Save results (until a result is shown), Export Tcl |
 | View toolbar | Zoom/camera; display toggles (nodes, beams, shells, restraints, force diagrams); **Show loads** + the **Load** source selector + **Loads %** + the **Area** style selector + **Colour area loads**; Deformed shape + Deform %; Force diagrams + Force selector + Flags %; **Shells** opacity and **Shrink** | Show labels |
 
 ## Application identity

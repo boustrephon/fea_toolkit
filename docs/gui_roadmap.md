@@ -715,3 +715,34 @@ class QtRenderBackend(RenderBackend):
 | Accidental `pyvistaqt` import in core | it lives only under `gui/`; lazy import guard; conftest asserts core import does not touch Qt |
 | Long analysis freezes UI | worker thread + progress + cooperative Stop |
 | `[gui]` extra on Rhino 8 embedded interpreter | documented as unavailable there (same as `needs_pyvista`) |
+
+### 9.9 Object results report (right-click probe)
+
+A **probe over the results view**: right-clicking an entity reports that entity's
+analysis results in a read-only dialog — the tabular counterpart of the deformed
+shape and force-diagram overlays.  It is wired through the existing picking and
+results seams: the context menu receives the right-click's device coordinates,
+picks the object under the cursor (`ViewportInteraction.pick_at` →
+`SelectionIndex.label`), and — while the active view is a results view — distils
+the active case's arrays into a `workflow.steps.Table` via a Qt-free controller
+(`gui/controllers/object_report.py`), rendered by `gui/views/object_report_dialog.py`.
+
+**Landed (2026-11):** the **frame member** report (six local end forces
+`Fx Fy Fz Mx My Mz`, one row per end, each end labelled with its node), the
+**node** report (six displacements `Dx Dy Dz Rx Ry Rz`, rotations in radians) and
+the **area** report (per-corner forces `Fx Fy Fz Mx My Mz`, one row per corner,
+each labelled with its node).  The frame report reads the archive's existing
+`fx_i … mz_j` arrays through `ResultsRepository.element_forces`; the node report
+required the schema to persist the rotational DOFs (`node_rx` / `node_ry` /
+`node_rz`), and the area report required the raw corner-force vector — both now
+written by the static producers (via `ops.nodeDisp` / `ops.eleResponse(tag,
+"forces")`) and read back through `ResultsRepository.nodal_displacements_6dof` /
+`ResultsRepository.shell_corner_forces`.  Documented in [`gui.md`](gui.md) →
+*Reporting an object's results*.
+
+**Planned slices:**
+
+| Slice | Why it is not yet built |
+|---|---|
+| **Parent aggregation** (all children of a split member) | the archive already carries `frame_parent_sap_id` / `frame_root_sap_id`, and `mesh_model_from_geometry` rebuilds the parent/child links, so a "this member / whole member" scope toggle can walk them — no new arrays, only a report-scope parameter |
+| **Force diagram in the dialog** | a graphics pane beside the table, reusing `ModelViewer.overlay_forces` — most valuable for an aggregated parent, whose interior stations the table alone cannot show |

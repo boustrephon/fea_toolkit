@@ -81,6 +81,13 @@ from .controllers.marquee import (
     segment_hits_rect,
     segment_inside_rect,
 )
+from .controllers.object_report import (
+    area_report,
+    force_unit_label,
+    frame_force_report,
+    length_unit_label,
+    node_report,
+)
 from .controllers.project_controller import ProjectController
 from .controllers.recipe_controller import RecipeController
 from .controllers.results_presenter import ResultsPresenter
@@ -495,7 +502,7 @@ class MainWindow(QMainWindow):
                 interactor,
                 interaction,
                 self,
-                on_context_menu=self._make_context_menu_handler(index),
+                on_context_menu=self._make_context_menu_handler(index, interaction),
             )
             if index == 0:
                 self._interaction = interaction
@@ -521,12 +528,17 @@ class MainWindow(QMainWindow):
 
         return _handle
 
-    def _make_context_menu_handler(self, index: int):
-        """Return an ``on_context_menu`` that marks viewport *index* active first."""
+    def _make_context_menu_handler(self, index: int, interaction: Any):
+        """Return an ``on_context_menu`` that marks viewport *index* active first.
 
-        def _handle(global_pos: Any) -> None:
+        The callback receives ``(global_pos, device_xy)`` for the clean
+        right-click; the device coordinates are what let the handler pick the
+        object under the cursor for a results report.
+        """
+
+        def _handle(global_pos: Any, device_xy: Any) -> None:
             self._quad.set_active(index)
-            self._on_viewport_context_menu(global_pos)
+            self._on_viewport_context_menu(global_pos, device_xy, interaction)
 
         return _handle
 
@@ -933,12 +945,24 @@ class MainWindow(QMainWindow):
         )
         QMessageBox.information(self, "Selection weight", message)
 
-    def _on_viewport_context_menu(self, global_pos: Any) -> None:
-        """Open a context menu for the current selection (right-click, when free).
+    def _on_viewport_context_menu(self, global_pos: Any, device_xy: Any, interaction: Any) -> None:
+        """Open a context menu for the selection and the object under the cursor.
 
         The right button reaches here only when it is not the policy's pick
         button (see ``views/qt_mouse.py``), so a ``right_click`` preset keeps its
-        button for selection and never opens the menu.
+        button for selection and never opens the menu.  *device_xy* is the click
+        in VTK device pixels, so the object under the cursor can be picked and
+        reported on rather than only the current selection.
+        """
+        menu = self._build_viewport_context_menu(device_xy, interaction)
+        menu.exec(global_pos)
+
+    def _build_viewport_context_menu(self, device_xy: Any, interaction: Any) -> QMenu:
+        """Build (but do not show) the viewport context menu.
+
+        Kept apart from :meth:`exec` so the menu's contents — and, in particular,
+        that triggering the report action hands the assembled table to the
+        dialog — are testable without the modal loop.
         """
         menu = QMenu(self)
         has_selection = self.current_selection() is not None
@@ -951,12 +975,65 @@ class MainWindow(QMainWindow):
         weight_action.setEnabled(has_selection)
         weight_action.triggered.connect(self._on_selection_weight)
 
+        report = self._report_for_pick(interaction, device_xy)
+        if report is not None:
+            action_label, table, units = report
+            report_action = menu.addAction(action_label)
+            report_action.triggered.connect(
+                lambda _checked=False, t=table, u=units: self._show_object_report(t, u)
+            )
+
         menu.addSeparator()
         menu.addAction(self._actions["view.hide_selected"])
         menu.addAction(self._actions["view.isolate_selected"])
         menu.addAction(self._actions["view.show_all"])
 
-        menu.exec(global_pos)
+        return menu
+
+    def _report_for_pick(self, interaction: Any, device_xy: Any) -> Optional[tuple[str, Any, str]]:
+        """``(action_label, table, units)`` for the picked object's results, or ``None``.
+
+        Reports the object under the cursor — not merely the current selection —
+        by picking at *device_xy*.  A frame (member) end-force, node
+        six-displacement or area corner-force report is produced, depending on the
+        picked category, and only while the active view is a results view that
+        recorded that quantity; otherwise this returns ``None`` so the menu omits
+        the action.
+        """
+        if self._viewer is None or self._selection_index is None:
+            return None
+        result = interaction.pick_at(*device_xy)
+        if not result.hit:
+            return None
+        category = self._backend.category_of_actor(result.actor)
+        label = self._selection_index.label(category, result.index) if category else None
+        if not category or label is None:
+            return None
+        active = self._session.views.active
+        if active is None or active.kind != RESULTS or not active.case:
+            return None
+        repository = self._session.views.results(active.key)
+        if repository is None:
+            return None
+        if category == "frames":
+            table = frame_force_report(repository, active.case, label)
+            if table is not None:
+                return "Report end forces…", table, force_unit_label(repository)
+        elif category == "nodes":
+            table = node_report(repository, active.case, label)
+            if table is not None:
+                return "Report displacements…", table, length_unit_label(repository)
+        elif category == "shells":
+            table = area_report(repository, active.case, label)
+            if table is not None:
+                return "Report corner forces…", table, force_unit_label(repository)
+        return None
+
+    def _show_object_report(self, table: Any, units: str) -> None:
+        """Open the read-only results dialog for *table*."""
+        from .views.object_report_dialog import ObjectReportDialog
+
+        ObjectReportDialog(table, units=units, parent=self).exec()
 
     # ── Select / Orbit mode (the SAP2000 arrangement) ─────────────────
 
@@ -1289,7 +1366,7 @@ class MainWindow(QMainWindow):
         for key in ("recipe.run", "recipe.clear", "recipe.save", "recipe.export"):
             a[key].setEnabled(False)
         a["analysis.run"] = self._real_action(
-            "Run static\u2026",
+            "Static",
             self._on_analysis_run,
             shortcut="Ctrl+R",
             tip="Solve the model's linear static cases or combinations (needs a preprocessed model)",
@@ -3668,7 +3745,7 @@ class MainWindow(QMainWindow):
         action = self._actions["analysis.run"]
         if mesh is None:
             action.setToolTip(
-                "Run static \u2014 needs a preprocessed model: Model \u25b8 Split elements or Mesh areas"
+                "Static analysis \u2014 needs a preprocessed model: Model \u25b8 Split elements or Mesh areas"
             )
         else:
             action.setToolTip("Solve the model's linear static cases or combinations")

@@ -1,0 +1,240 @@
+"""The object-report wiring and dialog (``needs_gui``).
+
+The data assembly is Qt-free (``test_object_report.py``); here the *wiring* is
+covered: the context-menu path that picks the object under the cursor, and the
+read-only dialog that renders the assembled table.
+"""
+
+import numpy as np
+import pytest
+
+pytestmark = pytest.mark.needs_gui
+
+
+@pytest.fixture()
+def window(qapp, monkeypatch, tmp_path):
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.main_window import MainWindow
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "absent.json"))
+    win = MainWindow()
+    win.resize(900, 700)
+    win.show()
+    yield win
+    win.close()
+
+
+def _open_forces_archive(window, tmp_path):
+    """Open a one-member force-bearing archive and return its frame id."""
+    path = tmp_path / "report.npz"
+    np.savez_compressed(
+        path,
+        node_tag=np.array([1, 2], dtype=int),
+        node_sap_id=np.array(["10", "20"], dtype=str),
+        node_x=np.zeros(2),
+        node_y=np.zeros(2),
+        node_z=np.array([0.0, 3.0]),
+        frame_eid=np.array([11], dtype=int),
+        frame_sap_id=np.array(["F1"], dtype=str),
+        frame_sec_name=np.array(["UB300"], dtype=str),
+        frame_parent_sap_id=np.array([""], dtype=str),
+        frame_node_i=np.array([1], dtype=int),
+        frame_node_j=np.array([2], dtype=int),
+        static_case_labels=np.array(["DEAD"], dtype=str),
+        static_case_group=np.array(["DEAD"], dtype=str),
+        forces_coordinate_system=np.array(["local"], dtype=str),
+        force_unit=np.array(["kN"], dtype=str),
+        length_unit=np.array(["m"], dtype=str),
+        **{
+            f"static/DEAD/{component}_{end}": np.array([sign * value])
+            for end, sign in (("i", 1), ("j", -1))
+            for component, value in (
+                ("fx", 1.0),
+                ("fy", 2.0),
+                ("fz", 3.0),
+                ("mx", 4.0),
+                ("my", 5.0),
+                ("mz", 6.0),
+            )
+        },
+    )
+    assert window.open_results_path(str(path)) is True
+    return "F1"
+
+
+def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkeypatch):
+    from fea_toolkit.gui.views.interactor import PickResult
+
+    _open_forces_archive(window, tmp_path)
+    frame_actor = window._backend.actors("frames")[0]
+    monkeypatch.setattr(
+        window._interaction, "pick_at", lambda *_: PickResult(actor=frame_actor, index=0)
+    )
+
+    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+
+    assert action_label == "Report end forces…"
+    assert units == "kN · m"
+    assert table.columns == ("End", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
+    assert table.rows[0][0] == "I (node 10)"
+    assert table.rows[1][0] == "J (node 20)"
+
+
+def test_report_for_pick_returns_none_without_a_model(window):
+    # No model open → no viewer/index → nothing reportable, whatever the pick.
+    assert window._report_for_pick(window._interaction, (0.0, 0.0)) is None
+
+
+def test_the_dialog_renders_the_table(qapp):
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    table = Table(
+        title="Frame F1 · DEAD",
+        columns=("End", "Fx", "Fy"),
+        rows=(("I (node 10)", "1", "2"), ("J (node 20)", "-1", "-2")),
+    )
+    dialog = ObjectReportDialog(table, units="kN · m")
+
+    assert dialog._table.rowCount() == 2
+    assert dialog._table.columnCount() == 3
+    assert dialog._table.horizontalHeaderItem(0).text() == "End"
+    assert dialog._table.item(0, 1).text() == "1"
+    assert dialog._table.item(1, 0).text() == "J (node 20)"
+
+
+def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monkeypatch):
+    """The menu action passes the assembled table — not Qt's ``checked`` bool.
+
+    ``QAction.triggered`` emits a ``checked`` argument; the connection must
+    absorb it rather than let it overwrite the table the lambda closes over
+    (which made the dialog construct from a ``bool`` and never appear).
+    """
+    from fea_toolkit.workflow.steps import Table
+
+    table = Table(
+        title="Frame F1 · DEAD",
+        columns=("End", "Fx"),
+        rows=(("I (node 10)", "1"),),
+    )
+    shown = []
+    monkeypatch.setattr(window, "_show_object_report", lambda t, u: shown.append((t, u)))
+    monkeypatch.setattr(
+        window, "_report_for_pick", lambda *_: ("Report end forces…", table, "kN · m")
+    )
+
+    menu = window._build_viewport_context_menu((0.0, 0.0), window._interaction)
+    action = next(a for a in menu.actions() if a.text() == "Report end forces…")
+    action.trigger()
+
+    assert shown == [(table, "kN · m")]
+
+
+def _open_node_archive(window, tmp_path):
+    """Open a two-node archive with six-DOF displacements and return node ``10``."""
+    path = tmp_path / "nodes.npz"
+    np.savez_compressed(
+        path,
+        node_tag=np.array([1, 2], dtype=int),
+        node_sap_id=np.array(["10", "20"], dtype=str),
+        node_x=np.array([0.0, 3.0]),
+        node_y=np.zeros(2),
+        node_z=np.zeros(2),
+        frame_eid=np.array([], dtype=int),
+        frame_sap_id=np.array([], dtype=str),
+        frame_sec_name=np.array([], dtype=str),
+        frame_parent_sap_id=np.array([], dtype=str),
+        frame_node_i=np.array([], dtype=int),
+        frame_node_j=np.array([], dtype=int),
+        static_case_labels=np.array(["DEAD"], dtype=str),
+        static_case_group=np.array(["DEAD"], dtype=str),
+        length_unit=np.array(["m"], dtype=str),
+        **{
+            "static/DEAD/node_dx": np.array([0.01, 0.0]),
+            "static/DEAD/node_dy": np.array([0.02, 0.0]),
+            "static/DEAD/node_dz": np.array([0.03, 0.0]),
+            "static/DEAD/node_rx": np.array([0.001, 0.0]),
+            "static/DEAD/node_ry": np.array([0.002, 0.0]),
+            "static/DEAD/node_rz": np.array([0.003, 0.0]),
+        },
+    )
+    assert window.open_results_path(str(path)) is True
+    return "10"
+
+
+def test_report_for_pick_reads_the_picked_nodes_displacements(window, tmp_path, monkeypatch):
+    from fea_toolkit.gui.views.interactor import PickResult
+
+    _open_node_archive(window, tmp_path)
+    node_actor = window._backend.actors("nodes")[0]
+    monkeypatch.setattr(
+        window._interaction,
+        "pick_at",
+        lambda *_: PickResult(actor=node_actor, index=0, node=True),
+    )
+
+    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+
+    assert action_label == "Report displacements…"
+    assert units == "m"
+    assert table.columns == ("Dx", "Dy", "Dz", "Rx", "Ry", "Rz")
+    assert table.rows[0] == ("0.01", "0.02", "0.03", "0.001", "0.002", "0.003")
+
+
+def _open_shell_archive(window, tmp_path):
+    """Open a one-quad shell archive with corner forces and return area ``A1``."""
+    path = tmp_path / "shells.npz"
+    np.savez_compressed(
+        path,
+        node_tag=np.array([1, 2, 3, 4], dtype=int),
+        node_sap_id=np.array(["10", "20", "30", "40"], dtype=str),
+        node_x=np.array([0.0, 4.0, 4.0, 0.0]),
+        node_y=np.array([0.0, 0.0, 4.0, 4.0]),
+        node_z=np.zeros(4),
+        frame_eid=np.array([], dtype=int),
+        frame_sap_id=np.array([], dtype=str),
+        frame_sec_name=np.array([], dtype=str),
+        frame_parent_sap_id=np.array([], dtype=str),
+        frame_node_i=np.array([], dtype=int),
+        frame_node_j=np.array([], dtype=int),
+        shell_eid=np.array([11], dtype=int),
+        shell_sap_id=np.array(["A1"], dtype=str),
+        shell_sec_name=np.array(["Slab"], dtype=str),
+        shell_parent_sap_id=np.array([""], dtype=str),
+        shell_node_1=np.array([1], dtype=int),
+        shell_node_2=np.array([2], dtype=int),
+        shell_node_3=np.array([3], dtype=int),
+        shell_node_4=np.array([4], dtype=int),
+        static_case_labels=np.array(["DEAD"], dtype=str),
+        static_case_group=np.array(["DEAD"], dtype=str),
+        force_unit=np.array(["kN"], dtype=str),
+        length_unit=np.array(["m"], dtype=str),
+        **{
+            "static/DEAD/shell_corner_sap_id": np.array(["A1"], dtype=str),
+            "static/DEAD/shell_corner_forces": np.array(
+                [[corner * 100.0 + component + 1 for corner in range(4) for component in range(6)]]
+            ),
+        },
+    )
+    assert window.open_results_path(str(path)) is True
+    return "A1"
+
+
+def test_report_for_pick_reads_the_picked_areas_corner_forces(window, tmp_path, monkeypatch):
+    from fea_toolkit.gui.views.interactor import PickResult
+
+    _open_shell_archive(window, tmp_path)
+    shell_actor = window._backend.actors("shells")[0]
+    monkeypatch.setattr(
+        window._interaction,
+        "pick_at",
+        lambda *_: PickResult(actor=shell_actor, index=0),
+    )
+
+    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+
+    assert action_label == "Report corner forces…"
+    assert units == "kN · m"
+    assert table.columns == ("Corner", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
+    assert table.rows[0] == ("Corner 1 (node 10)", "1", "2", "3", "4", "5", "6")
+    assert table.rows[3][0] == "Corner 4 (node 40)"

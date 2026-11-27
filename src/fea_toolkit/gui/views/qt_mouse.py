@@ -144,7 +144,9 @@ class QtMouseFilter(QObject):
                 if self._on_context_menu is not None and self._is_click(
                     start, self._logical(event)
                 ):
-                    self._on_context_menu(self._global_pos(event))
+                    self._on_context_menu(
+                        self._global_pos(event), self.to_device(self._logical(event))
+                    )
                 return False
             if button != self._button():
                 return False
@@ -190,8 +192,10 @@ def install_mouse_filter(
         widget: The viewport widget.
         interaction: The picking adapter to drive.
         parent: Optional Qt parent.
-        on_context_menu: Optional callback invoked with the global position of a
-            clean right-click, when the right button is **not** the pick button.
+        on_context_menu: Optional callback invoked with ``(global_pos, device_xy)``
+            of a clean right-click, when the right button is **not** the pick
+            button — ``device_xy`` is the same point in VTK device pixels, for a
+            handler that wants to pick the object under the cursor.
 
     Returns:
         The installed filter -- the caller must keep it alive (``parent`` does
