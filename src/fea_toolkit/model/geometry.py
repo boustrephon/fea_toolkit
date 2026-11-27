@@ -37,6 +37,7 @@ from .geometry_frames import (
     split_elements,
     split_elements_at_joints,
     subdivide_elements,
+    subdivide_members_for_span_loads,
     transfer_null_area_loads,
     trapezoidal_force_split,
 )
@@ -93,6 +94,7 @@ __all__ = [
     "split_slabs_at_wall_intersections",
     "subdivide_area_mesh",
     "subdivide_elements",
+    "subdivide_members_for_span_loads",
     "transfer_null_area_loads",
     "trapezoidal_force_split",
     "warn_frame_overlaps",

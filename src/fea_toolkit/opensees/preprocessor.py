@@ -31,6 +31,7 @@ from ..model.geometry import (
     split_elements,
     split_slabs_at_wall_intersections,
     subdivide_area_mesh,
+    subdivide_members_for_span_loads,
     transfer_null_area_loads,
 )
 from ..model.geometry_frames import _slab_sub_elements_under
@@ -574,6 +575,34 @@ class Preprocessor:
             parent_id = getattr(child_elem, "parent_id", None)
             if parent_id and parent_id in frame_element_types:
                 frame_element_types[child_id] = frame_element_types[parent_id]
+
+        # ── 2a. Subdivide members carrying partial-span / non-uniform loads ──
+        # (P50 Option 1) so each child carries a full-span uniform ``eleLoad``,
+        # which ``dispBeamColumn`` applies natively (it drops partial-span
+        # ``-beamUniform``).  Opt-in: the subdivision is only needed when the
+        # builder will emit ``dispBeamColumn`` (the default fiber pushover
+        # element), so the other element types keep their coarser topology.
+        if self.config.get("subdivide_for_span_loads", False):
+            max_tag = max(
+                (e.elem_tag for e in new_elems.values() if not getattr(e, "inactive", False)),
+                default=0,
+            )
+            max_ntag = max((n.node_tag for n in md.nodes.values()), default=0)
+            new_elems, new_assigns, md.nodes, split_dist_loads, _next_tag = (
+                subdivide_members_for_span_loads(
+                    new_elems,
+                    new_assigns,
+                    md.nodes,
+                    split_dist_loads,
+                    next_tag=max(max_tag, max_ntag) + 1,
+                    n_uniform_segments=int(self.config.get("span_load_subdivision_segments", 4)),
+                )
+            )
+            # Propagate element types to the new span children.
+            for child_id, child_elem in new_elems.items():
+                parent_id = getattr(child_elem, "parent_id", None)
+                if parent_id and parent_id in frame_element_types:
+                    frame_element_types[child_id] = frame_element_types[parent_id]
 
         # ── 2b. Frame end releases ────────────────────────────────
         # NOTE: releases are re-mapped onto the final active leaves *after*

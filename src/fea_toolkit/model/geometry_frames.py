@@ -1597,6 +1597,134 @@ def subdivide_elements(
     return elements, assignments, nodes, next_tag, rigid_links
 
 
+def subdivide_members_for_span_loads(
+    elements: dict[str, FrameElement],
+    assignments: dict[str, str],
+    nodes: dict[str, Node],
+    dist_loads: list,
+    next_tag: int = 1,
+    n_uniform_segments: int = 4,
+) -> tuple[dict[str, FrameElement], dict[str, str], dict[str, Node], list, int]:
+    """Subdivide members carrying partial-span / non-uniform loads (P50 Option 1).
+
+    ``dispBeamColumn`` drops partial-span ``-beamUniform`` loads, so a member
+    carrying one falls back to a statically-equivalent nodal pair and loses its
+    interior-force / fiber-demand distribution.  Subdividing at the load's
+    ``rdist_a`` / ``rdist_b`` boundaries (and, for a non-uniform load, into
+    ``n_uniform_segments`` pieces) turns every load into a full-span uniform
+    ``-beamUniform``, which ``dispBeamColumn`` applies natively.  Copy-on-write:
+    the parent is marked ``inactive`` and its children carry ``parent_id``.
+
+    Returns ``(elements, assignments, nodes, dist_loads, next_tag)``.
+    """
+    boundaries_by_elem: dict[str, list[float]] = {}
+    for ld in dist_loads:
+        if getattr(ld, "load_type", "Force") != "Force":
+            continue
+        a = max(0.0, min(1.0, float(ld.rdist_a)))
+        b = max(0.0, min(1.0, float(ld.rdist_b)))
+        if abs(a) < 1e-12 and abs(b - 1.0) < 1e-12 and abs(ld.val_a - ld.val_b) < 1e-12:
+            continue
+        points = boundaries_by_elem.setdefault(ld.frame_id, [])
+        points.extend((a, b))
+        if abs(ld.val_a - ld.val_b) > 1e-12:
+            points.extend(
+                a + (b - a) * i / n_uniform_segments for i in range(1, n_uniform_segments)
+            )
+
+    new_loads: list = []
+    for eid, raw_points in boundaries_by_elem.items():
+        elem = elements.get(eid)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        ni = nodes.get(elem.node_i)
+        nj = nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        p_i = np.array([ni.x, ni.y, ni.z], dtype=float)
+        p_j = np.array([nj.x, nj.y, nj.z], dtype=float)
+        if np.linalg.norm(p_j - p_i) < 1e-12:
+            continue
+        points = sorted({p for p in raw_points if p > 1e-12 and p < 1.0 - 1e-12})
+        if not points:
+            continue
+
+        child_spans: list[tuple[float, float, str]] = []
+        child_ids: list[str] = []
+        prev_node_id = elem.node_i
+        prev_t = 0.0
+        for t_end in [*points, 1.0]:
+            if t_end >= 1.0 - 1e-12:
+                j_node_id = elem.node_j
+            else:
+                new_node_id = f"{eid}_span_{len(child_ids)}_end"
+                new_tag = next_tag
+                next_tag += 1
+                pt = p_i + (p_j - p_i) * t_end
+                nodes[new_node_id] = Node(
+                    node_id=new_node_id,
+                    node_tag=new_tag,
+                    x=float(pt[0]),
+                    y=float(pt[1]),
+                    z=float(pt[2]),
+                )
+                j_node_id = new_node_id
+            sub_elem_id = f"{eid}_span_{len(child_ids)}"
+            sub_tag = next_tag
+            next_tag += 1
+            elements[sub_elem_id] = FrameElement(
+                elem_id=sub_elem_id,
+                elem_tag=sub_tag,
+                node_i=prev_node_id,
+                node_j=j_node_id,
+                angle=elem.angle,
+                parent_id=eid,
+            )
+            if eid in assignments:
+                assignments[sub_elem_id] = assignments[eid]
+            child_spans.append((prev_t, t_end, sub_elem_id))
+            child_ids.append(sub_elem_id)
+            prev_node_id = j_node_id
+            prev_t = t_end
+
+        elements[eid] = replace(elem, inactive=True, child_ids=child_ids)
+
+        # Redistribute the loads: each child gets a full-span uniform load at
+        # the midpoint intensity of the portion of each load it overlaps.
+        for ld in dist_loads:
+            if ld.frame_id != eid or getattr(ld, "load_type", "Force") != "Force":
+                continue
+            a = max(0.0, min(1.0, float(ld.rdist_a)))
+            b = max(0.0, min(1.0, float(ld.rdist_b)))
+            for t_a, t_b, child_id in child_spans:
+                lo, hi = max(a, t_a), min(b, t_b)
+                if hi <= lo:
+                    continue
+                w = list_interp((lo + hi) * 0.5, [a, b], [float(ld.val_a), float(ld.val_b)])
+                new_loads.append(
+                    replace(
+                        ld,
+                        frame_id=child_id,
+                        rdist_a=0.0,
+                        rdist_b=1.0,
+                        val_a=w,
+                        val_b=w,
+                        shape="Uniform",
+                        load_id="",
+                        parent_load_id=getattr(ld, "load_id", "")
+                        or getattr(ld, "parent_load_id", ""),
+                    )
+                )
+
+    # Keep loads on elements that were not subdivided.
+    subdivided_ids = set(boundaries_by_elem)
+    for ld in dist_loads:
+        if ld.frame_id not in subdivided_ids:
+            new_loads.append(ld)
+
+    return elements, assignments, nodes, new_loads, next_tag
+
+
 def apply_frame_end_offsets(
     elements: dict[str, FrameElement],
     assignments: dict[str, str],
