@@ -194,6 +194,45 @@ def test_tag_keyed_displacement_still_resolves():
     ]
 
 
+def test_six_dof_displacements_write_the_rotational_arrays():
+    """A 6-DOF displacement dict writes ``node_rx``/``ry``/``rz`` in node order."""
+    from fea_toolkit.io.npz_writer import results_arrays
+
+    md = make_sample_model()
+    order = list(md.nodes)
+    disp = {
+        nid: (0.0, 0.0, 0.0, 0.1 * (index + 1), 0.2 * (index + 1), 0.3 * (index + 1))
+        for index, nid in enumerate(order)
+    }
+
+    arrays = results_arrays(md, static_results={"DEAD": {"nodal_displacements": disp}})
+
+    assert arrays["static/DEAD/node_rx"].tolist() == [0.1 * (i + 1) for i in range(len(order))]
+    assert arrays["static/DEAD/node_ry"].tolist() == [0.2 * (i + 1) for i in range(len(order))]
+    assert arrays["static/DEAD/node_rz"].tolist() == [0.3 * (i + 1) for i in range(len(order))]
+
+    # A translations-only dict omits the rotational arrays.
+    translations_only = dict.fromkeys(order, (0.0, 0.0, 0.0))
+    arrays2 = results_arrays(
+        md, static_results={"DEAD": {"nodal_displacements": translations_only}}
+    )
+    assert "static/DEAD/node_rx" not in arrays2
+
+
+def test_per_case_shell_corner_forces_flow_through_the_in_memory_arrays():
+    """A case's corner forces become ``static/<case>/shell_corner_*`` arrays."""
+    from fea_toolkit.io.npz_writer import results_arrays
+
+    md = make_sample_model()
+    corner = {"A1": {"forces": [float(i + 1) for i in range(24)]}}
+    arrays = results_arrays(md, static_results={"DEAD": {"shell_corner_forces": corner}})
+
+    assert arrays["static/DEAD/shell_corner_sap_id"].tolist() == ["A1"]
+    assert arrays["static/DEAD/shell_corner_forces"].shape == (1, 24)
+    assert arrays["static/DEAD/shell_corner_forces"][0, 0] == 1.0
+    assert arrays["static/DEAD/shell_corner_forces"][0, 23] == 24.0
+
+
 def test_per_case_shell_forces_flow_through_the_in_memory_arrays():
     """A case's shell resultants become ``static/<case>/shell_*`` arrays.
 

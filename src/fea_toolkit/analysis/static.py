@@ -37,7 +37,8 @@ def run_static_analysis(
         name: Result label (default ``"StaticAnalysis"``).
         config: Optional config dict, recorded in the result metadata.
         collect_raw: When ``True``, also retain the raw per-case results
-            (nodal displacements + local element forces) under
+            (nodal displacements, local element forces, and — for a shell
+            model — the per-area resultants and corner forces) under
             ``data["static_raw"]`` — the shape accepted by the unified
             writers.  ``False`` (default) keeps the existing behaviour.
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or a ``bool``)

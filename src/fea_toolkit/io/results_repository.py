@@ -35,8 +35,9 @@ from .results_schema import (
     GEOMETRY_ARRAYS,
     STATIC_FORCE_ARRAYS,
     STATIC_LOCAL_FORCE_ARRAYS,
-    STATIC_NODAL_ARRAYS,
+    STATIC_ROTATION_ARRAYS,
     STATIC_SHELL_COMPONENT_ARRAYS,
+    STATIC_TRANSLATION_ARRAYS,
     transient_case_names,
 )
 
@@ -343,7 +344,7 @@ class ResultsRepository(ABC):
             ``True`` when any displacement component is present for *case*.
         """
         arrays = self.arrays_for(case)
-        return any(name in arrays for name in STATIC_NODAL_ARRAYS)
+        return any(name in arrays for name in STATIC_TRANSLATION_ARRAYS)
 
     def nodal_displacements(self, case: str) -> dict:
         """``{node_id: (dx, dy, dz)}`` for *case* — a deformed shape's input.
@@ -363,13 +364,67 @@ class ResultsRepository(ABC):
             an error, so callers report it rather than raising.
         """
         arrays = self.arrays_for(case)
-        if not any(name in arrays for name in STATIC_NODAL_ARRAYS):
+        if not any(name in arrays for name in STATIC_TRANSLATION_ARRAYS):
             return {}
 
         geometry = self.display_geometry()
         node_ids = _texts(geometry.get("node_sap_id"))
         node_tags = _ints(geometry.get("node_tag"))
-        components = [np.asarray(arrays.get(name, []), dtype=float) for name in STATIC_NODAL_ARRAYS]
+        components = [
+            np.asarray(arrays.get(name, []), dtype=float) for name in STATIC_TRANSLATION_ARRAYS
+        ]
+
+        displacements: dict = {}
+        for index, tag in enumerate(node_tags):
+            node_id = _at(node_ids, index) or str(tag)
+            displacements[node_id] = np.array(
+                [_at(component, index, 0.0) for component in components], dtype=float
+            )
+        return displacements
+
+    def has_rotations(self, case: str) -> bool:
+        """Whether *case* carries nodal rotations — the cheap pre-check.
+
+        Rotations are recorded only by a full 6-DOF static solve, so a caller
+        uses this to decide whether a six-displacement report can be offered for
+        *case* (a translations-only case such as a mode shape has none).
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``True`` when any rotational component is present for *case*.
+        """
+        arrays = self.arrays_for(case)
+        return any(name in arrays for name in STATIC_ROTATION_ARRAYS)
+
+    def nodal_displacements_6dof(self, case: str) -> dict:
+        """``{node_id: (dx, dy, dz, rx, ry, rz)}`` for *case* — six DOF per node.
+
+        The six-DOF counterpart of :meth:`nodal_displacements`: the translations
+        come from ``node_dx`` / ``node_dy`` / ``node_dz`` and the rotations from
+        the optional ``node_rx`` / ``node_ry`` / ``node_rz`` arrays, zero for a
+        node the archive does not cover (or a case that recorded no rotations).
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{node_id: np.ndarray}`` of ``(dx, dy, dz, rx, ry, rz)`` in model
+            units (rotations in radians).  Empty when the archive recorded no
+            displacement for *case* — a normal state, not an error.
+        """
+        arrays = self.arrays_for(case)
+        if not any(name in arrays for name in STATIC_TRANSLATION_ARRAYS):
+            return {}
+
+        geometry = self.display_geometry()
+        node_ids = _texts(geometry.get("node_sap_id"))
+        node_tags = _ints(geometry.get("node_tag"))
+        components = [
+            np.asarray(arrays.get(name, []), dtype=float)
+            for name in (*STATIC_TRANSLATION_ARRAYS, *STATIC_ROTATION_ARRAYS)
+        ]
 
         displacements: dict = {}
         for index, tag in enumerate(node_tags):
@@ -607,6 +662,53 @@ class ResultsRepository(ABC):
                     entry[component] = value
             if entry:
                 forces[shell_id] = entry
+        return forces
+
+    def has_shell_corner_forces(self, case: str) -> bool:
+        """Whether *case* carries shell corner forces — the cheap pre-check.
+
+        The counterpart of :meth:`has_shell_forces` for the per-corner report:
+        corner-force recording is optional (only a static solve over a shell
+        model produces it), so a caller deciding whether to *offer* the corner
+        report asks here rather than building the dict.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``True`` when the ``shell_corner_forces`` array is present for
+            *case*.
+        """
+        arrays = self.arrays_for(case)
+        return "shell_corner_forces" in arrays
+
+    def shell_corner_forces(self, case: str) -> dict:
+        """``{shell_id: np.ndarray(24)}`` for *case* — the local corner-force vector.
+
+        Reads the per-case ``shell_corner_*`` block and re-keys it by
+        ``shell_corner_sap_id``.  Each value is the raw local nodal-force vector
+        — four corners × six DOF, in the order ``[n1: fx, fy, fz, mx, my, mz,
+        n2: …, n3: …, n4: …]`` — matching
+        :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_corner_forces`.
+        The corner node ids come from the geometry's ``shell_node_1..4`` arrays.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{shell_id: np.ndarray}`` of 24 local force components, one entry
+            per shell the archive covers.  Empty when the archive recorded no
+            corner forces for *case* — a normal state, not an error.
+        """
+        arrays = self.arrays_for(case)
+        if "shell_corner_forces" not in arrays:
+            return {}
+        shell_ids = _texts(arrays.get("shell_corner_sap_id"))
+        forces_array = np.asarray(arrays.get("shell_corner_forces"), dtype=float)
+        forces: dict = {}
+        for index, shell_id in enumerate(shell_ids):
+            if index < forces_array.shape[0]:
+                forces[shell_id] = forces_array[index]
         return forces
 
     @abstractmethod

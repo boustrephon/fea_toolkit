@@ -627,8 +627,8 @@ def run_static_cases(
             its areas rather than as a mechanism.
         raw_out: Optional dict filled with each case's raw results —
             ``raw_out[case] = {"nodal_displacements": ..., "element_forces": {...},
-            "shell_forces": {...}}`` (``shell_forces`` only when the model has
-            shell areas) — the shape
+            "shell_forces": {...}, "shell_corner_forces": {...}}`` (the shell
+            blocks only when the model has shell areas) — the shape
             :func:`~fea_toolkit.io.npz_writer.results_arrays` accepts
             as ``static_results``.  A case that **fails** contributes no entry,
             so ``set(attempted) - set(raw_out)`` is the set that did not
@@ -782,6 +782,18 @@ def run_static_cases(
                     log.warning(
                         "static",
                         f"{case_name} shell force extraction failed — {exc}",
+                    )
+                try:
+                    # Per-shell corner nodal forces — the raw 24-entry local
+                    # force vector (four corners × six DOF), keyed by area SAP
+                    # id.  Empty for a frame-only model.
+                    shell_corner_forces = ab.extract_static_shell_corner_forces()
+                    if shell_corner_forces:
+                        entry["shell_corner_forces"] = shell_corner_forces
+                except Exception as exc:
+                    log.warning(
+                        "static",
+                        f"{case_name} shell corner force extraction failed — {exc}",
                     )
                 raw_out[case_name] = entry
         except Exception as e:
@@ -941,12 +953,15 @@ def run_linear_cases(
         linear_cfg: Linear config (``cases``, ``n_modes``).
         raw_out: Optional dict filled with the raw per-case results as
             ``raw_out[case_name] = {"nodal_displacements": ...,
-            "element_forces": {...}}`` — the shape accepted by
-            :func:`fea_toolkit.io.stage_writer.write_model_stages` /
-            :func:`fea_toolkit.io.unified_writer.write_results` (static
-            results).  Element forces are extracted in the element
-            **local** coordinate system and stored under the plain
-            ``fx_i`` … ``mz_j`` keys (aligned with the geometry arrays).
+            "element_forces": {...}, "shell_forces": {...},
+            "shell_corner_forces": {...}}`` — the shell blocks present only for
+            a shell model.
+            :func:`fea_toolkit.io.stage_writer.write_model_stages` and
+            :func:`fea_toolkit.io.unified_writer.write_results` consume the
+            ``nodal_displacements`` and ``element_forces`` entries.  Element
+            forces are extracted in the element **local** coordinate system and
+            stored under the plain ``fx_i`` … ``mz_j`` keys (aligned with the
+            geometry arrays).
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or a ``bool``)
             forwarded to :func:`run_static_cases` for the static pass.
 

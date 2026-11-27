@@ -102,12 +102,26 @@ GEOMETRY_ARRAYS: dict[str, tuple] = {
     "shell_root_node_4": ("N_shell", "int"),  # optional — ultimate root corner
 }
 
-#: Nodal displacement arrays — sized ``N_node`` (not ``N_frame``).
-STATIC_NODAL_ARRAYS = [
+#: Translational nodal displacement arrays — sized ``N_node`` (not ``N_frame``).
+STATIC_TRANSLATION_ARRAYS = [
     "node_dx",
     "node_dy",
     "node_dz",
 ]
+
+#: Rotational nodal displacement arrays — sized ``N_node``.  Optional: written
+#: only by producers that record the full 6-DOF response — a static solve reads
+#: ``ops.nodeDisp``, which returns ``[dx, dy, dz, rx, ry, rz]`` — so their
+#: presence says "rotations were recorded".  A translations-only producer (a
+#: mode shape, an RS/Pushover deformed direction) omits them.
+STATIC_ROTATION_ARRAYS = [
+    "node_rx",
+    "node_ry",
+    "node_rz",
+]
+
+#: All nodal displacement arrays (translations + rotations), sized ``N_node``.
+STATIC_NODAL_ARRAYS = STATIC_TRANSLATION_ARRAYS + STATIC_ROTATION_ARRAYS
 
 #: Element end forces — sized ``N_frame``.  By project convention these are
 #: recorded in the element **local** system, flagged by the
@@ -152,6 +166,31 @@ STATIC_LOCAL_FORCE_ARRAYS = [
 #: Full set of static array names (union) — kept for reference.
 STATIC_ARRAYS = STATIC_NODAL_ARRAYS + STATIC_FORCE_ARRAYS + STATIC_LOCAL_FORCE_ARRAYS
 
+
+def nodal_displacements_have_rotations(displacements: dict) -> bool:
+    """Whether any node in *displacements* carries the rotational DOFs.
+
+    A static solve records six components per node (``[dx, dy, dz, rx, ry,
+    rz]``); a translations-only producer records three.  Writers use this to
+    decide whether to emit the optional ``node_rx`` / ``node_ry`` / ``node_rz``
+    arrays.
+
+    Args:
+        displacements: The ``{node_id: [...]}`` / ``{node_tag: [...]}`` mapping a
+            producer hands a writer.
+
+    Returns:
+        ``True`` when at least one value has more than three components.
+    """
+    for value in displacements.values():
+        try:
+            if len(value) > 3:
+                return True
+        except TypeError:
+            continue
+    return False
+
+
 #: Shell (area) stress/force resultants — membrane + bending per unit width,
 #: sized ``N_shell_result`` (the number of shells a static case actually
 #: recorded, which may be fewer than the geometry's ``N_shell`` when areas are
@@ -179,6 +218,17 @@ STATIC_SHELL_ARRAYS = [
     "shell_elem_tag",
     "shell_sec_name",
     *STATIC_SHELL_COMPONENT_ARRAYS,
+]
+
+#: The per-case shell **corner** block: the raw local nodal-force vector (four
+#: corners × six DOF = 24 entries) for each recorded shell, self-indexed by
+#: ``shell_corner_sap_id``.  Optional, like :data:`STATIC_SHELL_ARRAYS`:
+#: present only when a producer records it (a frame-only model, or areas that
+#: are loads-only, has none).  The corner node ids come from the geometry's
+#: ``shell_node_1..4`` arrays.
+STATIC_SHELL_CORNER_ARRAYS = [
+    "shell_corner_sap_id",
+    "shell_corner_forces",
 ]
 
 MODAL_ARRAYS: dict[str, tuple] = {
@@ -841,7 +891,7 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                 # N_frame-sized.  Checking every static array against
                 # N_frame produced false shape mismatches on any model where
                 # the node and frame counts differ (the common case).
-                required_static = [(a, "N_node") for a in STATIC_NODAL_ARRAYS] + [
+                required_static = [(a, "N_node") for a in STATIC_TRANSLATION_ARRAYS] + [
                     (a, "N_frame") for a in STATIC_FORCE_ARRAYS
                 ]
                 for case in case_labels:
@@ -852,6 +902,14 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             messages.append(f"Missing static array: {key}")
                         else:
                             _check_shape(key, arr, dim, "float")
+                    # Optional: rotational displacements — present only when a
+                    # producer recorded the full 6-DOF response (see
+                    # STATIC_ROTATION_ARRAYS).
+                    for arr_name in STATIC_ROTATION_ARRAYS:
+                        key = make_static_key(str(case), arr_name)
+                        arr = data.get(key)
+                        if arr is not None:
+                            _check_shape(key, arr, "N_node", "float")
                     # Optional: explicit ``*_local`` alias arrays — present
                     # only when a producer recorded them (see
                     # STATIC_LOCAL_FORCE_ARRAYS).

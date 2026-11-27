@@ -985,6 +985,48 @@ class StaticRunnerMixin:
             }
         return results
 
+    def extract_static_shell_corner_forces(self) -> dict[str, dict[str, Any]]:
+        """Extract the per-corner local nodal forces of each shell element.
+
+        For each active (non-inactive, non-loads-only) area element, queries
+        ``ops.eleResponse(tag, 'forces')`` — the raw local nodal-force vector —
+        and returns its 24 entries (four corners × six DOF, in the order
+        ``[n1: fx, fy, fz, mx, my, mz, n2: …, n3: …, n4: …]``).  The corner
+        node ids are already in the archive's geometry (``shell_node_1..4``), so
+        they are not duplicated here.
+
+        This is the *corner* counterpart of :meth:`extract_static_shell_forces`,
+        which returns the per-element section *resultants*; the two query
+        different ``eleResponse`` requests.
+
+        Must be called **after** :meth:`run_static_analysis`.
+
+        Returns:
+            ``{area_sap_id: {'forces': list[float]}}`` — ``forces`` has 24
+            entries (four corners × six local DOF).  Empty for a frame-only
+            model.
+        """
+        results: dict[str, dict[str, Any]] = {}
+        areas = self.mesh_model.area_elements
+        loads_only = self.mesh_model.loads_only_area_ids
+        for aid, area in areas.items():
+            if aid in loads_only:
+                continue
+            if getattr(area, "inactive", False):
+                continue
+            elem_tag = self._shell_tag_map.get(aid)
+            if elem_tag is None:
+                continue
+            try:
+                f = ops.eleResponse(elem_tag, "forces")
+            except Exception:
+                continue
+            if not f or len(f) < 24:
+                # Missing/short response — skip this element before slicing.
+                continue
+            results[aid] = {"forces": [float(value) for value in f[:24]]}
+        return results
+
     def get_local_axes(self, elem: FrameElement) -> tuple[np.ndarray, ...]:
         """Compute local x, y, z unit vectors for a frame element.
 
@@ -1187,6 +1229,7 @@ class StaticRunnerMixin:
         results: dict[str, Any],
         case_name: str = "Static",
         shell_forces: Optional[dict[str, Any]] = None,
+        shell_corner_forces: Optional[dict[str, Any]] = None,
         fmt: str = "npz",
     ) -> str:
         """Export a static case together with its element forces.
@@ -1212,6 +1255,8 @@ class StaticRunnerMixin:
             case_name: Static case name recorded in the archive.
             shell_forces: Optional dict from
                 :meth:`extract_static_shell_forces`.
+            shell_corner_forces: Optional dict from
+                :meth:`extract_static_shell_corner_forces`.
             fmt: ``"npz"`` (default) or ``"h5"``.
 
         Returns:
@@ -1221,6 +1266,8 @@ class StaticRunnerMixin:
         case["element_forces"] = self.static_element_force_arrays()
         if shell_forces is not None:
             case["shell_forces"] = shell_forces
+        if shell_corner_forces is not None:
+            case["shell_corner_forces"] = shell_corner_forces
         return self.export_results(filepath, static_results={case_name: case}, fmt=fmt)
 
 

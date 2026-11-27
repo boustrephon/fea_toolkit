@@ -318,6 +318,95 @@ class TestNodalDisplacements:
         assert repository.has_displacements("NOT_A_CASE") is False
 
 
+class TestNodalDisplacements6dof:
+    """The six-DOF node report's input: rotations plus translations."""
+
+    def _repository(self, with_rotations=True):
+        from fea_toolkit.io.results_repository import NpzResultsRepository
+
+        data = {
+            "node_tag": np.array([1], dtype=int),
+            "node_sap_id": np.array(["10"], dtype=str),
+            "node_x": np.zeros(1),
+            "node_y": np.zeros(1),
+            "node_z": np.zeros(1),
+            "static_case_labels": np.array(["DEAD"], dtype=str),
+            "static/DEAD/node_dx": np.array([0.01]),
+            "static/DEAD/node_dy": np.array([0.02]),
+            "static/DEAD/node_dz": np.array([0.03]),
+        }
+        if with_rotations:
+            data.update(
+                {
+                    "static/DEAD/node_rx": np.array([0.001]),
+                    "static/DEAD/node_ry": np.array([0.002]),
+                    "static/DEAD/node_rz": np.array([0.003]),
+                }
+            )
+        return NpzResultsRepository(data)
+
+    def test_has_rotations_reports_the_full_response(self):
+        repo = self._repository()
+        assert repo.has_rotations("DEAD") is True
+        assert repo.has_rotations("NOT_A_CASE") is False
+
+    def test_six_dof_reads_translations_and_rotations(self):
+        repo = self._repository()
+        assert np.allclose(
+            repo.nodal_displacements_6dof("DEAD")["10"],
+            [0.01, 0.02, 0.03, 0.001, 0.002, 0.003],
+        )
+
+    def test_rotations_are_zero_when_the_case_has_none(self):
+        repo = self._repository(with_rotations=False)
+        assert repo.has_rotations("DEAD") is False
+        assert np.allclose(repo.nodal_displacements_6dof("DEAD")["10"], [0.01, 0.02, 0.03, 0, 0, 0])
+
+
+class TestShellCornerForces:
+    """The area corner report's input: the 24-entry local force vector."""
+
+    def _repository(self, with_corner_forces=True):
+        from fea_toolkit.io.results_repository import NpzResultsRepository
+
+        data = {
+            "node_tag": np.array([1, 2, 3, 4], dtype=int),
+            "node_sap_id": np.array(["10", "20", "30", "40"], dtype=str),
+            "node_x": np.array([0.0, 4.0, 4.0, 0.0]),
+            "node_y": np.array([0.0, 0.0, 4.0, 4.0]),
+            "node_z": np.zeros(4),
+            "shell_eid": np.array([11], dtype=int),
+            "shell_sap_id": np.array(["A1"], dtype=str),
+            "shell_node_1": np.array([1], dtype=int),
+            "shell_node_2": np.array([2], dtype=int),
+            "shell_node_3": np.array([3], dtype=int),
+            "shell_node_4": np.array([4], dtype=int),
+            "static_case_labels": np.array(["DEAD"], dtype=str),
+        }
+        if with_corner_forces:
+            data["static/DEAD/shell_corner_sap_id"] = np.array(["A1"], dtype=str)
+            data["static/DEAD/shell_corner_forces"] = np.array([[i + 1.0 for i in range(24)]])
+        return NpzResultsRepository(data)
+
+    def test_has_shell_corner_forces_is_the_cheap_pre_check(self):
+        repo = self._repository()
+        assert repo.has_shell_corner_forces("DEAD") is True
+        assert repo.has_shell_corner_forces("NOT_A_CASE") is False
+
+    def test_shell_corner_forces_returns_the_24_entry_vector(self):
+        repo = self._repository()
+        forces = repo.shell_corner_forces("DEAD")
+        assert set(forces) == {"A1"}
+        assert forces["A1"].shape == (24,)
+        assert forces["A1"][0] == 1.0
+        assert forces["A1"][23] == 24.0
+
+    def test_without_corner_forces_returns_empty(self):
+        repo = self._repository(with_corner_forces=False)
+        assert repo.has_shell_corner_forces("DEAD") is False
+        assert repo.shell_corner_forces("DEAD") == {}
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Transient (time-history) displacement — the animation input
 # ═══════════════════════════════════════════════════════════════════

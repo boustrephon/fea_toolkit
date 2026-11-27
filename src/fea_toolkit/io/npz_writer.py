@@ -31,6 +31,7 @@ from .results_schema import (
     make_pushover_key,
     make_static_key,
     make_transient_key,
+    nodal_displacements_have_rotations,
 )
 
 if TYPE_CHECKING:
@@ -344,6 +345,32 @@ def _collect_case_shell_forces(
     )
 
 
+def _collect_case_shell_corner_forces(
+    arrays: dict[str, np.ndarray], case: str, shell_corner_forces: dict[str, dict[str, Any]]
+) -> None:
+    """Collect one case's per-shell corner forces into ``static/<case>/shell_corner_*``.
+
+    The per-case block mirrors the shell-resultant block but stores the raw
+    local nodal-force vector (four corners × six DOF = 24 entries) per shell,
+    self-indexed by ``shell_corner_sap_id`` so a reader can re-key it against
+    the geometry's own ``shell_sap_id``.  The corner node ids are in the
+    geometry (``shell_node_1..4``), so only the forces and the id index are
+    written here.
+
+    Args:
+        arrays: The archive dict being assembled (mutated in place).
+        case: Static case label.
+        shell_corner_forces: Dict from
+            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_corner_forces`
+            — ``{area_sap_id: {'forces': [24 floats]}}``.
+    """
+    aids = list(shell_corner_forces.keys())
+    arrays[make_static_key(case, "shell_corner_sap_id")] = np.array(aids, dtype=str)
+    arrays[make_static_key(case, "shell_corner_forces")] = np.array(
+        [shell_corner_forces[aid].get("forces", [0.0] * 24) for aid in aids], dtype=float
+    )
+
+
 def _collect_static(
     static_results: dict[str, Any],
     case_meta: Optional[dict[str, dict[str, str]]] = None,
@@ -359,8 +386,10 @@ def _collect_static(
       per-element arrays (shape ``(n_elem,)``, empty when no element forces
       are recorded).
     * ``nodal_displacements`` — a dict keyed by node **id** or integer **tag** —
-      is written as ``node_dx`` / ``node_dy`` / ``node_dz`` arrays in the
-      **geometry's** node order, which is the index the readers zip against.
+      is written as ``node_dx`` / ``node_dy`` / ``node_dz`` arrays (and, when the
+      producer records the full 6-DOF response, ``node_rx`` / ``node_ry`` /
+      ``node_rz``) in the **geometry's** node order, which is the index the
+      readers zip against.
     * **Scalar entries** — any remaining key whose value is a JSON-scalar
       (``int`` / ``float`` / ``str`` / ``bool`` / ``np.bool_`` / ``np.number``)
       or a ``{"value": scalar}`` dict — are persisted as shape-``(1,)``
@@ -414,6 +443,15 @@ def _collect_static(
                     ],
                     dtype=float,
                 )
+            if nodal_displacements_have_rotations(disp):
+                for index, dof in enumerate(("rx", "ry", "rz"), start=3):
+                    arrays[make_static_key(case, f"node_{dof}")] = np.array(
+                        [
+                            _displacement_component(disp, node_id, node_tag, index)
+                            for node_id, node_tag in order
+                        ],
+                        dtype=float,
+                    )
 
         # Shell (area) resultants — a per-case ``shell_*`` block, self-indexed
         # by its own ``shell_sap_id`` (see :func:`_collect_case_shell_forces`).
@@ -421,9 +459,16 @@ def _collect_static(
         if shell_forces:
             _collect_case_shell_forces(arrays, case, shell_forces)
 
+        # Shell (area) corner forces — a per-case ``shell_corner_*`` block,
+        # self-indexed by its own ``shell_corner_sap_id`` (see
+        # :func:`_collect_case_shell_corner_forces`).
+        shell_corner_forces = data.get("shell_corner_forces")
+        if shell_corner_forces:
+            _collect_case_shell_corner_forces(arrays, case, shell_corner_forces)
+
         # Scalar entries (including ``{"value": scalar}`` wrappers).
         # Keys already consumed above are skipped.
-        consumed = set(force_keys) | {"nodal_displacements", "shell_forces"}
+        consumed = set(force_keys) | {"nodal_displacements", "shell_forces", "shell_corner_forces"}
         for key, raw_val in data.items():
             if key in consumed:
                 continue

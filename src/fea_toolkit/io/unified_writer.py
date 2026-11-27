@@ -28,7 +28,12 @@ import numpy as np
 from ..model.mesh_model import MeshModel
 from ..utils import force_unit_label, length_unit_label
 from ._serial import _write_h5, _write_npz, collect_geometry_arrays
-from .results_schema import SCHEMA_VERSION, case_meta_arrays, make_static_key
+from .results_schema import (
+    SCHEMA_VERSION,
+    case_meta_arrays,
+    make_static_key,
+    nodal_displacements_have_rotations,
+)
 
 # ═══════════════════════════════════════════════════════════════════
 # Results collection
@@ -107,7 +112,12 @@ def _collect_case_forces(arrays: dict[str, np.ndarray], case: str, data: dict[st
 def _collect_case_displacements(
     arrays: dict[str, np.ndarray], case: str, data: dict[str, Any]
 ) -> None:
-    """Collect nodal displacement arrays for one static case."""
+    """Collect nodal displacement arrays for one static case.
+
+    Translations (``dx``/``dy``/``dz``) are always written; the rotational
+    ``rx``/``ry``/``rz`` arrays are written only when the producer recorded the
+    full 6-DOF response.
+    """
     disp = data.get("nodal_displacements", {})
     if not disp:
         return
@@ -122,6 +132,10 @@ def _collect_case_displacements(
     for i, dof in enumerate(["dx", "dy", "dz"]):
         arr = np.array([disp[t][i] for t in tags], dtype=float)
         arrays[make_static_key(case, f"node_{dof}")] = arr
+    if nodal_displacements_have_rotations(disp):
+        for i, dof in enumerate(["rx", "ry", "rz"], start=3):
+            arr = np.array([disp[t][i] if len(disp[t]) > i else 0.0 for t in tags], dtype=float)
+            arrays[make_static_key(case, f"node_{dof}")] = arr
 
 
 def collect_modal_arrays(

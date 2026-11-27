@@ -139,6 +139,9 @@ Sorted by SAP node ID (see ID conventions above).
 | `static/{case}/node_dx` | `(N_node,)` | `float` | Displacement in X |
 | `static/{case}/node_dy` | `(N_node,)` | `float` | Displacement in Y |
 | `static/{case}/node_dz` | `(N_node,)` | `float` | Displacement in Z |
+| `static/{case}/node_rx` | `(N_node,)` | `float` | Rotation about X (radians) — **optional**, written only by a full 6-DOF static solve |
+| `static/{case}/node_ry` | `(N_node,)` | `float` | Rotation about Y (radians) — **optional** |
+| `static/{case}/node_rz` | `(N_node,)` | `float` | Rotation about Z (radians) — **optional** |
 
 **Element forces at each end (local coordinates):**
 
@@ -206,6 +209,20 @@ inactive.
 | `static/{case}/shell_mxy` | `(N_shell_result,)` | `float` | Twisting `Mxy` (moment/width) |
 | `static/{case}/shell_elem_tag` | `(N_shell_result,)` | `int` | OpenSees element tag of the shell |
 | `static/{case}/shell_sec_name` | `(N_shell_result,)` | `str` | Section name |
+
+**Shell (area) corner forces (per case):**
+
+The raw local nodal-force vector for each analysed area, recorded by
+``AnalysisBuilder.extract_static_shell_corner_forces()`` via
+``ops.eleResponse(tag, "forces")``.  The block is **self‑indexed** by its own
+`static/{case}/shell_corner_sap_id` (the same id set and ordering as the
+resultant block above).  The corner **node ids** are not repeated here — they
+come from the geometry's `shell_node_1–4` arrays.
+
+| Array | Shape | dtype | Description |
+|---|---|---|---|
+| `static/{case}/shell_corner_sap_id` | `(N_shell_result,)` | `str` | Original SAP2000 AreaID — unique within the case |
+| `static/{case}/shell_corner_forces` | `(N_shell_result, 24)` | `float` | Raw local nodal-force vector — four corners × six DOF (`[n1: fx,fy,fz,mx,my,mz, n2: …, n3: …, n4: …]`) |
 
 **Load case labels:**
 
