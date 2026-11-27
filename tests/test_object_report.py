@@ -18,6 +18,7 @@ from fea_toolkit.gui.controllers.object_report import (
     frame_report_scopes,
     length_unit_label,
     node_report,
+    node_units_label,
 )
 from fea_toolkit.io.results_repository import NpzResultsRepository
 
@@ -83,7 +84,7 @@ def test_frame_force_report_returns_none_for_an_unrecorded_element():
     assert frame_force_report(_repository(with_forces=False), "DEAD", "F1") is None
 
 
-def _split_repository(*, with_root=True):
+def _split_repository(*, with_root=True, roots=None):
     """A split member ``1`` with two children ``1-0`` / ``1-1`` (nodes 10→20→30).
 
     ``fx`` steps ``1 → 2 → 3`` along the member and ``mz`` steps ``4 → 5 → 6``,
@@ -104,7 +105,9 @@ def _split_repository(*, with_root=True):
         "static_case_labels": np.array(["DEAD"], dtype=str),
     }
     if with_root:
-        geometry["frame_root_sap_id"] = np.array(["1", "1"], dtype=str)
+        geometry["frame_root_sap_id"] = np.array(
+            roots if roots is not None else ["1", "1"], dtype=str
+        )
     data = dict(geometry)
     data.update(
         {
@@ -137,6 +140,12 @@ def test_frame_member_elements_walks_the_split_children():
 def test_frame_member_elements_falls_back_to_parent_without_root_column():
     # An archive that predates ``frame_root_sap_id`` still groups by parent.
     assert frame_member_elements(_split_repository(with_root=False), "1-0") == ["1-0", "1-1"]
+
+
+def test_frame_member_elements_resolves_each_empty_root_via_parent():
+    # The second child records no root (e.g. an older archive), so its parent
+    # must be used instead of dropping it from the whole-member grouping.
+    assert frame_member_elements(_split_repository(roots=["1", ""]), "1-0") == ["1-0", "1-1"]
 
 
 def test_frame_force_report_aggregates_a_whole_member():
@@ -176,7 +185,7 @@ def test_frame_diagram_figure_returns_none_for_an_unrecorded_quantity():
 
 
 def test_force_unit_label_joins_the_recorded_units():
-    assert force_unit_label(_repository()) == "kN \u00b7 m"
+    assert force_unit_label(_repository()) == "F: kN · M: kN·m"
 
 
 def test_force_unit_label_is_empty_when_units_are_unrecorded():
@@ -232,6 +241,15 @@ def test_node_report_returns_none_without_rotations():
 
 def test_length_unit_label_reads_the_length_unit():
     assert length_unit_label(_node_repository()) == "m"
+
+
+def test_node_units_label_distinguishes_translations_and_rotations():
+    assert node_units_label(_node_repository()) == "D: m · R: rad"
+
+
+def test_node_units_label_falls_back_to_radians_without_a_length_unit():
+    repo = NpzResultsRepository({"node_tag": np.array([1], dtype=int)})
+    assert node_units_label(repo) == "R: rad"
 
 
 def _area_repository(*, with_corner_forces=True):

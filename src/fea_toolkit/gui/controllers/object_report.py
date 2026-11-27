@@ -28,6 +28,7 @@ __all__ = [
     "frame_report_scopes",
     "length_unit_label",
     "node_report",
+    "node_units_label",
 ]
 
 #: End-force components in the schema's spelling, with their display labels.
@@ -65,25 +66,29 @@ def _metadata_text(repository: Any, name: str) -> str:
 
 
 def force_unit_label(repository: Any) -> str:
-    """A compact ``"force · length"`` unit label for *repository*, or ``""``.
+    """A combined force / moment unit label for *repository*, or ``""``.
+
+    Forces and moments carry different units (force vs force·length), so the
+    label qualifies each — ``"F: kN · M: kN·m"`` — for the frame and area
+    reports, whose tables mix force and moment columns.
 
     Args:
         repository: The :class:`~fea_toolkit.io.results_repository.ResultsRepository`
             the report reads.
 
     Returns:
-        The joined unit labels the archive recorded (e.g. ``"N · m"``), or ``""``
-        when it records none.
+        A qualified ``"F: <force> · M: <force>·<length>"`` label, ``"F: <force>"``
+        when only the force unit is recorded, or ``""`` when the archive records
+        no force unit.
     """
-    parts = [
-        part
-        for part in (
-            _metadata_text(repository, "force_unit"),
-            _metadata_text(repository, "length_unit"),
-        )
-        if part
-    ]
-    return " · ".join(parts)
+    force = _metadata_text(repository, "force_unit")
+    length = _metadata_text(repository, "length_unit")
+    if not force:
+        return ""
+    moment = f"{force}·{length}" if length else ""
+    if moment:
+        return f"F: {force} · M: {moment}"
+    return f"F: {force}"
 
 
 def length_unit_label(repository: Any) -> str:
@@ -97,6 +102,27 @@ def length_unit_label(repository: Any) -> str:
         The recorded length-unit label, or ``""``.
     """
     return _metadata_text(repository, "length_unit")
+
+
+def node_units_label(repository: Any) -> str:
+    """A combined translation / rotation unit label for *repository*.
+
+    Translations are in the archive's length unit and rotations in radians, so
+    the label qualifies each — ``"D: m · R: rad"`` — for the six-DOF node
+    report.
+
+    Args:
+        repository: The :class:`~fea_toolkit.io.results_repository.ResultsRepository`
+            the report reads.
+
+    Returns:
+        ``"D: <length> · R: rad"`` when the length unit is recorded, otherwise
+        ``"R: rad"`` (rotations are always in radians).
+    """
+    length = _metadata_text(repository, "length_unit")
+    if length:
+        return f"D: {length} · R: rad"
+    return "R: rad"
 
 
 def _node_ids_of_frame(repository: Any, elem_id: str) -> tuple[str, str]:
@@ -202,8 +228,15 @@ def frame_member_elements(repository: Any, elem_id: str) -> list:
         return [elem_id]
     roots = [str(value) for value in geometry.get("frame_root_sap_id", [])]
     parents = [str(value) for value in geometry.get("frame_parent_sap_id", [])]
-    keys = roots if len(roots) == len(frame_ids) else parents
-    return [fid for i, fid in enumerate(frame_ids) if (keys[i] if i < len(keys) else "") == root]
+    # Resolve each frame's member key independently — its nonempty root id,
+    # otherwise its parent id — so an archive that records a root for only
+    # some children still groups the whole member (an empty root must not
+    # hide a child whose parent does match).
+    keys = [
+        (roots[i] if i < len(roots) else "") or (parents[i] if i < len(parents) else "")
+        for i in range(len(frame_ids))
+    ]
+    return [fid for i, fid in enumerate(frame_ids) if keys[i] == root]
 
 
 def frame_force_report(

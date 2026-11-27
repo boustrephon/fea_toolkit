@@ -76,7 +76,7 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
     )
 
     assert action_label == "Report end forces…"
-    assert units == "kN · m"
+    assert units == "F: kN · M: kN·m"
     assert table.columns == ("End", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0][0] == "I (node 10)"
     assert table.rows[1][0] == "J (node 20)"
@@ -248,7 +248,7 @@ def test_report_for_pick_reads_the_picked_nodes_displacements(window, tmp_path, 
     assert action_label == "Report displacements…"
     assert scopes is None
     assert diagram is None
-    assert units == "m"
+    assert units == "D: m · R: rad"
     assert table.columns == ("Dx", "Dy", "Dz", "Rx", "Ry", "Rz")
     assert table.rows[0] == ("0.01", "0.02", "0.03", "0.001", "0.002", "0.003")
 
@@ -310,7 +310,7 @@ def test_report_for_pick_reads_the_picked_areas_corner_forces(window, tmp_path, 
     assert action_label == "Report corner forces…"
     assert scopes is None
     assert diagram is None
-    assert units == "kN · m"
+    assert units == "F: kN · M: kN·m"
     assert table.columns == ("Corner", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0] == ("Corner 1 (node 10)", "1", "2", "3", "4", "5", "6")
     assert table.rows[3][0] == "Corner 4 (node 40)"
