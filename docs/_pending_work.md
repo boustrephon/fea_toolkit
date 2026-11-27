@@ -64,8 +64,8 @@ then **P23** (GUI polish; the classic support symbols — **P25** — landed
 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
 are now closed out — P42b leaves *collapse-capacity calibration* as the open
-research question.  **P50** needs a decision before implementation (P25's
-decisions are settled — its symbols landed).
+research question.  **P50** is decided (subdivision for demand correctness;
+reconstruction via P19 Option A for reporting) and awaits implementation.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -1278,24 +1278,23 @@ force diagram: the span is left unloaded, so mid-span moment and fiber demands
 are approximate.  The nodal pair is the equivalent load of a *fixed-end* beam,
 so it is only exact when the member ends are actually fixed.
 
-**Options (not yet chosen — do not implement without discussion).**
-1. **Element subdivision + full-span per-segment `-beamUniform`** — subdivide
-   the member (Preprocessor, frozen topology) and apply a piecewise-constant
-   `-beamUniform` per sub-element.  `dispBeamColumn` accepts full-span uniform
-   loads, so this recovers the force diagram to mesh resolution.  Cost: more
-   elements, and `rdist` positions must be re-mapped onto the children.
-2. **Switch the fiber pushover to `forceBeamColumn` / `nonlinearBeamColumn`**,
-   which accept partial-span `-beamUniform`, eliminating the fallback.  Cost:
-   force-based elements carry the conditioning risks in `.clinerules` §3.13.
-3. **Post-processing reconstruction** — keep the nodal fallback but add the
-   fixed-end force vector back to the reported `localForces` / section forces.
-   **This does not work for nonlinear elements that need the internal forces
-   during the analysis** (the domain still solves with nodal loads), so it is
-   deferred until that constraint is lifted.
-4. **Scope + document/warn** — use the fallback only where member-demand
-   fidelity is irrelevant and warn otherwise.
-
-The code comment at both fallback sites points here.
+**Decision (2026-11-28).**
+1. **Demand correctness — element subdivision (Option 1).**  Subdivide a member
+   that carries a partial-span / non-uniform distributed load (Preprocessor,
+   frozen topology) so each child carries a full-span uniform `-beamUniform`,
+   which `dispBeamColumn` accepts — the material then sees the correct loading.
+2. **Reporting correctness — the general reconstruction in P19 Option A** (not a
+   one-off).  `member_force_at_t(end_forces, span_loads, t)` in `model/`, fed by
+   the span loads stored in the NPZ, re-expands the nodal end-forces + span
+   loads back into the interior distribution — the inverse of the in-element →
+   nodal conversion.  Exact for elastic members, an "elastic reference" for
+   post-yield members (P19 Option B samples true section forces when that is
+   needed).  Consumers: `sum_storey_forces(mode="cut")`, the per-member force
+   diagram, the object report, and this fallback.
+3. **Rejected** — `forceBeamColumn` as the default (conditioning risk, §3.13;
+   keep it opt-in via `fiber_element_type`); post-processing reconstruction
+   alone (does not fix nonlinear fiber demands); scope-and-warn alone (already
+   the interim state).
 
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
