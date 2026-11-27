@@ -16,6 +16,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from ...model.geometry import sample_member_forces
 from ...workflow.steps import Table
 
 __all__ = [
@@ -372,6 +373,25 @@ def _frame_member_stations(repository: Any, elements: list) -> list:
     return stations
 
 
+def _local_end_force_tuple(entry: dict) -> Optional[tuple]:
+    """The I-end local force 6-tuple ``(N, Vy, Vz, T, My, Mz)`` from a force entry.
+
+    Prefers the ``*_local`` aliases so a legacy (global) archive still
+    reconstructs in the element-local frame; returns ``None`` when any
+    component is missing (then the caller falls back to the straight I→J line).
+    """
+    values = []
+    for key in ("fx", "fy", "fz", "mx", "my", "mz"):
+        value = entry.get(f"{key}_i_local", entry.get(f"{key}_i"))
+        if value is None:
+            return None
+        try:
+            values.append(float(value))
+        except (TypeError, ValueError):
+            return None
+    return tuple(values)
+
+
 def frame_diagram_figure(
     repository: Any, case: str, elem_id: str, *, scope: str = "element", quantity: str = "mz"
 ) -> Any:
@@ -380,9 +400,13 @@ def frame_diagram_figure(
     The x-axis is the running distance along the member; each sub-element
     contributes its I→J segment in its own local values (the per-element form,
     matching the legacy 2-D mode of
-    :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram`).  The diagram
-    is what lets an aggregated parent show the interior stations its end-force
-    table alone cannot.
+    :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram`).  When the
+    archive records the element's span loads, the interior is reconstructed
+    from the I-end force via
+    :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`, so a loaded
+    member's parabolic/segmented shape is drawn instead of a straight line.
+    The diagram is what lets an aggregated parent show the interior stations
+    its end-force table alone cannot.
 
     Args:
         repository: The results repository.
@@ -400,6 +424,7 @@ def frame_diagram_figure(
 
     elements = frame_member_elements(repository, elem_id) if scope == "member" else [elem_id]
     forces = repository.element_forces(case)
+    span_loads = repository.span_loads(case)
     stations = _frame_member_stations(repository, elements)
     if len(stations) < 2:
         return None
@@ -430,8 +455,19 @@ def frame_diagram_figure(
         value_j = entry.get(f"{quantity}_j")
         if value_i is None or value_j is None:
             continue
-        xs.extend([pos_to_x[i_pos], pos_to_x[j_pos]])
-        ys.extend([float(value_i), float(value_j)])
+        x_i = pos_to_x[i_pos]
+        x_j = pos_to_x[j_pos]
+        loads = span_loads.get(elem, [])
+        end_i = _local_end_force_tuple(entry)
+        if loads and end_i is not None and x_j > x_i:
+            # Reconstructed interior distribution (P19 Option A): sample the
+            # component along the member from the I-end force + span loads.
+            ts, values = sample_member_forces(end_i, loads, x_j - x_i, quantity)
+            xs.extend(float(x_i + float(t) * (x_j - x_i)) for t in ts)
+            ys.extend(float(value) for value in values)
+        else:
+            xs.extend([x_i, x_j])
+            ys.extend([float(value_i), float(value_j)])
 
     if not xs:
         return None

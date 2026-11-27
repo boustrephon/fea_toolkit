@@ -762,7 +762,10 @@ def run_static_cases(
             # can build unified/stage files with static frame forces and
             # nodal displacements.
             if raw_out is not None:
-                entry = {"nodal_displacements": results.get("nodal_displacements", {})}
+                entry = {
+                    "nodal_displacements": results.get("nodal_displacements", {}),
+                    "span_loads": results.get("span_loads", []),
+                }
                 try:
                     # Component-keyed arrays ordered to match the exported
                     # geometry (see AnalysisBuilder.static_element_force_arrays).

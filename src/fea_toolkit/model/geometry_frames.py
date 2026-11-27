@@ -573,6 +573,78 @@ def child_length(child, node_coords):
     return np.linalg.norm(b - a)
 
 
+def span_load_local_intensities(
+    load: FrameDistributedLoad,
+    vec_x: np.ndarray,
+    vec_y: np.ndarray,
+    vec_z: np.ndarray,
+) -> dict[str, float]:
+    """Project a :class:`FrameDistributedLoad` onto the element's local axes.
+
+    The single source of truth for turning a SAP2000 distributed-load
+    ``direction`` into local intensities: global directions (``Gravity`` /
+    ``X`` / ``Y`` / ``Z``) are projected onto ``(vec_x, vec_y, vec_z)`` by dot
+    products, and the parser-normalised local spellings (``LocalX`` /
+    ``LocalY`` / ``LocalZ``) are the local 1/2/3 components as-is.  The span is
+    clamped to ``[0, 1]``.
+
+    The returned ``a``/``b`` span and ``wx_*`` / ``wy_*`` / ``wz_*`` trapezoid
+    are exactly the ``span_loads`` entry that
+    :func:`member_force_at_t` consumes, so a writer records them verbatim and a
+    reader reconstructs the interior force without re-deriving the projection.
+
+    Args:
+        load: The distributed load definition.
+        vec_x: Unit local x axis (along the member, i→j).
+        vec_y: Unit local y axis.
+        vec_z: Unit local z axis.
+
+    Returns:
+        ``{"a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b", "wz_b"}`` — the
+        clamped parametric span and the local intensities (force/length) at
+        each end, **unscaled** (the caller applies any pattern factor).
+    """
+    if load.direction == "Gravity":
+        global_dir = np.array([0.0, 0.0, -1.0])
+    elif load.direction == "X":
+        global_dir = np.array([1.0, 0.0, 0.0])
+    elif load.direction == "Y":
+        global_dir = np.array([0.0, 1.0, 0.0])
+    elif load.direction == "Z":
+        global_dir = np.array([0.0, 0.0, 1.0])
+    else:
+        global_dir = np.array([0.0, 0.0, -1.0])
+
+    if load.direction == "LocalX":
+        local_dir = np.array([1.0, 0.0, 0.0])
+    elif load.direction == "LocalY":
+        local_dir = np.array([0.0, 1.0, 0.0])
+    elif load.direction == "LocalZ":
+        local_dir = np.array([0.0, 0.0, 1.0])
+    else:
+        local_dir = np.array(
+            [
+                float(np.dot(global_dir, vec_x)),
+                float(np.dot(global_dir, vec_y)),
+                float(np.dot(global_dir, vec_z)),
+            ]
+        )
+
+    va = float(load.val_a)
+    vb = float(load.val_b)
+    ldx, ldy, ldz = (float(c) for c in local_dir)
+    return {
+        "a": max(0.0, min(1.0, float(load.rdist_a))),
+        "b": max(0.0, min(1.0, float(load.rdist_b))),
+        "wx_a": va * ldx,
+        "wy_a": va * ldy,
+        "wz_a": va * ldz,
+        "wx_b": vb * ldx,
+        "wy_b": vb * ldy,
+        "wz_b": vb * ldz,
+    }
+
+
 def beam_load_to_nodal_loads(
     load: FrameDistributedLoad,
     elem: FrameElement,
@@ -612,47 +684,12 @@ def beam_load_to_nodal_loads(
     vec_y = np.cross(vec_z, vec_x_norm)
     vec_y = vec_y / np.linalg.norm(vec_y)
 
-    # Determine the load direction in the element's local frame (SAP2000
-    # convention).  Global directions (``X``/``Y``/``Z``/``Gravity``) are
-    # projected onto the local axes; the parser-normalised local spellings
-    # (``LocalX``/``LocalY``/``LocalZ``) are already local 1/2/3 components.
-    if load.direction == "Gravity":
-        global_dir = np.array([0.0, 0.0, -1.0])
-    elif load.direction == "X":
-        global_dir = np.array([1.0, 0.0, 0.0])
-    elif load.direction == "Y":
-        global_dir = np.array([0.0, 1.0, 0.0])
-    elif load.direction == "Z":
-        global_dir = np.array([0.0, 0.0, 1.0])
-    else:
-        global_dir = np.array([0.0, 0.0, -1.0])
-
-    if load.direction == "LocalX":
-        local_dir = np.array([1.0, 0.0, 0.0])
-    elif load.direction == "LocalY":
-        local_dir = np.array([0.0, 1.0, 0.0])
-    elif load.direction == "LocalZ":
-        local_dir = np.array([0.0, 0.0, 1.0])
-    else:
-        local_dir = np.array(
-            [
-                float(np.dot(global_dir, vec_x)),
-                float(np.dot(global_dir, vec_y)),
-                float(np.dot(global_dir, vec_z)),
-            ]
-        )
-
-    # Project intensities onto local axes
-    wx_a = load.val_a * float(local_dir[0])
-    wy_a = load.val_a * float(local_dir[1])
-    wz_a = load.val_a * float(local_dir[2])
-    wx_b = load.val_b * float(local_dir[0])
-    wy_b = load.val_b * float(local_dir[1])
-    wz_b = load.val_b * float(local_dir[2])
-
-    # Partial-span parameters (clamped to [0, 1])
-    aL = max(0.0, min(1.0, load.rdist_a))
-    bL = max(0.0, min(1.0, load.rdist_b))
+    # Project the load onto the local axes (single source of truth shared with
+    # the OpenSees builder) and read the clamped partial-span parameters.
+    sl = span_load_local_intensities(load, vec_x, vec_y, vec_z)
+    wx_a, wy_a, wz_a = sl["wx_a"], sl["wy_a"], sl["wz_a"]
+    wx_b, wy_b, wz_b = sl["wx_b"], sl["wy_b"], sl["wz_b"]
+    aL, bL = sl["a"], sl["b"]
     L = length
 
     # --- Fixed-end forces for a trapezoidal load on a prismatic beam ---
@@ -851,6 +888,66 @@ def member_force_at_t(end_force_i, span_loads, t, length):
                 My += -L * L * i2
 
     return (N, Vy, Vz, T, My, Mz)
+
+
+#: Local force/moment component index in :func:`member_force_at_t`'s 6-tuple
+#: ``(N, Vy, Vz, T, My, Mz)``, keyed by the schema's lower-case spelling and
+#: the shear/torsion aliases the renderers use.
+_LOCAL_FORCE_COMPONENT_INDEX = {
+    "fx": 0,
+    "n": 0,
+    "fy": 1,
+    "vy": 1,
+    "fz": 2,
+    "vz": 2,
+    "mx": 3,
+    "t": 3,
+    "my": 4,
+    "mz": 5,
+}
+
+
+def sample_member_forces(
+    end_force_i,
+    span_loads,
+    length: float,
+    component: str,
+    n_samples: int = 5,
+) -> tuple[np.ndarray, np.ndarray]:
+    """Sample one local force component at ``n_samples`` stations along a member.
+
+    The shared sampler behind the per-member force diagram: it re-expands the
+    I-end force plus the span loads into the interior distribution via
+    :func:`member_force_at_t` and returns the chosen component at ``n_samples``
+    evenly spaced parametric stations, so a loaded member's parabolic (or
+    piecewise-uniform) shape is drawn instead of a straight I→J line.  With no
+    span loads the transport reduces to "force constant, moment linear", so
+    the two end values are recovered at ``t = 0`` and ``t = 1``.
+
+    Args:
+        end_force_i: The I-end local force ``(N, Vy, Vz, T, My, Mz)``.
+        span_loads: Iterable of ``span_loads`` entries (see
+            :func:`member_force_at_t`); empty for an unloaded member.
+        length: Member length in model units.
+        component: Local component key — ``"fx"``/``"fy"``/``"fz"``/``"mx"``/
+            ``"my"``/``"mz"`` (case-insensitive), with ``"n"``/``"vy"``/
+            ``"vz"``/``"t"`` accepted as aliases.
+        n_samples: Number of stations (clamped to at least 2).
+
+    Returns:
+        ``(ts, values)`` — ``ts`` the parametric stations ``0..1`` and
+        ``values`` the reconstructed component at each.
+
+    Raises:
+        KeyError: If *component* is not a known local force component.
+    """
+    index = _LOCAL_FORCE_COMPONENT_INDEX[str(component).lower()]
+    ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
+    values = np.array(
+        [member_force_at_t(end_force_i, span_loads, t, length)[index] for t in ts],
+        dtype=float,
+    )
+    return ts, values
 
 
 def beam_moment_to_nodal_moments(

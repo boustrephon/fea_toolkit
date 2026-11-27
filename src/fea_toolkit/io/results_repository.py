@@ -37,6 +37,7 @@ from .results_schema import (
     STATIC_LOCAL_FORCE_ARRAYS,
     STATIC_ROTATION_ARRAYS,
     STATIC_SHELL_COMPONENT_ARRAYS,
+    STATIC_SPAN_LOAD_ARRAYS,
     STATIC_TRANSLATION_ARRAYS,
     transient_case_names,
 )
@@ -588,6 +589,50 @@ class ResultsRepository(ABC):
             if entry:
                 forces[elem_id] = entry
         return forces
+
+    def span_loads(self, case: str) -> dict:
+        """``{elem_id: [span_load_dict, ...]}`` for *case* — the reconstruction input.
+
+        Re-keys the per-case ``span_load_*`` block to element ids and reshapes
+        each record into the ``span_loads`` entry
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes
+        (``a``/``b`` span + the ``wx_*`` / ``wy_*`` / ``wz_*`` local-intensity
+        trapezoid).  Empty when the archive carries no span-load block for
+        *case* — a nodal-fallback producer, or an archive written before schema
+        version 6 — a normal state, so a caller degrades to the straight I→J
+        transport rather than raising.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{elem_id: [{"a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b",
+            "wz_b"}, ...]}``, one entry per span load applied to that element,
+            in local intensities (model units).  Empty when the block is absent.
+        """
+        arrays = self.arrays_for(case)
+        ids = arrays.get("span_load_frame_sap_id")
+        if ids is None:
+            return {}
+        columns = {name: arrays.get(name) for name in STATIC_SPAN_LOAD_ARRAYS[1:]}
+        out: dict = {}
+        for i, raw_id in enumerate(ids):
+            elem_id = str(raw_id)
+            if any(col is None or i >= len(col) for col in columns.values()):
+                continue
+            out.setdefault(elem_id, []).append(
+                {
+                    "a": float(columns["span_load_a"][i]),
+                    "b": float(columns["span_load_b"][i]),
+                    "wx_a": float(columns["span_load_wx_a"][i]),
+                    "wy_a": float(columns["span_load_wy_a"][i]),
+                    "wz_a": float(columns["span_load_wz_a"][i]),
+                    "wx_b": float(columns["span_load_wx_b"][i]),
+                    "wy_b": float(columns["span_load_wy_b"][i]),
+                    "wz_b": float(columns["span_load_wz_b"][i]),
+                }
+            )
+        return out
 
     def forces_are_local(self) -> bool:
         """Whether this archive declares its end forces element-local.

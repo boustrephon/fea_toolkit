@@ -289,6 +289,11 @@ class StaticRunnerMixin:
             except Exception:
                 continue
 
+        # Span loads applied to this case (recorded by ``_create_loads`` as the
+        # element-local, case-scaled trapezoids) — the ``member_force_at_t``
+        # input for interior-force reconstruction (P19 Option A).
+        result["span_loads"] = list(getattr(self, "_case_span_loads", []) or [])
+
         # Reactions
         if extract_reactions:
             ops.reactions()

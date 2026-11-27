@@ -220,6 +220,42 @@ class LoadMixin:
                     pass
         return (0.0, 0.0, -1.0)
 
+    def _record_span_load(
+        self,
+        frame_id: str,
+        a: float,
+        b: float,
+        wx_a: float,
+        wy_a: float,
+        wz_a: float,
+        wx_b: float,
+        wy_b: float,
+        wz_b: float,
+    ) -> None:
+        """Append one applied span load to the current case's reconstruction block.
+
+        Records the element-local, case-scaled trapezoid actually emitted via
+        ``eleLoad`` — exactly the ``span_loads`` entry
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes —
+        so the archive can reconstruct the member's interior force diagram.
+        Nodal-fallback loads (``dispBeamColumn`` partial-span, ``Corotational``)
+        are deliberately **not** recorded: the element is unloaded between its
+        ends, and the end forces already carry the load's effect.
+        """
+        self._case_span_loads.append(
+            {
+                "frame_id": frame_id,
+                "a": max(0.0, min(1.0, a)),
+                "b": max(0.0, min(1.0, b)),
+                "wx_a": wx_a,
+                "wy_a": wy_a,
+                "wz_a": wz_a,
+                "wx_b": wx_b,
+                "wy_b": wy_b,
+                "wz_b": wz_b,
+            }
+        )
+
     @staticmethod
     def _element_is_vertical(elem: FrameElement, nodes: dict) -> bool:
         """True when the element is aligned with the global Z axis (a column).
@@ -511,6 +547,9 @@ class LoadMixin:
         self._joint_load_totals = {}
         self._dist_load_totals = {}
         self._point_load_totals = {}
+        # Span loads actually applied via ``eleLoad`` this pass (element-local,
+        # case-scaled trapezoids) — the P19 Option A reconstruction input.
+        self._case_span_loads: list[dict] = []
         # Tags of the load patterns / time-series created by this pass, so
         # remove_load_patterns() can delete them before the next build-once case.
         self._created_pattern_tags: list[int] = []
@@ -734,24 +773,40 @@ class LoadMixin:
                     )
                 elif is_uniform and is_full_span:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a)
+                    self._record_span_load(ld.frame_id, aL, bL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b)
                 elif is_uniform:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a, aL, bL)
+                    self._record_span_load(ld.frame_id, aL, bL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b)
                 else:
                     L_seg = bL - aL
                     for i in range(4):
                         seg_a = aL + i * L_seg / 4
                         seg_b = aL + (i + 1) * L_seg / 4
                         xi = (i + 0.5) / 4
+                        seg_wx = wx_a + (wx_b - wx_a) * xi
+                        seg_wy = wy_a + (wy_b - wy_a) * xi
+                        seg_wz = wz_a + (wz_b - wz_a) * xi
                         ops.eleLoad(
                             "-ele",
                             tag,
                             "-type",
                             "-beamUniform",
-                            wy_a + (wy_b - wy_a) * xi,
-                            wz_a + (wz_b - wz_a) * xi,
-                            wx_a + (wx_b - wx_a) * xi,
+                            seg_wy,
+                            seg_wz,
+                            seg_wx,
                             seg_a,
                             seg_b,
+                        )
+                        self._record_span_load(
+                            ld.frame_id,
+                            seg_a,
+                            seg_b,
+                            seg_wx,
+                            seg_wy,
+                            seg_wz,
+                            seg_wx,
+                            seg_wy,
+                            seg_wz,
                         )
 
                 load_total += abs(wa + wb) * 0.5 * abs(bL - aL)

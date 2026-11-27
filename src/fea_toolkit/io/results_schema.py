@@ -64,7 +64,16 @@ SCHEMA_VERSION_LEGACY = 1
 #:   is the interstorey ``d_max`` or the roof-drift proxy.  A ``4`` archive still
 #:   reads — it simply
 #:   has no ``ida`` block, so ``"ida"`` is absent from its ``analysis_types``.
-SCHEMA_VERSION = 5
+#: * ``6`` — a per-case ``span_load_*`` block for frame distributed loads
+#:   (P19 Option A).  ``static/<case>/span_load_frame_sap_id`` is indexed
+#:   against the geometry's ``frame_sap_id`` and carries the element-local,
+#:   case-scaled trapezoid (``span_load_a`` / ``span_load_b`` +
+#:   ``span_load_wx_*`` / ``span_load_wy_*`` / ``span_load_wz_*``) that
+#:   ``member_force_at_t`` consumes to reconstruct a member's interior force
+#:   diagram.  A ``5`` archive still reads — it simply has no span-load block,
+#:   so a reader falls back to the straight I→J transport (no interior
+#:   reconstruction).
+SCHEMA_VERSION = 6
 
 # ── Required array names per result type ──────────────────────────────────
 
@@ -161,6 +170,30 @@ STATIC_LOCAL_FORCE_ARRAYS = [
     "mx_j_local",
     "my_j_local",
     "mz_j_local",
+]
+
+#: Per-case frame span-load block — the distributed loads actually applied to
+#: each element via ``eleLoad`` in *case*, projected to the element-local frame
+#: and scaled by the case's pattern factors.  Sized ``N_span_load`` (the total
+#: number of span-load records across all elements, resolved per case from the
+#: length of ``span_load_frame_sap_id``).  ``span_load_frame_sap_id`` indexes
+#: each record against the geometry's ``frame_sap_id``; the ``a``/``b`` span +
+#: ``wx_*`` / ``wy_*`` / ``wz_*`` trapezoid is exactly the ``span_loads`` entry
+#: :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes, so a
+#: reader reconstructs the interior force diagram without the source model.
+#: Optional, like the shell blocks: a producer that falls back to nodal loads
+#: (``dispBeamColumn`` partial-span, or a ``Corotational`` transformation)
+#: records no span load, and an archive written before version 6 has none.
+STATIC_SPAN_LOAD_ARRAYS = [
+    "span_load_frame_sap_id",
+    "span_load_a",
+    "span_load_b",
+    "span_load_wx_a",
+    "span_load_wy_a",
+    "span_load_wz_a",
+    "span_load_wx_b",
+    "span_load_wy_b",
+    "span_load_wz_b",
 ]
 
 #: Full set of static array names (union) — kept for reference.
@@ -918,6 +951,23 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                         arr = data.get(key)
                         if arr is not None:
                             _check_shape(key, arr, "N_frame", "float")
+                    # Optional: per-case span-load block — self-indexed by
+                    # ``span_load_frame_sap_id`` and ragged across cases (each
+                    # case applies its own factored span loads), so it is
+                    # checked for internal consistency rather than against a
+                    # shared dimension.
+                    anchor = data.get(make_static_key(str(case), "span_load_frame_sap_id"))
+                    if anchor is not None:
+                        n_span = len(anchor)
+                        for arr_name in STATIC_SPAN_LOAD_ARRAYS:
+                            key = make_static_key(str(case), arr_name)
+                            arr = data.get(key)
+                            if arr is None:
+                                messages.append(f"Missing static array: {key}")
+                            elif len(arr) != n_span:
+                                messages.append(
+                                    f"  Length mismatch for {key}: expected {n_span}, got {len(arr)}"
+                                )
         if "modal" in types:
             # modal/node_tag is an optional row-alignment convenience
             # (added 2026-08 for the NPZ mode-plotting path), and the

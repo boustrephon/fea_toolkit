@@ -77,12 +77,14 @@ def collect_static_arrays(
             data = static_results[case]
             _collect_case_forces(arrays, case, data)
             _collect_case_displacements(arrays, case, data)
+            _collect_case_span_loads(arrays, case, data)
     else:
         # Flat format — treat as single unnamed case
         case_labels = ["1"]
         arrays["static_case_labels"] = np.array(case_labels, dtype=str)
         _collect_case_forces(arrays, "1", static_results)
         _collect_case_displacements(arrays, "1", static_results)
+        _collect_case_span_loads(arrays, "1", static_results)
     arrays.update(case_meta_arrays(case_labels, case_meta))
 
     return arrays
@@ -136,6 +138,37 @@ def _collect_case_displacements(
         for i, dof in enumerate(["rx", "ry", "rz"], start=3):
             arr = np.array([disp[t][i] if len(disp[t]) > i else 0.0 for t in tags], dtype=float)
             arrays[make_static_key(case, f"node_{dof}")] = arr
+
+
+def _collect_case_span_loads(
+    arrays: dict[str, np.ndarray], case: str, data: dict[str, Any]
+) -> None:
+    """Collect the per-case span-load block for one static case.
+
+    ``data["span_loads"]`` is a list of ``{"frame_id", "a", "b", "wx_a", ...}``
+    records — the element-local, case-scaled trapezoids the builder recorded
+    via ``LoadMixin._record_span_load``.  Written as the ragged ``span_load_*``
+    arrays indexed by ``span_load_frame_sap_id``; absent when the producer
+    recorded none (a nodal-fallback case, or a caller that never captured
+    them), so a reader treats the block as optional.
+    """
+    records = data.get("span_loads") or []
+    if not records:
+        return
+    columns = {
+        "span_load_frame_sap_id": [str(rec.get("frame_id", "")) for rec in records],
+        "span_load_a": [float(rec.get("a", 0.0)) for rec in records],
+        "span_load_b": [float(rec.get("b", 1.0)) for rec in records],
+        "span_load_wx_a": [float(rec.get("wx_a", 0.0)) for rec in records],
+        "span_load_wy_a": [float(rec.get("wy_a", 0.0)) for rec in records],
+        "span_load_wz_a": [float(rec.get("wz_a", 0.0)) for rec in records],
+        "span_load_wx_b": [float(rec.get("wx_b", 0.0)) for rec in records],
+        "span_load_wy_b": [float(rec.get("wy_b", 0.0)) for rec in records],
+        "span_load_wz_b": [float(rec.get("wz_b", 0.0)) for rec in records],
+    }
+    for name, values in columns.items():
+        dtype = str if name == "span_load_frame_sap_id" else float
+        arrays[make_static_key(case, name)] = np.array(values, dtype=dtype)
 
 
 def collect_modal_arrays(

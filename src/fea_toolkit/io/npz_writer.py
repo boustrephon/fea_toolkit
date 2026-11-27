@@ -466,6 +466,13 @@ def _collect_static(
         if shell_corner_forces:
             _collect_case_shell_corner_forces(arrays, case, shell_corner_forces)
 
+        # Span loads (P19 Option A) — the element-local, case-scaled trapezoids
+        # recorded by the builder.  Lazy import shares the model-review writer's
+        # collector so the block cannot drift between the two write paths.
+        from .unified_writer import _collect_case_span_loads
+
+        _collect_case_span_loads(arrays, case, data)
+
         # Scalar entries (including ``{"value": scalar}`` wrappers).
         # Keys already consumed above are skipped.
         consumed = set(force_keys) | {"nodal_displacements", "shell_forces", "shell_corner_forces"}
