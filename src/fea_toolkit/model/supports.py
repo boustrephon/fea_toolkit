@@ -22,6 +22,9 @@ DOF_LABELS = ("U1", "U2", "U3", "R1", "R2", "R3")
 _PATTERN_NAMES = {
     (1, 1, 1, 1, 1, 1): "Fixed",
     (1, 1, 1, 0, 0, 0): "Pinned",
+    (1, 0, 0, 0, 0, 0): "Roller",
+    (0, 1, 0, 0, 0, 0): "Roller",
+    (0, 0, 1, 0, 0, 0): "Roller",
 }
 
 #: Link types ``isolate_base`` accepts as a grounded isolator.  These mirror the
@@ -56,7 +59,8 @@ def fixed_dofs(model: Any, node_id: str) -> tuple:
 
 
 def restraint_label(model: Any, node_id: str) -> str:
-    """A readable restraint line: ``"Fixed"``, ``"Pinned (U1 U2 U3)"``, or ``""``.
+    """A readable restraint line: ``"Fixed"``, ``"Pinned (U1 U2 U3)"``,
+    ``"Roller (U1)"``, or ``""``.
 
     A node with nothing restrained returns ``""`` rather than ``"Free"``, so the
     Inspector omits the row instead of reporting an absence on every node.

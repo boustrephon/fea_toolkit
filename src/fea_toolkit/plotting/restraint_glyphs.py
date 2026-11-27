@@ -4,7 +4,7 @@ Pure numpy plus PyVista primitives: no Qt and no plotter, so the shapes can be
 measured without a render window.
 
 **One glyph per restrained DOF** is what makes this right for any restraint set,
-rather than only the textbook ones.  Two styles cover the same DOFs:
+rather than only the textbook ones.  Three styles cover the same DOFs:
 
 * ``"block"`` (the default) — a restrained **translation** (U1/U2/U3) draws a
   square **wireframe outline** whose face normal points along that global axis,
@@ -14,9 +14,18 @@ rather than only the textbook ones.  Two styles cover the same DOFs:
   a square and a circle that share a plane both stay visible.
 * ``"arrow"`` (the fallback, kept as a config option) — an arrow pointing at the
   joint per translation and a curl per rotation, the earlier representation.
+* ``"standard"`` (opt-in) — the textbook symbols for the patterns that have one:
+  a hatched "ground" band for a fully fixed base, a pin triangle for
+  ``[1,1,1,0,0,0]``, and a roller (triangle on two circles on a ground line) for
+  a single restrained translation.  Fixed and pin draw in the global X-Z plane
+  (a vertical elevation), the roller in the plane normal to its restrained axis;
+  any other set falls back to the block glyphs, so no restraint is ever left
+  undrawn.
 
-Every glyph is centred on the node, so a fixed base reads as three squares and
-three circles stacked at the joint rather than a symbol offset from it.
+The block and arrow glyphs are centred on the node, so a fixed base reads as
+three squares and three circles stacked at the joint rather than a symbol offset
+from it.  A standard glyph is a 2-D convention drawn in a chosen plane, so it
+sits on a ground line offset below the joint instead.
 """
 
 from typing import Optional
@@ -202,6 +211,134 @@ def rotation_disc_glyph(position: np.ndarray, axis: int, size: float) -> object:
     return pv.PolyData(pts, lines=lines)
 
 
+# ── Standard (textbook) support symbols ──
+
+#: Ground-line half-length, and the fixed-band / pin / roller proportions, as
+#: fractions of *size*.
+_GROUND_HALF = 1.1
+_PIN_GROUND_DROP = 0.55
+_TRI_HALF = 0.45
+_TRI_HEIGHT = 0.35
+_ROLLER_RADIUS = 0.11
+_ROLLER_SPACING = 0.24
+_ROLLER_GROUND_DROP = 0.65
+_HATCH_HALF = 0.8
+_HATCH_DEPTH = 0.28
+_HATCH_STROKES = 8
+
+
+def _ground_axes(axis):
+    """The ``(u, down)`` frame a roller symbol is drawn in.
+
+    *axis* is the restrained translation index (``0`` = U1/X).  ``u`` is the
+    ground-line direction (perpendicular to the restrained axis) and ``down``
+    points from the joint toward the ground along ``-axis``.
+    """
+    direction = np.asarray(_AXES[axis], dtype=float)
+    u, _ = _perpendicular(direction)
+    return u, -direction
+
+
+def _circle_outline(center, u, v, radius, resolution=32):
+    """A wireframe circle centred on *center* in the plane spanned by *u*, *v*."""
+    import pyvista as pv
+
+    center = np.asarray(center, dtype=float)
+    angles = np.linspace(0.0, 2.0 * np.pi, resolution, endpoint=False)
+    pts = np.array([center + radius * (np.cos(a) * u + np.sin(a) * v) for a in angles])
+    n = len(pts)
+    return pv.PolyData(pts, lines=np.hstack([[2, i, (i + 1) % n] for i in range(n)]))
+
+
+def fixed_base_glyph(position, size):
+    """A hatched "ground" band for a fully fixed base, in the global X-Z plane.
+
+    An outline rectangle just below the joint with diagonal hatch strokes across
+    it — the textbook "built-in" symbol, all wireframe so it never occludes the
+    joint.
+    """
+    import pyvista as pv
+
+    position = np.asarray(position, dtype=float)
+    u = np.array([1.0, 0.0, 0.0])  # ground direction (global X)
+    down = np.array([0.0, 0.0, -1.0])  # toward the ground (global -Z)
+    w = _HATCH_HALF * size
+    depth = _HATCH_DEPTH * size
+    top = position + down * (0.05 * size)
+    pts = [top - u * w, top + u * w, top + u * w + down * depth, top - u * w + down * depth]
+    lines = [2, 0, 1, 2, 1, 2, 2, 2, 3, 2, 3, 0]
+    for i in range(_HATCH_STROKES):
+        x = -w + (2.0 * w) * (i + 0.5) / _HATCH_STROKES
+        lines += [2, len(pts), len(pts) + 1]
+        pts += [top + u * x, top + u * x + down * depth]
+    return pv.PolyData(np.asarray(pts), lines=np.asarray(lines, dtype=int))
+
+
+def pin_glyph(position, size):
+    """A pin triangle (apex at the joint) on a ground line, in the X-Z plane."""
+    import pyvista as pv
+
+    position = np.asarray(position, dtype=float)
+    u = np.array([1.0, 0.0, 0.0])
+    down = np.array([0.0, 0.0, -1.0])
+    w = _TRI_HALF * size
+    h = _TRI_HEIGHT * size
+    base_l = position + down * h - u * w
+    base_r = position + down * h + u * w
+    ground_l = position + down * (_PIN_GROUND_DROP * size) - u * (_GROUND_HALF * size)
+    ground_r = position + down * (_PIN_GROUND_DROP * size) + u * (_GROUND_HALF * size)
+    pts = [position, base_l, base_r, ground_l, ground_r]
+    lines = [2, 0, 1, 2, 1, 2, 2, 2, 0, 2, 3, 4]
+    return pv.PolyData(np.asarray(pts), lines=np.asarray(lines, dtype=int))
+
+
+def roller_glyph(position, axis, size):
+    """A roller — triangle on two circles on a ground line — normal to *axis*.
+
+    Drawn in the plane spanned by *axis* and one perpendicular, so the ground
+    line is perpendicular to *axis* and the triangle points up the axis toward
+    the joint: it resists motion along *axis* and rolls along the ground.
+    """
+    import pyvista as pv
+
+    position = np.asarray(position, dtype=float)
+    u, down = _ground_axes(axis)
+    w = _TRI_HALF * size
+    h = _TRI_HEIGHT * size
+    r = _ROLLER_RADIUS * size
+    s = _ROLLER_SPACING * size
+    base_l = position + down * h - u * w
+    base_r = position + down * h + u * w
+    cy = position + down * (h + r)
+    ground_l = position + down * (_ROLLER_GROUND_DROP * size) - u * (_GROUND_HALF * size)
+    ground_r = position + down * (_ROLLER_GROUND_DROP * size) + u * (_GROUND_HALF * size)
+    pts = [position, base_l, base_r, ground_l, ground_r]
+    lines = [2, 0, 1, 2, 1, 2, 2, 2, 0, 2, 3, 4]
+    meshes = [pv.PolyData(np.asarray(pts), lines=np.asarray(lines, dtype=int))]
+    for centre in (cy - u * s, cy + u * s):
+        meshes.append(_circle_outline(centre, u, down, r))
+    return pv.merge(meshes)
+
+
+def standard_glyph(position, dofs, size):
+    """A textbook symbol for a recognised restraint pattern, else ``None``.
+
+    Fully fixed → :func:`fixed_base_glyph`; pinned ``[1,1,1,0,0,0]`` →
+    :func:`pin_glyph`; a single restrained translation → :func:`roller_glyph`.
+    Anything else returns ``None`` so the caller falls back to the block glyphs.
+    """
+    flags = tuple(int(flag) for flag in list(dofs)[:6])
+    if flags == (1, 1, 1, 1, 1, 1):
+        return fixed_base_glyph(position, size)
+    if flags == (1, 1, 1, 0, 0, 0):
+        return pin_glyph(position, size)
+    if flags[3:] == (0, 0, 0):
+        translations = [i for i in range(3) if flags[i]]
+        if len(translations) == 1:
+            return roller_glyph(position, translations[0], size)
+    return None
+
+
 def support_glyph(
     position: np.ndarray,
     dofs,
@@ -214,14 +351,22 @@ def support_glyph(
         position: Node coordinates, shape ``(3,)``.
         dofs: ``[U1, U2, U3, R1, R2, R3]`` flags; ``1`` = fixed.
         size: Glyph length in model units — the caller scales it to the model.
-        style: ``"block"`` (plates and discs, the default) or ``"arrow"``
-            (arrows and curls, the earlier representation).
+        style: ``"block"`` (plates and discs, the default), ``"arrow"`` (arrows
+            and curls, the earlier representation), or ``"standard"`` (the
+            textbook fixed/pin/roller symbols, falling back to block for a set
+            without one).
 
     Returns:
-        A ``PolyData`` holding one glyph per restrained DOF, or ``None`` when
-        nothing is restrained.
+        A ``PolyData`` holding the glyph(s) for the restrained DOFs, or ``None``
+        when nothing is restrained.
     """
     position = np.asarray(position, dtype=float)
+    if style == "standard":
+        glyph = standard_glyph(position, dofs, size)
+        if glyph is not None:
+            return glyph
+        # No textbook symbol for this set — fall back to the block glyphs.
+        style = "block"
     block = style == "block"
     parts = []
     for index, flag in enumerate(list(dofs)[:6]):

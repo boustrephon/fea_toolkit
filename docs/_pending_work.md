@@ -10,7 +10,7 @@ category: [planning]
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-11-26).  The standalone plan
+> *sequencing layer* over it (maintained 2026-11-28).  The standalone plan
 > documents are historical records — `analysis_builder_migration_plan.md`,
 > `csm_test_model_plan.md`, `deprecation_plan.md` and `linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -60,11 +60,12 @@ parsing, per-DOF emitters, bearing elements, the `check_hysteretic_backbone` +
 benchmarks — only its *deferred limitations* remain, see the P49 entry).  The
 remaining physics/feature tranche, in order: **P19** (member-interior force
 stations), **P6b / P39** (SD-section fidelity), **P7** (Python-native NLD),
-then **P23 / P25** (GUI polish + classic support symbols).  **P43** (the
+then **P23** (GUI polish; the classic support symbols — **P25** — landed
+2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
 are now closed out — P42b leaves *collapse-capacity calibration* as the open
-research question.  **P50** and **P25** each need a decision before
-implementation.
+research question.  **P50** needs a decision before implementation (P25's
+decisions are settled — its symbols landed).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -280,38 +281,32 @@ and the modal / pushover / drift-demand validation — is archived in
 *collapse-capacity calibration* question (a reliable collapse-capacity model
 calibrated against benchmark data) stays open.
 
-#### P25 — classic support symbols on top of the per-DOF glyphs
+#### P25 — classic support symbols as a third ``"standard"`` style
 
 Source: this register, *DONE — support restraints*; `docs/dev_notes.md` →
 *Support symbols*.
 
-**What.**  Restraint display shipped as **per-DOF glyphs**: an arrow per
-restrained translation, a curl per restrained rotation.  Per-DOF is correct for
-*any* six-flag set.  The staged follow-up, chosen deliberately, is to draw the
-textbook symbol for the patterns that have one:
+**Status: ✅ Landed (2026-11-28).**  The textbook symbols landed as a third,
+opt-in ``restraint_style`` beside ``"block"`` (still the default) and
+``"arrow"``, in `plotting/restraint_glyphs.py`:
 
-- a hatched "ground" line under a fully **fixed** base;
-- a **pin** triangle for `[1, 1, 1, 0, 0, 0]`;
-- a **roller** symbol for the single-translation sets;
-- the arrows above as the **fallback** for everything else, so no restraint set
+- a hatched "ground" band for a fully **fixed** base;
+- a **pin** triangle for `[1,1,1,0,0,0]`;
+- a **roller** (triangle on two circles) for the single-translation sets;
+- the **block** glyphs as the fallback for everything else, so no restraint set
   is ever left undrawn.
 
-**Two decisions to settle first** — which is why this is not folded into the
-glyph work:
+The two decisions were settled: **fixed/pin draw in the global X-Z plane** (a
+vertical elevation) and **the roller in the plane normal to its restrained
+axis**; and **the rotation glyphs fold into the fixed base** (one hatch, not
+three squares + three circles — the per-DOF detail lives in the Inspector row).
+`model/supports.py` names the three single-translation sets **"Roller"**, so the
+glyph and the Inspector label agree.  The style is selectable from the View
+toolbar's **Support** selector and persisted under ``display.restraint_style``.
 
-1. *Which plane a symbol is drawn in.*  A ground hatch is unambiguous on paper
-   and not in 3D.  SAP resolves it with **joint local axes**, and `Restraint`
-   carries no coordinate system — so either draw the symbol in the plane normal to
-   the restrained axis (fine for one-DOF sets, arbitrary for a fixed base) or
-   default to the global X–Y plane and document that.
-2. *Whether the rotation glyphs belong to a "fixed base" symbol* or stay
-   separate: one hatch is quieter than three arrows plus three curls, but the DOF
-   detail would then live only in the Inspector row.
-
-**Where.**  One geometry builder per symbol in
-`plotting/restraint_glyphs.py`, beside the arrows; the pattern table and its
-names in `model/supports.py`, so the glyph and the Inspector label cannot
-disagree about what a set is called.
+Deferred: a rotation-only symbol (some codes draw a single roller for an
+R-restraint) is **not** part of the standard set — those fall back to the block
+discs.
 
 #### P23 — GUI Milestone 4 remainder: interaction modes, element labels, macOS name
 Source: `docs/gui_roadmap.md` milestone rows 3–4 and design rule 7;

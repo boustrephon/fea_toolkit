@@ -1193,20 +1193,30 @@ the view).
 
 
 
-## Support symbols — one glyph per restrained DOF
+## Support symbols — per-DOF glyphs, with an opt-in textbook style
 
-`render_restraints` draws a support at every restrained node.  The choice of
-**per-DOF glyphs** over textbook symbols was deliberate:
+`render_restraints` draws a support at every restrained node.  **One glyph per
+restrained DOF** (`style="block"`, the default) was chosen over a pattern table
+because a restraint is an arbitrary six-flag set — a table covers fixed / pin /
+roller and then has to guess at everything else, whereas per-DOF glyphs are
+correct for *any* set, so nothing is ever left undrawn.  Three styles cover the
+same DOFs:
 
-- A restraint is an arbitrary six-flag set.  A pattern table covers fixed / pin /
-  roller and then has to guess at everything else; one glyph per restrained DOF is
-  correct for *any* set, so nothing is ever left undrawn.  The classic symbols stay
-  a planned *refinement* (`_pending_work.md` P25) that falls back to these arrows
-  for the patterns it does not recognise.
-- Translations become `pv.Arrow`s starting a *size* away and pointing **at the
-  joint** — the ground pushing the node back — and rotations become curls about
-  their axis.  Verified by rendering three bases side by side: the fixed base read
-  as arrows plus curls, the pin as three arrows, the roller along Z as one arrow.
+- **Block (default)** — a restrained translation draws a square wireframe whose
+  face normal points along that axis, and a restrained rotation a larger circular
+  wireframe about its axis; both centred on the node and unfilled.
+- **Arrow (fallback)** — the earlier representation, kept as `style="arrow"`: an
+  arrow per translation pointing **at the joint** (the ground pushing the node
+  back) and a curl per rotation.  Verified by rendering three bases side by side:
+  the fixed base read as arrows plus curls, the pin as three arrows, the roller
+  along Z as one arrow.
+- **Standard (opt-in)** — the textbook symbols (`_pending_work.md` P25, landed
+  2026-11-28) for the patterns that have one: a hatched "ground" band for a fixed
+  base, a pin triangle for `[1,1,1,0,0,0]`, and a roller (triangle on two circles)
+  for a single restrained translation.  Fixed/pin draw in the global X-Z plane and
+  the roller in the plane normal to its axis; anything else falls back to the
+  block glyphs.  `model/supports.py` names the single-translation sets "Roller" so
+  the glyph and the Inspector label agree.
 - **Sizing is 4 % of the model's bounding-box diagonal** — self-scaling like the
   highlight radius.  It began at 6 %, which measured right in a close-up render and
   was reported as too large in use; 3 % had been too small at whole-model zoom.  The

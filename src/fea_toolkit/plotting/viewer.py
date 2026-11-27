@@ -452,7 +452,8 @@ class ModelViewer:
                 restraints, and results archives (which carry none), simply draw
                 nothing.
             restraint_style: Support-symbol style — ``"block"`` (plates and
-                discs, the default) or ``"arrow"`` (arrows and curls).
+                discs, the default), ``"arrow"`` (arrows and curls), or
+                ``"standard"`` (the textbook fixed/pin/roller symbols).
             show_loads: If True, draw applied-load glyphs — rectangular /
                 trapezoidal flags for distributed loads, arrows for point loads,
                 and a grid of arrows (or a one-sided extrusion) for area

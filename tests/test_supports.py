@@ -149,6 +149,11 @@ class TestRestraintLabels:
         model = _model(restraints={"1": Restraint([1, 1, 1, 0, 0, 0])})
         assert restraint_label(model, "1") == "Pinned (U1 U2 U3)"
 
+    def test_a_single_translation_reads_as_a_roller(self):
+        """One held translation, nothing else — the textbook roller."""
+        model = _model(restraints={"1": Restraint([0, 0, 1, 0, 0, 0])})
+        assert restraint_label(model, "1") == "Roller (U3)"
+
     def test_an_unconventional_set_reports_its_dofs(self):
         """No invented name: a roller along X is just its restrained DOFs."""
         model = _model(restraints={"1": Restraint([0, 1, 1, 0, 0, 0])})
@@ -212,4 +217,4 @@ class TestSupportRows:
 
     def test_a_restraint_without_a_constraint_reports_one_row(self):
         model = _model(restraints={"1": Restraint([1, 0, 0, 0, 0, 0])})
-        assert support_rows(model, "1") == [("Restraints", "U1")]
+        assert support_rows(model, "1") == [("Restraints", "Roller (U1)")]

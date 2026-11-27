@@ -257,8 +257,9 @@ class RenderBackend(ABC):
             size: Glyph length in **model units** — the caller scales it to the
                 model, as it does the highlight radius.
             color: Glyph colour, RGB in 0..1 range.
-            style: ``"block"`` (plates and discs) or ``"arrow"`` (arrows and
-                curls, the earlier representation).
+            style: ``"block"`` (plates and discs, the default), ``"arrow"``
+                (arrows and curls, the earlier representation), or ``"standard"``
+                (the textbook fixed/pin/roller symbols).
         """
         ...
 

@@ -86,8 +86,8 @@ from .controllers.object_report import (
     force_unit_label,
     frame_diagram_figure,
     frame_report_scopes,
-    length_unit_label,
     node_report,
+    node_units_label,
 )
 from .controllers.project_controller import ProjectController
 from .controllers.recipe_controller import RecipeController
@@ -1043,7 +1043,7 @@ class MainWindow(QMainWindow):
         elif category == "nodes":
             table = node_report(repository, active.case, label)
             if table is not None:
-                return "Report displacements…", table, length_unit_label(repository), None, None
+                return "Report displacements…", table, node_units_label(repository), None, None
         elif category == "shells":
             table = area_report(repository, active.case, label)
             if table is not None:
@@ -1677,6 +1677,24 @@ class MainWindow(QMainWindow):
         self._area_style.setStatusTip("How an area pressure is drawn")
         self._area_style.currentIndexChanged.connect(self._on_area_style_changed)
 
+        # How a support restraint is drawn — per-DOF plates and discs, the
+        # earlier arrows/curls, or the textbook fixed/pin/roller symbols.  The
+        # combo holds the style name as user data, mirroring the area-style combo.
+        from .controllers.settings import RESTRAINT_STYLES
+
+        self._restraint_style = QComboBox(self)
+        self._restraint_style.setObjectName("restraint_style")
+        for style in RESTRAINT_STYLES:
+            self._restraint_style.addItem(style.title(), style)
+        self._restraint_style.setCurrentIndex(
+            max(0, self._restraint_style.findData(self._display.restraint_style))
+        )
+        self._restraint_style.setToolTip(
+            "How support restraints are drawn (block, arrow or standard)"
+        )
+        self._restraint_style.setStatusTip("How support restraints are drawn")
+        self._restraint_style.currentIndexChanged.connect(self._on_restraint_style_changed)
+
         # Which end-force component a flag diagram shows.  The SAP local-DOF
         # names read better than the schema's x/y/z keys and are the same six
         # local DOFs (see FORCE_QUANTITY_LABELS); the combo therefore holds the
@@ -1742,6 +1760,7 @@ class MainWindow(QMainWindow):
                 "@area_style": ("Area", self._area_style),
                 "@force_quantity": ("Force", self._force_quantity),
                 "@shell_quantity": ("Shell", self._shell_quantity),
+                "@restraint_style": ("Support", self._restraint_style),
                 "@shell_opacity": ("Shells", self._shell_opacity),
                 "@shrink": ("Shrink", self._shrink),
             }
@@ -1789,6 +1808,7 @@ class MainWindow(QMainWindow):
             "view.show_frames",
             "view.show_shells",
             "view.show_restraints",
+            "@restraint_style",
             "view.show_labels",
             "view.show_loads",
             "view.show_load_colours",
@@ -3218,6 +3238,15 @@ class MainWindow(QMainWindow):
         if self._actions["view.show_loads"].isChecked():
             self._refresh_display()
 
+    def _on_restraint_style_changed(self, _index: int) -> None:
+        """Re-draw supports in the chosen style (never starts drawing them)."""
+        from dataclasses import replace
+
+        style = self._restraint_style.currentData() or "block"
+        self._display = replace(self._display, restraint_style=style)
+        if self._actions["view.show_restraints"].isChecked():
+            self._refresh_display()
+
     def _on_load_scale_changed(self, _value: float) -> None:
         """Re-size the load glyphs when shown (same rule: the knob never starts)."""
         if self._actions["view.show_loads"].isChecked():
@@ -4538,7 +4567,7 @@ class MainWindow(QMainWindow):
             "force_scale": float(self._force_scale.value()),
             "load_scale": float(self._load_scale.value()),
             "force_quantity": self._force_quantity.currentText(),
-            "restraint_style": self._display.restraint_style,
+            "restraint_style": self._restraint_style.currentData(),
             "show_extruded": self._display.show_extruded,
             "extruded_detail": self._display.extruded_detail,
             "show_nodes": self._actions["view.show_nodes"].isChecked(),
@@ -4590,6 +4619,9 @@ class MainWindow(QMainWindow):
         idx = self._area_style.findData(resolved.load_area_style)
         if idx >= 0:
             self._area_style.setCurrentIndex(idx)
+        idx = self._restraint_style.findData(resolved.restraint_style)
+        if idx >= 0:
+            self._restraint_style.setCurrentIndex(idx)
 
         self._display = replace(
             self._display,

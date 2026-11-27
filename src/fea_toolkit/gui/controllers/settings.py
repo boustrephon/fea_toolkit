@@ -65,7 +65,7 @@ _DISPLAY_RANGES = {
 }
 
 #: Support-symbol styles ``restraint_style`` may name.
-RESTRAINT_STYLES = ("block", "arrow")
+RESTRAINT_STYLES = ("block", "arrow", "standard")
 
 #: Extruded-frame detail levels ``extruded_detail`` may name.
 EXTRUDED_DETAILS = ("plates", "solid")
@@ -129,7 +129,8 @@ class DisplaySettings:
         shell_quantity: Shell resultant label for the drawn area overlay (a key
             of :data:`fea_toolkit.model.sap_data.SHELL_FORCE_QUANTITY_LABELS`).
         restraint_style: Support-symbol style — ``"block"`` (plates and discs,
-            the default) or ``"arrow"`` (arrows and curls).
+            the default), ``"arrow"`` (arrows and curls), or ``"standard"`` (the
+            textbook fixed/pin/roller symbols).
         show_extruded: Draw each frame as an extruded solid (its cross-section
             swept along the member) in addition to the line skeleton.
         extruded_detail: How an extruded frame is drawn — ``"plates"`` (the

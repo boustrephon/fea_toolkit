@@ -520,7 +520,7 @@ grey.
 | **View ▸ Display ▸ Show beams** | Live — show or hide frame elements |
 | **View ▸ Display ▸ Extruded shapes** | Live — draw each frame as an extruded solid (its cross-section swept along the member) instead of a thin line; off by default.  The detail level (`plates` or `solid`) is a display setting |
 | **View ▸ Display ▸ Show shells** | Live — show or hide area elements |
-| **View ▸ Display ▸ Show restraints** | Live — support symbols at restrained nodes (one glyph per restrained DOF) |
+| **View ▸ Display ▸ Show restraints** | Live — support symbols at restrained nodes (style via the **Support** selector) |
 | **View ▸ Display ▸ Clear highlights** | Live — drop the selection highlight |
 | **View ▸ Display ▸ Show element labels** | Not yet — nothing draws labels, so the toggle waits for that renderer ([P23](_pending_work.md)) |
 | **View ▸ Display ▸ Show loads** | Live — draws the **Load** source's glyphs (rectangular/trapezoidal flags for line loads, arrows for point loads, a grid of arrows or a one-sided extrusion flag for area pressures), scaled by **Loads %**; the **Area** selector picks the area-glyph style.  Glyphs draw only on the elements they act on, so **Show beams/shells/nodes** hide them with their hosts |
@@ -543,14 +543,22 @@ re-draws the model in place, keeping the camera and the tree selection.
 ### Supports
 
 **View ▸ Display ▸ Show restraints** draws a support symbol at every restrained
-node — **one glyph per restrained DOF**: an arrow pointing at the joint for each
-restrained translation (U1/U2/U3) and a curl for each restrained rotation
-(R1/R2/R3).  That covers any restraint set, so a fixed base shows arrows plus
-curls, a pin shows three arrows, and a roller one arrow.  They scale with the
-model and need no setup; turning the toggle off hides them.
+node; the **Support** selector on the View toolbar picks the style:
+
+- **Block** (default) — one glyph per restrained DOF: a plate for each
+  restrained translation (U1/U2/U3) and a larger disc for each restrained
+  rotation (R1/R2/R3).  Correct for any set.
+- **Arrow** — the earlier look: an arrow pointing at the joint for each
+  restrained translation and a curl for each restrained rotation.
+- **Standard** — the textbook symbols: a hatched ground band for a fixed base,
+  a pin triangle for `[1,1,1,0,0,0]`, and a roller (triangle on two circles)
+  for a single restrained translation.
+
+Symbols scale with the model and need no setup; turning the toggle off hides
+them.
 
 A **restrained node is itself drawn green and a little larger** than a free one,
-so a model's supports read at a glance without counting arrows.  The green marker
+so a model's supports read at a glance without counting glyphs.  The green marker
 is deliberately smaller than the blue selection sphere, and a different colour, so
 "restrained" and "selected" are never confused.
 

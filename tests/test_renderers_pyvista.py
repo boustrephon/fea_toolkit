@@ -1047,6 +1047,68 @@ class TestRestraintGlyphs:
             viewer._backend.plotter.close()
 
 
+class TestStandardRestraintGlyphs:
+    """The ``style="standard"`` textbook symbols.
+
+    A fixed base is one hatched band, a pin is a triangle on a ground line, and a
+    roller (single restrained translation) is a triangle on two circles.  Any set
+    without a textbook symbol falls back to the block glyphs.
+    """
+
+    def test_a_fixed_base_is_a_hatched_band_in_the_xz_plane(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        glyph = support_glyph(np.zeros(3), [1, 1, 1, 1, 1, 1], 1.0, style="standard")
+        assert glyph is not None
+        # A flat X-Z elevation (zero thickness along Y) with hatch strokes on top
+        # of the four corner points.
+        assert glyph.bounds[2:4] == pytest.approx((0.0, 0.0), abs=0.02)
+        assert glyph.n_points > 4
+
+    def test_a_pinned_node_is_a_triangle_on_a_ground_line(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        glyph = support_glyph(np.zeros(3), [1, 1, 1, 0, 0, 0], 1.0, style="standard")
+        assert glyph is not None
+        # Apex at the joint (z = 0), ground below it, drawn in the X-Z plane.
+        assert glyph.bounds[5] == pytest.approx(0.0, abs=0.02)
+        assert glyph.bounds[4] < 0.0
+        assert glyph.bounds[2:4] == pytest.approx((0.0, 0.0), abs=0.02)
+
+    def test_a_single_translation_is_a_roller(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        glyph = support_glyph(np.zeros(3), [0, 0, 1, 0, 0, 0], 1.0, style="standard")
+        assert glyph is not None
+        # Vertical (U3) roller: apex at the joint, circles and ground below it.
+        assert glyph.bounds[5] == pytest.approx(0.0, abs=0.02)
+        assert glyph.bounds[4] < 0.0
+
+    def test_a_roller_ground_line_is_perpendicular_to_its_axis(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        glyph = support_glyph(np.zeros(3), [1, 0, 0, 0, 0, 0], 1.0, style="standard")
+        # Restrained U1 (X): the symbol lies in the plane normal to X, so it has
+        # zero thickness along Z and sits on the -X side of the joint.
+        assert glyph.bounds[4:6] == pytest.approx((0.0, 0.0), abs=0.02)
+        assert glyph.bounds[0] < 0.0
+        assert glyph.bounds[1] == pytest.approx(0.0, abs=0.02)
+
+    def test_an_unconventional_set_falls_back_to_the_block_glyphs(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        dofs = [0, 1, 1, 0, 0, 0]
+        std = support_glyph(np.zeros(3), dofs, 1.0, style="standard")
+        blk = support_glyph(np.zeros(3), dofs, 1.0, style="block")
+        assert std is not None and blk is not None
+        assert std.bounds == pytest.approx(blk.bounds)
+
+    def test_a_free_node_draws_nothing_in_the_standard_style(self):
+        from fea_toolkit.plotting.restraint_glyphs import support_glyph
+
+        assert support_glyph(np.zeros(3), [0, 0, 0, 0, 0, 0], 1.0, style="standard") is None
+
+
 class TestRenderLoads:
     """``PyVistaRenderer.render_loads`` draws flags and arrows under owner categories."""
 

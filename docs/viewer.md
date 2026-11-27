@@ -155,9 +155,11 @@ itself is never modified:
 * ``shell_opacity`` sets area-element opacity **alone**.  ``None`` (the default)
   falls back to ``opacity``, keeping the single-knob behaviour; passing a value
   lets a slab go translucent while the frame lines stay crisp.
-* ``show_restraints`` draws a support symbol at every restrained node — one glyph
-  per restrained DOF (an arrow per translation, a curl per rotation), sized to the
-  model.  See :mod:`fea_toolkit.plotting.restraint_glyphs`.
+* ``show_restraints`` draws a support symbol at every restrained node, sized to
+  the model.  ``restraint_style`` picks the look: ``"block"`` (the default — a
+  plate per translation, a disc per rotation), ``"arrow"`` (an arrow per
+  translation, a curl per rotation), or ``"standard"`` (the textbook
+  fixed/pin/roller symbols).  See :mod:`fea_toolkit.plotting.restraint_glyphs`.
 * ``show_loads`` draws applied-load glyphs — a **rectangular flag** for a uniform
   distributed load, a **trapezoidal flag** for a linear/trapezoidal one (read
   as-authored, before the builder decomposes them), an **arrow** for joint and

@@ -754,7 +754,7 @@ class PyVistaRenderer(RenderBackend):
             return
         p = self.plotter
 
-        # One glyph per restrained DOF, merged into a single mesh — a support is
+        # The support glyphs, merged into a single mesh — a support is
         # something the model has, not a thing to pick, so it is an overlay.
         glyphs = [
             glyph

@@ -138,6 +138,12 @@ def test_restraint_style_is_applied():
     assert notes == []
 
 
+def test_restraint_style_accepts_standard():
+    settings, notes = resolve_display({"restraint_style": "standard"})
+    assert settings.restraint_style == "standard"
+    assert notes == []
+
+
 def test_unknown_restraint_style_falls_back_to_the_default():
     settings, notes = resolve_display({"restraint_style": "nope"})
     assert settings.restraint_style == DISPLAY_DEFAULTS.restraint_style
@@ -332,6 +338,7 @@ def test_apply_display_values_restores_widgets(qapp, monkeypatch, tmp_path):
     assert win._force_scale.value() == pytest.approx(35.0)
     assert win._force_quantity.currentText() == "V2"
     assert win._display.restraint_style == "arrow"
+    assert win._restraint_style.currentData() == "arrow"
     assert win._display.show_extruded is True
     assert win._display.extruded_detail == "solid"
     assert win._display.load_area_style == "extrusion"
