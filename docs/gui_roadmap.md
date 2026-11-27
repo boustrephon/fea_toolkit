@@ -728,15 +728,18 @@ the active case's arrays into a `workflow.steps.Table` via a Qt-free controller
 (`gui/controllers/object_report.py`), rendered by `gui/views/object_report_dialog.py`.
 
 **Landed (2026-11):** the **frame member** report (six local end forces
-`Fx Fy Fz Mx My Mz`, one row per end, each end labelled with its node), the
-**node** report (six displacements `Dx Dy Dz Rx Ry Rz`, rotations in radians) and
-the **area** report (per-corner forces `Fx Fy Fz Mx My Mz`, one row per corner,
-each labelled with its node).  The frame report reads the archive's existing
-`fx_i … mz_j` arrays through `ResultsRepository.element_forces`; the node report
-required the schema to persist the rotational DOFs (`node_rx` / `node_ry` /
-`node_rz`), and the area report required the raw corner-force vector — both now
-written by the static producers (via `ops.nodeDisp` / `ops.eleResponse(tag,
-"forces")`) and read back through `ResultsRepository.nodal_displacements_6dof` /
+`Fx Fy Fz Mx My Mz`, one row per end, each end labelled with its node, plus a
+**This element / Whole member** scope toggle that aggregates a split member's
+sub-elements), the **node** report (six displacements `Dx Dy Dz Rx Ry Rz`,
+rotations in radians) and the **area** report (per-corner forces
+`Fx Fy Fz Mx My Mz`, one row per corner, each labelled with its node).  The frame
+report reads the archive's existing `fx_i … mz_j` arrays through
+`ResultsRepository.element_forces` and walks `frame_root_sap_id` /
+`frame_parent_sap_id` for the aggregation; the node report required the schema to
+persist the rotational DOFs (`node_rx` / `node_ry` / `node_rz`), and the area
+report required the raw corner-force vector — both now written by the static
+producers (via `ops.nodeDisp` / `ops.eleResponse(tag, "forces")`) and read back
+through `ResultsRepository.nodal_displacements_6dof` /
 `ResultsRepository.shell_corner_forces`.  Documented in [`gui.md`](gui.md) →
 *Reporting an object's results*.
 
@@ -744,5 +747,4 @@ written by the static producers (via `ops.nodeDisp` / `ops.eleResponse(tag,
 
 | Slice | Why it is not yet built |
 |---|---|
-| **Parent aggregation** (all children of a split member) | the archive already carries `frame_parent_sap_id` / `frame_root_sap_id`, and `mesh_model_from_geometry` rebuilds the parent/child links, so a "this member / whole member" scope toggle can walk them — no new arrays, only a report-scope parameter |
 | **Force diagram in the dialog** | a graphics pane beside the table, reusing `ModelViewer.overlay_forces` — most valuable for an aggregated parent, whose interior stations the table alone cannot show |

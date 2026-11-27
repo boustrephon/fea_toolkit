@@ -84,7 +84,7 @@ from .controllers.marquee import (
 from .controllers.object_report import (
     area_report,
     force_unit_label,
-    frame_force_report,
+    frame_report_scopes,
     length_unit_label,
     node_report,
 )
@@ -977,10 +977,10 @@ class MainWindow(QMainWindow):
 
         report = self._report_for_pick(interaction, device_xy)
         if report is not None:
-            action_label, table, units = report
+            action_label, table, units, scopes = report
             report_action = menu.addAction(action_label)
             report_action.triggered.connect(
-                lambda _checked=False, t=table, u=units: self._show_object_report(t, u)
+                lambda _checked=False, t=table, u=units, s=scopes: self._show_object_report(t, u, s)
             )
 
         menu.addSeparator()
@@ -990,15 +990,19 @@ class MainWindow(QMainWindow):
 
         return menu
 
-    def _report_for_pick(self, interaction: Any, device_xy: Any) -> Optional[tuple[str, Any, str]]:
-        """``(action_label, table, units)`` for the picked object's results, or ``None``.
+    def _report_for_pick(
+        self, interaction: Any, device_xy: Any
+    ) -> Optional[tuple[str, Any, str, Optional[dict]]]:
+        """``(action_label, table, units, scopes)`` for the picked object, or ``None``.
 
         Reports the object under the cursor — not merely the current selection —
         by picking at *device_xy*.  A frame (member) end-force, node
         six-displacement or area corner-force report is produced, depending on the
         picked category, and only while the active view is a results view that
         recorded that quantity; otherwise this returns ``None`` so the menu omits
-        the action.
+        the action.  ``scopes`` is the frame report's ``{label: Table}`` mapping
+        (so a split member can offer a ``"Whole member"`` scope) and ``None`` for
+        the node and area reports.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1016,24 +1020,36 @@ class MainWindow(QMainWindow):
         if repository is None:
             return None
         if category == "frames":
-            table = frame_force_report(repository, active.case, label)
-            if table is not None:
-                return "Report end forces…", table, force_unit_label(repository)
+            scopes = frame_report_scopes(repository, active.case, label)
+            if scopes:
+                return (
+                    "Report end forces…",
+                    scopes["This element"],
+                    force_unit_label(repository),
+                    scopes,
+                )
         elif category == "nodes":
             table = node_report(repository, active.case, label)
             if table is not None:
-                return "Report displacements…", table, length_unit_label(repository)
+                return "Report displacements…", table, length_unit_label(repository), None
         elif category == "shells":
             table = area_report(repository, active.case, label)
             if table is not None:
-                return "Report corner forces…", table, force_unit_label(repository)
+                return "Report corner forces…", table, force_unit_label(repository), None
         return None
 
-    def _show_object_report(self, table: Any, units: str) -> None:
-        """Open the read-only results dialog for *table*."""
+    def _show_object_report(self, table: Any, units: str, scopes: Any = None) -> None:
+        """Open the read-only results dialog for *table*.
+
+        Args:
+            table: The default :class:`~fea_toolkit.workflow.steps.Table`.
+            units: Optional ``"force · length"`` label shown under the title.
+            scopes: Optional ``{label: Table}`` mapping; the dialog renders a
+                scope toggle when it carries more than one entry.
+        """
         from .views.object_report_dialog import ObjectReportDialog
 
-        ObjectReportDialog(table, units=units, parent=self).exec()
+        ObjectReportDialog(table, units=units, scopes=scopes, parent=self).exec()
 
     # ── Select / Orbit mode (the SAP2000 arrangement) ─────────────────
 

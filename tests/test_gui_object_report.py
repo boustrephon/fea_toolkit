@@ -71,13 +71,15 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
         window._interaction, "pick_at", lambda *_: PickResult(actor=frame_actor, index=0)
     )
 
-    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
 
     assert action_label == "Report end forces…"
     assert units == "kN · m"
     assert table.columns == ("End", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0][0] == "I (node 10)"
     assert table.rows[1][0] == "J (node 20)"
+    # F1 is unsplit, so the scope mapping carries a single entry (no toggle).
+    assert set(scopes) == {"This element"}
 
 
 def test_report_for_pick_returns_none_without_a_model(window):
@@ -103,6 +105,34 @@ def test_the_dialog_renders_the_table(qapp):
     assert dialog._table.item(1, 0).text() == "J (node 20)"
 
 
+def test_the_dialog_switches_scope_with_the_toggle(qapp):
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    element = Table(
+        title="Frame 1-0 · DEAD",
+        columns=("End", "Fx"),
+        rows=(("I (node 10)", "1"), ("J (node 20)", "2")),
+    )
+    member = Table(
+        title="Member 1 · DEAD",
+        columns=("End", "Fx"),
+        rows=(("1-0 I (node 10)", "1"), ("1-0 J (node 20)", "2"), ("1-1 J (node 30)", "3")),
+    )
+    dialog = ObjectReportDialog(
+        element, units="kN · m", scopes={"This element": element, "Whole member": member}
+    )
+
+    assert len(dialog._scope_buttons) == 2
+    assert dialog._scope_buttons[0].text() == "This element"
+    assert dialog._scope_buttons[1].text() == "Whole member"
+    assert dialog._table.rowCount() == 2  # the default scope
+
+    dialog._scope_buttons[1].setChecked(True)
+    assert dialog._table.rowCount() == 3
+    assert dialog.windowTitle().startswith("Member 1")
+
+
 def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monkeypatch):
     """The menu action passes the assembled table — not Qt's ``checked`` bool.
 
@@ -118,16 +148,16 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
         rows=(("I (node 10)", "1"),),
     )
     shown = []
-    monkeypatch.setattr(window, "_show_object_report", lambda t, u: shown.append((t, u)))
+    monkeypatch.setattr(window, "_show_object_report", lambda t, u, s=None: shown.append((t, u, s)))
     monkeypatch.setattr(
-        window, "_report_for_pick", lambda *_: ("Report end forces…", table, "kN · m")
+        window, "_report_for_pick", lambda *_: ("Report end forces…", table, "kN · m", None)
     )
 
     menu = window._build_viewport_context_menu((0.0, 0.0), window._interaction)
     action = next(a for a in menu.actions() if a.text() == "Report end forces…")
     action.trigger()
 
-    assert shown == [(table, "kN · m")]
+    assert shown == [(table, "kN · m", None)]
 
 
 def _open_node_archive(window, tmp_path):
@@ -173,9 +203,10 @@ def test_report_for_pick_reads_the_picked_nodes_displacements(window, tmp_path, 
         lambda *_: PickResult(actor=node_actor, index=0, node=True),
     )
 
-    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
 
     assert action_label == "Report displacements…"
+    assert scopes is None
     assert units == "m"
     assert table.columns == ("Dx", "Dy", "Dz", "Rx", "Ry", "Rz")
     assert table.rows[0] == ("0.01", "0.02", "0.03", "0.001", "0.002", "0.003")
@@ -231,9 +262,10 @@ def test_report_for_pick_reads_the_picked_areas_corner_forces(window, tmp_path, 
         lambda *_: PickResult(actor=shell_actor, index=0),
     )
 
-    action_label, table, units = window._report_for_pick(window._interaction, (0.0, 0.0))
+    action_label, table, units, scopes = window._report_for_pick(window._interaction, (0.0, 0.0))
 
     assert action_label == "Report corner forces…"
+    assert scopes is None
     assert units == "kN · m"
     assert table.columns == ("Corner", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0] == ("Corner 1 (node 10)", "1", "2", "3", "4", "5", "6")

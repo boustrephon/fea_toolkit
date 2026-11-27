@@ -196,6 +196,9 @@ recorded:
 * a **frame member** — **Report end forces…** opens the member's **six local end
   forces** (`Fx Fy Fz Mx My Mz`), one row per end, each end labelled with its node
   (`I (node 12)` / `J (node 15)`), with the archive's units (`Units: kN · m`).
+  When the picked element is a sub-element of a split member, a **This element /
+  Whole member** toggle aggregates every sub-element (one row per end, each
+  prefixed by the sub-element id).
 * a **node** — **Report displacements…** opens the node's **six displacements**
   (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
 * an **area** — **Report corner forces…** opens the area's **corner forces**, one
@@ -213,8 +216,8 @@ same `ResultsRepository` seam the overlays read, and the dialog
 (`gui/views/object_report_dialog.py`) only lays them out.  The end forces and
 corner forces are the recorded OpenSees local-force vectors, so — like the
 force-diagram flags — they keep the local-axis convention rather than SAP2000's
-output sign convention.  A member's whole *parent* (all its split sub-elements)
-is the planned follow-on ([Desktop GUI Roadmap](gui_roadmap.md)).
+output sign convention.  The force diagram inside the dialog is the remaining
+planned follow-on ([Desktop GUI Roadmap](gui_roadmap.md)).
 
 ### Running an analysis
 

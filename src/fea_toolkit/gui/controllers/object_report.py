@@ -7,8 +7,8 @@ picked entity's SAP label, it distils the case's arrays into a
 same split as :mod:`fea_toolkit.gui.views.property_inspector`, so it is
 unit-tested without the ``[gui]`` extra.
 
-The frame (member) end-force, node six-displacement and area corner-force
-reports are implemented.
+The frame (member) end-force (with whole-member aggregation), node
+six-displacement and area corner-force reports are implemented.
 """
 
 from typing import Any, Optional
@@ -21,6 +21,9 @@ __all__ = [
     "area_report",
     "force_unit_label",
     "frame_force_report",
+    "frame_member_elements",
+    "frame_member_root",
+    "frame_report_scopes",
     "length_unit_label",
     "node_report",
 ]
@@ -160,8 +163,51 @@ def _format(value: Any) -> str:
         return "\u2014"
 
 
-def frame_force_report(repository: Any, case: str, elem_id: str) -> Optional[Table]:
-    """Tabular end forces for one frame element in *case*.
+def frame_member_root(repository: Any, elem_id: str) -> str:
+    """The SAP id of the whole member *elem_id* belongs to, or *elem_id*.
+
+    A split child names its original parent in ``frame_parent_sap_id`` and its
+    ultimate split root in ``frame_root_sap_id`` (the latter may be absent from
+    an older archive).  An unsplit element — or one the archive does not cover —
+    is its own member.
+    """
+    geometry = repository.display_geometry()
+    frame_ids = [str(value) for value in geometry.get("frame_sap_id", [])]
+    if elem_id not in frame_ids:
+        return elem_id
+    index = frame_ids.index(elem_id)
+    roots = [str(value) for value in geometry.get("frame_root_sap_id", [])]
+    parents = [str(value) for value in geometry.get("frame_parent_sap_id", [])]
+    root = (roots[index] if index < len(roots) else "") or (
+        parents[index] if index < len(parents) else ""
+    )
+    return root or elem_id
+
+
+def frame_member_elements(repository: Any, elem_id: str) -> list:
+    """The ordered leaf ids of the whole member *elem_id* belongs to.
+
+    For an unsplit element this is ``[elem_id]``; for a split child it is every
+    leaf sharing the same ``frame_root_sap_id`` (falling back to
+    ``frame_parent_sap_id`` for archives that predate the root column), in the
+    archive's geometry order — which is the build order, so the list runs
+    end-to-end along the member.
+    """
+    root = frame_member_root(repository, elem_id)
+    geometry = repository.display_geometry()
+    frame_ids = [str(value) for value in geometry.get("frame_sap_id", [])]
+    if root == elem_id or elem_id not in frame_ids:
+        return [elem_id]
+    roots = [str(value) for value in geometry.get("frame_root_sap_id", [])]
+    parents = [str(value) for value in geometry.get("frame_parent_sap_id", [])]
+    keys = roots if len(roots) == len(frame_ids) else parents
+    return [fid for i, fid in enumerate(frame_ids) if (keys[i] if i < len(keys) else "") == root]
+
+
+def frame_force_report(
+    repository: Any, case: str, elem_id: str, *, scope: str = "element"
+) -> Optional[Table]:
+    """Tabular end forces for one frame element — or a whole member — in *case*.
 
     Args:
         repository: The results repository; its
@@ -169,12 +215,23 @@ def frame_force_report(repository: Any, case: str, elem_id: str) -> Optional[Tab
             supplies the ``{component}_{end}`` values.
         case: Static load-case label, as in ``repository.cases()``.
         elem_id: The frame's SAP label, as the archive keys it.
+        scope: ``"element"`` (default) for the single picked element, or
+            ``"member"`` for the whole split member the element belongs to
+            (one row per sub-element end).
 
     Returns:
-        A two-row table (I-end / J-end) over the six local end-force components,
-        or ``None`` when *case* recorded no forces for *elem_id* — a normal
-        state, so callers report it rather than raising.
+        A table over the six local end-force components — two rows (I-end /
+        J-end) for the ``"element"`` scope, one row per sub-element end for the
+        ``"member"`` scope — or ``None`` when *case* recorded no forces for
+        *elem_id* — a normal state, so callers report it rather than raising.
     """
+    if scope == "member":
+        return _frame_member_force_report(repository, case, elem_id)
+    return _frame_element_force_report(repository, case, elem_id)
+
+
+def _frame_element_force_report(repository: Any, case: str, elem_id: str) -> Optional[Table]:
+    """The single-element end-force table behind ``scope="element"``."""
     forces = repository.element_forces(case)
     entry = forces.get(elem_id)
     if not entry:
@@ -191,6 +248,52 @@ def frame_force_report(repository: Any, case: str, elem_id: str) -> Optional[Tab
         columns=("End", *[label for _, label in _FORCE_COMPONENTS]),
         rows=tuple(rows),
     )
+
+
+def _frame_member_force_report(repository: Any, case: str, elem_id: str) -> Optional[Table]:
+    """The whole-member end-force table behind ``scope="member"``."""
+    elements = frame_member_elements(repository, elem_id)
+    if len(elements) <= 1:
+        return _frame_element_force_report(repository, case, elem_id)
+    forces = repository.element_forces(case)
+    rows = []
+    for child in elements:
+        entry = forces.get(child)
+        if not entry:
+            continue
+        node_i, node_j = _node_ids_of_frame(repository, child)
+        for end in ("i", "j"):
+            node_id = node_i if end == "i" else node_j
+            prefix = "I" if end == "i" else "J"
+            label = f"{child} {prefix} (node {node_id})" if node_id else f"{child} {prefix}-end"
+            rows.append(
+                (label, *[_format(entry.get(f"{key}_{end}")) for key, _ in _FORCE_COMPONENTS])
+            )
+    if not rows:
+        return None
+    return Table(
+        title=f"Member {frame_member_root(repository, elem_id)} \u00b7 {case}",
+        columns=("End", *[label for _, label in _FORCE_COMPONENTS]),
+        rows=tuple(rows),
+    )
+
+
+def frame_report_scopes(repository: Any, case: str, elem_id: str) -> dict:
+    """``{scope label: Table}`` for the frame report's scope toggle.
+
+    Always contains ``"This element"``; adds ``"Whole member"`` when *elem_id*
+    belongs to a split member with more than one sub-element.  A caller renders
+    a scope toggle only when the returned dict has more than one entry.
+    """
+    scopes: dict = {}
+    element = _frame_element_force_report(repository, case, elem_id)
+    if element is not None:
+        scopes["This element"] = element
+    if len(frame_member_elements(repository, elem_id)) > 1:
+        member = _frame_member_force_report(repository, case, elem_id)
+        if member is not None:
+            scopes["Whole member"] = member
+    return scopes
 
 
 def node_report(repository: Any, case: str, node_id: str) -> Optional[Table]:

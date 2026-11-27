@@ -12,6 +12,9 @@ from fea_toolkit.gui.controllers.object_report import (
     area_report,
     force_unit_label,
     frame_force_report,
+    frame_member_elements,
+    frame_member_root,
+    frame_report_scopes,
     length_unit_label,
     node_report,
 )
@@ -77,6 +80,82 @@ def test_frame_force_report_returns_none_for_an_unrecorded_element():
     assert frame_force_report(_repository(), "DEAD", "missing") is None
     # A frame the archive draws but records no force for is also not an error.
     assert frame_force_report(_repository(with_forces=False), "DEAD", "F1") is None
+
+
+def _split_repository(*, with_root=True):
+    """A split member ``1`` with two children ``1-0`` / ``1-1`` (nodes 10→20→30).
+
+    ``fx`` steps ``1 → 2 → 3`` along the member and ``mz`` steps ``4 → 5 → 6``,
+    so each child's I- and J-end values identify their position in the chain.
+    """
+    geometry = {
+        "node_tag": np.array([1, 2, 3], dtype=int),
+        "node_sap_id": np.array(["10", "20", "30"], dtype=str),
+        "node_x": np.zeros(3),
+        "node_y": np.zeros(3),
+        "node_z": np.array([0.0, 1.5, 3.0]),
+        "frame_eid": np.array([11, 12], dtype=int),
+        "frame_sap_id": np.array(["1-0", "1-1"], dtype=str),
+        "frame_sec_name": np.array(["UB300", "UB300"], dtype=str),
+        "frame_parent_sap_id": np.array(["1", "1"], dtype=str),
+        "frame_node_i": np.array([1, 2], dtype=int),
+        "frame_node_j": np.array([2, 3], dtype=int),
+        "static_case_labels": np.array(["DEAD"], dtype=str),
+    }
+    if with_root:
+        geometry["frame_root_sap_id"] = np.array(["1", "1"], dtype=str)
+    data = dict(geometry)
+    data.update(
+        {
+            "forces_coordinate_system": np.array(["local"], dtype=str),
+            "force_unit": np.array(["kN"], dtype=str),
+            "length_unit": np.array(["m"], dtype=str),
+            "static/DEAD/fx_i": np.array([1.0, 2.0]),
+            "static/DEAD/fx_j": np.array([2.0, 3.0]),
+            "static/DEAD/mz_i": np.array([4.0, 5.0]),
+            "static/DEAD/mz_j": np.array([5.0, 6.0]),
+        }
+    )
+    return NpzResultsRepository(data)
+
+
+def test_frame_member_root_names_the_split_root():
+    assert frame_member_root(_split_repository(), "1-0") == "1"
+    assert frame_member_root(_split_repository(), "1-1") == "1"
+    # An unsplit element is its own member.
+    assert frame_member_root(_repository(), "F1") == "F1"
+    assert frame_member_root(_repository(), "missing") == "missing"
+
+
+def test_frame_member_elements_walks_the_split_children():
+    assert frame_member_elements(_split_repository(), "1-0") == ["1-0", "1-1"]
+    assert frame_member_elements(_split_repository(), "1-1") == ["1-0", "1-1"]
+    assert frame_member_elements(_repository(), "F1") == ["F1"]
+
+
+def test_frame_member_elements_falls_back_to_parent_without_root_column():
+    # An archive that predates ``frame_root_sap_id`` still groups by parent.
+    assert frame_member_elements(_split_repository(with_root=False), "1-0") == ["1-0", "1-1"]
+
+
+def test_frame_force_report_aggregates_a_whole_member():
+    table = frame_force_report(_split_repository(), "DEAD", "1-0", scope="member")
+
+    assert table is not None
+    assert table.title == "Member 1 \u00b7 DEAD"
+    assert table.rows[0] == ("1-0 I (node 10)", "1", "\u2014", "\u2014", "\u2014", "\u2014", "4")
+    assert table.rows[1] == ("1-0 J (node 20)", "2", "\u2014", "\u2014", "\u2014", "\u2014", "5")
+    assert table.rows[2] == ("1-1 I (node 20)", "2", "\u2014", "\u2014", "\u2014", "\u2014", "5")
+    assert table.rows[3] == ("1-1 J (node 30)", "3", "\u2014", "\u2014", "\u2014", "\u2014", "6")
+
+
+def test_frame_report_scopes_offers_the_toggle_only_when_split():
+    scopes = frame_report_scopes(_split_repository(), "DEAD", "1-0")
+    assert set(scopes) == {"This element", "Whole member"}
+    assert scopes["Whole member"].rows[0][0] == "1-0 I (node 10)"
+
+    single = frame_report_scopes(_repository(), "DEAD", "F1")
+    assert set(single) == {"This element"}
 
 
 def test_force_unit_label_joins_the_recorded_units():
