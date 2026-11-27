@@ -868,6 +868,49 @@ class StaticRunnerMixin:
             }
         return results
 
+    def extract_section_force_stations(self, eid: str, n_stations: int = 5):
+        """Sample one beam-column's section forces at ``n_stations`` integration points.
+
+        P19 Option B — the element's **true** (possibly post-yield) interior
+        force, in contrast to the elastic-reference reconstruction in
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`.  Queries
+        ``ops.eleResponse(tag, "section", i, "force")`` for each integration
+        point ``i`` in ``1..n_stations``.
+
+        Args:
+            eid: The frame's SAP id.
+            n_stations: Number of integration points to sample (must not exceed
+                the element's actual integration-point count — the query only
+                returns a section force for points the element actually has).
+
+        Returns:
+            A ``(n_stations, k)`` float array, one row per integration point,
+            or ``None`` when the element exposes no per-section force (an
+            elastic/truss element, or a query error).  The row width and
+            component order are OpenSees-version-dependent (4 values in
+            OpenSeesPy 3.8.0.0); verify against ``localForces`` before relying
+            on a mapping.
+        """
+        elem = self.mesh_model.frame_elements.get(eid)
+        if elem is None or getattr(elem, "inactive", False):
+            return None
+        tag = self.frame_tag_map.get(eid, elem.elem_tag)
+        rows: list[list[float]] = []
+        width = None
+        for i in range(1, n_stations + 1):
+            try:
+                f = ops.eleResponse(tag, "section", i, "force")
+            except Exception:
+                return None
+            if not f:
+                return None
+            if width is None:
+                width = len(f)
+            elif len(f) != width:
+                return None
+            rows.append([float(v) for v in f])
+        return np.array(rows, dtype=float)
+
     def static_element_force_arrays(self) -> dict[str, list[float]]:
         """Transpose element-keyed static forces into component-keyed arrays.
 
