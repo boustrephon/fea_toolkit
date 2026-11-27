@@ -59,15 +59,15 @@ parsing, per-DOF emitters, bearing elements, the `check_hysteretic_backbone` +
 `isolate_base` verbs, and the E-Defense LRB-CLB / TPB + Morgan & Mahin FP
 benchmarks — only its *deferred limitations* remain, see the P49 entry).  The
 remaining physics/feature tranche, in order: **P19** (member-interior force
-stations — Option A's reporting reconstruction landed 2026-11-28; the
-`sum_storey_forces(mode="cut")` wiring and Option B remain), **P6b / P39**
+stations — Option A's reporting reconstruction + storey-cut wiring landed
+2026-11-28; Option B's archive block remains), **P6b / P39**
 (SD-section fidelity), **P7** (Python-native NLD), then **P23** (GUI polish; the
 classic support symbols — **P25** — landed 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
 are now closed out — P42b leaves *collapse-capacity calibration* as the open
 research question.  **P50** is decided (subdivision for demand correctness;
-reconstruction via P19 Option A for reporting) — its reporting half is landed,
-Option 1 (subdivision) awaits implementation.
+reconstruction via P19 Option A for reporting) — both halves are landed
+(Option 1 subdivision + P19 Option A reporting).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -460,9 +460,10 @@ to element-local intensities via ``span_load_local_intensities`` and read back
 through ``ResultsRepository.span_loads()``; ``member_force_at_t`` +
 ``sample_member_forces`` re-expand the I-end force + span loads; and the
 per-member 2-D diagram / object report reconstruct the interior instead of a
-straight I→J line, degrading gracefully when the block is absent.  Remaining:
-point ``sum_storey_forces(mode="cut")`` at the same reconstruction, then
-Option B (post-yield ``eleResponse`` section-force sampling).
+straight I→J line, degrading gracefully when the block is absent.  The
+`sum_storey_forces(mode="cut")` wiring and Option B's ``eleResponse``
+section-force sampler (``AnalysisBuilder.extract_section_force_stations``) are
+in; only Option B's archive-storage block remains.
 
 **What.** Every element-force archive stores **two samples per member** — the
 I- and J-end local forces (`eleResponse(tag, "localForces")`, 12 components) —
@@ -1308,10 +1309,11 @@ so it is only exact when the member ends are actually fixed.
    alone (does not fix nonlinear fiber demands); scope-and-warn alone (already
    the interim state).
 
-**Landed (2026-11-28) — reporting half (P19 Option A).**  Span-load storage
-(schema v6), ``member_force_at_t`` / ``sample_member_forces``, and the
-per-member diagram / object-report wiring are in.  The
-`sum_storey_forces(mode="cut")` consumer and Option 1 (subdivision) remain.
+**Landed (2026-11-28) — reporting half (P19 Option A) + Option 1.**  Span-load
+storage (schema v6), ``member_force_at_t`` / ``sample_member_forces``, the
+per-member diagram / object-report wiring, the `sum_storey_forces(mode="cut")`
+consumer, and Option 1's ``subdivide_members_for_span_loads`` (gated by
+``subdivide_for_span_loads``) are in.
 
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
