@@ -100,3 +100,28 @@ def test_section_force_order_is_pinned_weak_axis_torsion_axial():
     finally:
         ops.wipe()
     assert stations[0, 0] == pytest.approx(-1000.0)  # N
+
+
+def test_section_shear_derivation_adapts_to_more_integration_points():
+    """A 5-point Lobatto member still derives a constant shear for a tip load."""
+    from fea_toolkit.model.sap_data import JointLoad
+
+    cfg = dict(_NL_CONFIG)
+    cfg["num_int_pts"] = 5
+    md = make_nonlinear_sample_model()
+    md.joint_loads = [JointLoad(pattern="TIP", node_id="2", fx=100.0)]
+    mesh_model = preprocess_model(md, cfg)
+    b = AnalysisBuilder(mesh_model, cfg)
+    try:
+        b.build_domain()
+        b.run_static_analysis(pattern_scales={"TIP": 1.0})
+        stations = b.extract_section_force_stations("1")
+    finally:
+        ops.wipe()
+    assert stations is not None
+    assert stations.shape == (5, 6)
+    # Constant shear Vy = −100 at every station (exact for a linear moment).
+    assert stations[:, 1] == pytest.approx(-100.0)
+    # Moments at the Gauss-Lobatto stations, linear from −1000 (base) to 0 (tip).
+    assert stations[0, 5] == pytest.approx(-1000.0)
+    assert stations[-1, 5] == pytest.approx(0.0)

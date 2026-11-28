@@ -45,6 +45,23 @@ _SECTION_FORCE_ORDER = ("N", "Mz", "My", "T")
 _SECTION_FORCE_TO_CANONICAL = (0, None, None, 3, 2, 1)
 
 
+def _lobatto_points(n: int) -> np.ndarray:
+    """Gauss-Lobatto quadrature points in ``[0, 1]`` for *n* points.
+
+    OpenSees's ``beamIntegration("Lobatto", …)`` places the integration points
+    at the Gauss-Lobatto locations — the two endpoints plus the roots of the
+    derivative of ``P_{n-1}`` — which are **only equally spaced for n ≤ 3** (for
+    ``n = 5`` the interior points sit at ``0.1727`` / ``0.8273``, not ``0.25`` /
+    ``0.75``).  Deriving the section shears from the moment gradient therefore
+    needs these exact positions, not a uniform ``L/(n−1)`` spacing.
+    """
+    if n < 2:
+        return np.array([0.0])
+    interior = np.sort(np.real(np.polynomial.legendre.Legendre.basis(n - 1).deriv().roots()))
+    pts = np.concatenate(([-1.0], interior, [1.0]))
+    return (pts + 1.0) / 2.0
+
+
 def _vertical_load_factor(direction: Optional[str]) -> Optional[float]:
     """Return the global-Z (downward-positive) factor for a load direction.
 
@@ -310,7 +327,9 @@ class StaticRunnerMixin:
         # True section forces sampled at the integration points (P19 Option B) —
         # opt-in via ``record_section_forces`` (sparse: only recorded frames).
         if self.config.get("record_section_forces"):
-            n_stations = int(self.config.get("section_force_n_stations", 3))
+            n_stations = int(
+                self.config.get("section_force_n_stations", self.config.get("num_int_pts", 3))
+            )
             section_forces: dict[str, Any] = {}
             for eid, elem in self.mesh_model.frame_elements.items():
                 if getattr(elem, "inactive", False):
@@ -895,7 +914,7 @@ class StaticRunnerMixin:
             }
         return results
 
-    def extract_section_force_stations(self, eid: str, n_stations: int = 3):
+    def extract_section_force_stations(self, eid: str, n_stations: Optional[int] = None):
         """Sample one beam-column's section forces at ``n_stations`` integration points.
 
         P19 Option B — the element's **true** (possibly post-yield) interior
@@ -916,8 +935,9 @@ class StaticRunnerMixin:
 
         Args:
             eid: The frame's SAP id.
-            n_stations: Number of integration points to sample (must not exceed
-                the element's actual integration-point count).
+            n_stations: Number of integration points to sample.  Defaults to the
+                builder's ``num_int_pts`` (so the sampled points match the
+                element's actual integration points).
 
         Returns:
             A ``(n_stations, 6)`` float array in ``(N, Vy, Vz, T, My, Mz)``
@@ -926,6 +946,8 @@ class StaticRunnerMixin:
             (an unknown OpenSees build).  Under Lobatto integration the shears
             are derived from the moment gradient; otherwise they are ``NaN``.
         """
+        if n_stations is None:
+            n_stations = int(self.config.get("num_int_pts", 3))
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
             return None
@@ -948,28 +970,28 @@ class StaticRunnerMixin:
                 out[r, canonical_idx] = np.nan if raw_idx is None else -raw[raw_idx]
 
         # Derive the transverse shears from the moment gradient.  Under Lobatto
-        # integration the points are equally spaced in [0, 1], so the derivative
-        # is a finite difference of the bending moments: Vy = -dMz/dx, Vz = dMy/dx
-        # (the inverse of ``member_force_at_t``'s transport).  A central
-        # difference is exact for a linear moment (constant shear) and at the
-        # mid-span station for a parabolic moment.
+        # integration the points are the Gauss-Lobatto locations (only equally
+        # spaced for n <= 3), so the derivative is a finite difference using the
+        # exact positions: Vy = -dMz/dx, Vz = dMy/dx (the inverse of
+        # ``member_force_at_t``'s transport).  A central difference is exact for
+        # a linear moment (constant shear).
         if len(rows) >= 2 and self.config.get("beam_integration", "Lobatto") == "Lobatto":
             ni = self.mesh_model.nodes.get(elem.node_i)
             nj = self.mesh_model.nodes.get(elem.node_j)
             if ni is not None and nj is not None:
                 length = float(np.linalg.norm([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]))
                 if length > 0.0:
-                    h = length / (len(rows) - 1)
+                    x = _lobatto_points(len(rows)) * length
                     for k in range(len(rows)):
                         if k == 0:
-                            dmz = (out[1, 5] - out[0, 5]) / h
-                            dmy = (out[1, 4] - out[0, 4]) / h
+                            dmz = (out[1, 5] - out[0, 5]) / (x[1] - x[0])
+                            dmy = (out[1, 4] - out[0, 4]) / (x[1] - x[0])
                         elif k == len(rows) - 1:
-                            dmz = (out[k, 5] - out[k - 1, 5]) / h
-                            dmy = (out[k, 4] - out[k - 1, 4]) / h
+                            dmz = (out[k, 5] - out[k - 1, 5]) / (x[k] - x[k - 1])
+                            dmy = (out[k, 4] - out[k - 1, 4]) / (x[k] - x[k - 1])
                         else:
-                            dmz = (out[k + 1, 5] - out[k - 1, 5]) / (2.0 * h)
-                            dmy = (out[k + 1, 4] - out[k - 1, 4]) / (2.0 * h)
+                            dmz = (out[k + 1, 5] - out[k - 1, 5]) / (x[k + 1] - x[k - 1])
+                            dmy = (out[k + 1, 4] - out[k - 1, 4]) / (x[k + 1] - x[k - 1])
                         out[k, 1] = -dmz  # Vy
                         out[k, 2] = dmy  # Vz
         return out
