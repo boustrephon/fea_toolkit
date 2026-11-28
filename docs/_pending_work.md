@@ -1413,9 +1413,16 @@ string of members between lateral restraints, 2–3 members) — deferred until 
 "what is a lateral restraint" rule is benchmark-validated.
 
 **Deferred — B/C.**  Faithful reporting of an *already* second-order (P-Δ)
-analysis (section-response vs explicit `N·v` correction, gated on
-`PDelta`/`Corotational`) is parked until a P-Δ analysis is genuinely part of a
-workflow — see `docs/dam_steel_frames.md`.
+analysis is **not yet implemented** — the reconstruction stays first-order even
+under `geom_transf_type="PDelta"`, understating the interior moment by the
+`N·v` term.  The concrete plan is written in `docs/dam_steel_frames.md` →
+*The missing N·v term*: (1) thread a `second_order` flag into the case
+metadata, (2) add an optional displaced-shape `N·v(x)` correction to
+`member_force_at_t` (Option C, recommended), (3) the section-response fallback
+(Option B, force-based elements only), (4) `Corotational`/subdivision so the
+analysis itself carries P-δ.  OpenSees warping elements (`ndf=7`,
+`elasticBeamColumnWarping`/`dispBeamColumnWarping`) and the HK CoP 2011 §6.1
+method mapping are recorded in the same doc.
 
 **Where.** `src/fea_toolkit/model/storey_response.py`,
 `src/fea_toolkit/capacity/stability.py`;

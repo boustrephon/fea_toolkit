@@ -108,10 +108,12 @@ screening flag, not a truth.  The strategy:
    Chain/effective-length identification (a string of members between lateral
    restraints) remains deferred until a "what is a lateral restraint" rule is
    benchmark-validated.
-4. **B/C — deferred.**  Faithful reporting of an *already* second-order (P-Δ)
-   analysis (section-response vs explicit `N·v` correction, gated on the
-   `PDelta`/`Corotational` transformation) is parked until a P-Δ analysis is
-   genuinely part of a workflow — see `docs/dam_steel_frames.md`.
+4. **B/C — deferred (not yet implemented).**  Faithful reporting of an
+   *already* second-order (P-Δ) analysis (section-response vs explicit `N·v`
+   correction, gated on the `PDelta`/`Corotational` transformation) is parked
+   until a P-Δ analysis is genuinely part of a workflow.  Until it is built,
+   the reconstruction **stays first-order even under a P-Δ run** — it will not
+   auto-switch; see `docs/dam_steel_frames.md` → *The missing N·v term*.
 
 ## Open
 

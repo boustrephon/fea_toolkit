@@ -109,8 +109,86 @@ architecture.
 - **D** (θ) and **L3** (`member_stability`) are the *screening* layer — they
   decide whether DAM is even needed, and they are the `B2`/`B1` factors of the
   Appendix 8 route.
-- **B/C** (faithful reporting of an already-second-order run) becomes live the
-  moment a DAM case runs with `geom_transf_type="PDelta"` — at which point the
-  member forces should be reported from the second-order solution, not
-  re-reconstructed first-order.
+- **B/C** (faithful reporting of an already-second-order run) becomes
+  **necessary** — but is *not yet implemented* — the moment a DAM case runs with
+  `geom_transf_type="PDelta"`: at that point the member forces should be
+  reported from the second-order solution, but today the reconstruction stays
+  first-order, so it understates the interior moment by the `N·v` term (see
+  *The missing N·v term* below).
+
+## The missing N·v term (B/C)
+
+**Finding (verified against the OpenSees formulation).**  A member under
+`PDelta` carries the **same six force resultants** (`N, Vy, Vz, T, My, Mz`) as
+a `Linear` member — the geometric nonlinearity lives *entirely in the
+transformation*, not the element (Denavit & Hajjar 2013: "the elements have no
+internal geometric nonlinearity … the difference lies in the geometric
+transformation alone").  So there is no *different schema* of internal forces
+to store; the P-Δ/P-δ effect appears **in the values** of `My`/`Mz` — and,
+crucially, a single-span `dispBeamColumn`/`elasticBeamColumn` captures **no
+P-δ** ("the lack of a critical load when only one element is used confirms no
+P-δ geometric nonlinearity is implemented within the element").
+
+`member_force_at_t` is therefore not missing a *new quantity* — it is missing
+the **interior variation** of the second-order moment: it reconstructs
+`M(x) = M_end + V_end·x + …` on the *undeformed* member, so feeding it a
+second-order I-end force still omits `N·v(x)` along the span.  The end values
+are right; the mid-span moment is first-order.
+
+**Plan to close it (B/C).**
+
+1. **Detect the transformation** — thread `geom_transf_type` (or a
+   `second_order: bool` result flag) into the result schema / case metadata, so
+   a consumer knows whether the case was second-order.
+2. **Option C (recommended) — explicit `N·v`.**  In `member_force_at_t` /
+   `sample_member_forces`, accept an optional displaced shape (the two end
+   transverse displacements, or per-station `v` from stored `node_dx/dy/dz`)
+   and add `N(x)·v(x)` to `My`/`Mz` (and the `N·dv/dx` shear).  Continuous and
+   cheap, using displacements already in the archive.
+3. **Option B (fallback) — section-force response.**  For force-based
+   (`forceBeamColumn`/`nonlinearBeamColumn`) elements the section response is
+   the true second-order interior force; for `dispBeamColumn` it is
+   discretisation-approximate, so it is the fallback, not the default.
+4. **P-δ capture at the element level** — see the next section: `Corotational`
+   (member bow in one element) or subdivision, so the *analysis* itself carries
+   P-δ and the reconstruction has a true second-order end state to work from.
+
+## OpenSees second-order / warping element options
+
+Beyond `PDelta` (chord P-Δ only), OpenSees offers two relevant member-level
+capabilities the DAM/HK route should use:
+
+- **`Corotational` transformation** — a large-displacement member formulation
+  (rigid-body motion + small-strain superelement) that captures **P-δ within a
+  single element** with no subdivision.  Caveat (project §5.7): it does **not**
+  support `eleLoad` in 3D, so span loads must be nodalised or the member
+  subdivided first.
+- **Warping elements** — `elasticBeamColumnWarping` / `dispBeamColumnWarping`
+  (and force-based variants) add a **7th DOF per node (warping)** and require
+  `ndf=7` + `Corotational`.  They capture **non-uniform (warping) torsion** of
+  thin-walled open sections, which HK CoP 2011 requires for
+  flexural-torsional / torsional buckling of monosymmetric and channel/angle
+  sections.  Not in the toolkit's `ndf=6` path today — a future opt-in.
+
+## Hong Kong CoP 2011 (§6.1) — analysis methods
+
+The HK Code of Practice for the Structural Use of Steel 2011 (2023 ed.) §6.1
+names five analysis methods; P-Δ **and** P-δ must be allowed for "either in
+the analysis or in the design stage":
+
+| CoP 2011 method | Meaning | OpenSees / toolkit route |
+|---|---|---|
+| (2) First-order linear | undeformed geometry (§6.6) | `geom_transf_type="Linear"` + `B1`/`B2` (θ + L3) at design |
+| (3) Second-order P-Δ-only | structure deformation, no member bow (§6.7) | `geom_transf_type="PDelta"` |
+| (4) Second-order P-Δ-δ | deformation **and** member bow (§6.8) | `Corotational` (or `PDelta` + subdivision) + notional loads |
+| (5) Advanced analysis | deformation + member + yielding (§6.9) | `PDelta`/`Corotational` + fiber/IMK hinges + material yielding |
+
+Method (4) is the DAM-equivalent — "effective length is not required" — and is
+the target route: **`Corotational` (or subdivided `PDelta`) + notional loads
+`0.002 α Y_i` + `τ_b`-reduced stiffness + `K = 1` member checks (H1/§6.12–6.14)**.
+Member flexural-torsional / torsional buckling (CoP §6.2) is checked separately
+on a member basis — which is where the warping elements (and a `Cw`-aware
+buckling check) enter.  `Cw` is already a section property in the toolkit, so a
+`capacity/aisc360.py`-style HK module can consume it directly.
+
 
