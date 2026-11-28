@@ -118,6 +118,27 @@ def _end_force_values(entry: dict, quantity: str, use_local: bool) -> Optional[t
     return None
 
 
+def _local_end_tuple(entry: dict) -> Optional[tuple]:
+    """The I-end local force 6-tuple ``(N, Vy, Vz, T, My, Mz)`` from a force entry.
+
+    Reads the lower-case schema spelling (``fx_i`` … ``mz_i``), preferring the
+    ``*_i_local`` aliases; returns ``None`` when any component is missing (the
+    caller then falls back to the straight I→J flag).  Used by
+    :meth:`ModelViewer.overlay_forces` to reconstruct the interior via
+    :func:`~fea_toolkit.model.geometry_frames.sample_member_forces`.
+    """
+    values = []
+    for key in ("fx", "fy", "fz", "mx", "my", "mz"):
+        value = entry.get(f"{key}_i_local", entry.get(f"{key}_i"))
+        if value is None:
+            return None
+        try:
+            values.append(float(value))
+        except (TypeError, ValueError):
+            return None
+    return tuple(values)
+
+
 #: Element highlights are drawn as tubes whose radius is a fraction of the
 #: geometry's bounding-box diagonal (floored, so tiny models still show one).
 #: A single fraction then works for a metre-scale building and a
@@ -744,6 +765,8 @@ class ModelViewer:
         use_local: bool = True,
         scale_factor: Optional[float] = None,
         auto_fraction: float = 0.1,
+        span_loads: Optional[dict] = None,
+        n_samples: int = 5,
     ) -> "ModelViewer":
         """Overlay force/moment flag diagram.
 
@@ -796,6 +819,7 @@ class ModelViewer:
         tag_map = getattr(self._builder, "frame_tag_map", {}) if self._builder else {}
 
         forces: dict[str, tuple[float, float]] = {}
+        full_entries: dict[str, dict] = {}
         vals = []
         for f in self._frames:
             ef = elem_forces.get(f.elem_id)
@@ -813,6 +837,7 @@ class ModelViewer:
             vi, vj = values
             forces[f.elem_id] = (vi, vj)
             vals.extend([abs(vi), abs(vj)])
+            full_entries[f.elem_id] = ef
 
         if not forces:
             logger.warning("Warning: no %s data found.", quantity)
@@ -838,11 +863,37 @@ class ModelViewer:
             model_size = max(np.linalg.norm(diag), 1.0)
             scale_factor = auto_fraction * model_size / max_val
 
+        # Reconstruct the interior distribution when span loads are supplied, so
+        # a loaded member's flag is subdivided into its true shape rather than a
+        # straight I→J triangle (P19 Option A).
+        interiors: dict[str, list] = {}
+        if span_loads and use_local:
+            from ..model.geometry import sample_member_forces
+
+            for f in self._frames:
+                loads = span_loads.get(f.elem_id)
+                ef = full_entries.get(f.elem_id)
+                if not loads or ef is None:
+                    continue
+                end_i = _local_end_tuple(ef)
+                if end_i is None:
+                    continue
+                length = float(
+                    np.linalg.norm(
+                        np.asarray(f.end, dtype=float) - np.asarray(f.start, dtype=float)
+                    )
+                )
+                if length <= 0.0:
+                    continue
+                ts, values = sample_member_forces(end_i, loads, length, quantity.lower(), n_samples)
+                interiors[f.elem_id] = list(zip(ts, values))
+
         self._backend.render_force_flags(
             self._frames,
             forces,
             quantity=quantity,
             scale_factor=scale_factor,
+            interiors=interiors or None,
         )
         return self
 

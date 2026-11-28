@@ -992,6 +992,7 @@ class PyVistaRenderer(RenderBackend):
         forces: dict[str, tuple[float, float]],
         quantity: str = "Mz",
         scale_factor: float = 1.0,
+        interiors: Optional[dict] = None,
     ) -> None:
         """Draw force/moment flag diagrams as one merged mesh.
 
@@ -1004,6 +1005,10 @@ class PyVistaRenderer(RenderBackend):
                 Also selects the extrusion direction (see
                 :func:`_flag_direction`).
             scale_factor: Display scale (length per force/moment unit).
+            interiors: Optional ``{elem_id: [(t, value), ...]}`` of interior
+                stations (``t`` in 0..1).  When a member has an entry, its flag
+                is subdivided into the reconstructed shape instead of a single
+                straight I→J triangle (P19 Option A).
         """
         if not frames or not forces:
             return
@@ -1018,6 +1023,8 @@ class PyVistaRenderer(RenderBackend):
             fij = forces.get(f.elem_id)
             if fij is not None:
                 max_abs = max(max_abs, abs(fij[0]), abs(fij[1]))
+            for _, v in (interiors or {}).get(f.elem_id, []):
+                max_abs = max(max_abs, abs(v))
 
         # ``compute_flag_parts`` yields ``(vertices, col_val)`` per polygon
         # part (3 or 4 corners), so accumulate a flat VTK face buffer and
@@ -1027,20 +1034,33 @@ class PyVistaRenderer(RenderBackend):
         colors_acc: list[tuple[float, float, float]] = []
         vert_offset = 0
 
-        for f in frames:
-            fij = forces.get(f.elem_id)
-            if fij is None:
-                continue
-            vi, vj = fij
-            vn = _flag_direction(quantity, f.start, f.end, getattr(f, "angle", 0.0))
-            if vn is None:
-                continue
-            for verts, col_val in compute_flag_parts(f.start, f.end, vn, vi, vj, scale_factor):
+        def _emit(pt_i, pt_j, vi, vj):
+            nonlocal vert_offset
+            for verts, col_val in compute_flag_parts(pt_i, pt_j, vn, vi, vj, scale_factor):
                 n = len(verts)
                 verts_acc.append(np.asarray(verts, dtype=float))
                 faces_acc.extend([n, *range(vert_offset, vert_offset + n)])
                 colors_acc.append(_flag_rgb(col_val, max_abs))
                 vert_offset += n
+
+        for f in frames:
+            fij = forces.get(f.elem_id)
+            if fij is None:
+                continue
+            vn = _flag_direction(quantity, f.start, f.end, getattr(f, "angle", 0.0))
+            if vn is None:
+                continue
+            start = np.asarray(f.start, dtype=float)
+            end = np.asarray(f.end, dtype=float)
+            interior = (interiors or {}).get(f.elem_id)
+            if interior:
+                pts = [start + (end - start) * float(t) for t, _ in interior]
+                vals = [v for _, v in interior]
+                for k in range(len(vals) - 1):
+                    _emit(pts[k], pts[k + 1], vals[k], vals[k + 1])
+            else:
+                vi, vj = fij
+                _emit(start, end, vi, vj)
 
         if not verts_acc:
             return

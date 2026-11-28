@@ -173,6 +173,52 @@ class TestModelViewerOverlayForces:
             viewer._backend.clear()
             viewer._backend.plotter.close()
 
+    def test_overlay_forces_subdivides_the_flag_with_span_loads(self):
+        from examples.sample_model import make_sample_model
+        from fea_toolkit.plotting import ModelViewer
+
+        md = make_sample_model()
+        viewer = ModelViewer(model_data=md, backend="pyvista", off_screen=True)
+        try:
+            viewer.show_model(show_nodes=False, show_shells=False)
+            # A simply-supported beam's full 6-component local I-end force, plus
+            # a downward uniform span load — the interior My becomes parabolic.
+            elem_forces = {
+                "1": {
+                    "fx_i_local": 0.0,
+                    "fy_i_local": 0.0,
+                    "fz_i_local": 15.0,
+                    "mx_i_local": 0.0,
+                    "my_i_local": 0.0,
+                    "mz_i_local": 0.0,
+                    "fx_j_local": 0.0,
+                    "fy_j_local": 0.0,
+                    "fz_j_local": -15.0,
+                    "mx_j_local": 0.0,
+                    "my_j_local": 0.0,
+                    "mz_j_local": 0.0,
+                }
+            }
+            span_loads = {
+                "1": [
+                    {
+                        "a": 0.0,
+                        "b": 1.0,
+                        "wx_a": 0.0,
+                        "wy_a": 0.0,
+                        "wz_a": -10.0,
+                        "wx_b": 0.0,
+                        "wy_b": 0.0,
+                        "wz_b": -10.0,
+                    }
+                ]
+            }
+            viewer.overlay_forces(elem_forces=elem_forces, quantity="My", span_loads=span_loads)
+            assert len(viewer._backend._actors) >= 1
+        finally:
+            viewer._backend.clear()
+            viewer._backend.plotter.close()
+
 
 class TestFlagDirectionFallback:
     """``_flag_direction`` mirrors ``_compute_flag_direction`` on error."""
