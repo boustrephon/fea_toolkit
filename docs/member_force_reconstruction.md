@@ -1,17 +1,19 @@
 ---
 title: "Member-Interior Force Reconstruction"
 description: "Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store)."
-status: "partial"
+status: "complete"
 tags: [planning, results, plotting, member-forces]
 category: [planning]
 ---
 
 # Member-interior force reconstruction
 
-> **Status (2026-11-28): ⚠️ Partial.**  The elastic/hinge reconstruction path
-> (Option A) and the fiber subdivision path (Option C) are implemented and
-> tested; the auto-gating, edge-load recording, Option B archive block and the
-> 3-D flag interiors remain (see `docs/_pending_work.md` P19 / P50).
+> **Status (2026-11-28): ✅ Complete.**  The per-element-type strategy is
+> implemented end-to-end: the elastic/hinge reconstruction path (Option A), the
+> fiber subdivision path (Option C, auto-gated), the sparse section-force archive
+> block (Option B) and the 3-D flag interiors.  One caveat remains: Option B's
+> `eleResponse("section", i, "force")` component order is OpenSees-version
+> dependent and is documented rather than pinned against `localForces` in a test.
 
 ## The question
 
@@ -51,13 +53,12 @@ where splitting (or sampling) is *needed*:
    peak-station only), after pinning the `eleResponse(tag, "section", i,
    "force")` component order against `localForces`.
 
-## Open follow-ups (priority order)
+## Follow-ups — landed 2026-11-28
 
-1. **Auto-gate the subdivision** — apply `subdivide_for_span_loads` whenever the
-   builder resolves to `dispBeamColumn` (P50).
-2. **Record edge loads** — include area→frame edge loads in the span-load block
-   (P19).
-3. **Option B archive block** — store sparse section-force stations behind a
-   schema bump, only for nonlinear reporting (P19).
-4. **3-D flag interiors** — subdivide the 3-D flag/tube geometry per station
-   (display polish; lowest priority).
+1. ✅ **Auto-gate the subdivision** — `span_load_subdivision_needed` +
+   `subdivide_for_span_loads` default in the Preprocessor (P50).
+2. ✅ **Record edge loads** — the edge-load branch records span loads (P19).
+3. ✅ **Option B archive block** — sparse `section_force_*` block (schema v7) +
+   `ResultsRepository.section_force_stations` + opt-in `record_section_forces` (P19).
+4. ✅ **3-D flag interiors** — `overlay_forces(span_loads=…)` subdivides the flag
+   into reconstructed stations (P19).

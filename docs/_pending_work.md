@@ -515,22 +515,16 @@ must move toward the beam's true mid-span moment.
 object); a missing span-load array must degrade to today's
 constant-force/linear-moment behaviour rather than raise.
 
-**Follow-ups (re-ranked 2026-11-28, per `docs/member_force_reconstruction.md`).**
+**Follow-ups (re-ranked 2026-11-28) — landed 2026-11-28.**
 
-1. **Record edge loads.**  Area→frame edge loads (`edge_loads_from_areas`) are
-   applied through the builder's own ``eleLoad`` branch and are not yet recorded
-   in the span-load block, so an area-loaded member reconstructs as a straight
-   I→J line.  Record them (guard against double-counting where a member carries
-   both an explicit frame load and an edge load over the same span).
-2. **Option B archive block (sparse).**  Store section-force stations only when
-   post-yield interior reporting is actually required, **sparsely** (recorded
-   frames or peak-station only), behind a schema bump — and only after pinning
-   ``eleResponse(tag, "section", i, "force")``'s version-dependent component
-   order against ``localForces`` (§12).
-3. **3-D flag/tube interiors.**  ``_render_frame_force_diagram`` still draws a
-   linear flag between the two end values; subdivide the flag geometry per
-   station for consistency with the 2-D view (display polish — lowest
-   priority).
+1. ✅ **Record edge loads.**  Area→frame edge loads (`edge_loads_from_areas`) are
+   recorded in the span-load block by the builder's edge-load branch.
+2. ✅ **Option B archive block (sparse).**  Stored as the sparse per-case
+   `section_force_*` block (schema v7), read via
+   `ResultsRepository.section_force_stations`, gated by the opt-in
+   `record_section_forces` builder flag.
+3. ✅ **3-D flag/tube interiors.**  `overlay_forces(span_loads=…)` subdivides the
+   flag into reconstructed interior stations.
 
 #### P22 — Desktop GUI (Qt/PySide6) design & roadmap
 Source: `docs/gui_roadmap.md`.
@@ -1334,13 +1328,11 @@ per-member diagram / object-report wiring, the `sum_storey_forces(mode="cut")`
 consumer, and Option 1's ``subdivide_members_for_span_loads`` (gated by
 ``subdivide_for_span_loads``) are in.
 
-**Follow-up (2026-11-28).**  Auto-gate `subdivide_for_span_loads` on the
-element type: the flag is opt-in, so the default `dispBeamColumn` pushover path
-silently keeps the nodal fallback unless the caller remembers to set it.  Wire
-it at the **caller** level (where `element_type` is chosen), not in the
-Preprocessor, so the frozen-topology stage stays element-agnostic (§3.2).  Add
-an end-to-end regression that a partial-span load under `dispBeamColumn` is
-emitted as ``eleLoad``, not the nodal fallback.
+**Follow-up (2026-11-28) — ✅ landed.**  `span_load_subdivision_needed` derives
+the need from the element-type signals, and the Preprocessor defaults
+`subdivide_for_span_loads` to it (with an explicit override).  An
+end-to-end regression covers the derivation, and the edge-load recording is
+covered by a live round-trip.
 
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 

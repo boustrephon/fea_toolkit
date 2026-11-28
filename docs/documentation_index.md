@@ -406,7 +406,7 @@ for automated cross-referencing.
   Tags: `imk`, `ibarra-krawinkler`, `lignos-krawinkler`, `deterioration`, `hinge`, `element-classification`, `member-classification`, `benchmark`, `sac`
   Related: [IMK (IMKBilin) Steel Hinge — Deterioration Model](imk_deterioration_model.md) · [Element Classification](element_classification.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md)
 
-- [Member-Interior Force Reconstruction](member_force_reconstruction.md) — ⚠️ Partial
+- [Member-Interior Force Reconstruction](member_force_reconstruction.md) — ✅ Complete
   > Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store).
   Tags: `planning`, `results`, `plotting`, `member-forces`
 
