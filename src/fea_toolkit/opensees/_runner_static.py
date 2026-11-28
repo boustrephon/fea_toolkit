@@ -910,7 +910,9 @@ class StaticRunnerMixin:
         convention — with the sign flipped to match (the section response reports
         the *internal resisting* forces, opposite in sign to the ``localForces``
         end forces).  The transverse shears ``Vy`` / ``Vz`` are not returned by
-        OpenSees and are ``NaN``.
+        OpenSees, so under Lobatto integration (the default) they are derived
+        from the moment gradient (``Vy = −dMz/dx``, ``Vz = dMy/dx``); they stay
+        ``NaN`` under other integration schemes (unknown station positions).
 
         Args:
             eid: The frame's SAP id.
@@ -921,7 +923,8 @@ class StaticRunnerMixin:
             A ``(n_stations, 6)`` float array in ``(N, Vy, Vz, T, My, Mz)``
             order, or ``None`` when the element exposes no per-section force (an
             elastic/truss element), or the response width is not the verified 4
-            (an unknown OpenSees build).
+            (an unknown OpenSees build).  Under Lobatto integration the shears
+            are derived from the moment gradient; otherwise they are ``NaN``.
         """
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
@@ -943,6 +946,32 @@ class StaticRunnerMixin:
         for r, raw in enumerate(rows):
             for canonical_idx, raw_idx in enumerate(_SECTION_FORCE_TO_CANONICAL):
                 out[r, canonical_idx] = np.nan if raw_idx is None else -raw[raw_idx]
+
+        # Derive the transverse shears from the moment gradient.  Under Lobatto
+        # integration the points are equally spaced in [0, 1], so the derivative
+        # is a finite difference of the bending moments: Vy = -dMz/dx, Vz = dMy/dx
+        # (the inverse of ``member_force_at_t``'s transport).  A central
+        # difference is exact for a linear moment (constant shear) and at the
+        # mid-span station for a parabolic moment.
+        if len(rows) >= 2 and self.config.get("beam_integration", "Lobatto") == "Lobatto":
+            ni = self.mesh_model.nodes.get(elem.node_i)
+            nj = self.mesh_model.nodes.get(elem.node_j)
+            if ni is not None and nj is not None:
+                length = float(np.linalg.norm([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]))
+                if length > 0.0:
+                    h = length / (len(rows) - 1)
+                    for k in range(len(rows)):
+                        if k == 0:
+                            dmz = (out[1, 5] - out[0, 5]) / h
+                            dmy = (out[1, 4] - out[0, 4]) / h
+                        elif k == len(rows) - 1:
+                            dmz = (out[k, 5] - out[k - 1, 5]) / h
+                            dmy = (out[k, 4] - out[k - 1, 4]) / h
+                        else:
+                            dmz = (out[k + 1, 5] - out[k - 1, 5]) / (2.0 * h)
+                            dmy = (out[k + 1, 4] - out[k - 1, 4]) / (2.0 * h)
+                        out[k, 1] = -dmz  # Vy
+                        out[k, 2] = dmy  # Vz
         return out
 
     def static_element_force_arrays(self) -> dict[str, list[float]]:

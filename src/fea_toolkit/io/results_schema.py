@@ -212,8 +212,9 @@ STATIC_SPAN_LOAD_ARRAYS = [
 #: ``(N_section_force, 6)`` array in the canonical ``(N, Vy, Vz, T, My, Mz)``
 #: order (the ``localForces`` / ``member_force_at_t`` convention), normalised
 #: from OpenSees's ``[N, Mz, My, T]`` section-force response; ``Vy`` / ``Vz`` are
-#: ``NaN`` (not returned by OpenSees).  Optional: only a producer that opted in
-#: (``record_section_forces``) writes it, and an archive without it has none.
+#: derived from the moment gradient (``NaN`` only under non-Lobatto schemes).
+#: Optional: only a producer that opted in (``record_section_forces``) writes it,
+#: and an archive without it has none.
 STATIC_SECTION_FORCE_ARRAYS = [
     "section_force_frame_sap_id",
     "section_force_station",

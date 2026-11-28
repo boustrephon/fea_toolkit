@@ -36,9 +36,9 @@ def test_section_force_stations_sample_the_interior_force(nl_builder):
 
     assert stations is not None
     assert stations.shape == (3, 6)
-    # Vy / Vz are NaN (not returned by OpenSees); the rest are finite.
-    assert np.all(np.isfinite(stations[:, [0, 3, 4, 5]]))
-    assert np.all(np.isnan(stations[:, [1, 2]]))
+    # All six components are finite: the shears are derived from the moment
+    # gradient (Lobatto), so they are populated, not NaN.
+    assert np.all(np.isfinite(stations))
 
 
 def test_section_force_stations_return_none_for_an_unknown_element(nl_builder):
@@ -70,20 +70,22 @@ def test_section_force_order_is_pinned_strong_axis():
     assert stations is not None
     assert stations.shape == (3, 6)
     assert stations[0, 0] == pytest.approx(0.0)  # N
-    assert np.isnan(stations[0, 1]) and np.isnan(stations[0, 2])  # Vy, Vz
+    assert stations[0, 1] == pytest.approx(-100.0)  # Vy = −dMz/dx (derived)
+    assert stations[0, 2] == pytest.approx(0.0)  # Vz
     assert stations[0, 3] == pytest.approx(0.0)  # T
     assert stations[0, 4] == pytest.approx(0.0)  # My
     assert stations[0, 5] == pytest.approx(-1000.0)  # Mz = −100·10
 
 
 def test_section_force_order_is_pinned_weak_axis_torsion_axial():
-    b = _controlled_cantilever({"fy": 100.0})  # tip +Y → My = +F·L
+    b = _controlled_cantilever({"fy": 100.0})  # tip +Y → My = +F·L, Vz = −F
     try:
         stations = b.extract_section_force_stations("1", n_stations=3)
     finally:
         ops.wipe()
     assert stations[0, 4] == pytest.approx(1000.0)  # My
     assert stations[0, 5] == pytest.approx(0.0)  # Mz
+    assert stations[0, 2] == pytest.approx(-100.0)  # Vz = dMy/dx (derived)
 
     b = _controlled_cantilever({"mz": 100.0})  # torsion → T = −M
     try:
