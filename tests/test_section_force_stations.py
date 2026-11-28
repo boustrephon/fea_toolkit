@@ -125,3 +125,28 @@ def test_section_shear_derivation_adapts_to_more_integration_points():
     # Moments at the Gauss-Lobatto stations, linear from −1000 (base) to 0 (tip).
     assert stations[0, 5] == pytest.approx(-1000.0)
     assert stations[-1, 5] == pytest.approx(0.0)
+
+
+def test_section_shear_is_linear_under_a_uniform_span_load():
+    """A uniform span load gives a linear shear (statics), not a constant one."""
+    cfg = dict(_NL_CONFIG)
+    cfg["num_int_pts"] = 5
+    md = make_nonlinear_sample_model()
+    md.frame_dist_loads[0].val_a = 100.0
+    md.frame_dist_loads[0].val_b = 100.0
+    mesh_model = preprocess_model(md, cfg)
+    b = AnalysisBuilder(mesh_model, cfg)
+    try:
+        b.build_domain()
+        b.run_static_analysis(pattern_scales={"WIND": 1.0})
+        stations = b.extract_section_force_stations("1")
+    finally:
+        ops.wipe()
+    assert stations is not None
+    assert stations.shape == (5, 6)
+    # Linear shear from −1000 (base) to 0 (tip).
+    assert stations[0, 1] == pytest.approx(-1000.0)
+    assert stations[-1, 1] == pytest.approx(0.0)
+    # Quadratic moment from −5000 (base) to 0 (tip).
+    assert stations[0, 5] == pytest.approx(-5000.0)
+    assert stations[-1, 5] == pytest.approx(0.0)

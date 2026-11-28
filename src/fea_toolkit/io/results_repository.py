@@ -638,12 +638,12 @@ class ResultsRepository(ABC):
         """``{elem_id: (K, k) ndarray}`` of true section forces for *case* (P19 Option B).
 
         Re-keys the sparse per-case ``section_force_*`` block back to elements.
-        Each value is the normalised section-force vector at the element's
-        integration points (one row per station, in station order), in the
-        canonical ``(N, Vy, Vz, T, My, Mz)`` order (``Vy`` / ``Vz`` derived from
-        the moment gradient).  Empty when the archive carries no
-        section-force block — a normal state (the producer did not opt in, or
-        the archive predates schema v7).
+        Each value is the interior force at the element's integration points (one
+        row per station, in station order), in the canonical
+        ``(N, Vy, Vz, T, My, Mz)`` order, reconstructed from statics (end force +
+        span loads).  Empty when the archive carries no section-force block — a
+        normal state (the producer did not opt in, or the archive predates
+        schema v7).
 
         Args:
             case: Static load-case label, as in :meth:`cases`.

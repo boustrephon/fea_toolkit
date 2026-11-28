@@ -35,14 +35,10 @@ _GLOBAL_Z_DIRECTIONS = frozenset({"z"})
 #: 3-D fiber beam-column section, verified 2026-11-28 against ``localForces``
 #: with controlled tip loads: ``[N, Mz, My, T]`` — axial, strong-axis bending,
 #: weak-axis bending, torsion.  The transverse shears ``Vy`` / ``Vz`` are **not**
-#: returned (they are recoverable from the moment gradient).  The values are the
-#: internal resisting section forces — opposite sign to the ``localForces`` end
-#: forces.
+#: returned.  ``extract_section_force_stations`` no longer reads this response
+#: for the interior force (statics via ``member_force_at_t`` is exact); the order
+#: is kept for anyone cross-checking the element's own discretised state.
 _SECTION_FORCE_ORDER = ("N", "Mz", "My", "T")
-
-#: Maps the canonical ``(N, Vy, Vz, T, My, Mz)`` index onto the
-#: :data:`_SECTION_FORCE_ORDER` index (``None`` = not returned).
-_SECTION_FORCE_TO_CANONICAL = (0, None, None, 3, 2, 1)
 
 
 def _lobatto_points(n: int) -> np.ndarray:
@@ -915,86 +911,58 @@ class StaticRunnerMixin:
         return results
 
     def extract_section_force_stations(self, eid: str, n_stations: Optional[int] = None):
-        """Sample one beam-column's section forces at ``n_stations`` integration points.
+        """Reconstruct the interior force at ``n_stations`` stations along a member.
 
-        P19 Option B — the element's **true** (possibly post-yield) interior
-        force, in contrast to the elastic-reference reconstruction in
-        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`.  Queries
-        ``ops.eleResponse(tag, "section", i, "force")`` for each integration
-        point ``i`` in ``1..n_stations``.
-
-        The raw response is ``[N, Mz, My, T]`` (see :data:`_SECTION_FORCE_ORDER`)
-        and is normalised here to the toolkit's canonical local-force order
-        ``(N, Vy, Vz, T, My, Mz)`` — the ``localForces`` / ``member_force_at_t``
-        convention — with the sign flipped to match (the section response reports
-        the *internal resisting* forces, opposite in sign to the ``localForces``
-        end forces).  The transverse shears ``Vy`` / ``Vz`` are not returned by
-        OpenSees, so under Lobatto integration (the default) they are derived
-        from the moment gradient (``Vy = −dMz/dx``, ``Vz = dMy/dx``); they stay
-        ``NaN`` under other integration schemes (unknown station positions).
+        The member's interior force resultants are set by **statics**: given the
+        true end force (``localForces``) and the span loads, the shear and moment
+        at any position follow from ``dV/dx = −w`` / ``dM/dx = V``, independent of
+        the material response.  This samples
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` at the
+        member's Gauss-Lobatto stations (the integration points under the default
+        Lobatto scheme) — exact for linear *and* post-yield members, and it gives
+        the true continuous shear/moment variation that the element's own
+        (approximate) section-force field does not.  A P-Δ second-order term is
+        the one thing pure statics does not capture.
 
         Args:
             eid: The frame's SAP id.
-            n_stations: Number of integration points to sample.  Defaults to the
-                builder's ``num_int_pts`` (so the sampled points match the
-                element's actual integration points).
+            n_stations: Number of stations (defaults to the builder's
+                ``num_int_pts``).
 
         Returns:
             A ``(n_stations, 6)`` float array in ``(N, Vy, Vz, T, My, Mz)``
-            order, or ``None`` when the element exposes no per-section force (an
-            elastic/truss element), or the response width is not the verified 4
-            (an unknown OpenSees build).  Under Lobatto integration the shears
-            are derived from the moment gradient; otherwise they are ``NaN``.
+            order, or ``None`` for a missing / inactive / zero-length member.
         """
         if n_stations is None:
             n_stations = int(self.config.get("num_int_pts", 3))
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
             return None
+        ni = self.mesh_model.nodes.get(elem.node_i)
+        nj = self.mesh_model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            return None
+        length = float(np.linalg.norm([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]))
+        if length <= 0.0:
+            return None
         tag = self.frame_tag_map.get(eid, elem.elem_tag)
-        rows: list[list[float]] = []
-        for i in range(1, n_stations + 1):
-            try:
-                f = ops.eleResponse(tag, "section", i, "force")
-            except Exception:
-                return None
-            if not f:
-                return None
-            if len(f) != len(_SECTION_FORCE_ORDER):
-                return None  # unknown width — do not guess the component order
-            rows.append([float(v) for v in f])
+        try:
+            end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
+        except Exception:
+            return None
+        if len(end_i) < 6:
+            return None
 
-        out = np.empty((len(rows), 6), dtype=float)
-        for r, raw in enumerate(rows):
-            for canonical_idx, raw_idx in enumerate(_SECTION_FORCE_TO_CANONICAL):
-                out[r, canonical_idx] = np.nan if raw_idx is None else -raw[raw_idx]
+        from ..model.geometry import member_force_at_t
 
-        # Derive the transverse shears from the moment gradient.  Under Lobatto
-        # integration the points are the Gauss-Lobatto locations (only equally
-        # spaced for n <= 3), so the derivative is a finite difference using the
-        # exact positions: Vy = -dMz/dx, Vz = dMy/dx (the inverse of
-        # ``member_force_at_t``'s transport).  A central difference is exact for
-        # a linear moment (constant shear).
-        if len(rows) >= 2 and self.config.get("beam_integration", "Lobatto") == "Lobatto":
-            ni = self.mesh_model.nodes.get(elem.node_i)
-            nj = self.mesh_model.nodes.get(elem.node_j)
-            if ni is not None and nj is not None:
-                length = float(np.linalg.norm([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]))
-                if length > 0.0:
-                    x = _lobatto_points(len(rows)) * length
-                    for k in range(len(rows)):
-                        if k == 0:
-                            dmz = (out[1, 5] - out[0, 5]) / (x[1] - x[0])
-                            dmy = (out[1, 4] - out[0, 4]) / (x[1] - x[0])
-                        elif k == len(rows) - 1:
-                            dmz = (out[k, 5] - out[k - 1, 5]) / (x[k] - x[k - 1])
-                            dmy = (out[k, 4] - out[k - 1, 4]) / (x[k] - x[k - 1])
-                        else:
-                            dmz = (out[k + 1, 5] - out[k - 1, 5]) / (x[k + 1] - x[k - 1])
-                            dmy = (out[k + 1, 4] - out[k - 1, 4]) / (x[k + 1] - x[k - 1])
-                        out[k, 1] = -dmz  # Vy
-                        out[k, 2] = dmy  # Vz
-        return out
+        span_loads = [
+            r for r in getattr(self, "_case_span_loads", []) or [] if r.get("frame_id") == eid
+        ]
+        ts = _lobatto_points(n_stations)
+        return np.array(
+            [member_force_at_t(end_i, span_loads, float(t), length) for t in ts],
+            dtype=float,
+        )
 
     def static_element_force_arrays(self) -> dict[str, list[float]]:
         """Transpose element-keyed static forces into component-keyed arrays.
