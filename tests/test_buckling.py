@@ -11,6 +11,13 @@ import math
 import numpy as np
 import pytest
 
+from fea_toolkit.capacity.stability import (
+    MemberStabilityResult,
+    euler_buckling_load,
+    member_stability,
+    moment_amplification_factor,
+    slenderness_ratio,
+)
 from fea_toolkit.model.sap_data import (
     FrameDistributedLoad,
     FrameElement,
@@ -545,3 +552,144 @@ class TestEulerBucklingBenchmark:
             f"FEA eigenvalue P_cr ({P_cr_fea:.0f} N) differs from Euler "
             f"({P_cr_euler:.0f} N) by {abs(1 - ratio) * 100:.1f}%"
         )
+
+
+class TestMemberStability:
+    """Member P-δ screening — Euler load, amplification, parent scoping."""
+
+    @staticmethod
+    def _column_model(length=10.0, E=2e11, A=2e-3, inertia=3e-6):
+        """A single vertical column between (0,0,0) and (0,0,length)."""
+        nodes = {
+            "1": Node(node_id="1", node_tag=1, x=0, y=0, z=0),
+            "2": Node(node_id="2", node_tag=2, x=0, y=0, z=length),
+        }
+        restraints = {"1": Restraint([1, 1, 1, 1, 1, 1])}
+        materials = {
+            "Steel": Material(name="Steel", type="Steel", E_mod=E, unit_weight=77000),
+        }
+        sections = {
+            "COL": PipeSection(
+                name="COL",
+                shape="Pipe",
+                material="Steel",
+                od=0.3,
+                t=0.01,
+                A=A,
+                I33=inertia,
+                I22=inertia,
+                J=1e-6,
+            ),
+        }
+        frames = {"C1": FrameElement(elem_id="C1", elem_tag=1, node_i="1", node_j="2")}
+        return SAPModelData(
+            nodes=nodes,
+            restraints=restraints,
+            materials=materials,
+            sections=sections,
+            frame_elements=frames,
+            area_elements={},
+            frame_assignments={"C1": "COL"},
+            area_assignments={},
+            groups={},
+            frame_auto_mesh={},
+        )
+
+    def test_euler_buckling_load(self):
+        p_e = euler_buckling_load(E=200e9, inertia=1e-6, k=1.0, L=10.0)
+        assert p_e == pytest.approx(math.pi**2 * 200e9 * 1e-6 / 100.0)
+        # Non-positive inputs yield no buckling load rather than dividing by zero.
+        assert euler_buckling_load(200e9, 1e-6, 0.0, 10.0) == 0.0
+        assert euler_buckling_load(200e9, 0.0, 1.0, 10.0) == 0.0
+
+    def test_slenderness_ratio(self):
+        # r = sqrt(I/A); λ = kL/r
+        assert slenderness_ratio(1.0, 10.0, 1e-6, 1e-4) == pytest.approx(
+            10.0 / math.sqrt(1e-6 / 1e-4)
+        )
+        assert slenderness_ratio(1.0, 10.0, 0.0, 1e-4) == float("inf")
+
+    def test_moment_amplification_factor(self):
+        # B1 = Cm/(1 − P/Pe)
+        assert moment_amplification_factor(1000.0, 10000.0, cm=1.0) == pytest.approx(1.0 / 0.9)
+        assert moment_amplification_factor(10000.0, 10000.0) == float("inf")
+        assert moment_amplification_factor(1000.0, 0.0) == float("inf")
+
+    def test_member_stability_single_member(self):
+        md = self._column_model()
+        results = member_stability(md, ["C1"], axial_demand={"C1": 50000.0})
+        assert len(results) == 1
+        r = results[0]
+        assert isinstance(r, MemberStabilityResult)
+        assert r.elem_id == "C1"
+        assert r.length == pytest.approx(10.0)
+        p_e = math.pi**2 * 2e11 * 3e-6 / 100.0
+        assert r.p_e == pytest.approx(p_e)
+        assert r.axial_ratio == pytest.approx(50000.0 / p_e)
+        assert r.amplification == pytest.approx(1.0 / (1.0 - 50000.0 / p_e))
+
+    def test_member_stability_parent_scoping(self):
+        # Subdivide C1 into two children sharing a mid node: the check must use
+        # the parent's 10 m unsupported length, not a child's 5 m fragment, and
+        # collapse the two leaves to one result.
+        nodes = {
+            "1": Node(node_id="1", node_tag=1, x=0, y=0, z=0),
+            "2": Node(node_id="2", node_tag=2, x=0, y=0, z=10),
+            "3": Node(node_id="3", node_tag=3, x=0, y=0, z=5),
+        }
+        restraints = {"1": Restraint([1, 1, 1, 1, 1, 1])}
+        materials = {
+            "Steel": Material(name="Steel", type="Steel", E_mod=2e11, unit_weight=77000),
+        }
+        sections = {
+            "COL": PipeSection(
+                name="COL",
+                shape="Pipe",
+                material="Steel",
+                od=0.3,
+                t=0.01,
+                A=2e-3,
+                I33=3e-6,
+                I22=3e-6,
+                J=1e-6,
+            ),
+        }
+        frames = {
+            "C1": FrameElement(
+                elem_id="C1",
+                elem_tag=1,
+                node_i="1",
+                node_j="2",
+                inactive=True,
+                child_ids=["C1-0", "C1-1"],
+            ),
+            "C1-0": FrameElement(
+                elem_id="C1-0", elem_tag=10, node_i="1", node_j="3", parent_id="C1"
+            ),
+            "C1-1": FrameElement(
+                elem_id="C1-1", elem_tag=11, node_i="3", node_j="2", parent_id="C1"
+            ),
+        }
+        md = SAPModelData(
+            nodes=nodes,
+            restraints=restraints,
+            materials=materials,
+            sections=sections,
+            frame_elements=frames,
+            area_elements={},
+            frame_assignments={"C1": "COL", "C1-0": "COL", "C1-1": "COL"},
+            area_assignments={},
+            groups={},
+            frame_auto_mesh={},
+        )
+        results = member_stability(md, ["C1-0", "C1-1"], axial_demand={"C1-0": 40000.0})
+        assert len(results) == 1
+        r = results[0]
+        assert r.elem_id == "C1"
+        assert r.length == pytest.approx(10.0)  # parent's unsupported length, not 5.0
+        assert r.p_demand == pytest.approx(40000.0)  # resolved from the leaf key
+
+    def test_member_stability_raises_on_unknown_axis(self):
+        md = self._column_model()
+        with pytest.raises(ValueError):
+            member_stability(md, ["C1"], bending_axis="sideways")

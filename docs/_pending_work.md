@@ -62,7 +62,7 @@ remaining physics/feature tranche, in order: **P19** (member-interior force
 stations — Option A's reporting reconstruction + storey-cut wiring + Option B's
 sparse archive block + point loads, all landed 2026-11-28), **P52** (the story
 stability coefficient θ — a first-order P-Δ screening flag, landed 2026-11-28;
-its deferred follow-up is the member P-δ / buckling check **L3**), **P6b / P39**
+and the member P-δ / buckling check **L3**, landed 2026-11-28), **P6b / P39**
 (SD-section fidelity), **P7** (Python-native NLD), then **P23** (GUI polish; the
 classic support symbols — **P25** — landed 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
@@ -1400,20 +1400,27 @@ shears + heights + cumulative gravity) and the `StoreyStability` dataclass, in
 `model/storey_response.py` (pandas-free, beside `sum_storey_forces`), with the
 threshold constants `STABILITY_COEFF_NEGLIGIBLE` / `_AMPLIFY` / `_UNSTABLE`.
 
-**Deferred — L3 (member P-δ / buckling).**  The member-scale counterpart:
-`P_e = π²EI/(kL)²` and the amplification `1/(1 − P/P_e)` from the reconstructed
-`N`/`M` plus `E`, `I` and the **unsupported length**.  Scoped to the *parent*
-member (subdivided children must not fragment slenderness); the
-chain/effective-length identification (a string of members between lateral
-restraints) is deferred until a "what is a lateral restraint" rule is
-benchmark-validated.  Lives in `capacity/`.
+**Landed (2026-11-28) — L3 (member P-δ / buckling).**  The member-scale
+counterpart in `capacity/stability.py`: `euler_buckling_load` (``P_e =
+π²EI/(kL)²``), `slenderness_ratio` (``kL/r``), `moment_amplification_factor`
+(``B1 = Cm/(1 − P/P_e)``) and the `member_stability` check, which resolves each
+member to its **root parent** (subdivided children collapse to the parent's
+unsupported length) and returns `P_e`, slenderness, ``N/P_e`` and the P-δ
+amplification — consuming the L1 reconstruction's ``N`` plus ``E``/``I``/``A``.
+`tests/test_buckling.py::TestMemberStability` covers the pure mechanics and the
+parent scoping.  Still open: the **chain/effective-length identification** (a
+string of members between lateral restraints, 2–3 members) — deferred until a
+"what is a lateral restraint" rule is benchmark-validated.
 
 **Deferred — B/C.**  Faithful reporting of an *already* second-order (P-Δ)
 analysis (section-response vs explicit `N·v` correction, gated on
 `PDelta`/`Corotational`) is parked until a P-Δ analysis is genuinely part of a
-workflow.
+workflow — see `docs/dam_steel_frames.md`.
 
-**Where.** `src/fea_toolkit/model/storey_response.py`;
+**Where.** `src/fea_toolkit/model/storey_response.py`,
+`src/fea_toolkit/capacity/stability.py`;
+`tests/test_storey_response.py::TestStoreyStability`,
+`tests/test_buckling.py::TestMemberStability`.
 `tests/test_storey_response.py::TestStoreyStability`.
 
 #### Closed items (README reconciliation, 2026-08-25)

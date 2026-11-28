@@ -98,18 +98,20 @@ screening flag, not a truth.  The strategy:
    `model/storey_response.py` — a first-order screening flag, not a solver
    change.  The solver-level manifestation (negative stiffness / eigenvalues)
    remains the analysis's own convergence diagnostic.
-3. **L3 — member P-δ / buckling (planned).**  The member-scale counterpart:
-   `P_e = π²EI/(kL)²` and the amplification `1/(1 − P/P_e)` from the
-   reconstructed `N`/`M` plus `E`, `I` and the **unsupported length**.  Scoped
-   to the *parent* member (subdivided children must not fragment slenderness),
-   with chain/effective-length identification (a string of members between
-   lateral restraints) deferred until a "what is a lateral restraint" rule is
-   benchmark-validated.  Lives in `capacity/` (code-specified capacities, pure
-   computation), consuming the L1 reconstruction.
+3. **L3 — member P-δ / buckling (landed).**  The member-scale counterpart,
+   in `capacity/stability.py`: `euler_buckling_load` (`P_e = π²EI/(kL)²`),
+   `slenderness_ratio` (`kL/r`), `moment_amplification_factor`
+   (`B1 = Cm/(1 − P/P_e)`) and `member_stability`, which resolves each member
+   to its **root parent** (subdivided children collapse to the parent's
+   unsupported length) and reports `P_e`, slenderness, `N/P_e` and the P-δ
+   amplification — consuming the L1 reconstruction's `N` plus `E`/`I`/`A`.
+   Chain/effective-length identification (a string of members between lateral
+   restraints) remains deferred until a "what is a lateral restraint" rule is
+   benchmark-validated.
 4. **B/C — deferred.**  Faithful reporting of an *already* second-order (P-Δ)
    analysis (section-response vs explicit `N·v` correction, gated on the
    `PDelta`/`Corotational` transformation) is parked until a P-Δ analysis is
-   genuinely part of a workflow.
+   genuinely part of a workflow — see `docs/dam_steel_frames.md`.
 
 ## Open
 
