@@ -406,6 +406,10 @@ for automated cross-referencing.
   Tags: `imk`, `ibarra-krawinkler`, `lignos-krawinkler`, `deterioration`, `hinge`, `element-classification`, `member-classification`, `benchmark`, `sac`
   Related: [IMK (IMKBilin) Steel Hinge — Deterioration Model](imk_deterioration_model.md) · [Element Classification](element_classification.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md)
 
+- [Member-Interior Force Reconstruction](member_force_reconstruction.md) — ⚠️ Partial
+  > Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store).
+  Tags: `planning`, `results`, `plotting`, `member-forces`
+
 - [NGA-West2 Waveform Download — Guidance](nga_west2_download_guidance.md) — 🚧 Draft
   > How to fetch the 7 PEER NGA-West2-only IK-2005 LMSR-N records (and, later, the full 40-record set) into data/ground_motion/local/: the login flow, component selection by PGA, the download quota, credentials, and the fallback paths.
   Tags: `ground-motion`, `benchmark`, `validation`, `nga-west2`, `download`, `ik-2005`
@@ -680,6 +684,7 @@ Tags across all documentation files:
 - **`mcft`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`medina`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
+- **`member-forces`** — [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`mesh-model`** — [layered_analysis_workflow.md](layered_analysis_workflow.md)
 - **`meshing`** — [constraint_detection.md](constraint_detection.md), [element_splitting.md](element_splitting.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
 - **`metadata`** — [rhino_attributes.md](rhino_attributes.md)
@@ -716,8 +721,8 @@ Tags across all documentation files:
 - **`phase-b`** — [force_diagram_unification.md](force_diagram_unification.md)
 - **`pipeline`** — [pipeline_logging.md](pipeline_logging.md), [workflow.md](workflow.md)
 - **`plan`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
-- **`planning`** — [analysis_builder_migration_plan.md](analysis_builder_migration_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [csm_test_model_plan.md](csm_test_model_plan.md), [deprecation_plan.md](deprecation_plan.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [linting_fix_plan.md](linting_fix_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [versioning.md](versioning.md)
-- **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md)
+- **`planning`** — [analysis_builder_migration_plan.md](analysis_builder_migration_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [csm_test_model_plan.md](csm_test_model_plan.md), [deprecation_plan.md](deprecation_plan.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [linting_fix_plan.md](linting_fix_plan.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [versioning.md](versioning.md)
+- **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md), [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`post-processing`** — [storey_response.md](storey_response.md)
 - **`precast`** — [benchmark_register.md](benchmark_register.md)
 - **`preprocessor`** — [builder_reference.md](builder_reference.md), [layered_analysis_workflow.md](layered_analysis_workflow.md)
@@ -742,7 +747,7 @@ Tags across all documentation files:
 - **`reporting`** — [report_generation.md](report_generation.md)
 - **`research`** — [cft_confinement_plan.md](cft_confinement_plan.md)
 - **`response-spectrum`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [model_review.md](model_review.md), [shear_building_benchmark.md](shear_building_benchmark.md)
-- **`results`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [results_schema.md](results_schema.md)
+- **`results`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [results_schema.md](results_schema.md)
 - **`review`** — [ETABS_checklist.md](ETABS_checklist.md), [ETABS_checklist_gb.md](ETABS_checklist_gb.md), [ETABS_checklist_hk.md](ETABS_checklist_hk.md), [ETABS_checklist_is.md](ETABS_checklist_is.md), [SAP2000_checklist_gb.md](SAP2000_checklist_gb.md), [SAP2000_checklist_hk.md](SAP2000_checklist_hk.md), [model_review.md](model_review.md)
 - **`rhino`** — [model_stage_file.md](model_stage_file.md), [rhino_attributes.md](rhino_attributes.md), [rhino_export.md](rhino_export.md)
 - **`rigid-end-offset`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)

@@ -463,7 +463,9 @@ per-member 2-D diagram / object report reconstruct the interior instead of a
 straight I→J line, degrading gracefully when the block is absent.  The
 `sum_storey_forces(mode="cut")` wiring and Option B's ``eleResponse``
 section-force sampler (``AnalysisBuilder.extract_section_force_stations``) are
-in; only Option B's archive-storage block remains.
+in.  The per-element-type strategy (reconstruct where linear, split where
+nonlinear, store true section forces only sparsely) is recorded in
+`docs/member_force_reconstruction.md`; the remaining follow-ups are below.
 
 **What.** Every element-force archive stores **two samples per member** — the
 I- and J-end local forces (`eleResponse(tag, "localForces")`, 12 components) —
@@ -512,6 +514,23 @@ must move toward the beam's true mid-span moment.
 **Constraints.** Keep the archive standalone (plotting must not require a model
 object); a missing span-load array must degrade to today's
 constant-force/linear-moment behaviour rather than raise.
+
+**Follow-ups (re-ranked 2026-11-28, per `docs/member_force_reconstruction.md`).**
+
+1. **Record edge loads.**  Area→frame edge loads (`edge_loads_from_areas`) are
+   applied through the builder's own ``eleLoad`` branch and are not yet recorded
+   in the span-load block, so an area-loaded member reconstructs as a straight
+   I→J line.  Record them (guard against double-counting where a member carries
+   both an explicit frame load and an edge load over the same span).
+2. **Option B archive block (sparse).**  Store section-force stations only when
+   post-yield interior reporting is actually required, **sparsely** (recorded
+   frames or peak-station only), behind a schema bump — and only after pinning
+   ``eleResponse(tag, "section", i, "force")``'s version-dependent component
+   order against ``localForces`` (§12).
+3. **3-D flag/tube interiors.**  ``_render_frame_force_diagram`` still draws a
+   linear flag between the two end values; subdivide the flag geometry per
+   station for consistency with the 2-D view (display polish — lowest
+   priority).
 
 #### P22 — Desktop GUI (Qt/PySide6) design & roadmap
 Source: `docs/gui_roadmap.md`.
@@ -1314,6 +1333,14 @@ storage (schema v6), ``member_force_at_t`` / ``sample_member_forces``, the
 per-member diagram / object-report wiring, the `sum_storey_forces(mode="cut")`
 consumer, and Option 1's ``subdivide_members_for_span_loads`` (gated by
 ``subdivide_for_span_loads``) are in.
+
+**Follow-up (2026-11-28).**  Auto-gate `subdivide_for_span_loads` on the
+element type: the flag is opt-in, so the default `dispBeamColumn` pushover path
+silently keeps the nodal fallback unless the caller remembers to set it.  Wire
+it at the **caller** level (where `element_type` is chosen), not in the
+Preprocessor, so the frozen-topology stage stays element-agnostic (§3.2).  Add
+an end-to-end regression that a partial-span load under `dispBeamColumn` is
+emitted as ``eleLoad``, not the nodal fallback.
 
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
