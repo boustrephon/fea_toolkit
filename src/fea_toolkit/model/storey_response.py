@@ -1309,8 +1309,9 @@ def sum_storey_forces(
         """
         local_f_i = member.get("local_f_i")
         span_loads = member.get("span_loads")
+        point_loads = member.get("point_loads")
         angle = member.get("angle")
-        if local_f_i is None or not span_loads or angle is None:
+        if local_f_i is None or angle is None or (not span_loads and not point_loads):
             return None
         L = math.sqrt((p_j[0] - p_i[0]) ** 2 + (p_j[1] - p_i[1]) ** 2 + (p_j[2] - p_i[2]) ** 2)
         if L <= 0.0:
@@ -1318,7 +1319,7 @@ def sum_storey_forces(
         # ``member_force_at_t`` measures from the I-end (node_i); flip when
         # node_i is the upper end.
         t_i = t if p_i[2] <= p_j[2] else 1.0 - t
-        n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L)
+        n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L, point_loads)
         vx, vy_ax, vz_ax = get_local_axes(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
         )

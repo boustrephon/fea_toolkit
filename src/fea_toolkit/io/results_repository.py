@@ -665,6 +665,42 @@ class ResultsRepository(ABC):
                 grouped.setdefault(str(raw), []).append(values[i])
         return {eid: np.vstack(rows) for eid, rows in grouped.items()}
 
+    def point_loads(self, case: str) -> dict:
+        """``{elem_id: [{"a", "px", "py", "pz"}, ...]}`` for *case* — the point-load input.
+
+        Re-keys the per-case ``point_load_*`` block to element ids, one entry per
+        concentrated load, in the element-local frame (model units).  Empty when
+        the archive carries no point-load block — a nodal-fallback producer, or
+        an archive written before schema v8.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{elem_id: [{"a", "px", "py", "pz"}, ...]}``.  Empty when absent.
+        """
+        arrays = self.arrays_for(case)
+        ids = arrays.get("point_load_frame_sap_id")
+        if ids is None:
+            return {}
+        a = arrays.get("point_load_a")
+        px = arrays.get("point_load_px")
+        py = arrays.get("point_load_py")
+        pz = arrays.get("point_load_pz")
+        out: dict = {}
+        for i, raw in enumerate(ids):
+            if any(arr is None or i >= len(arr) for arr in (a, px, py, pz)):
+                continue
+            out.setdefault(str(raw), []).append(
+                {
+                    "a": float(a[i]),
+                    "px": float(px[i]),
+                    "py": float(py[i]),
+                    "pz": float(pz[i]),
+                }
+            )
+        return out
+
     def forces_are_local(self) -> bool:
         """Whether this archive declares its end forces element-local.
 

@@ -320,6 +320,10 @@ class StaticRunnerMixin:
         # input for interior-force reconstruction (P19 Option A).
         result["span_loads"] = list(getattr(self, "_case_span_loads", []) or [])
 
+        # Point loads applied via ``eleLoad -beamPoint`` this case (element-local,
+        # case-scaled) — the shear-step / moment-kink reconstruction input.
+        result["point_loads"] = list(getattr(self, "_case_point_loads", []) or [])
+
         # True section forces sampled at the integration points (P19 Option B) —
         # opt-in via ``record_section_forces`` (sparse: only recorded frames).
         if self.config.get("record_section_forces"):

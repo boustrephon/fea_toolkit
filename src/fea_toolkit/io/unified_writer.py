@@ -78,6 +78,7 @@ def collect_static_arrays(
             _collect_case_forces(arrays, case, data)
             _collect_case_displacements(arrays, case, data)
             _collect_case_span_loads(arrays, case, data)
+            _collect_case_point_loads(arrays, case, data)
             _collect_case_section_forces(arrays, case, data)
     else:
         # Flat format — treat as single unnamed case
@@ -86,6 +87,7 @@ def collect_static_arrays(
         _collect_case_forces(arrays, "1", static_results)
         _collect_case_displacements(arrays, "1", static_results)
         _collect_case_span_loads(arrays, "1", static_results)
+        _collect_case_point_loads(arrays, "1", static_results)
         _collect_case_section_forces(arrays, "1", static_results)
     arrays.update(case_meta_arrays(case_labels, case_meta))
 
@@ -171,6 +173,33 @@ def _collect_case_span_loads(
     for name, values in columns.items():
         dtype = str if name == "span_load_frame_sap_id" else float
         arrays[make_static_key(case, name)] = np.array(values, dtype=dtype)
+
+
+def _collect_case_point_loads(
+    arrays: dict[str, np.ndarray], case: str, data: dict[str, Any]
+) -> None:
+    """Collect the per-case point-load block (schema v8).
+
+    ``data["point_loads"]`` is a list of ``{"frame_id", "a", "px", "py", "pz"}``
+    records — the element-local, case-scaled point forces the builder recorded
+    via ``LoadMixin._record_point_load``.  Absent when the producer recorded none
+    (a nodal-fallback case), so a reader treats the block as optional.
+    """
+    records = data.get("point_loads") or []
+    if not records:
+        return
+    arrays[make_static_key(case, "point_load_frame_sap_id")] = np.array(
+        [str(r.get("frame_id", "")) for r in records], dtype=str
+    )
+    for name, key in (
+        ("point_load_a", "a"),
+        ("point_load_px", "px"),
+        ("point_load_py", "py"),
+        ("point_load_pz", "pz"),
+    ):
+        arrays[make_static_key(case, name)] = np.array(
+            [float(r.get(key, 0.0)) for r in records], dtype=float
+        )
 
 
 def _collect_case_section_forces(

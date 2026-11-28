@@ -163,6 +163,52 @@ def test_section_force_stations_returns_empty_without_a_block():
     assert NpzResultsRepository(arrays).section_force_stations("DEAD") == {}
 
 
+def test_point_loads_round_trip_through_the_static_collector():
+    record = {"frame_id": "F1", "a": 0.5, "px": 0.0, "py": 0.0, "pz": -10.0}
+    arrays = collect_static_arrays({"DEAD": {"element_forces": {}, "point_loads": [record]}})
+    assert NpzResultsRepository(arrays).point_loads("DEAD") == {
+        "F1": [{"a": 0.5, "px": 0.0, "py": 0.0, "pz": -10.0}]
+    }
+
+
+def test_point_loads_returns_empty_without_a_block():
+    arrays = collect_static_arrays({"DEAD": {"element_forces": {}}})
+    assert NpzResultsRepository(arrays).point_loads("DEAD") == {}
+
+
+def test_point_loads_are_recorded_in_the_block():
+    """A ``-beamPoint`` point load reaches the point-load block."""
+    import openseespy.opensees as ops
+
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.model.sap_data import FramePointLoad
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    md = make_sample_model()
+    mesh = preprocess_model(md, {"element_type": "elasticBeamColumn", "create_shells": False})
+    eid = next(iter(mesh.frame_elements))
+    mesh.frame_point_loads = [
+        FramePointLoad(
+            pattern="PT",
+            frame_id=eid,
+            direction="X",
+            load_type="Force",
+            value=100.0,
+            rdist=0.5,
+            dist=5.0,
+        )
+    ]
+    b = AnalysisBuilder(mesh, {"element_type": "elasticBeamColumn"})
+    try:
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"PT": 1.0})
+        recorded = {r["frame_id"] for r in result["point_loads"]}
+        assert eid in recorded
+    finally:
+        ops.wipe()
+
+
 # ── Object-report force diagram ──────────────────────────────────────
 
 

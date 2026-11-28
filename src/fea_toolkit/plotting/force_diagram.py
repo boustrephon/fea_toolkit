@@ -465,8 +465,38 @@ def _extract_npz_span_loads(source, case_prefix: str, frames: list) -> dict:
     return out
 
 
+def _extract_npz_point_loads(source, case_prefix: str, frames: list) -> dict:
+    """``{frame_idx: [{"a", "px", "py", "pz"}, ...]}`` from the NPZ point-load block."""
+    import numpy as np
+
+    ids = source.get(f"{case_prefix}point_load_frame_sap_id")
+    if ids is None:
+        return {}
+    sap_to_idx = {fr["id"]: idx for idx, fr in enumerate(frames)}
+    keys = ("a", "px", "py", "pz")
+    columns = {}
+    for key in keys:
+        arr = source.get(f"{case_prefix}point_load_{key}")
+        if arr is None:
+            return {}
+        columns[key] = np.asarray(arr, dtype=float)
+    out: dict = {}
+    for i, raw_id in enumerate(ids):
+        idx = sap_to_idx.get(str(raw_id))
+        if idx is None:
+            continue
+        out.setdefault(idx, []).append({key: float(columns[key][i]) for key in keys})
+    return out
+
+
 def _build_storey_series(
-    geometry, force_map, source=None, cm_method: str = "bbox", mode: str = "cut", span_load_map=None
+    geometry,
+    force_map,
+    source=None,
+    cm_method: str = "bbox",
+    mode: str = "cut",
+    span_load_map=None,
+    point_load_map=None,
 ) -> list:
     """Sum a case's member forces by storey level into a 2D profile.
 
@@ -536,15 +566,22 @@ def _build_storey_series(
                 "f_i": ends[0],
                 "f_j": ends[1],
                 "span_loads": span_load_map.get(idx) if span_load_map else None,
+                "point_loads": point_load_map.get(idx) if point_load_map else None,
                 "local_f_i": (
                     tuple(
                         _force_component(entry, c, "i")
                         for c in ("FX", "FY", "FZ", "MX", "MY", "MZ")
                     )
-                    if span_load_map and idx in span_load_map
+                    if (span_load_map and idx in span_load_map)
+                    or (point_load_map and idx in point_load_map)
                     else None
                 ),
-                "angle": angles[idx] if span_load_map and idx in span_load_map else None,
+                "angle": (
+                    angles[idx]
+                    if (span_load_map and idx in span_load_map)
+                    or (point_load_map and idx in point_load_map)
+                    else None
+                ),
             }
         )
 
@@ -965,6 +1002,9 @@ def _resolve_source(
                     span_load_map=_extract_npz_span_loads(
                         source, f"static/{member}/", geometry["frames"]
                     ),
+                    point_load_map=_extract_npz_point_loads(
+                        source, f"static/{member}/", geometry["frames"]
+                    ),
                 )
                 if not member_series:
                     continue
@@ -990,6 +1030,7 @@ def _resolve_source(
                 cm_method,
                 storey_mode,
                 span_load_map=_extract_npz_span_loads(source, case_prefix, geometry["frames"]),
+                point_load_map=_extract_npz_point_loads(source, case_prefix, geometry["frames"]),
             ),
             storey_cm=cm_method,
             storey_mode=storey_mode,

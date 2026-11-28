@@ -73,16 +73,22 @@ SCHEMA_VERSION_LEGACY = 1
 #:   diagram.  A ``5`` archive still reads — it simply has no span-load block,
 #:   so a reader falls back to the straight I→J transport (no interior
 #:   reconstruction).
-#: * ``7`` — a per-case ``section_force_*`` block (P19 Option B): the **true**
-#:   (possibly post-yield) section forces sampled at each beam-column's
-#:   integration points via ``eleResponse(tag, "section", i, "force")``.
-#:   ``section_force_frame_sap_id`` indexes the geometry's ``frame_sap_id``,
-#:   ``section_force_station`` is the 1-based integration-point index, and
-#:   ``section_force_values`` holds the raw force vector (whose width is
-#:   OpenSees-version-dependent).  Sparse by construction — only recorded frames
-#:   appear, and only a producer that opted in writes it.  A ``6`` archive still
-#:   reads: it simply has no block.
-SCHEMA_VERSION = 7
+#: * ``7`` — a per-case ``section_force_*`` block (P19 Option B): the interior
+#:   force reconstructed at each beam-column's integration points from statics
+#:   (true end force + span loads, via ``member_force_at_t``) — exact elastic
+#:   and post-yield.  ``section_force_frame_sap_id`` indexes the geometry's
+#:   ``frame_sap_id``, ``section_force_station`` is the 1-based station index,
+#:   and ``section_force_values`` holds the canonical ``(N, Vy, Vz, T, My, Mz)``
+#:   vector.  Sparse by construction; only a producer that opted in
+#:   (``record_section_forces``) writes it.  A ``6`` archive still reads.
+#: * ``8`` — a per-case ``point_load_*`` block: the concentrated loads applied to
+#:   each element via ``eleLoad -beamPoint``, projected to the element-local frame
+#:   and scaled by the case's pattern factors.  ``point_load_frame_sap_id``
+#:   indexes the geometry; ``point_load_a`` is the parametric position and
+#:   ``point_load_px``/``py``/``pz`` the local force components — the
+#:   ``point_loads`` entries ``member_force_at_t`` consumes to reconstruct the
+#:   shear step / moment kink.  A ``7`` archive still reads: it has no block.
+SCHEMA_VERSION = 8
 
 # ── Required array names per result type ──────────────────────────────────
 
@@ -203,6 +209,22 @@ STATIC_SPAN_LOAD_ARRAYS = [
     "span_load_wx_b",
     "span_load_wy_b",
     "span_load_wz_b",
+]
+
+#: Per-case frame point-load block — the concentrated loads actually applied to
+#: each element via ``eleLoad -beamPoint`` in *case*, projected to the
+#: element-local frame and scaled by the case's pattern factors.  Sized
+#: ``N_point_load``.  ``point_load_frame_sap_id`` indexes each record against the
+#: geometry's ``frame_sap_id``; ``point_load_a`` is the parametric position and
+#: ``point_load_px``/``py``/``pz`` the local force components.  Optional: a
+#: producer that falls back to nodal loads (``Corotational``) records no point
+#: load, and an archive without the block has none.
+STATIC_POINT_LOAD_ARRAYS = [
+    "point_load_frame_sap_id",
+    "point_load_a",
+    "point_load_px",
+    "point_load_py",
+    "point_load_pz",
 ]
 
 #: Per-case section-force block (P19 Option B) — the interior force reconstructed
@@ -1015,6 +1037,20 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             if np.ndim(values) != 2 or values.shape[0] != n_sf:
                                 messages.append(
                                     f"  section_force_values must be (N, k); got {np.shape(values)}"
+                                )
+                    # Optional: per-case point-load block — self-indexed by
+                    # ``point_load_frame_sap_id`` (ragged across cases).
+                    pl_anchor = data.get(make_static_key(str(case), "point_load_frame_sap_id"))
+                    if pl_anchor is not None:
+                        n_pl = len(pl_anchor)
+                        for arr_name in STATIC_POINT_LOAD_ARRAYS:
+                            key = make_static_key(str(case), arr_name)
+                            arr = data.get(key)
+                            if arr is None:
+                                messages.append(f"Missing static array: {key}")
+                            elif len(arr) != n_pl:
+                                messages.append(
+                                    f"  Length mismatch for {key}: expected {n_pl}, got {len(arr)}"
                                 )
         if "modal" in types:
             # modal/node_tag is an optional row-alignment convenience

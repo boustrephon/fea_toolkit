@@ -478,6 +478,11 @@ def _collect_static(
 
         _collect_case_section_forces(arrays, case, data)
 
+        # Point loads (schema v8) — same shared-collector pattern.
+        from .unified_writer import _collect_case_point_loads
+
+        _collect_case_point_loads(arrays, case, data)
+
         # Scalar entries (including ``{"value": scalar}`` wrappers).
         # Keys already consumed above are skipped.
         consumed = set(force_keys) | {"nodal_displacements", "shell_forces", "shell_corner_forces"}

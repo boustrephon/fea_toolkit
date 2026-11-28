@@ -425,6 +425,7 @@ def frame_diagram_figure(
     elements = frame_member_elements(repository, elem_id) if scope == "member" else [elem_id]
     forces = repository.element_forces(case)
     span_loads = repository.span_loads(case)
+    point_loads = repository.point_loads(case)
     stations = _frame_member_stations(repository, elements)
     if len(stations) < 2:
         return None
@@ -458,11 +459,12 @@ def frame_diagram_figure(
         x_i = pos_to_x[i_pos]
         x_j = pos_to_x[j_pos]
         loads = span_loads.get(elem, [])
+        pls = point_loads.get(elem, [])
         end_i = _local_end_force_tuple(entry)
-        if loads and end_i is not None and x_j > x_i:
+        if (loads or pls) and end_i is not None and x_j > x_i:
             # Reconstructed interior distribution (P19 Option A): sample the
-            # component along the member from the I-end force + span loads.
-            ts, values = sample_member_forces(end_i, loads, x_j - x_i, quantity)
+            # component along the member from the I-end force + span/point loads.
+            ts, values = sample_member_forces(end_i, loads, x_j - x_i, quantity, point_loads=pls)
             xs.extend(float(x_i + float(t) * (x_j - x_i)) for t in ts)
             ys.extend(float(value) for value in values)
         else:

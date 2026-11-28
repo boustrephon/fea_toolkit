@@ -77,3 +77,21 @@ def test_uniform_load_recovers_its_resultant():
     loads = [_load(a, b, wy_a=w)]
     _N, Vy, _Vz, _T, _My, _Mz = member_force_at_t(end_i, loads, 1.0, L)
     assert Vy == pytest.approx(w * (b - a) * L)
+
+
+def test_point_load_creates_a_shear_step_and_moment_kink():
+    # Simply-supported beam under a central downward point load P: the moment is
+    # P·L/4 at midspan (sagging +ve) and the shear jumps +P/2 → −P/2 across it.
+    P, L = 20.0, 4.0
+    end_i = (0.0, 0.0, P / 2.0, 0.0, 0.0, 0.0)  # Vz_i = +P/2
+    point = {"a": 0.5, "px": 0.0, "py": 0.0, "pz": -P}
+
+    # At the load (t = 0.5): no step yet, so Vz = +P/2 and My = P·L/4.
+    _N, _Vy, Vz, _T, My, _Mz = member_force_at_t(end_i, [], 0.5, L, [point])
+    assert Vz == pytest.approx(P / 2.0)
+    assert My == pytest.approx(P * L / 4.0)
+
+    # Just right of the load (t = 0.75): shear flips to −P/2, moment = P·L/8.
+    _N, _Vy, Vz2, _T, My2, _Mz = member_force_at_t(end_i, [], 0.75, L, [point])
+    assert Vz2 == pytest.approx(-P / 2.0)
+    assert My2 == pytest.approx(P * L / 8.0)

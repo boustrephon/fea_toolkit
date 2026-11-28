@@ -824,16 +824,17 @@ def _trapezoid_integrals(
     return i1, i2
 
 
-def member_force_at_t(end_force_i, span_loads, t, length):
+def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
     """Local interior force/moment at parametric position *t* (0..1).
 
     Reconstructs the section force from the I-end force and the span loads by
     transporting the end force to *t* (force constant, moment linear) and adding
     the resultant of every span load between the I-end and the section — the
     inverse of collapsing a distributed load to an end pair, and the same
-    superposition the element performs internally.  Exact for a member still in
-    its elastic range; for a yielded member it is the elastic reference (see
-    ``docs/_pending_work.md`` P19 Option A / P50).
+    superposition the element performs internally.  These are **statics** —
+    ``dV/dx = −w`` / ``dM/dx = V`` — so the reconstruction is exact for elastic
+    *and* post-yield members alike, given the true end force (see
+    ``docs/member_force_reconstruction.md``).
 
     Args:
         end_force_i: The I-end local force ``(N, Vy, Vz, T, My, Mz)``, in the
@@ -844,6 +845,10 @@ def member_force_at_t(end_force_i, span_loads, t, length):
             parametric span ``[a, b]``, local intensities (force/length) varying
             linearly from the ``_a`` values (at ``a``) to the ``_b`` values (at
             ``b``).
+        point_loads: Optional iterable of ``{"a", "px", "py", "pz"}`` — one
+            concentrated load at parametric ``a`` with local force components
+            (axial, y, z).  A point load contributes a step in the shear and a
+            kink in the moment at ``a``.
         t: Parametric position (clamped to 0..1).
         length: Member length in model units.
 
@@ -887,6 +892,20 @@ def member_force_at_t(end_force_i, span_loads, t, length):
                 Vz += L * i1
                 My += -L * L * i2
 
+    for pl in point_loads or ():
+        a = min(max(float(pl["a"]), 0.0), 1.0)
+        if ts <= a:
+            continue
+        px = float(pl["px"])
+        py = float(pl["py"])
+        pz = float(pl["pz"])
+        x_p = a * L
+        N += px
+        Vy += py
+        Vz += pz
+        My += pz * (x - x_p)
+        Mz += -py * (x - x_p)
+
     return (N, Vy, Vz, T, My, Mz)
 
 
@@ -913,6 +932,7 @@ def sample_member_forces(
     length: float,
     component: str,
     n_samples: int = 5,
+    point_loads=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Sample one local force component at ``n_samples`` stations along a member.
 
@@ -933,6 +953,8 @@ def sample_member_forces(
             ``"my"``/``"mz"`` (case-insensitive), with ``"n"``/``"vy"``/
             ``"vz"``/``"t"`` accepted as aliases.
         n_samples: Number of stations (clamped to at least 2).
+        point_loads: Optional iterable of point-load entries (see
+            :func:`member_force_at_t`).
 
     Returns:
         ``(ts, values)`` — ``ts`` the parametric stations ``0..1`` and
@@ -944,7 +966,7 @@ def sample_member_forces(
     index = _LOCAL_FORCE_COMPONENT_INDEX[str(component).lower()]
     ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
     values = np.array(
-        [member_force_at_t(end_force_i, span_loads, t, length)[index] for t in ts],
+        [member_force_at_t(end_force_i, span_loads, t, length, point_loads)[index] for t in ts],
         dtype=float,
     )
     return ts, values

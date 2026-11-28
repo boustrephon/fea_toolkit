@@ -256,6 +256,25 @@ class LoadMixin:
             }
         )
 
+    def _record_point_load(self, frame_id: str, a: float, px: float, py: float, pz: float) -> None:
+        """Append one applied point load to the current case's reconstruction block.
+
+        Records the element-local, case-scaled point force emitted via
+        ``eleLoad -beamPoint`` — the ``point_loads`` entry
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes —
+        so a member's shear step / moment kink is reconstructed.  Point loads
+        that fall back to nodal loads (``Corotational``) are not recorded.
+        """
+        self._case_point_loads.append(
+            {
+                "frame_id": frame_id,
+                "a": max(0.0, min(1.0, a)),
+                "px": px,
+                "py": py,
+                "pz": pz,
+            }
+        )
+
     @staticmethod
     def _element_is_vertical(elem: FrameElement, nodes: dict) -> bool:
         """True when the element is aligned with the global Z axis (a column).
@@ -518,6 +537,7 @@ class LoadMixin:
                     )
             elif abs(lx) > 1e-12 or abs(ly) > 1e-12 or abs(lz) > 1e-12:
                 ops.eleLoad("-ele", tag, "-type", "-beamPoint", ly, lz, rdist, lx)
+                self._record_point_load(pl.frame_id, rdist, lx, ly, lz)
             totals["fx"] += gfx
             totals["fy"] += gfy
             totals["fz"] += gfz
@@ -550,6 +570,7 @@ class LoadMixin:
         # Span loads actually applied via ``eleLoad`` this pass (element-local,
         # case-scaled trapezoids) — the P19 Option A reconstruction input.
         self._case_span_loads: list[dict] = []
+        self._case_point_loads: list[dict] = []
         # Tags of the load patterns / time-series created by this pass, so
         # remove_load_patterns() can delete them before the next build-once case.
         self._created_pattern_tags: list[int] = []

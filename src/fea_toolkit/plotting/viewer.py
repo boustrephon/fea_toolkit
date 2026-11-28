@@ -766,6 +766,7 @@ class ModelViewer:
         scale_factor: Optional[float] = None,
         auto_fraction: float = 0.1,
         span_loads: Optional[dict] = None,
+        point_loads: Optional[dict] = None,
         n_samples: int = 5,
     ) -> "ModelViewer":
         """Overlay force/moment flag diagram.
@@ -867,13 +868,14 @@ class ModelViewer:
         # a loaded member's flag is subdivided into its true shape rather than a
         # straight I→J triangle (P19 Option A).
         interiors: dict[str, list] = {}
-        if span_loads and use_local:
+        if (span_loads or point_loads) and use_local:
             from ..model.geometry import sample_member_forces
 
             for f in self._frames:
-                loads = span_loads.get(f.elem_id)
+                loads = span_loads.get(f.elem_id) if span_loads else []
+                pls = point_loads.get(f.elem_id, []) if point_loads else []
                 ef = full_entries.get(f.elem_id)
-                if not loads or ef is None:
+                if (not loads and not pls) or ef is None:
                     continue
                 end_i = _local_end_tuple(ef)
                 if end_i is None:
@@ -885,7 +887,9 @@ class ModelViewer:
                 )
                 if length <= 0.0:
                     continue
-                ts, values = sample_member_forces(end_i, loads, length, quantity.lower(), n_samples)
+                ts, values = sample_member_forces(
+                    end_i, loads, length, quantity.lower(), n_samples, point_loads=pls
+                )
                 interiors[f.elem_id] = list(zip(ts, values))
 
         self._backend.render_force_flags(
