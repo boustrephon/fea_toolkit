@@ -14,9 +14,13 @@ import pandas as pd  # optional [report] extra — the suite runs with it; see d
 import pytest
 
 from fea_toolkit.model.storey_response import (
+    StoreyStability,
     group_shell_forces_by_section,
     peak_interstorey_drift,
+    stability_verdict,
     storey_levels_from_z,
+    storey_stability_coefficient,
+    storey_stability_coefficients,
     sum_storey_forces,
 )
 
@@ -797,3 +801,55 @@ def test_cut_mode_falls_back_to_transport_without_span_loads():
     mid = sum_storey_forces(nodes, [member], levels=[2.0], mode="cut")[0]
     # Force constant along the member; the moment gains r x F about (0,0,2).
     assert mid["Fz"] == pytest.approx(-5.0)
+
+
+class TestStoreyStability:
+    """Story stability coefficient θ = P·Δ/(V·h) — P-Δ screening."""
+
+    def test_formula(self):
+        # θ = P·Δ/(V·h) = 1000 · (0.02·3) / (200·3) = 0.10
+        theta = storey_stability_coefficient(
+            p_above=1000.0, drift=0.02 * 3.0, shear=200.0, height=3.0
+        )
+        assert theta == pytest.approx(0.10)
+
+    def test_zero_lateral_demand_returns_zero(self):
+        assert storey_stability_coefficient(1000.0, 0.06, 0.0, 3.0) == 0.0
+        assert storey_stability_coefficient(1000.0, 0.06, 200.0, 0.0) == 0.0
+
+    def test_verdict_bands(self):
+        assert stability_verdict(0.0) == "negligible"
+        assert stability_verdict(0.10) == "negligible"
+        assert stability_verdict(0.11) == "amplify"
+        assert stability_verdict(0.25) == "amplify"
+        assert stability_verdict(0.26) == "second-order"
+        assert stability_verdict(0.33) == "second-order"
+        assert stability_verdict(0.34) == "unstable"
+
+    def test_assembler(self):
+        results = storey_stability_coefficients(
+            storeys=["S2", "S1"],
+            drift_ratios=[0.01, 0.02],
+            shears=[300.0, 400.0],
+            heights=[3.0, 3.0],
+            gravity_above=[600.0, 1000.0],
+            elevations=[6.0, 3.0],
+        )
+        assert [r.storey for r in results] == ["S2", "S1"]
+        assert isinstance(results[0], StoreyStability)
+        assert results[0].drift == pytest.approx(0.03)
+        assert results[0].theta == pytest.approx(600.0 * 0.03 / (300.0 * 3.0))
+        assert results[0].verdict == "negligible"
+        assert results[0].elevation == 6.0
+        assert results[1].theta == pytest.approx(1000.0 * 0.06 / (400.0 * 3.0))
+        assert results[1].verdict == "negligible"
+
+    def test_assembler_raises_on_length_mismatch(self):
+        with pytest.raises(ValueError):
+            storey_stability_coefficients(
+                storeys=["S1"],
+                drift_ratios=[0.01],
+                shears=[300.0, 400.0],
+                heights=[3.0],
+                gravity_above=[600.0],
+            )

@@ -51,7 +51,7 @@ category: [planning]
    the `Ctrl+K` palette, the command echo and `Recipe.from_python` (see the P31
    entry below).
 
-**Next — physics / feature gaps (re-ranked 2026-11-26).**  The workflow/GUI
+**Next — physics / feature gaps (re-ranked 2026-11-28).**  The workflow/GUI
 front is complete: the near-term workflow-layer items, the six-item GUI
 follow-up batch and **P31 / P35 / P46** all landed, and **P49 — link-element
 support — landed 2026-11-22** ahead of the physics tranche (GitHub issue #3:
@@ -59,8 +59,10 @@ parsing, per-DOF emitters, bearing elements, the `check_hysteretic_backbone` +
 `isolate_base` verbs, and the E-Defense LRB-CLB / TPB + Morgan & Mahin FP
 benchmarks — only its *deferred limitations* remain, see the P49 entry).  The
 remaining physics/feature tranche, in order: **P19** (member-interior force
-stations — Option A's reporting reconstruction + storey-cut wiring landed
-2026-11-28; Option B's archive block remains), **P6b / P39**
+stations — Option A's reporting reconstruction + storey-cut wiring + Option B's
+sparse archive block + point loads, all landed 2026-11-28), **P52** (the story
+stability coefficient θ — a first-order P-Δ screening flag, landed 2026-11-28;
+its deferred follow-up is the member P-δ / buckling check **L3**), **P6b / P39**
 (SD-section fidelity), **P7** (Python-native NLD), then **P23** (GUI polish; the
 classic support symbols — **P25** — landed 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
@@ -527,6 +529,13 @@ constant-force/linear-moment behaviour rather than raise.
    section-response order (`[N, Mz, My, T]`) is kept only for cross-checking.
 3. ✅ **3-D flag/tube interiors.**  `overlay_forces(span_loads=…)` subdivides the
    flag into reconstructed interior stations.
+4. ✅ **Point loads.**  `member_force_at_t` / `sample_member_forces` take an
+   optional `point_loads` iterable (shear step, moment kink); the `-beamPoint`
+   branch records into the `point_load_*` block (schema v8), read via
+   `ResultsRepository.point_loads()`.
+5. ✅ **Story stability coefficient θ.**  `storey_stability_coefficient` /
+   `storey_stability_coefficients` in `model/storey_response.py` screen the
+   P-Δ sensitivity of the system — see **P52**.
 
 #### P22 — Desktop GUI (Qt/PySide6) design & roadmap
 Source: `docs/gui_roadmap.md`.
@@ -1367,6 +1376,45 @@ validated 40-record RSN/station mapping (the hand-guessed RSNs are unreliable),
 `_load_record` appends the channel suffix, so a single `<record_id>.AT2` is
 ignored for those (store `<record_id>_<channel>.AT2` or drop them from
 `USGS_CHANNELS`).
+
+#### P52 — Story stability coefficient (θ) — P-Δ second-order screening
+
+Source: `docs/member_force_reconstruction.md` → *Second-order effects*;
+`docs/ETABS_checklist_gb.md` §5.4 (the θ check).
+
+**What.**  The member-force reconstruction (`member_force_at_t`, P19 Option A)
+is **first-order** — statics on the undeformed member omits the second-order
+`N·v` moment.  A second-order result is a property of the *analysis* (P-Δ is a
+feedback loop), not a post-hoc derivation, so a derived second-order quantity
+is a **screening flag**, not a truth.  The story stability coefficient
+`θ = P·Δ/(V·h)` (P = cumulative gravity above the storey, Δ = storey drift,
+V = storey shear, h = storey height) is that flag for the *system*:
+`θ ≤ 0.10` negligible, `0.10 < θ ≤ 0.25` amplify, `0.25 < θ ≤ 0.33` rigorous
+second-order required, `θ > 0.33` potentially unstable (FEMA 356 / ASCE 41
+`θ_max`).
+
+**Landed (2026-11-28).**  `storey_stability_coefficient` (the pure θ),
+`stability_verdict` (the threshold classification),
+`storey_stability_coefficients` (the per-storey assembler over drift ratios +
+shears + heights + cumulative gravity) and the `StoreyStability` dataclass, in
+`model/storey_response.py` (pandas-free, beside `sum_storey_forces`), with the
+threshold constants `STABILITY_COEFF_NEGLIGIBLE` / `_AMPLIFY` / `_UNSTABLE`.
+
+**Deferred — L3 (member P-δ / buckling).**  The member-scale counterpart:
+`P_e = π²EI/(kL)²` and the amplification `1/(1 − P/P_e)` from the reconstructed
+`N`/`M` plus `E`, `I` and the **unsupported length**.  Scoped to the *parent*
+member (subdivided children must not fragment slenderness); the
+chain/effective-length identification (a string of members between lateral
+restraints) is deferred until a "what is a lateral restraint" rule is
+benchmark-validated.  Lives in `capacity/`.
+
+**Deferred — B/C.**  Faithful reporting of an *already* second-order (P-Δ)
+analysis (section-response vs explicit `N·v` correction, gated on
+`PDelta`/`Corotational`) is parked until a P-Δ analysis is genuinely part of a
+workflow.
+
+**Where.** `src/fea_toolkit/model/storey_response.py`;
+`tests/test_storey_response.py::TestStoreyStability`.
 
 #### Closed items (README reconciliation, 2026-08-25)
 - **Deeper opstool result-post-processing integration** — closed as **no

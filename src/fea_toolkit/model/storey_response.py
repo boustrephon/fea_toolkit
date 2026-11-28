@@ -71,6 +71,18 @@ Storey shear forces are computed by summing element-end forces at all
 nodes belonging to each storey level.  This gives the net force
 transmitted through that storey for any load case.
 
+Storey stability coefficient (P-Δ)
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+The second-order (P-Δ) sensitivity of the lateral system is screened with
+the story stability coefficient ``θ = P·Δ/(V·h)`` — ``P`` the cumulative
+gravity load above the storey, ``Δ`` the storey drift displacement, ``V``
+the storey shear and ``h`` the storey height.  ``θ`` is a **first-order
+estimate** of the P-Δ effect (a screening flag, not a substitute for a P-Δ
+analysis): below 0.10 it is negligible, above 0.25 a rigorous second-order
+analysis is required, and above 0.33 (the FEMA 356 / ASCE 41 ``θ_max``) the
+structure is potentially unstable.  See
+:func:`storey_stability_coefficient`.
+
 References
 ----------
 - Der Kiureghian, A. (1981).  "A response spectrum method for
@@ -1429,6 +1441,163 @@ def sum_storey_forces(
                 )
 
     return acc
+
+
+# ========================================================================
+# Storey stability coefficient (P-Δ second-order screening)
+# ========================================================================
+
+#: Stability-coefficient (θ) thresholds — the story-drift sensitivity of the
+#: lateral load-resisting system.  ``θ = P·Δ/(V·h)`` with ``P`` the
+#: cumulative gravity load at and above the storey, ``Δ`` the storey drift
+#: displacement, ``V`` the storey shear and ``h`` the storey height.  Below
+#: the first threshold the second-order (P-Δ) effect is negligible; above the
+#: second a rigorous second-order analysis is required; above the third (the
+#: FEMA 356 / ASCE 41 ``θ_max``) the structure is potentially unstable.
+#: These match the ETABS/SAP checklists in ``docs/``.
+STABILITY_COEFF_NEGLIGIBLE = 0.10
+STABILITY_COEFF_AMPLIFY = 0.25
+STABILITY_COEFF_UNSTABLE = 0.33
+
+
+@dataclass
+class StoreyStability:
+    """Stability-coefficient result for one storey.
+
+    Attributes:
+        storey: Storey name.
+        elevation: Storey Z coordinate of the upper level.
+        theta: Stability coefficient ``θ = P·Δ/(V·h)`` (dimensionless).
+        p_above: Cumulative gravity load at and above the storey (``P``).
+        drift: Storey drift displacement (``Δ``).
+        shear: Storey shear magnitude (``V``).
+        height: Storey height (``h``).
+        verdict: ``"negligible"``, ``"amplify"``, ``"second-order"`` or
+            ``"unstable"`` — see :func:`stability_verdict`.
+    """
+
+    storey: str
+    elevation: float
+    theta: float
+    p_above: float
+    drift: float
+    shear: float
+    height: float
+    verdict: str
+
+
+def storey_stability_coefficient(
+    p_above: float, drift: float, shear: float, height: float
+) -> float:
+    """Second-order stability coefficient ``θ = P·Δ/(V·h)`` for one storey.
+
+    A **first-order estimate** of the second-order (P-Δ) effect, computed
+    from first-order results — a screening flag, not a substitute for a P-Δ
+    analysis.  ``θ`` is the ratio of the P-Δ overturning demand (``P·Δ``) to
+    the shear restoring demand (``V·h``); as ``θ → 1`` the storey's
+    P-Δ-reduced lateral stiffness ``K·(1 − θ)`` vanishes — the elastic
+    sidesway instability (``θ ≈ P/P_cr``).
+
+    Args:
+        p_above: Cumulative vertical (gravity) load at and above the storey,
+            in model force units.
+        drift: Storey drift displacement ``Δ``, in model length units (the
+            inter-storey drift *ratio* times the storey height).
+        shear: Storey shear magnitude ``V``, in model force units.
+        height: Storey height ``h``, in model length units.
+
+    Returns:
+        The dimensionless stability coefficient, or ``0.0`` when ``V`` or
+        ``h`` is not positive (no lateral demand, or a zero-height storey).
+    """
+    if shear <= 0.0 or height <= 0.0:
+        return 0.0
+    return p_above * drift / (shear * height)
+
+
+def stability_verdict(theta: float) -> str:
+    """Classify a stability coefficient into a code-style verdict.
+
+    Args:
+        theta: The stability coefficient (see
+            :func:`storey_stability_coefficient`).
+
+    Returns:
+        ``"negligible"`` (``θ ≤ 0.10``), ``"amplify"``
+        (``0.10 < θ ≤ 0.25``), ``"second-order"`` (``0.25 < θ ≤ 0.33``) or
+        ``"unstable"`` (``θ > 0.33``).
+    """
+    if theta <= STABILITY_COEFF_NEGLIGIBLE:
+        return "negligible"
+    if theta <= STABILITY_COEFF_AMPLIFY:
+        return "amplify"
+    if theta <= STABILITY_COEFF_UNSTABLE:
+        return "second-order"
+    return "unstable"
+
+
+def storey_stability_coefficients(
+    storeys,
+    drift_ratios,
+    shears,
+    heights,
+    gravity_above,
+    *,
+    elevations=None,
+):
+    """Assemble per-storey :class:`StoreyStability` results.
+
+    Converts each drift *ratio* to a drift displacement ``Δ = ratio · h`` and
+    delegates to :func:`storey_stability_coefficient`.  In ratio form the
+    height cancels (``θ = P·ratio/V``), so *heights* only contributes the
+    reported :attr:`StoreyStability.height` / the ``Δ`` shown.
+
+    Args:
+        storeys: Storey names, one per storey above the base (order is
+            preserved).
+        drift_ratios: Inter-storey drift *ratios* (``Δ/h``), one per storey.
+        shears: Storey shear magnitudes (``V``), one per storey.
+        heights: Storey heights (``h``), one per storey.
+        gravity_above: Cumulative gravity load at and above each storey
+            (``P``), one per storey — the total **above** the cut, not at it.
+        elevations: Optional storey elevations (upper level), one per storey;
+            ``0.0`` is used when absent.
+
+    Returns:
+        A :class:`StoreyStability` per storey, in the same order.
+
+    Raises:
+        ValueError: When the sequence lengths differ.
+    """
+    n = len(storeys)
+    if not (len(drift_ratios) == len(shears) == len(heights) == len(gravity_above) == n):
+        raise ValueError(
+            "storey_stability_coefficients requires equal-length storeys, "
+            "drift_ratios, shears, heights and gravity_above sequences"
+        )
+    if elevations is not None and len(elevations) != n:
+        raise ValueError("elevations must match the number of storeys")
+    if elevations is None:
+        elevations = [0.0] * n
+    results = []
+    for storey, ratio, shear, height, p_above, elev in zip(
+        storeys, drift_ratios, shears, heights, gravity_above, elevations
+    ):
+        drift = ratio * height
+        theta = storey_stability_coefficient(p_above, drift, shear, height)
+        results.append(
+            StoreyStability(
+                storey=storey,
+                elevation=float(elev),
+                theta=theta,
+                p_above=float(p_above),
+                drift=float(drift),
+                shear=float(shear),
+                height=float(height),
+                verdict=stability_verdict(theta),
+            )
+        )
+    return results
 
 
 # ========================================================================

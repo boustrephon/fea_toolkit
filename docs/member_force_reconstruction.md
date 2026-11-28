@@ -11,10 +11,12 @@ category: [planning]
 > **Status (2026-11-28): ✅ Complete.**  The per-element-type strategy is
 > implemented end-to-end: the elastic/hinge reconstruction path (Option A), the
 > fiber subdivision path (Option C, auto-gated), the sparse section-force archive
-> block (schema v7) and the 3-D flag interiors.  The interior force is
-> reconstructed from statics (end force + span loads) — exact elastic *and*
-> post-yield — and the section *deformation* (curvature) is the one
-> material-dependent quantity left for nonlinear reporting.
+> block (schema v7), the point-load block (schema v8) and the 3-D flag
+> interiors.  The interior force is reconstructed from statics (end force +
+> span/point loads) — exact elastic *and* post-yield — and the section
+> *deformation* (curvature) is the one material-dependent quantity left for
+> nonlinear reporting.  Second-order (P-Δ/P-δ) effects are a screening concern,
+> not a reconstruction one — see *Second-order effects* below.
 
 ## The question
 
@@ -66,11 +68,53 @@ end force right and sampling the interior, not about elasticity:
    reconstructed from statics + `ResultsRepository.section_force_stations` (P19).
 4. ✅ **3-D flag interiors** — `overlay_forces(span_loads=…)` subdivides the flag
    into reconstructed stations (P19).
+5. ✅ **Point loads** — `member_force_at_t` / `sample_member_forces` take an
+   optional `point_loads` iterable (shear step, moment kink); the `-beamPoint`
+   branch records into the `point_load_*` block (schema v8), read via
+   `ResultsRepository.point_loads()`.
+6. ✅ **Story stability coefficient θ** — `storey_stability_coefficient` /
+   `storey_stability_coefficients` in `model/storey_response.py` screen the
+   P-Δ sensitivity of the system (a first-order flag, not a solver change).
+
+## Second-order effects (P-Δ and P-δ)
+
+`member_force_at_t` is **first-order** — statics on the undeformed member.  The
+second-order moment `N·v` (P-Δ sway, P-δ member bowing) is omitted, and this is
+**deliberate**: a second-order result is a property of the *analysis*, not a
+post-hoc derivation.  P-Δ is a feedback loop (the amplification changes the
+displacement, which changes the amplification), so a derived second-order
+result is at best a *first-order estimate of a second-order effect* — a
+screening flag, not a truth.  The strategy:
+
+1. **A — first-order reconstruction (default).**  `member_force_at_t` reports
+   the first-order force exactly (elastic and post-yield).  This is the honest
+   base, and the elastic/hinge path rarely runs P-Δ.
+2. **D — story stability coefficient θ.**  `θ = P·Δ/(V·h)` (P = cumulative
+   gravity above the storey, Δ = storey drift, V = storey shear, h = storey
+   height) screens the *system*: `θ ≤ 0.10` negligible, `0.10 < θ ≤ 0.25`
+   amplify, `0.25 < θ ≤ 0.33` rigorous second-order required, `θ > 0.33`
+   potentially unstable (FEMA 356 / ASCE 41 `θ_max`).  Implemented as
+   `storey_stability_coefficient` / `storey_stability_coefficients` in
+   `model/storey_response.py` — a first-order screening flag, not a solver
+   change.  The solver-level manifestation (negative stiffness / eigenvalues)
+   remains the analysis's own convergence diagnostic.
+3. **L3 — member P-δ / buckling (planned).**  The member-scale counterpart:
+   `P_e = π²EI/(kL)²` and the amplification `1/(1 − P/P_e)` from the
+   reconstructed `N`/`M` plus `E`, `I` and the **unsupported length**.  Scoped
+   to the *parent* member (subdivided children must not fragment slenderness),
+   with chain/effective-length identification (a string of members between
+   lateral restraints) deferred until a "what is a lateral restraint" rule is
+   benchmark-validated.  Lives in `capacity/` (code-specified capacities, pure
+   computation), consuming the L1 reconstruction.
+4. **B/C — deferred.**  Faithful reporting of an *already* second-order (P-Δ)
+   analysis (section-response vs explicit `N·v` correction, gated on the
+   `PDelta`/`Corotational` transformation) is parked until a P-Δ analysis is
+   genuinely part of a workflow.
 
 ## Open
 
-* **Point loads.**  `member_force_at_t` reconstructs *distributed* span loads
-  only; a `FramePointLoad` (`-beamPoint`) produces a shear jump / moment kink
-  mid-span that is not yet captured (in progress).
-* **P-Δ.**  Statics on the undeformed member misses the second-order `P·Δ`
-  moment; the section-force response includes it.
+The two original open items are resolved: point loads landed (schema v8), and
+P-Δ is now a documented screening concern rather than a reconstruction gap (see
+*Second-order effects* above).  Remaining open items — the member P-δ/buckling
+check (L3, planned) and faithful reporting of an already-P-Δ analysis (B/C,
+deferred) — are scoped in *Second-order effects*.
