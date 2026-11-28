@@ -31,6 +31,19 @@ logger = logging.getLogger(__name__)
 _GRAVITY_DIRECTIONS = frozenset({"gravity", "projected"})
 _GLOBAL_Z_DIRECTIONS = frozenset({"z"})
 
+#: Component order of OpenSees ``eleResponse(tag, "section", i, "force")`` for a
+#: 3-D fiber beam-column section, verified 2026-11-28 against ``localForces``
+#: with controlled tip loads: ``[N, Mz, My, T]`` — axial, strong-axis bending,
+#: weak-axis bending, torsion.  The transverse shears ``Vy`` / ``Vz`` are **not**
+#: returned (they are recoverable from the moment gradient).  The values are the
+#: internal resisting section forces — opposite sign to the ``localForces`` end
+#: forces.
+_SECTION_FORCE_ORDER = ("N", "Mz", "My", "T")
+
+#: Maps the canonical ``(N, Vy, Vz, T, My, Mz)`` index onto the
+#: :data:`_SECTION_FORCE_ORDER` index (``None`` = not returned).
+_SECTION_FORCE_TO_CANONICAL = (0, None, None, 3, 2, 1)
+
 
 def _vertical_load_factor(direction: Optional[str]) -> Optional[float]:
     """Return the global-Z (downward-positive) factor for a load direction.
@@ -882,7 +895,7 @@ class StaticRunnerMixin:
             }
         return results
 
-    def extract_section_force_stations(self, eid: str, n_stations: int = 5):
+    def extract_section_force_stations(self, eid: str, n_stations: int = 3):
         """Sample one beam-column's section forces at ``n_stations`` integration points.
 
         P19 Option B — the element's **true** (possibly post-yield) interior
@@ -891,26 +904,30 @@ class StaticRunnerMixin:
         ``ops.eleResponse(tag, "section", i, "force")`` for each integration
         point ``i`` in ``1..n_stations``.
 
+        The raw response is ``[N, Mz, My, T]`` (see :data:`_SECTION_FORCE_ORDER`)
+        and is normalised here to the toolkit's canonical local-force order
+        ``(N, Vy, Vz, T, My, Mz)`` — the ``localForces`` / ``member_force_at_t``
+        convention — with the sign flipped to match (the section response reports
+        the *internal resisting* forces, opposite in sign to the ``localForces``
+        end forces).  The transverse shears ``Vy`` / ``Vz`` are not returned by
+        OpenSees and are ``NaN``.
+
         Args:
             eid: The frame's SAP id.
             n_stations: Number of integration points to sample (must not exceed
-                the element's actual integration-point count — the query only
-                returns a section force for points the element actually has).
+                the element's actual integration-point count).
 
         Returns:
-            A ``(n_stations, k)`` float array, one row per integration point,
-            or ``None`` when the element exposes no per-section force (an
-            elastic/truss element, or a query error).  The row width and
-            component order are OpenSees-version-dependent (4 values in
-            OpenSeesPy 3.8.0.0); verify against ``localForces`` before relying
-            on a mapping.
+            A ``(n_stations, 6)`` float array in ``(N, Vy, Vz, T, My, Mz)``
+            order, or ``None`` when the element exposes no per-section force (an
+            elastic/truss element), or the response width is not the verified 4
+            (an unknown OpenSees build).
         """
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
             return None
         tag = self.frame_tag_map.get(eid, elem.elem_tag)
         rows: list[list[float]] = []
-        width = None
         for i in range(1, n_stations + 1):
             try:
                 f = ops.eleResponse(tag, "section", i, "force")
@@ -918,12 +935,15 @@ class StaticRunnerMixin:
                 return None
             if not f:
                 return None
-            if width is None:
-                width = len(f)
-            elif len(f) != width:
-                return None
+            if len(f) != len(_SECTION_FORCE_ORDER):
+                return None  # unknown width — do not guess the component order
             rows.append([float(v) for v in f])
-        return np.array(rows, dtype=float)
+
+        out = np.empty((len(rows), 6), dtype=float)
+        for r, raw in enumerate(rows):
+            for canonical_idx, raw_idx in enumerate(_SECTION_FORCE_TO_CANONICAL):
+                out[r, canonical_idx] = np.nan if raw_idx is None else -raw[raw_idx]
+        return out
 
     def static_element_force_arrays(self) -> dict[str, list[float]]:
         """Transpose element-keyed static forces into component-keyed arrays.

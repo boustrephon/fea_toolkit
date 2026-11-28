@@ -209,10 +209,11 @@ STATIC_SPAN_LOAD_ARRAYS = [
 #: at a beam-column's integration points.  Sized ``N_section_force`` (the number
 #: of sampled stations across all recorded frames, resolved per case from
 #: ``section_force_frame_sap_id``).  ``section_force_values`` is a 2-D
-#: ``(N_section_force, k)`` array whose width ``k`` is the OpenSees
-#: version-dependent section-force vector length.  Optional: only a producer that
-#: opted in (``record_section_forces``) writes it, and an archive without it has
-#: none.
+#: ``(N_section_force, 6)`` array in the canonical ``(N, Vy, Vz, T, My, Mz)``
+#: order (the ``localForces`` / ``member_force_at_t`` convention), normalised
+#: from OpenSees's ``[N, Mz, My, T]`` section-force response; ``Vy`` / ``Vz`` are
+#: ``NaN`` (not returned by OpenSees).  Optional: only a producer that opted in
+#: (``record_section_forces``) writes it, and an archive without it has none.
 STATIC_SECTION_FORCE_ARRAYS = [
     "section_force_frame_sap_id",
     "section_force_station",

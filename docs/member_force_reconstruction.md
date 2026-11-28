@@ -11,9 +11,9 @@ category: [planning]
 > **Status (2026-11-28): ✅ Complete.**  The per-element-type strategy is
 > implemented end-to-end: the elastic/hinge reconstruction path (Option A), the
 > fiber subdivision path (Option C, auto-gated), the sparse section-force archive
-> block (Option B) and the 3-D flag interiors.  One caveat remains: Option B's
-> `eleResponse("section", i, "force")` component order is OpenSees-version
-> dependent and is documented rather than pinned against `localForces` in a test.
+> block (Option B) and the 3-D flag interiors.  Option B's section-force
+> component order is pinned (`[N, Mz, My, T]`, normalised to the canonical
+> `(N, Vy, Vz, T, My, Mz)` convention).
 
 ## The question
 

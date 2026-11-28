@@ -35,12 +35,66 @@ def test_section_force_stations_sample_the_interior_force(nl_builder):
     stations = b.extract_section_force_stations(eid, n_stations=3)
 
     assert stations is not None
-    assert stations.shape[0] == 3
-    assert stations.shape[1] >= 4  # version-dependent width (4 in OpenSeesPy 3.8.0.0)
-    assert np.all(np.isfinite(stations))
+    assert stations.shape == (3, 6)
+    # Vy / Vz are NaN (not returned by OpenSees); the rest are finite.
+    assert np.all(np.isfinite(stations[:, [0, 3, 4, 5]]))
+    assert np.all(np.isnan(stations[:, [1, 2]]))
 
 
 def test_section_force_stations_return_none_for_an_unknown_element(nl_builder):
     b = nl_builder
     b.build_domain()
     assert b.extract_section_force_stations("missing") is None
+
+
+def _controlled_cantilever(tip_load: dict):
+    """A dispBeamColumn fiber cantilever under one controlled tip joint load."""
+    from fea_toolkit.model.sap_data import JointLoad
+
+    md = make_nonlinear_sample_model()
+    md.joint_loads = [JointLoad(pattern="TIP", node_id="2", **tip_load)]
+    mesh_model = preprocess_model(md, _NL_CONFIG)
+    b = AnalysisBuilder(mesh_model, _NL_CONFIG)
+    b.build_domain()
+    b.run_static_analysis(pattern_scales={"TIP": 1.0})
+    return b
+
+
+def test_section_force_order_is_pinned_strong_axis():
+    # Tip +X (transverse to the vertical column) → base bending Mz = −F·L.
+    b = _controlled_cantilever({"fx": 100.0})
+    try:
+        stations = b.extract_section_force_stations("1", n_stations=3)
+    finally:
+        ops.wipe()
+    assert stations is not None
+    assert stations.shape == (3, 6)
+    assert stations[0, 0] == pytest.approx(0.0)  # N
+    assert np.isnan(stations[0, 1]) and np.isnan(stations[0, 2])  # Vy, Vz
+    assert stations[0, 3] == pytest.approx(0.0)  # T
+    assert stations[0, 4] == pytest.approx(0.0)  # My
+    assert stations[0, 5] == pytest.approx(-1000.0)  # Mz = −100·10
+
+
+def test_section_force_order_is_pinned_weak_axis_torsion_axial():
+    b = _controlled_cantilever({"fy": 100.0})  # tip +Y → My = +F·L
+    try:
+        stations = b.extract_section_force_stations("1", n_stations=3)
+    finally:
+        ops.wipe()
+    assert stations[0, 4] == pytest.approx(1000.0)  # My
+    assert stations[0, 5] == pytest.approx(0.0)  # Mz
+
+    b = _controlled_cantilever({"mz": 100.0})  # torsion → T = −M
+    try:
+        stations = b.extract_section_force_stations("1", n_stations=3)
+    finally:
+        ops.wipe()
+    assert stations[0, 3] == pytest.approx(-100.0)  # T
+
+    b = _controlled_cantilever({"fz": 1000.0})  # axial → N = −F
+    try:
+        stations = b.extract_section_force_stations("1", n_stations=3)
+    finally:
+        ops.wipe()
+    assert stations[0, 0] == pytest.approx(-1000.0)  # N

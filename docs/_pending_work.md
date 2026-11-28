@@ -522,7 +522,8 @@ constant-force/linear-moment behaviour rather than raise.
 2. ✅ **Option B archive block (sparse).**  Stored as the sparse per-case
    `section_force_*` block (schema v7), read via
    `ResultsRepository.section_force_stations`, gated by the opt-in
-   `record_section_forces` builder flag.
+   `record_section_forces` builder flag.  The section-force component order is
+   pinned (`[N, Mz, My, T]`) and normalised to `(N, Vy, Vz, T, My, Mz)`.
 3. ✅ **3-D flag/tube interiors.**  `overlay_forces(span_loads=…)` subdivides the
    flag into reconstructed interior stations.
 

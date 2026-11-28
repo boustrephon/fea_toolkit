@@ -638,9 +638,10 @@ class ResultsRepository(ABC):
         """``{elem_id: (K, k) ndarray}`` of true section forces for *case* (P19 Option B).
 
         Re-keys the sparse per-case ``section_force_*`` block back to elements.
-        Each value is the raw section-force vector at the element's integration
-        points (one row per station, in station order), whose width ``k`` is
-        OpenSees-version-dependent.  Empty when the archive carries no
+        Each value is the normalised section-force vector at the element's
+        integration points (one row per station, in station order), in the
+        canonical ``(N, Vy, Vz, T, My, Mz)`` order (``Vy`` / ``Vz`` are ``NaN``
+        — not returned by OpenSees).  Empty when the archive carries no
         section-force block — a normal state (the producer did not opt in, or
         the archive predates schema v7).
 
