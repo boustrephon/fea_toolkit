@@ -73,7 +73,16 @@ SCHEMA_VERSION_LEGACY = 1
 #:   diagram.  A ``5`` archive still reads — it simply has no span-load block,
 #:   so a reader falls back to the straight I→J transport (no interior
 #:   reconstruction).
-SCHEMA_VERSION = 6
+#: * ``7`` — a per-case ``section_force_*`` block (P19 Option B): the **true**
+#:   (possibly post-yield) section forces sampled at each beam-column's
+#:   integration points via ``eleResponse(tag, "section", i, "force")``.
+#:   ``section_force_frame_sap_id`` indexes the geometry's ``frame_sap_id``,
+#:   ``section_force_station`` is the 1-based integration-point index, and
+#:   ``section_force_values`` holds the raw force vector (whose width is
+#:   OpenSees-version-dependent).  Sparse by construction — only recorded frames
+#:   appear, and only a producer that opted in writes it.  A ``6`` archive still
+#:   reads: it simply has no block.
+SCHEMA_VERSION = 7
 
 # ── Required array names per result type ──────────────────────────────────
 
@@ -194,6 +203,20 @@ STATIC_SPAN_LOAD_ARRAYS = [
     "span_load_wx_b",
     "span_load_wy_b",
     "span_load_wz_b",
+]
+
+#: Per-case section-force block (P19 Option B) — the true section forces sampled
+#: at a beam-column's integration points.  Sized ``N_section_force`` (the number
+#: of sampled stations across all recorded frames, resolved per case from
+#: ``section_force_frame_sap_id``).  ``section_force_values`` is a 2-D
+#: ``(N_section_force, k)`` array whose width ``k`` is the OpenSees
+#: version-dependent section-force vector length.  Optional: only a producer that
+#: opted in (``record_section_forces``) writes it, and an archive without it has
+#: none.
+STATIC_SECTION_FORCE_ARRAYS = [
+    "section_force_frame_sap_id",
+    "section_force_station",
+    "section_force_values",
 ]
 
 #: Full set of static array names (union) — kept for reference.
@@ -967,6 +990,30 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             elif len(arr) != n_span:
                                 messages.append(
                                     f"  Length mismatch for {key}: expected {n_span}, got {len(arr)}"
+                                )
+                    # Optional: per-case section-force block — self-indexed by
+                    # ``section_force_frame_sap_id`` and sparse, so it is checked
+                    # for internal consistency (``section_force_values`` is 2-D).
+                    sf_anchor = data.get(make_static_key(str(case), "section_force_frame_sap_id"))
+                    if sf_anchor is not None:
+                        n_sf = len(sf_anchor)
+                        station = data.get(make_static_key(str(case), "section_force_station"))
+                        values = data.get(make_static_key(str(case), "section_force_values"))
+                        if station is None or values is None:
+                            messages.append(
+                                f"Missing static array: {make_static_key(str(case), 'section_force_station')}"
+                                if station is None
+                                else f"Missing static array: {make_static_key(str(case), 'section_force_values')}"
+                            )
+                        else:
+                            if len(station) != n_sf:
+                                messages.append(
+                                    f"  Length mismatch for section_force_station: "
+                                    f"expected {n_sf}, got {len(station)}"
+                                )
+                            if np.ndim(values) != 2 or values.shape[0] != n_sf:
+                                messages.append(
+                                    f"  section_force_values must be (N, k); got {np.shape(values)}"
                                 )
         if "modal" in types:
             # modal/node_tag is an optional row-alignment convenience

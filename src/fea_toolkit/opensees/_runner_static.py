@@ -294,6 +294,20 @@ class StaticRunnerMixin:
         # input for interior-force reconstruction (P19 Option A).
         result["span_loads"] = list(getattr(self, "_case_span_loads", []) or [])
 
+        # True section forces sampled at the integration points (P19 Option B) —
+        # opt-in via ``record_section_forces`` (sparse: only recorded frames).
+        if self.config.get("record_section_forces"):
+            n_stations = int(self.config.get("section_force_n_stations", 3))
+            section_forces: dict[str, Any] = {}
+            for eid, elem in self.mesh_model.frame_elements.items():
+                if getattr(elem, "inactive", False):
+                    continue
+                stations = self.extract_section_force_stations(eid, n_stations=n_stations)
+                if stations is not None:
+                    section_forces[eid] = stations
+            if section_forces:
+                result["section_forces"] = section_forces
+
         # Reactions
         if extract_reactions:
             ops.reactions()

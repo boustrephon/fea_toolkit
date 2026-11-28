@@ -473,6 +473,11 @@ def _collect_static(
 
         _collect_case_span_loads(arrays, case, data)
 
+        # Section forces (P19 Option B) — same shared-collector pattern.
+        from .unified_writer import _collect_case_section_forces
+
+        _collect_case_section_forces(arrays, case, data)
+
         # Scalar entries (including ``{"value": scalar}`` wrappers).
         # Keys already consumed above are skipped.
         consumed = set(force_keys) | {"nodal_displacements", "shell_forces", "shell_corner_forces"}

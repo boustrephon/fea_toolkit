@@ -634,6 +634,36 @@ class ResultsRepository(ABC):
             )
         return out
 
+    def section_force_stations(self, case: str) -> dict:
+        """``{elem_id: (K, k) ndarray}`` of true section forces for *case* (P19 Option B).
+
+        Re-keys the sparse per-case ``section_force_*`` block back to elements.
+        Each value is the raw section-force vector at the element's integration
+        points (one row per station, in station order), whose width ``k`` is
+        OpenSees-version-dependent.  Empty when the archive carries no
+        section-force block — a normal state (the producer did not opt in, or
+        the archive predates schema v7).
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{elem_id: np.ndarray}`` of shape ``(K, k)``.  Empty when absent.
+        """
+        arrays = self.arrays_for(case)
+        ids = arrays.get("section_force_frame_sap_id")
+        if ids is None:
+            return {}
+        values = arrays.get("section_force_values")
+        if values is None:
+            return {}
+        values = np.asarray(values, dtype=float)
+        grouped: dict = {}
+        for i, raw in enumerate(ids):
+            if i < values.shape[0]:
+                grouped.setdefault(str(raw), []).append(values[i])
+        return {eid: np.vstack(rows) for eid, rows in grouped.items()}
+
     def forces_are_local(self) -> bool:
         """Whether this archive declares its end forces element-local.
 

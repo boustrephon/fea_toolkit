@@ -139,6 +139,23 @@ def test_span_loads_returns_empty_without_a_block():
     assert NpzResultsRepository(arrays).span_loads("DEAD") == {}
 
 
+def test_section_force_stations_round_trip():
+    section_forces = {
+        "F1": np.array([[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0], [9.0, 10.0, 11.0, 12.0]]),
+    }
+    arrays = collect_static_arrays(
+        {"DEAD": {"element_forces": {}, "section_forces": section_forces}}
+    )
+    out = NpzResultsRepository(arrays).section_force_stations("DEAD")
+    assert out["F1"].shape == (3, 4)
+    assert out["F1"][1][2] == pytest.approx(7.0)
+
+
+def test_section_force_stations_returns_empty_without_a_block():
+    arrays = collect_static_arrays({"DEAD": {"element_forces": {}}})
+    assert NpzResultsRepository(arrays).section_force_stations("DEAD") == {}
+
+
 # ── Object-report force diagram ──────────────────────────────────────
 
 

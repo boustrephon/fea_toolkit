@@ -78,6 +78,7 @@ def collect_static_arrays(
             _collect_case_forces(arrays, case, data)
             _collect_case_displacements(arrays, case, data)
             _collect_case_span_loads(arrays, case, data)
+            _collect_case_section_forces(arrays, case, data)
     else:
         # Flat format — treat as single unnamed case
         case_labels = ["1"]
@@ -85,6 +86,7 @@ def collect_static_arrays(
         _collect_case_forces(arrays, "1", static_results)
         _collect_case_displacements(arrays, "1", static_results)
         _collect_case_span_loads(arrays, "1", static_results)
+        _collect_case_section_forces(arrays, "1", static_results)
     arrays.update(case_meta_arrays(case_labels, case_meta))
 
     return arrays
@@ -169,6 +171,37 @@ def _collect_case_span_loads(
     for name, values in columns.items():
         dtype = str if name == "span_load_frame_sap_id" else float
         arrays[make_static_key(case, name)] = np.array(values, dtype=dtype)
+
+
+def _collect_case_section_forces(
+    arrays: dict[str, np.ndarray], case: str, data: dict[str, Any]
+) -> None:
+    """Collect the per-case section-force block (P19 Option B).
+
+    ``data["section_forces"]`` is ``{elem_id: (K, k) ndarray}`` of the true
+    section forces sampled at a beam-column's integration points (see
+    ``AnalysisBuilder.extract_section_force_stations``).  Written as the sparse
+    ``section_force_*`` arrays; absent when the producer did not opt in.
+    """
+    section_forces = data.get("section_forces") or {}
+    if not section_forces:
+        return
+    ids: list[str] = []
+    stations: list[int] = []
+    rows: list[np.ndarray] = []
+    for elem_id, raw in section_forces.items():
+        arr = np.asarray(raw, dtype=float)
+        if arr.ndim != 2 or arr.shape[0] == 0:
+            continue
+        for i in range(arr.shape[0]):
+            ids.append(str(elem_id))
+            stations.append(i + 1)
+            rows.append(arr[i])
+    if not ids:
+        return
+    arrays[make_static_key(case, "section_force_frame_sap_id")] = np.array(ids, dtype=str)
+    arrays[make_static_key(case, "section_force_station")] = np.array(stations, dtype=int)
+    arrays[make_static_key(case, "section_force_values")] = np.vstack(rows)
 
 
 def collect_modal_arrays(
