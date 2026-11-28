@@ -884,9 +884,15 @@ class LoadMixin:
                 is_full_span = abs(a_overL) < 1e-12 and abs(b_overL - 1.0) < 1e-12
                 if is_uniform and is_full_span:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a)
+                    self._record_span_load(
+                        ld.frame_id, a_overL, b_overL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b
+                    )
                 elif is_uniform:
                     ops.eleLoad(
                         "-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a, a_overL, b_overL
+                    )
+                    self._record_span_load(
+                        ld.frame_id, a_overL, b_overL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b
                     )
                 else:
                     # Non-uniform → decompose into partial-span segments
@@ -909,6 +915,17 @@ class LoadMixin:
                             wx_mid,
                             seg_a,
                             seg_b,
+                        )
+                        self._record_span_load(
+                            ld.frame_id,
+                            seg_a,
+                            seg_b,
+                            wx_mid,
+                            wy_mid,
+                            wz_mid,
+                            wx_mid,
+                            wy_mid,
+                            wz_mid,
                         )
                 load_total += abs(wa) * abs(b_overL - a_overL)
 

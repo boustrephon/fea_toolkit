@@ -582,7 +582,10 @@ class Preprocessor:
         # ``-beamUniform``).  Opt-in: the subdivision is only needed when the
         # builder will emit ``dispBeamColumn`` (the default fiber pushover
         # element), so the other element types keep their coarser topology.
-        if self.config.get("subdivide_for_span_loads", False):
+        subdivide = self.config.get("subdivide_for_span_loads")
+        if subdivide is None:
+            subdivide = span_load_subdivision_needed(self.config)
+        if subdivide:
             max_tag = max(
                 (e.elem_tag for e in new_elems.values() if not getattr(e, "inactive", False)),
                 default=0,
@@ -2913,6 +2916,26 @@ class Preprocessor:
             f"Resolved element properties: {len(mesh_model.frame_element_properties)} frames, "
             f"{len(mesh_model.area_element_properties)} areas",
         )
+
+
+def span_load_subdivision_needed(config: dict) -> bool:
+    """Whether *config*'s element choice drops partial-span eleLoad (dispBeamColumn).
+
+    ``dispBeamColumn`` silently drops partial-span ``-beamUniform`` loads, so a
+    model built with it needs members carrying partial-span / non-uniform loads
+    subdivided at the load boundaries (P50 Option 1).  This derives that need
+    from the element-type signals a caller puts in its config: an explicit
+    ``fiber_element_type`` / ``element_type`` of ``dispBeamColumn``, or a fiber
+    rebuild (``create_fiber_sections``) that defaults to ``dispBeamColumn``.
+    ``forceBeamColumn`` and the elastic types accept partial-span eleLoad, so
+    they do not need it.
+    """
+    fiber = str(config.get("fiber_element_type", "") or "")
+    if fiber:
+        return fiber == "dispBeamColumn"
+    if config.get("create_fiber_sections"):
+        return str(config.get("element_type", "") or "") != "forceBeamColumn"
+    return str(config.get("element_type", "") or "") == "dispBeamColumn"
 
 
 def preprocess_model(md, config: dict = None, selection: Optional["Selection"] = None):

@@ -217,3 +217,40 @@ def test_frame_diagram_figure_falls_back_to_the_straight_line_without_span_loads
     assert figure is not None
     lines = figure.axes[0].get_lines()
     assert list(lines[0].get_ydata()) == [0.0, 0.0]
+
+
+def test_edge_loads_are_recorded_in_the_span_load_block():
+    """Area→frame edge loads reach the span-load block (P19 follow-up)."""
+    import openseespy.opensees as ops
+
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.model.sap_data import FrameDistributedLoad
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    md = make_sample_model()
+    mesh = preprocess_model(md, {"element_type": "elasticBeamColumn", "create_shells": False})
+    eid = next(iter(mesh.frame_elements))
+    mesh.edge_loads_from_areas.append(
+        FrameDistributedLoad(
+            pattern="EDGE_TEST",
+            frame_id=eid,
+            direction="Gravity",
+            load_type="Force",
+            shape="Uniform",
+            val_a=5.0,
+            val_b=5.0,
+            rdist_a=0.0,
+            rdist_b=1.0,
+            dist_a=0.0,
+            dist_b=10.0,
+        )
+    )
+    b = AnalysisBuilder(mesh, {"element_type": "elasticBeamColumn"})
+    try:
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"EDGE_TEST": 1.0})
+        recorded = {r["frame_id"] for r in result["span_loads"]}
+        assert eid in recorded
+    finally:
+        ops.wipe()
