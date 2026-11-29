@@ -11,8 +11,8 @@ A parallel check of hand/FE reference results:
 * a 50 mm DIN vent stub on top of each pipe.
 
 Produces:
-* ``output/vent_ladder_model.json``   — model snapshot (open in fea-gui),
-* ``output/vent_ladder_results.npz``  — modal + static results archive
+* ``examples/output/vent_ladder_model.json``   — model snapshot (open in fea-gui),
+* ``examples/output/vent_ladder_results.npz``  — modal + static results archive
   (open in fea-gui, or ``python examples/view_model.py <npz>``).
 
 Run (requires an OpenSees-enabled Python environment)::
@@ -327,7 +327,11 @@ def main() -> int:
         print(f"  mode {i + 1}: T = {T:.4f} s   f = {f:.3f} Hz")
 
     # ── Static (wind) ────────────────────────────────────────────────────────
+    # ``run_static_analysis(..., pattern_scales={case: 1.0})`` rebuilds the
+    # OpenSees domain from scratch for each case (``build_domain`` → ``ops.wipe``),
+    # so a failed WX run cannot leak its partially-committed domain state into WY.
     static_results: dict = {}
+    failed_cases: list[str] = []
     for case in ("WX", "WY"):
         try:
             res = builder.run_static_analysis(extract_reactions=False, pattern_scales={case: 1.0})
@@ -342,6 +346,7 @@ def main() -> int:
                 dz = max(abs(v[2]) for v in disp.values())
                 print(f"  {case}: max |disp| = (dx {dx:.4f}, dy {dy:.4f}, dz {dz:.4f}) m")
         except Exception as e:
+            failed_cases.append(case)
             print(f"  {case} static failed: {e}")
 
     # ── Write NPZ + model JSON ───────────────────────────────────────────────
@@ -362,6 +367,9 @@ def main() -> int:
         "View: fea-gui examples/output/vent_ladder_model.json  "
         "(or python examples/view_model.py examples/output/vent_ladder_results.npz)"
     )
+    if failed_cases:
+        print(f"\n⚠ Partial archive — static cases failed: {', '.join(failed_cases)}")
+        return 1
     return 0
 
 

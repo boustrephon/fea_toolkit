@@ -97,7 +97,12 @@ def _seed_existing(summary: dict, out_dir: str) -> None:
     rather than dropping the frame from the summary.
     """
     for code in FRAME_CODES:
-        if code in summary:
+        existing = summary.get(code)
+        # Refresh an entry the seeder itself wrote ("archive") so a re-run of
+        # the frame — or a summary loaded from an earlier, partial run — does
+        # not keep a stale record count / median.  A live "run" or "failed"
+        # entry is left for the main loop to overwrite.
+        if existing is not None and existing.get("source") != "archive":
             continue
         path = os.path.join(out_dir, f"ik2005_{code}.npz")
         if not os.path.exists(path):
