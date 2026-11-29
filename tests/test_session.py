@@ -63,18 +63,31 @@ def test_reset_preserves_the_recipe():
 def test_to_bundle_collects_the_session_into_a_project_payload():
     from examples.sample_model import make_sample_model
     from fea_toolkit.io.model_store import InMemoryModelStore
+    from fea_toolkit.seismic import SpectrumEntry
 
     session = Session()
     model = make_sample_model()
     session.store = InMemoryModelStore(model, source="model.s2k")
     session.recipe.add("mesh")
     session.hidden_elem_ids.add("Frame:1")
+    session.seismic_inputs.add_spectrum(
+        SpectrumEntry.from_code("rare", "GB50011", {"alpha_max": 0.5, "tg": 0.35})
+    )
 
     bundle = session.to_bundle(name="sample", source_label="model.s2k")
 
-    assert set(bundle) == {"manifest", "sap", "mesh", "results_arrays", "figures", "tables"}
+    assert set(bundle) == {
+        "manifest",
+        "sap",
+        "mesh",
+        "results_arrays",
+        "figures",
+        "tables",
+        "seismic_inputs",
+    }
     assert bundle["sap"] is model
     assert bundle["mesh"] is None
+    assert list(bundle["seismic_inputs"]["spectra"]) == ["rare"]
     manifest = bundle["manifest"]
     assert manifest["project"]["name"] == "sample"
     assert manifest["project"]["recipe"]["steps"][0]["verb"] == "mesh"
@@ -149,11 +162,15 @@ def test_to_bundle_round_trips_through_the_zip_codec(tmp_path):
     from examples.sample_model import make_sample_model
     from fea_toolkit.gui.project import read_project, write_project_zip
     from fea_toolkit.io.model_store import InMemoryModelStore
+    from fea_toolkit.seismic import SpectrumEntry
 
     session = Session()
     model = make_sample_model()
     session.store = InMemoryModelStore(model, source="model.s2k")
     session.recipe.add("mesh")
+    session.seismic_inputs.add_spectrum(
+        SpectrumEntry.from_code("rare", "GB50011", {"alpha_max": 0.5, "tg": 0.35})
+    )
 
     bundle = session.to_bundle(name="sample", source_label="model.s2k")
     zip_path = tmp_path / "session.zip"
@@ -165,6 +182,7 @@ def test_to_bundle_round_trips_through_the_zip_codec(tmp_path):
     assert [step.verb for step in restored.recipe] == ["mesh"]
     assert restored.hidden_elem_ids == set()
     assert restored.last_run is None
+    assert restored.seismic_inputs.list_spectra() == ["rare"]
 
 
 def test_record_run_stores_the_producing_mesh_signature():

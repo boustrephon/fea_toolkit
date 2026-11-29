@@ -116,7 +116,8 @@ class Session:
 
         Returns:
             A dict with ``manifest`` plus the ``sap`` / ``mesh`` /
-            ``results_arrays`` / ``figures`` / ``tables`` payloads.
+            ``results_arrays`` / ``figures`` / ``tables`` / ``seismic_inputs``
+            payloads.
         """
         from . import project as project_mod
         from .project import collect_project_results
@@ -182,6 +183,7 @@ class Session:
             "results_arrays": results_arrays,
             "figures": figures,
             "tables": tables,
+            "seismic_inputs": self.seismic_inputs.to_dict(),
         }
 
     def record_run(self, run: Any, mesh: Any = None) -> None:
@@ -327,7 +329,7 @@ class Session:
 
         Args:
             bundle: The ``read_project`` result (manifest + sap + mesh +
-                results + tables + figures).
+                results + tables + figures + seismic_inputs).
 
         Returns:
             A new :class:`Session` ready for the window to re-attach its
@@ -345,6 +347,9 @@ class Session:
         figures = bundle["figures"] or {}
 
         session = cls()
+        seismic_payload = bundle.get("seismic_inputs")
+        if isinstance(seismic_payload, dict):
+            session.seismic_inputs = SeismicInputLibrary.from_dict(seismic_payload)
         session._retained_figures = dict(figures)
         # Retain the archive's arrays so a reopened project can be re-saved
         # without re-running anything — including NLD-only results, whose

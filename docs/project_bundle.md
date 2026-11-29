@@ -24,7 +24,7 @@ loader (`read_project` / `open_project_path`) also accepts a legacy `<name>.fea`
 `is_project` checks that the file is a real zip whose central directory names
 `project.json`, and `File ▸ Open project…` previews the member list and asks for
 confirmation first.  Extraction (``_extract_project_members``) then permits only
-the six canonical members and enforces a decompressed-size cap on each, so a
+the seven canonical members and enforces a decompressed-size cap on each, so a
 member that expands past the cap — the signature of a zip bomb — is rejected
 while it is being extracted rather than written to disk.
 
@@ -39,6 +39,8 @@ results.npz     static + modal + response-spectrum arrays (the unified schema)
 figures.json    pushover ADRS figure data (adrs / pp / spectrum per direction)
                 and the single-run IDA curve
 tables.json     table-view payloads (modal, response-spectrum)
+seismic_inputs.json
+                the seismic-input library (named spectra and records)
 ```
 
 The implementation lives in `fea_toolkit/gui/project.py` (Qt-free and

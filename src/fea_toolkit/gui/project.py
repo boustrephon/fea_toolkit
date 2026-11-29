@@ -1,6 +1,6 @@
 """Project bundle — save and reload the complete GUI session to a ``.zip`` archive.
 
-A project is a single ``.zip`` file holding five canonical members:
+A project is a single ``.zip`` file holding six canonical members:
 
     project.json   the manifest: recipe, ordered view list, active view,
                    viewport (camera + hidden set) and display preferences
@@ -12,6 +12,8 @@ A project is a single ``.zip`` file holding five canonical members:
                    per direction) and the single-run IDA curve, regenerated to
                    matplotlib figures on load
     tables.json    table-view payloads (modal, response-spectrum)
+    seismic_inputs.json
+                   the seismic-input library (named spectra and records)
 
 The loader accepts the ``.zip`` archive or a legacy directory / ``.fea``.
 Everything here is Qt-free and OpenSees-free, so the module is unit-tested
@@ -38,6 +40,7 @@ __all__ = [
     "MANIFEST_NAME",
     "PROJECT_SCHEMA_VERSION",
     "RESULTS_NAME",
+    "SEISMIC_INPUTS_NAME",
     "TABLES_NAME",
     "build_manifest",
     "collect_project_results",
@@ -65,6 +68,7 @@ MANIFEST_NAME = "project.json"
 RESULTS_NAME = "results.npz"
 FIGURES_NAME = "figures.json"
 TABLES_NAME = "tables.json"
+SEISMIC_INPUTS_NAME = "seismic_inputs.json"
 
 #: Canonical project members written by :func:`write_project`.  Only these are
 #: extracted from an archive, and each must stay under the per-member size limit
@@ -74,6 +78,7 @@ _PROJECT_MEMBERS = (
     RESULTS_NAME,
     FIGURES_NAME,
     TABLES_NAME,
+    SEISMIC_INPUTS_NAME,
     "model.h5",
     "model.npz",
 )
@@ -572,6 +577,7 @@ def write_project(
     results_arrays: dict,
     figures: dict,
     tables: dict,
+    seismic_inputs: Optional[dict] = None,
     model_fmt: Optional[str] = None,
 ) -> list[str]:
     """Write a project directory, returning any non-fatal notes.
@@ -590,6 +596,9 @@ def write_project(
         results_arrays: The merged results archive arrays (static + modal + RS).
         figures: The :func:`figures_payload` payload.
         tables: The :func:`tables_payload` payload.
+        seismic_inputs: The
+            :meth:`~fea_toolkit.seismic.SeismicInputLibrary.to_dict` payload,
+            or ``None`` (written as an empty library).
         model_fmt: ``"h5"`` or ``"npz"``; ``None`` auto-detects.
 
     Returns:
@@ -628,6 +637,14 @@ def write_project(
         _write_json(directory / TABLES_NAME, {"schema_version": 1, "tables": tables})
     except OSError as exc:  # pragma: no cover
         notes.append(f"could not write tables: {exc}")
+
+    try:
+        _write_json(
+            directory / SEISMIC_INPUTS_NAME,
+            {"schema_version": 1, "seismic_inputs": seismic_inputs or {}},
+        )
+    except OSError as exc:  # pragma: no cover
+        notes.append(f"could not write seismic inputs: {exc}")
 
     try:
         _write_json(directory / MANIFEST_NAME, manifest)
@@ -683,6 +700,14 @@ def _read_dir(bundle_dir: Path) -> dict:
         if isinstance(raw, dict):
             figures = raw
 
+    seismic_inputs: dict = {}
+    seismic_path = bundle_dir / SEISMIC_INPUTS_NAME
+    if seismic_path.is_file():
+        data = _load_json(seismic_path)
+        raw = data.get("seismic_inputs") if isinstance(data, dict) else {}
+        if isinstance(raw, dict):
+            seismic_inputs = raw
+
     return {
         "manifest": manifest,
         "sap": sap,
@@ -690,6 +715,7 @@ def _read_dir(bundle_dir: Path) -> dict:
         "results": results,
         "tables": tables,
         "figures": figures,
+        "seismic_inputs": seismic_inputs,
     }
 
 
@@ -757,13 +783,13 @@ def project_member_summary(path: str | Path) -> list[str]:
 
 
 def _extract_project_members(zf: zipfile.ZipFile, destination: str) -> None:
-    """Extract the six canonical project members, rejecting oversize entries.
+    """Extract the seven canonical project members, rejecting oversize entries.
 
-    Zip-bomb protection for :func:`read_project`.  Only the six canonical
+    Zip-bomb protection for :func:`read_project`.  Only the seven canonical
     members in :data:`_PROJECT_MEMBERS` are extracted — ``project.json`` (the
-    manifest), ``results.npz``, ``figures.json``, ``tables.json``, and the
-    model stage (``model.h5`` or ``model.npz``) — and entries outside that set
-    are skipped outright.  Each allowlisted member is streamed through
+    manifest), ``results.npz``, ``figures.json``, ``tables.json``,
+    ``seismic_inputs.json``, and the model stage (``model.h5`` or
+    ``model.npz``) — and entries outside that set are skipped outright.  Each allowlisted member is streamed through
     ``zf.open`` with a hard cap of :data:`_MAX_MEMBER_BYTES` on the bytes
     actually decompressed — not merely the ZIP header's declared size, which a
     crafted archive can misstate.  Each member is written to a temporary file
@@ -813,8 +839,9 @@ def read_project(path: str | Path) -> dict:
     Returns:
         A dict with ``manifest``, ``sap``, ``mesh``, ``results`` (an
         :class:`~fea_toolkit.io.results_repository.NpzResultsRepository` or
-        ``None``), ``tables`` (``{key: Table}``) and ``figures``
-        (``{key: figure data}``).
+        ``None``), ``tables`` (``{key: Table}``), ``figures``
+        (``{key: figure data}``) and ``seismic_inputs`` (the library payload,
+        ``{}`` when the archive predates it).
 
     Raises:
         ValueError: If *path* is neither a project directory nor a zip, or if a
@@ -872,6 +899,7 @@ def write_project_zip(
     results_arrays: dict,
     figures: dict,
     tables: dict,
+    seismic_inputs: Optional[dict] = None,
     model_fmt: Optional[str] = None,
 ) -> list[str]:
     """Write a project as a single ``.zip`` archive, returning non-fatal notes.
@@ -898,6 +926,7 @@ def write_project_zip(
             results_arrays=results_arrays,
             figures=figures,
             tables=tables,
+            seismic_inputs=seismic_inputs,
             model_fmt=model_fmt,
         )
         _zip_selective(tmp, Path(zip_path))
