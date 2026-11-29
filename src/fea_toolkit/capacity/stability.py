@@ -32,7 +32,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from ..model.tree_utils import collect_descendants, get_root_parent
-from ..utils import DEFAULT_E_S_PA, stress_scale_factor
 
 if TYPE_CHECKING:
     from ..model.sap_data import SAPModelData
@@ -71,10 +70,10 @@ def slenderness_ratio(k: float, L: float, inertia: float, A: float) -> float:
         A: Cross-sectional area, in model length² units.
 
     Returns:
-        The slenderness ratio, or ``float("inf")`` when ``A`` or ``inertia``
-        is not positive (no meaningful radius of gyration).
+        The slenderness ratio, or ``float("inf")`` when ``k``, ``L``, ``A`` or
+        ``inertia`` is not positive (no meaningful slenderness).
     """
-    if A <= 0.0 or inertia <= 0.0:
+    if k <= 0.0 or L <= 0.0 or A <= 0.0 or inertia <= 0.0:
         return float("inf")
     r = math.sqrt(inertia / A)
     return (k * L) / r if r > 0.0 else float("inf")
@@ -247,10 +246,15 @@ def member_stability(
         mat = materials.get(sec.material)
         if mat is None:
             continue
-        # A positive material modulus is already in model units (the framework
-        # scales SI-authored materials once — §4.6); the SI fallback is in Pa
-        # and must be converted to the model's stress units exactly once.
-        E = mat.E_mod if (mat.E_mod or 0) > 0 else DEFAULT_E_S_PA * stress_scale_factor(md.units)
+        # A positive material modulus is used as-is (model units — the
+        # framework scales SI-authored materials once, §4.6).  A missing or
+        # non-positive ``E_mod`` (``None`` or ``0``) is *not* substituted with
+        # an arbitrary default: the member's modulus-dependent results are
+        # unavailable, so the member is skipped rather than given a fabricated
+        # stiffness.
+        E = mat.E_mod
+        if not E or E <= 0.0:
+            continue
 
         if bending_axis == "major":
             inertia = (sec.I33 or 0) if (sec.I33 or 0) > 0 else (sec.I22 or 0)
