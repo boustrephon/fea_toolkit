@@ -476,11 +476,13 @@ def frame_diagram_figure(
         pls = point_loads.get(elem, [])
         end_i = _local_end_force_tuple(entry)
         # An unloaded member (no recorded span *or* point loads) draws the
-        # straight I→J transport — the two end values only.  The interior
-        # sampler must not run here: with no loads ``member_force_at_t``
-        # reduces to "force constant, moment linear", which for a simply-
-        # supported end force (Vz constant, My = 0 at both ends) produces a
-        # non-zero linear ramp the end-force table alone does not describe.
+        # straight I→J transport — two points, one per end (the J-end is
+        # normalised to the section-force convention below when the pair is
+        # consistent).  The interior sampler must not run here: with no loads
+        # ``member_force_at_t`` reduces to "force constant, moment linear",
+        # which for a simply-supported end force (Vz constant, My = 0 at both
+        # ends) produces a non-zero linear ramp the end-force table alone does
+        # not describe.
         if (loads or pls) and end_i is not None and x_j > x_i:
             # Reconstructed interior distribution (P19 Option A): sample the
             # component along the member from the I-end force + span/point loads.
@@ -489,7 +491,17 @@ def frame_diagram_figure(
             ys.extend(float(value) for value in values)
         else:
             xs.extend([x_i, x_j])
-            ys.extend([float(value_i), float(value_j)])
+            # The archive records the two ends in the sign-reversed end-pair
+            # convention (``F_j = -F_i`` for a load-free member — the documented
+            # constant-width convention), while this diagram draws the continuous
+            # section force.  When the pair is consistent (``value_j ≈ -value_i``)
+            # the section force is constant, so normalise the J-end to that
+            # convention — otherwise ``(10, -10)`` would draw a false zero
+            # crossing instead of a constant 10.
+            if math.isclose(float(value_j), -float(value_i), rel_tol=1e-9, abs_tol=1e-12):
+                ys.extend([float(value_i), -float(value_j)])
+            else:
+                ys.extend([float(value_i), float(value_j)])
 
     if not xs:
         return None
