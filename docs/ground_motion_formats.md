@@ -13,9 +13,11 @@ records, per format, the on-disk layout, the unit convention, which reader
 implements it, and where the authoritative spec lives.  It is maintained **by
 hand** and is the first place to look before adding a reader.
 
-All readers return acceleration in the canonical **SI** system (m/s²) — see
-[Ground-Motion Data & Benchmark Sources](ground_motion_data.md) §1 — so callers
-scale to model units exactly once.
+Time-history **record** readers return their series in the canonical **SI**
+system — acceleration in m/s², velocity in m/s and displacement in m, as each
+format declares — see [Ground-Motion Data & Benchmark Sources](ground_motion_data.md)
+§1, so callers scale to model units exactly once.  Response-**spectrum**
+readers return spectral-acceleration ordinates (**Sa**) in **g**.
 
 ## Summary
 
@@ -128,7 +130,7 @@ Same header as the V2 time-history file, then a ``N damping values …`` line, a
 ``M periods …, units=sec, Format=(…)`` line, the ``M`` periods, an approximate
 Fourier spectrum, and ``Sd``/``Sv``/``Sa`` blocks for each damping.  See
 `read_cosmos_v3c_spectrum` → ``(periods, damping, sa_g)`` with ``Sa`` (absolute
-acceleration) converted from cm/s² to **g**.  Note `Sa` here is *absolute*
+acceleration) converted from the declared unit to **g**.  Note `Sa` here is *absolute*
 acceleration, not pseudo-spectral acceleration (which COSMOS omits as derivable).
 
 ### CSMIP (CGS) Volume 2 (`.v2`)

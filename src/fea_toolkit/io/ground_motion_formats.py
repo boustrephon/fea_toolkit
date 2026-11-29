@@ -4,8 +4,8 @@ Complements :mod:`fea_toolkit.io.ground_motion` (PEER ``.AT2``, USGS ``.smc``,
 two-column CSV) with the formats catalogued in
 ``docs/ground_motion_formats.md``.  Time-history readers return ``(times, values)``
 in the canonical **SI** system (m/s² for acceleration, m/s for velocity, m for
-displacement); response-spectrum readers return ``(periods, …)`` — so callers
-scale to model units exactly once.
+displacement); response-spectrum readers return ``(periods, …)`` with their
+spectral-acceleration ordinates (``Sa``) in **g**.
 """
 
 import re
@@ -277,7 +277,7 @@ def _read_fixed_width(lines, width, npts):
             if not token:
                 continue
             try:
-                values.append(float(token))
+                values.append(float(token.replace("D", "E").replace("d", "e")))
             except ValueError:
                 continue
             if len(values) >= npts:
@@ -443,7 +443,7 @@ def read_cosmos_v2c_record(path: str):
 # ── COSMOS Volume 3 (response spectra) ──
 
 _PERIODS_LINE_RE = re.compile(
-    r"(?P<n>\d+)\s+periods\s+at\s+which\s+spectra\s+computed", re.IGNORECASE
+    r"(?P<n>\d+)\s+periods\s+at\s+which\s+spectra\s+(?:are\s+)?computed", re.IGNORECASE
 )
 
 _DAMPING_LINE_RE = re.compile(
@@ -463,7 +463,7 @@ def read_cosmos_v3c_spectrum(path: str):
 
     Returns the undamped periods, the damping ratios, and the spectral
     acceleration (``Sa`` — absolute acceleration) at each damping, converted
-    from cm/s² to **g**.
+    from the declared unit to **g**.
 
     Args:
         path: Path to the ``.v3c`` file.
@@ -473,7 +473,8 @@ def read_cosmos_v3c_spectrum(path: str):
         and a ``(n_damping, n_periods)`` array of ``Sa`` in g.
 
     Raises:
-        ValueError: If the file cannot be parsed.
+        ValueError: If the file cannot be parsed, or an ``Sa`` block declares
+            an unknown unit.
     """
     with open(path, encoding="utf-8", errors="replace") as f:
         lines = [line.rstrip("\r\n") for line in f]
@@ -500,8 +501,12 @@ def read_cosmos_v3c_spectrum(path: str):
             continue
         n = int(m.group("n"))
         width = _parse_fortran_format(m.group("fmt"))[1]
-        sa_cm_s2 = np.array(_read_fixed_width(lines[i + 1 :], width, n), dtype=float)
-        sa_g.append(sa_cm_s2 / (DEFAULT_GRAVITY_MS2 * 100.0))
+        units = m.group("units").lower()
+        factor = _UNIT_TO_M_S2.get(units)
+        if factor is None:
+            raise ValueError(f"read_cosmos_v3c_spectrum: unknown Sa units {units!r} in {path}")
+        sa_values = np.array(_read_fixed_width(lines[i + 1 :], width, n), dtype=float)
+        sa_g.append(sa_values * factor / DEFAULT_GRAVITY_MS2)
 
     return periods, np.array(damping), np.array(sa_g)
 
