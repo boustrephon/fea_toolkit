@@ -374,4 +374,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    # ``raise SystemExit(main())`` (the project's entrypoint idiom, shared with
+    # ``docs/checklist/build.py`` and ``scripts/run_ik2005_all_frames.py``)
+    # propagates main()'s return value — 1 on a partial archive, else 0 — out
+    # as the process exit status, exactly as ``sys.exit(main())`` would.
     raise SystemExit(main())
