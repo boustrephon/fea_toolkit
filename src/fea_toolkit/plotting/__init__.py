@@ -15,6 +15,7 @@ interactive_viewer — Browser/interactive viewer.
 report — Storey force/displacement plots.
 """
 
+from .animate import save_mode_gif
 from .diagnostics import (
     find_disconnected_nodes,
     plot_disconnected_nodes,
@@ -89,4 +90,5 @@ __all__ = [
     "plot_storey_forces",
     "plot_transient_animation",
     "print_disconnect_report",
+    "save_mode_gif",
 ]

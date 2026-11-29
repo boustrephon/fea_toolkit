@@ -512,7 +512,7 @@ def visualize_mode_shapes(
         an interactive window.
     """
     try:
-        from fea_toolkit.plotting import plot_mode_animation
+        from fea_toolkit.plotting import plot_mode_animation, save_mode_gif
     except ImportError:
         print("PyVista not available.  Install with: pip install pyvista")
         return
@@ -534,7 +534,7 @@ def visualize_mode_shapes(
             continue
 
         if save_gif:
-            _save_mode_gif(builder, mode_shapes, idx, periods, scale, out)
+            save_mode_gif(builder, mode_shapes, idx, periods, scale, out)
         else:
             plot_mode_animation(
                 builder,
@@ -544,151 +544,6 @@ def visualize_mode_shapes(
                 animate=True,
                 periods=periods,
             )
-
-
-def _save_mode_gif(builder, mode_shapes, mode_idx, periods, scale, out_dir):
-    """Record a single mode animation as a GIF file (frames + shells)."""
-    import math as _math
-
-    import imageio
-    import pyvista as pv
-
-    disp = mode_shapes[mode_idx]
-    pv.set_plot_theme("document")
-
-    # ── Collect shell quads ───────────────────────────────────────
-    shell_quads = []  # (p1, p2, p3, p4, d1, d2, d3, d4)
-    for aid, area in builder.mesh_model.area_elements.items():
-        if getattr(area, "inactive", False):
-            continue
-        if len(area.node_ids) < 3:
-            continue
-        nids = area.node_ids[:4]  # at most 4 for a quad
-        pts = []
-        ds = []
-        for nid in nids:
-            nd = builder.mesh_model.nodes.get(nid)
-            if nd is None:
-                break
-            tag = nd.node_tag
-            pts.append(np.array([nd.x, nd.y, nd.z]))
-            ds.append(np.array(disp.get(tag, (0, 0, 0))))
-        if len(pts) == 4:
-            shell_quads.append(pts + ds)
-
-    # ── Collect frame segments ────────────────────────────────────
-    elements = builder.mesh_model.frame_elements
-    segments = []
-    for eid, elem in elements.items():
-        if getattr(elem, "inactive", False):
-            continue
-        ni = builder.mesh_model.nodes.get(elem.node_i)
-        nj = builder.mesh_model.nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            continue
-        di = disp.get(ni.node_tag, (0, 0, 0))
-        dj = disp.get(nj.node_tag, (0, 0, 0))
-        segments.append(
-            (
-                np.array([ni.x, ni.y, ni.z]),
-                np.array([nj.x, nj.y, nj.z]),
-                np.array(di),
-                np.array(dj),
-            )
-        )
-
-    # Pre-compute stable frame point counts from undeformed length
-    _seg_npoints = [max(2, int(np.linalg.norm(p2 - p1) * 2)) for p1, p2, _, _ in segments]
-
-    # Pre-compute triangulation for each shell quad
-    _shell_tris = [([3, 0, 1, 2], [3, 0, 2, 3]) for _ in shell_quads]
-    _shell_sec_idxs = [0] * len(shell_quads)  # uniform — no section coloring
-
-    from fea_toolkit.plotting.viz import _build_deformed_mesh, _set_isometric_view
-
-    plotter = pv.Plotter(off_screen=True, window_size=[1200, 800])
-
-    # Undeformed shells (light grey, translucent)
-    if shell_quads:
-        _, undeformed_shells = _build_deformed_mesh(
-            segments,
-            _seg_npoints,
-            shell_quads,
-            _shell_tris,
-            _shell_sec_idxs,
-            scale,
-            0.0,
-        )
-        if undeformed_shells is not None and undeformed_shells.n_points:
-            plotter.add_mesh(
-                undeformed_shells, color="lightgrey", opacity=0.3, show_edges=True, line_width=1
-            )
-
-    # Undeformed frames (grey lines) — individual segments
-    for p1, p2, _, _ in segments:
-        n = max(2, int(np.linalg.norm(p2 - p1) * 2))
-        poly = pv.lines_from_points(np.linspace(p1, p2, n))
-        plotter.add_mesh(poly, color="#999999", line_width=1, opacity=0.5)
-
-    # Deformed shell (red, translucent)
-    shell_mesh = pv.PolyData()
-    if shell_quads:
-        _, shell_mesh = _build_deformed_mesh(
-            segments,
-            _seg_npoints,
-            shell_quads,
-            _shell_tris,
-            _shell_sec_idxs,
-            scale,
-            0.0,
-        )
-        if shell_mesh.n_points:
-            plotter.add_mesh(
-                shell_mesh, color="#c44e52", opacity=0.5, show_edges=True, line_width=1
-            )
-
-    # Deformed frames (red lines)
-    frame_mesh, _ = _build_deformed_mesh(
-        segments,
-        _seg_npoints,
-        shell_quads,
-        _shell_tris,
-        _shell_sec_idxs,
-        scale,
-        0.0,
-    )
-    if frame_mesh.n_points:
-        plotter.add_mesh(frame_mesh, color="#c44e52", line_width=2)
-
-    period_str = f"T = {periods[mode_idx]:.4f} s" if mode_idx < len(periods) else ""
-    plotter.add_text(f"Mode {mode_idx + 1}  {period_str}", position="upper_edge", font_size=16)
-    plotter.show_grid()
-    _set_isometric_view(plotter)
-    plotter.render()
-
-    n_frames = 60
-    gif_path = out_dir / f"mode_{mode_idx + 1}.gif"
-    with imageio.get_writer(gif_path, mode="I", duration=1000 / 15, loop=0) as writer:
-        for i in range(n_frames):
-            amp = _math.sin(2.0 * _math.pi * i / n_frames)
-            nfm, nsm = _build_deformed_mesh(
-                segments,
-                _seg_npoints,
-                shell_quads,
-                _shell_tris,
-                _shell_sec_idxs,
-                scale,
-                amp,
-            )
-            if nfm is not None and nfm.n_points:
-                frame_mesh.points = nfm.points
-            if shell_quads and nsm is not None and nsm.n_points:
-                shell_mesh.points = nsm.points
-            plotter.render()
-            img = plotter.screenshot(return_img=True)
-            writer.append_data(img)
-    plotter.close()
-    print(f"  Saved {gif_path}")
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -1073,8 +928,6 @@ def visualize_from_cache(
         print("  No mode shapes in cache — re-run with --cache")
         return
 
-    import pyvista as pv
-
     indices = mode_indices if mode_indices is not None else sorted(shapes.keys())
 
     for idx in indices:
@@ -1083,13 +936,7 @@ def visualize_from_cache(
             continue
 
         if save_gif:
-            import math as _math
-
-            import imageio
-
-            from fea_toolkit.plotting.viz import _build_deformed_mesh, _set_isometric_view
-
-            pv.set_plot_theme("document")
+            from fea_toolkit.plotting.animate import _write_mode_gif
 
             coords = data.get("node_coords", {})
             disp = shapes[idx]
@@ -1132,77 +979,17 @@ def visualize_from_cache(
                 if ok and len(pts) == 4:
                     quads.append(pts + ds)
 
-            # Pre-compute stable geometry
-            _seg_npoints = [max(2, int(np.linalg.norm(p2 - p1) * 2)) for p1, p2, _, _ in segments]
-            _shell_tris = [([3, 0, 1, 2], [3, 0, 2, 3]) for _ in quads]
-            _shell_sec_idxs = [0] * len(quads)
-
             if not segments and not quads:
                 print(f"  Mode {idx + 1}: no matching geometry to render")
                 continue
 
-            p = pv.Plotter(off_screen=True, window_size=[1200, 800])
-            if quads:
-                _, us = _build_deformed_mesh(
-                    segments,
-                    _seg_npoints,
-                    quads,
-                    _shell_tris,
-                    _shell_sec_idxs,
-                    scale,
-                    0.0,
-                )
-                if us is not None and us.n_points:
-                    p.add_mesh(us, color="lightgrey", opacity=0.3, show_edges=True, line_width=1)
-            for p1, p2, _, _ in segments:
-                n = max(2, int(np.linalg.norm(p2 - p1) * 2))
-                p.add_mesh(
-                    pv.lines_from_points(np.linspace(p1, p2, n)),
-                    color="#999999",
-                    line_width=1,
-                    opacity=0.5,
-                )
-
-            fm, sm = _build_deformed_mesh(
+            _write_mode_gif(
                 segments,
-                _seg_npoints,
                 quads,
-                _shell_tris,
-                _shell_sec_idxs,
-                scale,
-                0.0,
+                scale=scale,
+                title=f"Mode {idx + 1}  {period_str}",
+                gif_path=gif_path,
             )
-            if sm is not None and sm.n_points:
-                p.add_mesh(sm, color="#c44e52", opacity=0.5, show_edges=True, line_width=1)
-            if fm is not None and fm.n_points:
-                p.add_mesh(fm, color="#c44e52", line_width=2)
-
-            p.add_text(f"Mode {idx + 1}  {period_str}", position="upper_edge", font_size=16)
-            p.show_grid()
-            _set_isometric_view(p)
-            p.render()
-
-            n_frames = 60
-            with imageio.get_writer(gif_path, mode="I", duration=1000 / 15, loop=0) as w:
-                for i in range(n_frames):
-                    amp = _math.sin(2.0 * _math.pi * i / n_frames)
-                    nfm, nsm = _build_deformed_mesh(
-                        segments,
-                        _seg_npoints,
-                        quads,
-                        _shell_tris,
-                        _shell_sec_idxs,
-                        scale,
-                        amp,
-                    )
-                    if nfm is not None and nfm.n_points:
-                        fm.points = nfm.points
-                    if nsm is not None and nsm.n_points:
-                        sm.points = nsm.points
-                    p.render()
-                    w.append_data(p.screenshot(return_img=True))
-            p.close()
-            print(f"  Saved {gif_path}")
         else:
             plotter, fm, sm_by_sec, fm_fn, sm_fn_by_sec, has_shells = _make_plotter_from_cache(
                 data, idx, scale

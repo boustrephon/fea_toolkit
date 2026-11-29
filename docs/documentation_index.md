@@ -59,6 +59,11 @@ for automated cross-referencing.
   > The two distinct identifier systems (SAP2000 string IDs vs OpenSees integer tags), who creates each, NPZ storage conventions, and common pitfalls.
   Tags: `identifiers`, `sap2000`, `opensees`, `reference`, `architecture`
 
+- [Teaching with fea_toolkit](teaching.md) — 🚧 Draft
+  > How to teach structural analysis and design with the toolkit: interactive GUI exploration or the recipe → command → script → animation takeaway, with videos as one of several output routes.
+  Tags: `teaching`, `education`, `gui`, `recipe`, `visualisation`, `videos`
+  Related: [Modelling & Analysis Philosophy](philosophy.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Workflow Command Palette & Script Interop (Phase D)](workflow_palette.md) · [Desktop GUI](gui.md) · [Visualisation Toolkit](viewer.md) · [LLM & AI Assistant Guide](llm_guide.md)
+
 - [Analysis Workflow](workflow.md) — ✅ Complete
   > End-to-end analysis pipeline: parsing, preprocessing, domain construction, analysis execution, post-processing.
   Tags: `architecture`, `workflow`, `pipeline`, `end-to-end`
@@ -69,7 +74,7 @@ for automated cross-referencing.
   Tags: `workflow`, `recipe`, `steps`, `architecture`, `gui`, `selection`, `verbs`, `declarative`
   Related: [Desktop GUI](gui.md) · [Desktop GUI Roadmap](gui_roadmap.md) · [Analysis Helpers](analysis.md) · [Analysis Workflow](workflow.md) · [Report Generation — Design Proposal](report_generation.md)
 
-- [Workflow Command Palette & Script Interop (Phase D)](workflow_palette.md) — 🚧 Draft
+- [Workflow Command Palette & Script Interop (Phase D)](workflow_palette.md) — ✅ Complete
   > Design record for the workflow layer's command palette (Ctrl+K) and script interop: a command string compiles into a Step via Selection.from_string and inserts into the recipe.
   Tags: `workflow`, `palette`, `gui`, `recipe`, `steps`, `command`, `design`
   Related: [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Desktop GUI Roadmap](gui_roadmap.md)
@@ -620,7 +625,7 @@ Tags across all documentation files:
 - **`dynamic`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md)
 - **`e2k`** — [e2k_import_plan.md](e2k_import_plan.md), [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`edge-detection`** — [constraint_detection.md](constraint_detection.md)
-- **`education`** — [philosophy.md](philosophy.md)
+- **`education`** — [philosophy.md](philosophy.md), [teaching.md](teaching.md)
 - **`eigen`** — [modal_analysis.md](modal_analysis.md)
 - **`eigenvalue`** — [modal_analysis.md](modal_analysis.md)
 - **`element-choice`** — [modeling_guidance.md](modeling_guidance.md)
@@ -651,7 +656,7 @@ Tags across all documentation files:
 - **`gpl`** — [licence.md](licence.md)
 - **`gravity`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
-- **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
+- **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`guidance`** — [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`guide`** — [llm_guide.md](llm_guide.md)
 - **`hdf5`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md), [report_generation.md](report_generation.md)
@@ -756,7 +761,7 @@ Tags across all documentation files:
 - **`qt`** — [gui_roadmap.md](gui_roadmap.md)
 - **`rc`** — [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`rc-frame`** — [benchmark_roadmap.md](benchmark_roadmap.md), [duong_benchmark.md](duong_benchmark.md)
-- **`recipe`** — [recipe_cli.md](recipe_cli.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
+- **`recipe`** — [recipe_cli.md](recipe_cli.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`refactor`** — [force_diagram_unification.md](force_diagram_unification.md)
 - **`reference`** — [builder_reference.md](builder_reference.md), [mander_confinement_validation.md](mander_confinement_validation.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md)
 - **`references`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
@@ -819,6 +824,7 @@ Tags across all documentation files:
 - **`storey`** — [diaphragm_constraints.md](diaphragm_constraints.md), [storey_response.md](storey_response.md)
 - **`survey`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
 - **`tcl`** — [member_releases.md](member_releases.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_benchmark.md](sac_benchmark.md), [tcl_export.md](tcl_export.md), [tcl_import.md](tcl_import.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
+- **`teaching`** — [teaching.md](teaching.md)
 - **`test-model`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md)
 - **`theory`** — [mander_confinement_validation.md](mander_confinement_validation.md)
 - **`timber`** — [philosophy.md](philosophy.md)
@@ -834,8 +840,9 @@ Tags across all documentation files:
 - **`validation`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [mander_confinement_validation.md](mander_confinement_validation.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`verbs`** — [workflow_authoring.md](workflow_authoring.md)
 - **`versioning`** — [versioning.md](versioning.md)
+- **`videos`** — [teaching.md](teaching.md)
 - **`viewer`** — [viewer.md](viewer.md)
-- **`visualisation`** — [rhino_export.md](rhino_export.md), [viewer.md](viewer.md)
+- **`visualisation`** — [rhino_export.md](rhino_export.md), [teaching.md](teaching.md), [viewer.md](viewer.md)
 - **`visualization`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`wall`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
 - **`walls`** — [element_classification.md](element_classification.md)
