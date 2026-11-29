@@ -858,6 +858,13 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
     Sign convention: ``N`` axial (tension +ve), ``Vy``/``Vz`` transverse shears,
     ``T`` torsion, ``My``/``Mz`` bending.  For a simply-supported beam under a
     downward ``wz`` load, midspan ``My = wL²/8`` (sagging, +ve) and ``Vz = 0``.
+
+    The function is **not connectivity-aware**: *end_force_i*, *span_loads* and
+    *point_loads* must all be expressed in the same I-end local frame (x along
+    i→j, loads measured from the I-end).  A caller that reverses the member's
+    connectivity must re-express all three in the new frame (the new I-end
+    force and the mirrored ``a``/``b`` positions); ``t`` is already parametric
+    0..1 measured from that I-end, so it needs no separate sign flip.
     """
     N, Vy, Vz, T, My, Mz = (float(c) for c in end_force_i[:6])
     L = float(length)
@@ -964,6 +971,10 @@ def sample_member_forces(
         KeyError: If *component* is not a known local force component.
     """
     index = _LOCAL_FORCE_COMPONENT_INDEX[str(component).lower()]
+    # Materialise the load iterables once so a generator is not consumed by the
+    # first station and left empty for every subsequent one.
+    span_loads = list(span_loads or ())
+    point_loads = list(point_loads or ())
     ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
     values = np.array(
         [member_force_at_t(end_force_i, span_loads, t, length, point_loads)[index] for t in ts],
@@ -1634,14 +1645,19 @@ def subdivide_members_for_span_loads(
     interior-force / fiber-demand distribution.  Subdividing at the load's
     ``rdist_a`` / ``rdist_b`` boundaries (and, for a non-uniform load, into
     ``n_uniform_segments`` pieces) turns every load into a full-span uniform
-    ``-beamUniform``, which ``dispBeamColumn`` applies natively.  Copy-on-write:
-    the parent is marked ``inactive`` and its children carry ``parent_id``.
+    ``-beamUniform``, which ``dispBeamColumn`` applies natively.  Both force and
+    moment distributed loads are subdivided (moments are re-keyed like forces).
+    Copy-on-write: the parent is marked ``inactive`` and its children carry
+    ``parent_id``; generated node/element ids are de-conflicted against the
+    existing dicts, and only members that were actually subdivided have their
+    source loads re-keyed (a candidate with no interior split point keeps its
+    loads).
 
     Returns ``(elements, assignments, nodes, dist_loads, next_tag)``.
     """
     boundaries_by_elem: dict[str, list[float]] = {}
     for ld in dist_loads:
-        if getattr(ld, "load_type", "Force") != "Force":
+        if getattr(ld, "load_type", "Force") not in ("Force", "Moment"):
             continue
         a = max(0.0, min(1.0, float(ld.rdist_a)))
         b = max(0.0, min(1.0, float(ld.rdist_b)))
@@ -1653,6 +1669,11 @@ def subdivide_members_for_span_loads(
             points.extend(
                 a + (b - a) * i / n_uniform_segments for i in range(1, n_uniform_segments)
             )
+
+    # Elements actually subdivided (their loads are re-keyed to active children
+    # below); a candidate skipped for having no interior split point keeps its
+    # loads, so it must not be recorded here.
+    subdivided_ids: set[str] = set()
 
     new_loads: list = []
     for eid, raw_points in boundaries_by_elem.items():
@@ -1680,6 +1701,10 @@ def subdivide_members_for_span_loads(
                 j_node_id = elem.node_j
             else:
                 new_node_id = f"{eid}_span_{len(child_ids)}_end"
+                suffix = 0
+                while new_node_id in nodes:
+                    suffix += 1
+                    new_node_id = f"{eid}_span_{len(child_ids)}_end_{suffix}"
                 new_tag = next_tag
                 next_tag += 1
                 pt = p_i + (p_j - p_i) * t_end
@@ -1692,6 +1717,10 @@ def subdivide_members_for_span_loads(
                 )
                 j_node_id = new_node_id
             sub_elem_id = f"{eid}_span_{len(child_ids)}"
+            suffix = 0
+            while sub_elem_id in elements:
+                suffix += 1
+                sub_elem_id = f"{eid}_span_{len(child_ids)}_{suffix}"
             sub_tag = next_tag
             next_tag += 1
             elements[sub_elem_id] = FrameElement(
@@ -1709,12 +1738,13 @@ def subdivide_members_for_span_loads(
             prev_node_id = j_node_id
             prev_t = t_end
 
+        subdivided_ids.add(eid)
         elements[eid] = replace(elem, inactive=True, child_ids=child_ids)
 
         # Redistribute the loads: each child gets a full-span uniform load at
         # the midpoint intensity of the portion of each load it overlaps.
         for ld in dist_loads:
-            if ld.frame_id != eid or getattr(ld, "load_type", "Force") != "Force":
+            if ld.frame_id != eid or getattr(ld, "load_type", "Force") not in ("Force", "Moment"):
                 continue
             a = max(0.0, min(1.0, float(ld.rdist_a)))
             b = max(0.0, min(1.0, float(ld.rdist_b)))
@@ -1738,8 +1768,9 @@ def subdivide_members_for_span_loads(
                     )
                 )
 
-    # Keep loads on elements that were not subdivided.
-    subdivided_ids = set(boundaries_by_elem)
+    # Keep loads on elements that were not actually subdivided.  A candidate in
+    # ``boundaries_by_elem`` with no interior split point was skipped above and
+    # must keep its original loads.
     for ld in dist_loads:
         if ld.frame_id not in subdivided_ids:
             new_loads.append(ld)

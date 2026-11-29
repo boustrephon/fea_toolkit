@@ -1328,8 +1328,12 @@ def sum_storey_forces(
         L = math.sqrt((p_j[0] - p_i[0]) ** 2 + (p_j[1] - p_i[1]) ** 2 + (p_j[2] - p_i[2]) ** 2)
         if L <= 0.0:
             return None
-        # ``member_force_at_t`` measures from the I-end (node_i); flip when
-        # node_i is the upper end.
+        # ``member_force_at_t`` measures from the I-end (node_i), while ``t`` is
+        # measured from the member's lower end.  When node_i is the upper end,
+        # the I-end frame already runs top→bottom (``local_f_i``, ``span_loads``
+        # and ``point_loads`` are all expressed in that frame), so only the
+        # station position needs mirroring — no force re-expression is required
+        # and the reconstructed force is unchanged by reversing connectivity.
         t_i = t if p_i[2] <= p_j[2] else 1.0 - t
         n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L, point_loads)
         vx, vy_ax, vz_ax = get_local_axes(
@@ -1512,7 +1516,10 @@ def storey_stability_coefficient(
     """
     if shear <= 0.0 or height <= 0.0:
         return 0.0
-    return p_above * drift / (shear * height)
+    # The coefficient uses the drift magnitude so screening is independent of
+    # the drift direction; the signed drift is kept by the caller when a
+    # report needs its direction.
+    return p_above * abs(drift) / (shear * height)
 
 
 def stability_verdict(theta: float) -> str:
