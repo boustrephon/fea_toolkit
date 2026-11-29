@@ -229,7 +229,8 @@ the analysis or in the design stage":
 Method (4) is the DAM-equivalent — "effective length is not required" — and is
 the target route: **`Corotational` **or** `PDelta` with the members subdivided
 to capture P-δ, the HK CoP's notional loads (§2.5.8) and its imperfection
-requirements (§§6.4.2–6.4.3), and `K = 1` member checks (§6.12–6.14)**.  The
+requirements (§§6.4.2–6.4.3), and the section-capacity checks of equations
+6.12–6.14** — so the §8.9.2 member-buckling check is not required here.  The
 AISC DAM parameters (`0.002 α Y_i` notional loads, `τ_b`-reduced stiffness)
 are AISC 360's spelling of that route — not the HK CoP's — and are covered by
 the "What remains" gap list above.

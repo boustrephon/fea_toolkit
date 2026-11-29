@@ -146,8 +146,9 @@ differently than it appears:
 2. **The codes exist precisely to bound that sensitivity.**  DAM (AISC 360)
    and HK CoP method (4) do not ask the engineer to *guess* imperfections —
    they *prescribe* them (AISC: notional loads `0.002αY_i`, `τ_b` stiffness
-   reduction; HK: its notional loads §2.5.8 and imperfections §§6.4.2–6.4.3;
-   both: member camber `L/1000`).  The analysis is still nonlinear, but its
+   reduction; HK: its notional loads §2.5.8 and imperfections §§6.4.2–6.4.3,
+   with the Table 6.1 initial bow — `L/500` for a buckling-curve-a member).
+   The analysis is still nonlinear, but its
    inputs are **codified,
    not free parameters**, which turns "small input variation → large output
    variation" into "a fixed, code-specified worst case."

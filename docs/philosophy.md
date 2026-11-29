@@ -81,12 +81,13 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    independently by strength demand/capacity, deformation demands and the
    analysis objective — a case can need it even when θ and `B1` are low.
 
-This mirrors the codes themselves — the seismic P-Δ provisions (ASCE 7 §12.8.7,
-FEMA 356 / ASCE 41) key on the stability coefficient θ = P·Δ/(V·h) (θ ≤ 0.10
-negligible; P-Δ effects must be considered for θ > 0.10 up to θ_max), with θ
-capped at θ_max = 0.5/(β·C_d) ≤ 0.25, above which the structure must be
-redesigned — a second-order analysis does not make an over-limit case
-acceptable — and
+This mirrors the codes themselves — the seismic P-Δ provisions key on the
+stability coefficient θ = P·Δ/(V·h).  FEMA 356 / ASCE 41 require the
+second-order effects to be amplified through θ = 0.33 (θ ≤ 0.10 negligible),
+while ASCE 7 §12.8.7 treats θ ≤ 0.10 as negligible, requires P-Δ effects to be
+considered for θ > 0.10, and caps θ at θ_max = 0.5/(β·C_d) ≤ 0.25, above which
+the structure must be redesigned — a second-order analysis does not make an
+over-limit case acceptable — and
 EN 1993-1-1 on the elastic critical load factor α_cr (α_cr ≥ 10 first-order
 suffices, α_cr < 3 second-order required) — and is how the project keeps the
 advantages of a simple model *and* the power of a faithful one.  θ and `B1`
@@ -123,7 +124,7 @@ it first appears:
    imperfections and stiffness reductions rather than leaving them to be
    guessed.  For steel second-order design these are the direct-analysis
    provisions — AISC 360 Ch. C (notional loads `0.002αY_i`, `0.8 τ_b`
-   reduced stiffness, member camber `L/1000`, `K = 1`) and HK CoP 2011
+   reduced stiffness, `K = 1`) and HK CoP 2011
    method (4) (its notional loads §2.5.8 and imperfections §§6.4.2–6.4.3),
    GB 50017-2017 §5.5 (直接分析法: a `0.8` flexural-stiffness reduction, a
    `L/1000` member imperfection, no effective-length check), the AIJ
@@ -148,7 +149,7 @@ sensitivity*; θ / `B1` above are simply the steel spelling of that principle.
 
 | Material | Governing phenomenon | Codified bounding inputs | Tier 1 (linear workhorse) | Tier 2 (gated nonlinear) |
 |---|---|---|---|---|
-| **Steel** | P-Δ / P-δ, flexural & lateral-torsional buckling | notional loads `0.002αY_i`, `0.8 τ_b` stiffness, camber `L/1000`, `K = 1` | first-order + θ / `B1` amplification | DAM second-order (P-Δ-δ) / advanced |
+| **Steel** | P-Δ / P-δ, flexural & lateral-torsional buckling | notional loads `0.002αY_i`, `0.8 τ_b` stiffness, `K = 1` | first-order + θ / `B1` amplification | DAM second-order (P-Δ-δ) / advanced |
 | **Reinforced concrete** | cracking & tension stiffening, slenderness (second-order), rebar yielding | cracked-stiffness factors (`0.35 I_g` beams, `0.70 I_g` columns), geometric imperfection `θ_i`, slenderness limit `λ_lim` | elastic with cracked stiffness + moment magnification | fibre frame / pushover |
 | **Masonry (incl. infill)** | brittle failure, frame–infill interaction | slenderness & eccentricity limits, equivalent diagonal-strut width | elastic frame + diagonal struts | nonlinear strut / micro-model |
 | **Timber** | anisotropy, creep & load duration, connection ductility | `k_mod` / `k_def` (duration/creep), member straightness, buckling length | elastic `E0`/`E90` + amplification | nonlinear connection / brace model |
