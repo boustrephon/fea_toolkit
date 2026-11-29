@@ -219,6 +219,31 @@ def g_from_units(units: dict) -> float:
     return _G_SI * scale
 
 
+def acceleration_scale_factor(units: dict) -> float:
+    """Compute the acceleration-unit scaling factor from model units.
+
+    Acceleration-like SI quantities (m/s²) are converted to the model's unit
+    system by multiplying by this factor::
+
+        value_in_model_units = value_in_m_per_s2 * acceleration_scale_factor(units)
+
+    SAP2000 and OpenSees always treat time in seconds, so acceleration scales
+    with the **length** unit alone — the same factor :func:`length_scale_factor`
+    returns and the same scaling :func:`g_from_units` applies to gravity.  The
+    named function exists so a caller scaling a ground-motion-derived spectral
+    ordinate states its intent explicitly, rather than reading a length factor
+    as an acceleration one.
+
+    Args:
+        units: target (model) units dict, e.g. ``{'L': 'm', 'F': 'N', 'T': 'C'}``.
+
+    Returns:
+        Scaling factor to convert SI (m/s²) to the model's acceleration unit
+        (length-unit / s²).
+    """
+    return length_scale_factor(units)
+
+
 def length_scale_factor(units: dict) -> float:
     """Compute the length-unit scaling factor from model units.
 
@@ -476,6 +501,22 @@ def length_to_si_factor(units: dict) -> float:
         Factor to convert model length units to metres.
     """
     return 1.0 / length_scale_factor(units)
+
+
+def acceleration_to_si_factor(units: dict) -> float:
+    """Compute the factor to convert model acceleration → m/s².
+
+    ``value_in_m_per_s2 = value_in_model_accel * acceleration_to_si_factor(units)``
+
+    This is the exact inverse of :func:`acceleration_scale_factor`.
+
+    Args:
+        units: Model units dict, e.g. ``{'L': 'mm', 'F': 'kN'}``.
+
+    Returns:
+        Factor to convert model acceleration units to m/s².
+    """
+    return length_to_si_factor(units)
 
 
 def force_to_si_factor(units: dict) -> float:

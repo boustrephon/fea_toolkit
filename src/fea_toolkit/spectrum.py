@@ -30,7 +30,7 @@ from typing import Any, Optional
 
 import numpy as np
 
-from .utils import DEFAULT_GRAVITY_MS2, g_from_units
+from .utils import DEFAULT_GRAVITY_MS2, acceleration_scale_factor, g_from_units
 from .utils import cqc_combine as _cqc_combine_modal
 
 # ── Legacy re-export ──────────────────────────────────────────────────
@@ -126,6 +126,77 @@ def sdof_spectral_acceleration(accel: np.ndarray, dt: float, T: float, zeta: flo
         u = u_pred + 0.25 * dt * dt * a
         v = v_pred + 0.5 * dt * a
         sa = max(sa, abs(a + ag))
+    return float(sa)
+
+
+def sdof_spectral_acceleration_nigam(
+    accel: np.ndarray, dt: float, T: float, zeta: float = 0.05
+) -> float:
+    """Peak absolute acceleration ``Sa(T)`` via Nigam & Jennings (1969) integration.
+
+    The ground motion is assumed linear between samples and the damped linear
+    SDOF response is advanced **exactly** over each step (the piecewise-exact
+    method), which is the standard, more accurate alternative to the Newmark
+    average-acceleration routine :func:`sdof_spectral_acceleration`.  Returns
+    ``Sa = max |ü_total| = max |ü + üg|`` in the same units as *accel*.
+
+    Args:
+        accel: Ground acceleration samples (length/s²), one per time step.
+        dt: Time step (s).
+        T: Oscillator period (s).
+        zeta: Damping ratio (default ``0.05``).
+
+    Returns:
+        ``Sa(T)`` (length/s²).
+    """
+    accel = np.asarray(accel, dtype=float)
+    if accel.size == 0:
+        return 0.0
+    wn = 2.0 * math.pi / T
+    wd = wn * math.sqrt(1.0 - zeta * zeta)
+    e = math.exp(-zeta * wn * dt)
+    s = math.sin(wd * dt)
+    c = math.cos(wd * dt)
+    z = zeta / math.sqrt(1.0 - zeta * zeta)
+    wn2 = wn * wn
+    wn3 = wn2 * wn
+    zeta2 = zeta * zeta
+
+    a11 = e * (z * s + c)
+    a12 = e * s / wd
+    a21 = -wn / math.sqrt(1.0 - zeta2) * e * s
+    a22 = e * (c - z * s)
+
+    b11 = e * (
+        ((2.0 * zeta2 - 1.0) / (wn2 * dt) + zeta / wn) * (s / wd)
+        + (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * c
+    ) - 2.0 * zeta / (wn3 * dt)
+    b12 = (
+        -e * ((2.0 * zeta2 - 1.0) / (wn2 * dt) * (s / wd) + (2.0 * zeta / (wn3 * dt)) * c)
+        - 1.0 / wn2
+        + 2.0 * zeta / (wn3 * dt)
+    )
+    b21 = e * (
+        ((2.0 * zeta2 - 1.0) / (wn2 * dt) + zeta / wn) * (c - z * s)
+        - (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * (wn * s + zeta * wn * c)
+    ) + 1.0 / (wn2 * dt)
+    b22 = -e * (
+        (2.0 * zeta2 - 1.0) / (wn2 * dt) * (c - z * s)
+        - (2.0 * zeta / (wn3 * dt)) * (wn * s + zeta * wn * c)
+    ) - 1.0 / (wn2 * dt)
+
+    u = 0.0
+    v = 0.0
+    sa = abs(accel[0])
+    for k in range(len(accel) - 1):
+        ag0 = accel[k]
+        ag1 = accel[k + 1]
+        u_next = a11 * u + a12 * v + b11 * ag0 + b12 * ag1
+        v_next = a21 * u + a22 * v + b21 * ag0 + b22 * ag1
+        # Total acceleration ü + üg = -2ζωn·u̇ - ωn²·u.
+        aa_next = -2.0 * zeta * wn * v_next - wn2 * u_next
+        sa = max(sa, abs(aa_next))
+        u, v = u_next, v_next
     return float(sa)
 
 
@@ -1083,6 +1154,103 @@ def spectrum_from_auto_seismic(
     T = np.linspace(0.0, T_max, n_pts)
     Sa = _gb50011_spectrum(T, float(alpha_max), float(tg), gamma, eta1, eta2, g)
     return T.tolist(), Sa.tolist()
+
+
+def response_spectrum_from_record(
+    times,
+    accel,
+    *,
+    periods=None,
+    zeta: float = 0.05,
+    units: Optional[dict] = None,
+    T_max: float = 4.0,
+    n_pts: int = 200,
+    description: str = "",
+    method: str = "nigam_jennings",
+) -> "ResponseSpectrum":
+    """Build a damped response spectrum from a ground-motion record.
+
+    Evaluates a linear-SDOF response at each period in *periods* to turn an
+    acceleration time history into the ``(T, Sa)`` ordinates a
+    response-spectrum analysis consumes.  The default solver is the
+    piecewise-exact :func:`sdof_spectral_acceleration_nigam` (Nigam & Jennings
+    1969); ``method="newmark"`` selects the Newmark average-acceleration
+    :func:`sdof_spectral_acceleration` instead.  The record's own peak ground
+    acceleration is the zero-period ordinate (``Sa(0) = PGA``), so interpolation
+    down to ``T = 0`` is exact and the rigid region matches the ground — the
+    same ``Sa(T→0) ≈ PGA`` behaviour both solvers exhibit for a stiff
+    oscillator.
+
+    This is the bridge a GUI uses to make an imported (or generated) ground
+    motion available to a response-spectrum analysis: read the record, then
+    call this with the model's *units* to obtain ordinates in model units.
+
+    Args:
+        times: Time points (s), uniformly spaced, one per *accel* sample.
+        accel: Acceleration samples (length/s²).  When *units* is given, *accel*
+            must be in **SI** (m/s²) — the unit the
+            :mod:`fea_toolkit.io.ground_motion` readers return.  When *units* is
+            ``None`` the returned ordinates use the same units as *accel*.
+        periods: Period grid (s) at which to evaluate ``Sa``.  Defaults to a
+            uniform grid from 0.01 s to *T_max*.  Every value must be strictly
+            positive (``T = 0`` is added as the PGA ordinate).
+        zeta: Damping ratio (default 0.05).
+        units: Optional model units dict.  When given, the ordinates are scaled
+            SI → model units by :func:`acceleration_scale_factor` (time is
+            always seconds, so acceleration scales with the length unit).
+        T_max: Upper period bound (s) for the default grid.
+        n_pts: Number of ordinates on the default grid.
+        description: Optional label stored on the returned spectrum.
+        method: SDOF solver — ``"nigam_jennings"`` (default) or ``"newmark"``.
+
+    Returns:
+        A :class:`ResponseSpectrum` whose ``Sa`` ordinates are in the caller's
+        acceleration units (SI when *units* is omitted, model units otherwise).
+
+    Raises:
+        ValueError: If *accel* is empty, *times* and *accel* differ in length,
+            or *periods* contains a non-positive value.
+    """
+    times = np.asarray(times, dtype=float)
+    accel = np.asarray(accel, dtype=float)
+    if accel.size == 0:
+        raise ValueError("response_spectrum_from_record: empty acceleration record")
+    if times.size != accel.size:
+        raise ValueError("response_spectrum_from_record: times and accel must match")
+
+    dt = float(times[1] - times[0]) if times.size > 1 else 0.005
+
+    if periods is None:
+        grid = np.linspace(0.01, T_max, n_pts)
+    else:
+        grid = np.asarray(periods, dtype=float)
+        if grid.ndim == 0:
+            grid = grid.reshape(1)
+        if np.any(grid <= 0):
+            raise ValueError("response_spectrum_from_record: periods must be positive")
+
+    pga = float(np.max(np.abs(accel)))
+    if method == "nigam_jennings":
+        sa = [sdof_spectral_acceleration_nigam(accel, dt, float(T), zeta=zeta) for T in grid]
+    elif method == "newmark":
+        sa = [sdof_spectral_acceleration(accel, dt, float(T), zeta=zeta) for T in grid]
+    else:
+        raise ValueError(f"response_spectrum_from_record: unknown method {method!r}")
+
+    # Zero-period acceleration equals the record's own peak ground acceleration.
+    T_out = [0.0, *[float(T) for T in grid]]
+    Sa_out = [pga, *sa]
+
+    if units is not None:
+        factor = acceleration_scale_factor(units)
+        Sa_out = [s * factor for s in Sa_out]
+
+    return ResponseSpectrum(
+        T=T_out,
+        Sa=Sa_out,
+        code="Record",
+        description=description or f"record-derived spectrum, zeta={zeta}",
+    )
 
 
 def cqc_base_shear(

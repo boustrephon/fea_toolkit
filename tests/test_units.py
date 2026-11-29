@@ -230,6 +230,24 @@ class TestGFromUnits:
         assert utils.g_from_units({"L": "ft"}) == pytest.approx(32.174, rel=1e-4)
 
 
+class TestAccelerationScaleFactor:
+    """SI m/s² → model acceleration unit (length-unit / s²)."""
+
+    def test_m_s2(self):
+        assert utils.acceleration_scale_factor({"L": "m"}) == pytest.approx(1.0)
+
+    def test_mm_s2(self):
+        assert utils.acceleration_scale_factor({"L": "mm"}) == pytest.approx(1000.0)
+
+    def test_in_s2(self):
+        assert utils.acceleration_scale_factor({"L": "in"}) == pytest.approx(39.3701)
+
+    def test_to_si_is_inverse(self):
+        factor = utils.acceleration_scale_factor({"L": "mm"})
+        inverse = utils.acceleration_to_si_factor({"L": "mm"})
+        assert factor * inverse == pytest.approx(1.0)
+
+
 class TestMassDensityScaleFactor:
     """SI kg/m³ → model mass density unit."""
 

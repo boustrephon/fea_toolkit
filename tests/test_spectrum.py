@@ -22,7 +22,9 @@ from fea_toolkit.spectrum import (
     _iec_spectrum,
     _interp_sa,
     _resolve_g,
+    response_spectrum_from_record,
     sdof_spectral_acceleration,
+    sdof_spectral_acceleration_nigam,
 )
 from fea_toolkit.utils import DEFAULT_GRAVITY_MS2, g_from_units
 
@@ -639,3 +641,82 @@ def test_sdof_spectral_acceleration_stiff_oscillator_tracks_pga():
     accel = 0.5 * np.sin(2.0 * math.pi * 2.0 * t)  # 2 Hz, PGA = 0.5
     sa = sdof_spectral_acceleration(accel, dt, T=0.01, zeta=0.05)
     assert sa == pytest.approx(0.5, rel=0.05)
+
+
+# ── response_spectrum_from_record tests ────────────────────────────────
+
+
+def test_response_spectrum_from_record_zero_period_is_pga():
+    """Sa(0) is the record's own peak acceleration; T=0 is prepended."""
+    t = np.arange(2000) * 0.005
+    accel = 0.5 * np.sin(2.0 * math.pi * 1.0 * t)
+    spec = response_spectrum_from_record(t, accel)
+    assert spec.T[0] == 0.0
+    assert spec.Sa[0] == pytest.approx(float(np.max(np.abs(accel))), rel=1e-9)
+    assert spec.code == "Record"
+    assert len(spec.T) == len(spec.Sa)
+
+
+def test_response_spectrum_from_record_stiff_oscillator_tracks_pga():
+    """The shortest sampled period sits in the rigid regime (Sa ≈ PGA)."""
+    t = np.arange(4000) * 0.001
+    accel = 0.5 * np.sin(2.0 * math.pi * 2.0 * t)
+    spec = response_spectrum_from_record(t, accel, periods=[0.01], zeta=0.05)
+    assert spec.Sa[1] == pytest.approx(0.5, rel=0.05)
+
+
+def test_response_spectrum_from_record_scales_to_model_units():
+    """units= scales ordinates by the length unit (mm → ×1000)."""
+    t = np.linspace(0.0, 4.0, 4001)
+    accel = np.sin(2.0 * math.pi * 1.0 * t)
+    spec_si = response_spectrum_from_record(t, accel)
+    spec_mm = response_spectrum_from_record(t, accel, units={"F": "N", "L": "mm", "T": "C"})
+    np.testing.assert_allclose(np.asarray(spec_mm.Sa), np.asarray(spec_si.Sa) * 1000.0, rtol=1e-12)
+
+
+def test_response_spectrum_from_record_rejects_empty():
+    with pytest.raises(ValueError):
+        response_spectrum_from_record([], [])
+
+
+def test_response_spectrum_from_record_rejects_mismatched_lengths():
+    with pytest.raises(ValueError):
+        response_spectrum_from_record([0.0, 1.0], [0.0])
+
+
+def test_response_spectrum_from_record_rejects_nonpositive_period():
+    with pytest.raises(ValueError):
+        response_spectrum_from_record([0.0, 1.0], [0.0, 1.0], periods=[0.0, 1.0])
+
+
+def test_response_spectrum_from_record_rejects_unknown_method():
+    with pytest.raises(ValueError):
+        response_spectrum_from_record([0.0, 1.0], [0.0, 1.0], method="bogus")
+
+
+# ── Nigam & Jennings SDOF solver tests ─────────────────────────────────
+
+
+def test_sdof_spectral_acceleration_nigam_linear_in_amplitude():
+    t = np.linspace(0.0, 4.0, 4001)
+    accel = np.sin(2.0 * math.pi * 1.0 * t)
+    sa1 = sdof_spectral_acceleration_nigam(accel, dt=0.001, T=0.5, zeta=0.05)
+    sa2 = sdof_spectral_acceleration_nigam(2.0 * accel, dt=0.001, T=0.5, zeta=0.05)
+    assert sa2 == pytest.approx(2.0 * sa1, rel=1e-9)
+
+
+def test_sdof_spectral_acceleration_nigam_stiff_tracks_pga():
+    dt = 0.001
+    t = np.arange(4000) * dt
+    accel = 0.5 * np.sin(2.0 * math.pi * 2.0 * t)  # 2 Hz, PGA = 0.5
+    sa = sdof_spectral_acceleration_nigam(accel, dt, T=0.01, zeta=0.05)
+    assert sa == pytest.approx(0.5, rel=0.05)
+
+
+def test_sdof_spectral_acceleration_nigam_matches_newmark():
+    t = np.linspace(0.0, 4.0, 4001)
+    accel = np.sin(2.0 * math.pi * 1.0 * t) + 0.5 * np.sin(2.0 * math.pi * 3.0 * t)
+    for T in (0.05, 0.2, 0.5, 1.0, 2.0):
+        nj = sdof_spectral_acceleration_nigam(accel, dt=0.001, T=T, zeta=0.05)
+        nm = sdof_spectral_acceleration(accel, dt=0.001, T=T, zeta=0.05)
+        assert nj == pytest.approx(nm, rel=0.02), T

@@ -69,6 +69,8 @@ from ._unit_scaling import (
     RC_NO_TIE_CONFINEMENT_FACTOR,  # noqa: F401
     RC_NO_TIE_EPSC_FACTOR,  # noqa: F401
     _normalise_unit,  # noqa: F401
+    acceleration_scale_factor,  # noqa: F401
+    acceleration_to_si_factor,  # noqa: F401
     force_scale_factor,  # noqa: F401
     force_to_si_factor,  # noqa: F401
     force_unit_label,  # noqa: F401
