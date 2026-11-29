@@ -55,9 +55,15 @@ def _controlled_cantilever(tip_load: dict):
     md.joint_loads = [JointLoad(pattern="TIP", node_id="2", **tip_load)]
     mesh_model = preprocess_model(md, _NL_CONFIG)
     b = AnalysisBuilder(mesh_model, _NL_CONFIG)
-    b.build_domain()
-    b.run_static_analysis(pattern_scales={"TIP": 1.0})
-    return b
+    try:
+        b.build_domain()
+        b.run_static_analysis(pattern_scales={"TIP": 1.0})
+        return b
+    except Exception:
+        # Keep ``ops.wipe()`` in the cleanup scope even when the domain build or
+        # the static solve raises, so a failed setup cannot leak OpenSees state.
+        ops.wipe()
+        raise
 
 
 def test_section_force_order_is_pinned_strong_axis():

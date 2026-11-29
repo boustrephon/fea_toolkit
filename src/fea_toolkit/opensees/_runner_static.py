@@ -918,9 +918,10 @@ class StaticRunnerMixin:
         """Reconstruct the interior force at ``n_stations`` stations along a member.
 
         The member's interior force resultants are set by **statics**: given the
-        true end force (``localForces``) and the span loads, the shear and moment
-        at any position follow from ``dV/dx = −w`` / ``dM/dx = V``, independent of
-        the material response.  This samples
+        true end force (``localForces``) plus the case's span loads and point
+        loads, the shear and moment at any position follow from ``dV/dx = −w`` /
+        ``dM/dx = V`` (a point load adds a shear step and a moment kink),
+        independent of the material response.  This samples
         :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` at the
         member's Gauss-Lobatto stations (the integration points under the default
         Lobatto scheme) — exact for linear *and* post-yield members, and it gives
@@ -951,20 +952,24 @@ class StaticRunnerMixin:
             return None
         tag = self.frame_tag_map.get(eid, elem.elem_tag)
         try:
-            end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
+            resp = _normalise_frame_response(ops.eleResponse(tag, "localForces"))
         except Exception:
             return None
-        if len(end_i) < 6:
+        if resp is None or len(resp) < 6:
             return None
+        end_i = [float(v) for v in resp[:6]]
 
         from ..model.geometry import member_force_at_t
 
         span_loads = [
             r for r in getattr(self, "_case_span_loads", []) or [] if r.get("frame_id") == eid
         ]
+        point_loads = [
+            r for r in getattr(self, "_case_point_loads", []) or [] if r.get("frame_id") == eid
+        ]
         ts = _lobatto_points(n_stations)
         return np.array(
-            [member_force_at_t(end_i, span_loads, float(t), length) for t in ts],
+            [member_force_at_t(end_i, span_loads, float(t), length, point_loads) for t in ts],
             dtype=float,
         )
 

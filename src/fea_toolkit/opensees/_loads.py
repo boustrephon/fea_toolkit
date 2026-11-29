@@ -761,7 +761,9 @@ class LoadMixin:
                 # reactions but leaves the span unloaded, so the member's
                 # interior force diagram (mid-span moment, fiber demands) is
                 # only approximate for these loads.
-                if self._rejects_partial_span_eleload() and not (is_uniform and is_full_span):
+                if self._uses_corotational_transform() or (
+                    self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
+                ):
                     _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
                     nodal = beam_load_to_nodal_loads(
                         ld,
@@ -903,7 +905,45 @@ class LoadMixin:
                 # Apply using the same approach as the legacy Builder
                 is_uniform = abs(wa - wb) < 1e-6
                 is_full_span = abs(a_overL) < 1e-12 and abs(b_overL - 1.0) < 1e-12
-                if is_uniform and is_full_span:
+                # ``dispBeamColumn`` drops partial-span eleLoad and
+                # ``Corotational`` drops eleLoad entirely in 3D — fall back to
+                # the statically-equivalent nodal pair and do not record a
+                # span-load reconstruction block (the element is unloaded
+                # between its ends).
+                if self._uses_corotational_transform() or (
+                    self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
+                ):
+                    _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
+                    nodal = beam_load_to_nodal_loads(
+                        ld,
+                        elem,
+                        {
+                            elem.node_i: (ni.x, ni.y, ni.z),
+                            elem.node_j: (nj.x, nj.y, nj.z),
+                        },
+                        _L,
+                    )
+                    n_i = {k: v * scale for k, v in nodal["i"].items()}
+                    n_j = {k: v * scale for k, v in nodal["j"].items()}
+                    ops.load(
+                        ni.node_tag,
+                        n_i["fx"],
+                        n_i["fy"],
+                        n_i["fz"],
+                        n_i["mx"],
+                        n_i["my"],
+                        n_i["mz"],
+                    )
+                    ops.load(
+                        nj.node_tag,
+                        n_j["fx"],
+                        n_j["fy"],
+                        n_j["fz"],
+                        n_j["mx"],
+                        n_j["my"],
+                        n_j["mz"],
+                    )
+                elif is_uniform and is_full_span:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a)
                     self._record_span_load(
                         ld.frame_id, a_overL, b_overL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b

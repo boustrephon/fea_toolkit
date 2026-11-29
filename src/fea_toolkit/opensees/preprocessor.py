@@ -423,6 +423,36 @@ def _redistribute_frame_point_loads(
     return out
 
 
+def _redistribute_frame_gravity_loads(
+    gravity_loads: list,
+    elements: dict[str, FrameElement],
+) -> list:
+    """Re-key frame gravity loads onto the active leaves of a subdivided frame.
+
+    A gravity-load multiplier authored on a frame that later subdivides stays
+    keyed to the (now-inactive) parent, which the AnalysisBuilder skips and so
+    drops the load.  The multiplier scales per-unit-length self-weight, so
+    copying it to each active leaf preserves the original total (each child's
+    self-weight is already proportional to its own length).  Gravity loads on
+    unsplit frames are returned untouched.
+    """
+    from ..model.tree_utils import collect_descendants
+
+    out: list = []
+    for gl in gravity_loads:
+        elem = elements.get(gl.frame_id)
+        if elem is None or not getattr(elem, "inactive", False):
+            out.append(gl)
+            continue
+        leaves = collect_descendants(gl.frame_id, elements)
+        if not leaves:
+            out.append(gl)
+            continue
+        for child_id in leaves:
+            out.append(replace(gl, frame_id=child_id))
+    return out
+
+
 # ── SAFE spring DOF maps (SAFE label → OpenSees local DOF 1..6) ──
 _POINT_SPRING_DOF = {"UX": 1, "UY": 2, "UZ": 3, "RX": 4, "RY": 5, "RZ": 6}
 _AREA_SPRING_DOF = {"U1": 1, "U2": 2, "U3": 3}
@@ -606,6 +636,12 @@ class Preprocessor:
                 parent_id = getattr(child_elem, "parent_id", None)
                 if parent_id and parent_id in frame_element_types:
                     frame_element_types[child_id] = frame_element_types[parent_id]
+            # Re-key gravity-load multipliers onto the active span children so a
+            # subdivided member's explicit gravity loads are not dropped (the
+            # builder skips inactive parents).
+            md.frame_gravity_loads = _redistribute_frame_gravity_loads(
+                getattr(md, "frame_gravity_loads", []), new_elems
+            )
 
         # ── 2b. Frame end releases ────────────────────────────────
         # NOTE: releases are re-mapped onto the final active leaves *after*
@@ -1585,6 +1621,8 @@ class Preprocessor:
         """
         from collections import defaultdict
 
+        from ..model.tree_utils import get_root_parent
+
         acc: dict[str, list[float]] = defaultdict(lambda: [0.0] * 6)
         comp_only: dict[str, set[int]] = defaultdict(set)
         nodes = md.nodes
@@ -1618,7 +1656,11 @@ class Preprocessor:
             for eid, elem in frame_elements.items():
                 if getattr(elem, "inactive", False):
                     continue
-                if eid.split("-")[0] != lid:
+                # Resolve the original ancestor ID rather than relying on a
+                # ``-`` suffix convention, so a child named by an earlier pass
+                # (e.g. span-load subdivision's ``{eid}_span_0``) still keeps
+                # its parent's line-spring assignment.
+                if get_root_parent(eid, frame_elements) != lid:
                     continue
                 a, b = nodes.get(elem.node_i), nodes.get(elem.node_j)
                 if a is None or b is None:
@@ -1868,13 +1910,16 @@ class Preprocessor:
         """
 
         from ..model.geometry import SpatialGrid, compute_t_location, point_on_segment
+        from ..model.tree_utils import get_root_parent
 
         # Build a lookup of root parent → AtJoints flag
         auto_mesh = getattr(md, "frame_auto_mesh", {})
         _at_joints: dict[str, bool] = {}
         for eid in frame_elements:
-            # Root parent is the original SAP ID (before any "-" suffixes)
-            root_id = eid.split("-")[0]
+            # Resolve the original ancestor ID (not a ``-`` suffix convention)
+            # so a child named by an earlier pass still keeps its parent's
+            # AtJoints setting.
+            root_id = get_root_parent(eid, frame_elements)
             if root_id not in _at_joints:
                 am = auto_mesh.get(root_id, {})
                 _at_joints[root_id] = am.get("AtJoints", False) if isinstance(am, dict) else False
@@ -1933,7 +1978,7 @@ class Preprocessor:
             if getattr(elem, "inactive", False):
                 continue
             # Skip frames whose root parent doesn't have AtJoints=True
-            root_id = eid.split("-")[0]
+            root_id = get_root_parent(eid, frame_elements)
             if not _at_joints.get(root_id, False):
                 new_frames[eid] = elem
                 new_assigns[eid] = frame_assignments.get(eid, "")
@@ -2794,6 +2839,23 @@ class Preprocessor:
             # Level 1: per-ID override
             if eid in frame_overrides:
                 od = frame_overrides[eid]
+                props = FrameElementProperties(
+                    element_type=od.get("element", "elasticBeamColumn"),
+                    material_strategy=od.get("material", "elastic"),
+                    integration_type=od.get("integration"),
+                    num_integration_points=od.get("num_int_pts", 0),
+                    hinge_params=od.get("hinge_params"),
+                )
+                mesh_model.frame_element_properties[eid] = props
+                _frame_group_matched_ids.add(eid)
+                continue
+
+            # Level 1.5: a subdivided child inherits its parent's per-ID
+            # override when it has no override of its own (an explicit child
+            # override already won above).
+            parent_id = getattr(elem, "parent_id", None)
+            if parent_id and parent_id in frame_overrides:
+                od = frame_overrides[parent_id]
                 props = FrameElementProperties(
                     element_type=od.get("element", "elasticBeamColumn"),
                     material_strategy=od.get("material", "elastic"),
