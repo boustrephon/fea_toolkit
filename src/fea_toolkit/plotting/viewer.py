@@ -129,7 +129,10 @@ def _local_end_tuple(entry: dict) -> Optional[tuple]:
     """
     values = []
     for key in ("fx", "fy", "fz", "mx", "my", "mz"):
-        value = entry.get(f"{key}_i_local", entry.get(f"{key}_i"))
+        # Accept the builder's upper-case local form (``Fx``, ``Fy``, ``Mz``,
+        # …) alongside the lower-case archive aliases (``fx_i`` / ``fx_i_local``).
+        upper = key[0].upper() + key[1]
+        value = entry.get(f"{key}_i_local", entry.get(f"{key}_i", entry.get(upper)))
         if value is None:
             return None
         try:
@@ -854,19 +857,11 @@ class ModelViewer:
                 stacklevel=2,
             )
 
-        # Auto-scale: target flag height ≈ auto_fraction of the model diagonal.
-        if scale_factor is None:
-            max_val = max(vals) if vals else 1.0
-            if max_val < 1e-12:
-                max_val = 1.0
-            all_pts = np.vstack([f.start for f in self._frames] + [f.end for f in self._frames])
-            diag = np.ptp(all_pts, axis=0)
-            model_size = max(np.linalg.norm(diag), 1.0)
-            scale_factor = auto_fraction * model_size / max_val
-
         # Reconstruct the interior distribution when span loads are supplied, so
         # a loaded member's flag is subdivided into its true shape rather than a
-        # straight I→J triangle (P19 Option A).
+        # straight I→J triangle (P19 Option A).  The sampled interior magnitudes
+        # are collected *before* the auto-scale so the peak flag height is not
+        # chosen from the end values alone.
         interiors: dict[str, list] = {}
         if (span_loads or point_loads) and use_local:
             from ..model.geometry import sample_member_forces
@@ -890,7 +885,18 @@ class ModelViewer:
                 ts, values = sample_member_forces(
                     end_i, loads, length, quantity.lower(), n_samples, point_loads=pls
                 )
+                vals.extend(abs(v) for v in values)
                 interiors[f.elem_id] = list(zip(ts, values))
+
+        # Auto-scale: target flag height ≈ auto_fraction of the model diagonal.
+        if scale_factor is None:
+            max_val = max(vals) if vals else 1.0
+            if max_val < 1e-12:
+                max_val = 1.0
+            all_pts = np.vstack([f.start for f in self._frames] + [f.end for f in self._frames])
+            diag = np.ptp(all_pts, axis=0)
+            model_size = max(np.linalg.norm(diag), 1.0)
+            scale_factor = auto_fraction * model_size / max_val
 
         self._backend.render_force_flags(
             self._frames,

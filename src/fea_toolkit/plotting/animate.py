@@ -140,55 +140,56 @@ def _write_mode_gif(
         )
 
     plotter = pv.Plotter(off_screen=True, window_size=[1200, 800])
+    try:
+        # Undeformed shells (light grey, translucent).
+        if shell_quads:
+            _, undeformed_shells = _deformed(0.0)
+            if undeformed_shells is not None and undeformed_shells.n_points:
+                plotter.add_mesh(
+                    undeformed_shells, color="lightgrey", opacity=0.3, show_edges=True, line_width=1
+                )
 
-    # Undeformed shells (light grey, translucent).
-    if shell_quads:
-        _, undeformed_shells = _deformed(0.0)
-        if undeformed_shells is not None and undeformed_shells.n_points:
+        # Undeformed frames (grey lines) — one line set per segment.
+        for p1, p2, _, _ in segments:
+            n = max(2, int(np.linalg.norm(p2 - p1) * 2))
             plotter.add_mesh(
-                undeformed_shells, color="lightgrey", opacity=0.3, show_edges=True, line_width=1
+                pv.lines_from_points(np.linspace(p1, p2, n)),
+                color="#999999",
+                line_width=1,
+                opacity=0.5,
             )
 
-    # Undeformed frames (grey lines) — one line set per segment.
-    for p1, p2, _, _ in segments:
-        n = max(2, int(np.linalg.norm(p2 - p1) * 2))
-        plotter.add_mesh(
-            pv.lines_from_points(np.linspace(p1, p2, n)),
-            color="#999999",
-            line_width=1,
-            opacity=0.5,
-        )
+        # Deformed shell (red, translucent).
+        shell_mesh = pv.PolyData()
+        if shell_quads:
+            _, shell_mesh = _deformed(0.0)
+            if shell_mesh.n_points:
+                plotter.add_mesh(
+                    shell_mesh, color="#c44e52", opacity=0.5, show_edges=True, line_width=1
+                )
 
-    # Deformed shell (red, translucent).
-    shell_mesh = pv.PolyData()
-    if shell_quads:
-        _, shell_mesh = _deformed(0.0)
-        if shell_mesh.n_points:
-            plotter.add_mesh(
-                shell_mesh, color="#c44e52", opacity=0.5, show_edges=True, line_width=1
-            )
+        # Deformed frames (red lines).
+        frame_mesh, _ = _deformed(0.0)
+        if frame_mesh.n_points:
+            plotter.add_mesh(frame_mesh, color="#c44e52", line_width=2)
 
-    # Deformed frames (red lines).
-    frame_mesh, _ = _deformed(0.0)
-    if frame_mesh.n_points:
-        plotter.add_mesh(frame_mesh, color="#c44e52", line_width=2)
+        plotter.add_text(title, position="upper_edge", font_size=16)
+        plotter.show_grid()
+        _set_isometric_view(plotter)
+        plotter.render()
 
-    plotter.add_text(title, position="upper_edge", font_size=16)
-    plotter.show_grid()
-    _set_isometric_view(plotter)
-    plotter.render()
-
-    with imageio.get_writer(gif_path, mode="I", duration=1000 / fps, loop=0) as writer:
-        for i in range(n_frames):
-            amp = _math.sin(2.0 * _math.pi * i / n_frames)
-            nfm, nsm = _deformed(amp)
-            if nfm is not None and nfm.n_points:
-                frame_mesh.points = nfm.points
-            if shell_quads and nsm is not None and nsm.n_points:
-                shell_mesh.points = nsm.points
-            plotter.render()
-            writer.append_data(plotter.screenshot(return_img=True))
-    plotter.close()
+        with imageio.get_writer(gif_path, mode="I", duration=1000 / fps, loop=0) as writer:
+            for i in range(n_frames):
+                amp = _math.sin(2.0 * _math.pi * i / n_frames)
+                nfm, nsm = _deformed(amp)
+                if nfm is not None and nfm.n_points:
+                    frame_mesh.points = nfm.points
+                if shell_quads and nsm is not None and nsm.n_points:
+                    shell_mesh.points = nsm.points
+                plotter.render()
+                writer.append_data(plotter.screenshot(return_img=True))
+    finally:
+        plotter.close()
     print(f"  Saved {gif_path}")
     return gif_path
 

@@ -1034,6 +1034,13 @@ class PyVistaRenderer(RenderBackend):
         colors_acc: list[tuple[float, float, float]] = []
         vert_offset = 0
 
+        # ``compute_flag_parts`` negates the J-end value internally
+        # (``off_j = -vn * Fj * scale``) so a sign-reversed J-end still draws a
+        # constant-width flag — e.g. end forces ``(10, -10)`` yield one trapezoid
+        # of width 10, not a false zero crossing.  The interior path below feeds
+        # consecutive reconstructed station values straight through the same
+        # helper, so a constant reconstructed value (e.g. ``10`` at every
+        # station) stays constant-width with no extra sign handling.
         def _emit(pt_i, pt_j, vi, vj):
             nonlocal vert_offset
             for verts, col_val in compute_flag_parts(pt_i, pt_j, vn, vi, vj, scale_factor):
