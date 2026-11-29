@@ -79,7 +79,12 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    effects** matter, with code-specified imperfections and enveloped inputs;
    **material** nonlinearity (yielding, plastic redistribution) is triggered
    independently by strength demand/capacity, deformation demands and the
-   analysis objective — a case can need it even when θ and `B1` are low.
+   analysis objective — a case can need it even when θ and `B1` are low.  The
+   gate is a screening default, not a code exemption: ASCE 41 and FEMA 356's
+   nonlinear procedures require P-Δ in the mathematical model *regardless of
+   θ*, so a θ = 0.05, low-`B1` story must still include them — the θ / `B1`
+   gate applies only where no such requirement exists (e.g. ASCE 7 linear
+   procedures, θ ≤ 0.10).
 
 This mirrors the codes themselves — the seismic P-Δ provisions key on the
 stability coefficient, the story-level ratio of the P·Δ overturning moment to
@@ -89,15 +94,19 @@ design story drift and no C_d or importance factor: θ ≤ 0.10 is negligible,
 0.10 < θ ≤ 0.33 is amplified by 1/(1−θ), and θ > 0.33 requires redesign; its
 nonlinear procedures instead incorporate static P-Δ effects directly in the
 mathematical model, regardless of θ.  ASCE 41-17 (§7.2.6), FEMA 356's
-successor, drops the θ threshold and instead requires P-Δ effects to be
-included in the mathematical model in both linear and nonlinear procedures.
+successor, drops the θ threshold and instead requires P-Δ effects in both
+linear and nonlinear procedures — incorporated directly in the mathematical
+model for the nonlinear procedures.
 ASCE 7-22
 §12.8.7 spells the coefficient θ = P_x·Δ_xe/(V_x·h_sx), using the elastic
 (unamplified) story drift Δ_xe with no C_d or importance factor; θ ≤ 0.10 is
 negligible, 0.10 < θ ≤ θ_max is handled by rational analysis (or the 1/(1−θ)
 multiplier), and θ > θ_max requires redesign, with θ_max = 0.5/(β·C_d) floored
-at 0.10 and capped at 0.25 — so β = 1 and C_d = 5.5 give θ_max = 0.10, and a
-θ of 0.095 falls in the θ ≤ 0.10 negligible band rather than above θ_max.
+at 0.10 and capped at 0.25, where β is the story shear demand-to-capacity
+ratio, taken as not less than 1.25/Ω0 — so β = 1 and C_d = 5.5 give θ_max =
+0.10, while Ω0 = 2.5 floors β at 0.5 and, with C_d = 5.5, yields θ_max =
+0.5/(0.5·5.5) ≈ 0.182, and a θ of 0.095 falls in the θ ≤ 0.10 negligible
+band rather than above θ_max.
 Where P-Δ is included in an automated analysis, the θ computed from it may be
 divided by (1+θ) before the θ_max check, so a second-order analysis does not
 make an over-limit case acceptable.  EN 1993-1-1
