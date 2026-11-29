@@ -329,6 +329,9 @@ class MainWindow(QMainWindow):
         self._default_styles: dict = {}  # interactor -> style, restored after Select mode
         self._policy, self._display, self._policy_notes = load_gui_settings()
         self._theme, self._theme_notes = load_theme_settings()
+        #: A support-style change made while supports are hidden — re-showing
+        #: them must rebuild (not just re-show stale glyphs).
+        self._restraint_style_dirty = False
         self._cursor_timer: Optional[QTimer] = None
         self._interaction_enabled = False
         self._actions: dict = {}
@@ -3219,6 +3222,13 @@ class MainWindow(QMainWindow):
 
     def _on_show_restraints(self, checked: bool) -> None:
         """Show or hide the support symbols."""
+        if checked and self._restraint_style_dirty:
+            # The style changed while the supports were hidden, so the existing
+            # glyph actors are stale — rebuild them in the new style rather than
+            # re-showing the old ones.
+            self._restraint_style_dirty = False
+            self._refresh_display()
+            return
         self._backend.set_category_visible("restraints", checked)
 
     def _on_show_loads(self, _checked: bool) -> None:
@@ -3246,6 +3256,10 @@ class MainWindow(QMainWindow):
         self._display = replace(self._display, restraint_style=style)
         if self._actions["view.show_restraints"].isChecked():
             self._refresh_display()
+        else:
+            # Supports are hidden: remember the change so re-showing them
+            # rebuilds the glyphs in the new style.
+            self._restraint_style_dirty = True
 
     def _on_load_scale_changed(self, _value: float) -> None:
         """Re-size the load glyphs when shown (same rule: the knob never starts)."""

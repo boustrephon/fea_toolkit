@@ -278,7 +278,15 @@ def _frame_element_force_report(repository: Any, case: str, elem_id: str) -> Opt
         node_id = node_i if end == "i" else node_j
         prefix = "I" if end == "i" else "J"
         label = f"{prefix} (node {node_id})" if node_id else f"{prefix}-end"
-        rows.append((label, *[_format(entry.get(f"{key}_{end}")) for key, _ in _FORCE_COMPONENTS]))
+        rows.append(
+            (
+                label,
+                *[
+                    _format(entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")))
+                    for key, _ in _FORCE_COMPONENTS
+                ],
+            )
+        )
     return Table(
         title=f"Frame {elem_id} \u00b7 {case}",
         columns=("End", *[label for _, label in _FORCE_COMPONENTS]),
@@ -303,7 +311,13 @@ def _frame_member_force_report(repository: Any, case: str, elem_id: str) -> Opti
             prefix = "I" if end == "i" else "J"
             label = f"{child} {prefix} (node {node_id})" if node_id else f"{child} {prefix}-end"
             rows.append(
-                (label, *[_format(entry.get(f"{key}_{end}")) for key, _ in _FORCE_COMPONENTS])
+                (
+                    label,
+                    *[
+                        _format(entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")))
+                        for key, _ in _FORCE_COMPONENTS
+                    ],
+                )
             )
     if not rows:
         return None
@@ -461,7 +475,7 @@ def frame_diagram_figure(
         loads = span_loads.get(elem, [])
         pls = point_loads.get(elem, [])
         end_i = _local_end_force_tuple(entry)
-        if (loads or pls) and end_i is not None and x_j > x_i:
+        if end_i is not None and x_j > x_i:
             # Reconstructed interior distribution (P19 Option A): sample the
             # component along the member from the I-end force + span/point loads.
             ts, values = sample_member_forces(end_i, loads, x_j - x_i, quantity, point_loads=pls)
