@@ -190,6 +190,10 @@ the DAM/HK route should use:
   flexural-torsional / torsional buckling of monosymmetric and channel/angle
   sections.  Not in the toolkit's `ndf=6` path today — a future opt-in.
 
+Full lineage, efficiency/accuracy, parallelisation, and the
+modelling-simplicity-vs-accuracy discussion: see
+`docs/stability_element_formulations.md`.
+
 ## Hong Kong CoP 2011 (§6.1) — analysis methods
 
 The HK Code of Practice for the Structural Use of Steel 2011 (2023 ed.) §6.1
