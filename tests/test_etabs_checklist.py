@@ -7,7 +7,7 @@ import pathlib
 import re
 
 ROOT = pathlib.Path(__file__).resolve().parents[1]
-SRC = ROOT / "docs" / "ETABS_checklist_src.md"
+SRC = ROOT / "docs" / "checklist" / "ETABS_checklist_src.md"
 BUILD = ROOT / "docs" / "checklist" / "build.py"
 TAG_VALUES = {
     "jurisdiction": {"general", "is", "gb", "hk"},
@@ -22,13 +22,17 @@ FORBIDDEN_JURISDICTION = {
     "gb": IS_REFS + HK_REFS,
     "hk": IS_REFS + GB_REFS,
 }
+# Strings that name ETABS-only UI paths/features and must not leak into the
+# SAP2000 editions.  ``Verify Analysis vs Design Section`` is *not* here: CSI
+# ships that command in both programs (ETABS ``Design → Verify …``; SAP2000
+# ``Design → Concrete/Steel Frame Design → Verify …``), so the SAP2000 edition
+# legitimately names it.
 ETABS_ONLY = (
     "Automatic Frame Subdivide",
     "Auto Line Constraints",
     "Define \u2192 Diaphragms",
     "Assign \u2192 Joint \u2192 Diaphragms",
     "Area Object Mesh Options",
-    "Verify Analysis vs Design Section",
     "Frame Section List",
     "Area Section List",
     "Material List",
@@ -60,7 +64,7 @@ def _cells(line):
 
 
 def _text(filename):
-    return (ROOT / "docs" / filename).read_text(encoding="utf-8")
+    return (ROOT / "docs" / "checklist" / filename).read_text(encoding="utf-8")
 
 
 def _checklist_rows(text):

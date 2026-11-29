@@ -17,7 +17,7 @@ hooks:
 # Don't ship helper scripts to the rendered site.
 exclude_docs: |
   _*.py
-  ETABS_checklist_src.md
+  checklist/ETABS_checklist_src.md
 
 theme:
   name: material
@@ -144,12 +144,12 @@ nav:
       - Project Bundle: project_bundle.md
       - Pipeline Logging: pipeline_logging.md
   - Model-Review Checklists:
-      - Checklist Index: ETABS_checklist.md
-      - ETABS — India: ETABS_checklist_is.md
-      - ETABS — Mainland China: ETABS_checklist_gb.md
-      - ETABS — Hong Kong: ETABS_checklist_hk.md
-      - SAP2000 — Mainland China: SAP2000_checklist_gb.md
-      - SAP2000 — Hong Kong: SAP2000_checklist_hk.md
+      - Checklist Index: checklist/ETABS_checklist.md
+      - ETABS — India: checklist/ETABS_checklist_is.md
+      - ETABS — Mainland China: checklist/ETABS_checklist_gb.md
+      - ETABS — Hong Kong: checklist/ETABS_checklist_hk.md
+      - SAP2000 — Mainland China: checklist/SAP2000_checklist_gb.md
+      - SAP2000 — Hong Kong: checklist/SAP2000_checklist_hk.md
   - Planning & Reference:
       - Development Notes: dev_notes.md
       - Pending Work Log: _pending_work.md
@@ -169,10 +169,10 @@ nav:
       - SAC Trilinear Hinge — Four Approaches: sac_trilinear_hinge_approaches.md
   - Archive (completed plans):
       - Done Work Log: history/_done_log.md
-      - AnalysisBuilder Migration Plan: analysis_builder_migration_plan.md
-      - CSM Test-Model Plan: csm_test_model_plan.md
-      - Deprecation Removal Plan: deprecation_plan.md
-      - Linting Fix Plan: linting_fix_plan.md
+      - AnalysisBuilder Migration Plan: archive/analysis_builder_migration_plan.md
+      - CSM Test-Model Plan: archive/csm_test_model_plan.md
+      - Deprecation Removal Plan: archive/deprecation_plan.md
+      - Linting Fix Plan: archive/linting_fix_plan.md
   - Tool-Specific Workflows:
       - Xara/OpenSeesRT Tcl Runtime: xara_tcl_runtime_guide.md
       - Xara Pushover Workflow: xara_pushover_workflow.md
