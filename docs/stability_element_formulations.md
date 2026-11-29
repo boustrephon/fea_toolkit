@@ -94,8 +94,10 @@ fibre sections are more physically faithful than lumped hinges.
     an MPI setting — more bookkeeping.
 - **The real bottleneck is the global solve.**  For large frames the cost is the
   sparse `K x = b` factorisation, superlinear in the number of DOFs.  Here
-  **system size dominates**, and stability functions win: one element per member
-  gives a far smaller system than a fibre model that subdivides for P-δ.
+  **system size dominates**, and stability functions win **only where** the
+  alternative fibre model needs more mesh subdivisions (more nodes): with
+  identical connectivity and nodal DOFs, an internally geometrically nonlinear
+  element and a fibre model have the same global equation count.
 - **Available parallel codes:** OpenSees ships MPI / large-sparse-solver builds
   (`OpenSeesMP` / `OpenSeesSP`, with `partition` domain decomposition) — a
   natural fit for the fibre formulation's heavy per-element work.  MASTAN2 is a
@@ -104,10 +106,13 @@ fibre sections are more physically faithful than lumped hinges.
   drives the serial `openseespy` binding, so parallelisation is a future
   concern, not a current one.
 
-**Conclusion:** for very large elastic second-order frames, the
-stability-function approach scales better *because the problem itself is
-smaller*; the fibre approach parallelises the *per-element computation* better
-but pays for it with a larger system and distributed state.
+**Conclusion:** for very large elastic second-order frames the
+stability-function approach scales better **only where the alternative needs
+more mesh subdivisions** (a smaller system).  With identical connectivity and
+nodal DOFs, the internally geometrically nonlinear and fibre models share the
+same global equation count — fibre integration adds internal computation and
+state, not global nodal equations — while the fibre approach parallelises the
+per-element computation better but pays for it with distributed state.
 
 ## Modelling simplicity vs accuracy
 
@@ -155,8 +160,11 @@ structure, which is exactly what the toolkit already embodies:
    comprehensible, interpolatable — and honest about being a first-order
    estimate.
 2. **Tier 2 — nonlinear as the verification, gated by Tier 1.**  Run the P-Δ-δ
-   (or advanced) analysis *only when* θ / `B1` says it matters, with
-   code-specified imperfections and enveloped inputs.
+   (or advanced) analysis *only when* θ / `B1` says **second-order (geometric)
+   effects** matter, with code-specified imperfections and enveloped inputs;
+   **material** nonlinearity (yielding, plastic redistribution) is triggered
+   independently by strength demand/capacity, deformation demands and the
+   analysis objective.
 
 This is the same philosophy the codes use (θ ≤ 0.10 ignore, θ > 0.25 required),
 and it is how you keep the *comprehensibility and interpolation* benefits of

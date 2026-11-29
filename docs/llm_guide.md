@@ -223,9 +223,12 @@ Full reference and every flag: `docs/model_review.md`.
 Run in increasing sophistication — linear static → modal → response spectrum →
 pushover — using the exact calls in §2.  Only run what the question asks for.
 This is the *fit-for-purpose* principle in action: use the simplest model that
-captures the phenomenon, and escalate to nonlinear only when the screening (the
-story θ, the member `B1`) says second-order or inelastic effects matter — see
-`docs/philosophy.md`.
+captures the phenomenon, and escalate to nonlinear only when the screening says
+it is needed.  The story θ and the member `B1` screen for **second-order
+(geometric) effects only**; **material** nonlinearity (yielding, plastic
+redistribution) is triggered independently by strength demand/capacity,
+deformation demands and the analysis objective — a case can need nonlinearity
+even when θ and `B1` are low.  See `docs/philosophy.md`.
 
 ### Step 3 — Translate the numbers (evidence-based cheat-sheet)
 

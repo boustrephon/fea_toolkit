@@ -32,8 +32,10 @@ designed with `K = 1.0`:
    handled by the notional loads + stiffness reduction, so no effective-length
    factor is used.
 
-Notional loads are added to all **gravity** load combinations; they need not be
-added to combinations that already include seismic or wind lateral loads.
+Notional loads are added to all **gravity** load combinations; they may be
+omitted from combinations that already include seismic or wind lateral loads
+only when the specified second-order-to-first-order drift ratio is at most 1.7
+in every story — otherwise include notional loads in those combinations too.
 
 ## What the toolkit already has
 
@@ -61,9 +63,12 @@ Three ways to capture P-δ, all already expressible in the toolkit:
 1. **Subdivide the member** (P50's `subdivide_members_for_span_loads`) so the
    intermediate nodes can displace — `PDelta` then picks up the bow.  This is
    the rigorous route and reuses machinery that already exists.
-2. **Use a force-based element** (`forceBeamColumn`/`nonlinearBeamColumn`),
-   which satisfies equilibrium on the deformed shape — opt-in via
-   `fiber_element_type`, but mind the conditioning caveat in §3.13.
+2. **Use an internally geometrically nonlinear element** — the
+   `dispBeamColumnNL` / `forceBeamColumnCBDI` / `mixedBeamColumn
+   -geomNonlinear` / `ElasticTimoshenkoBeam -geomNonlinear` family, which carry
+   P-δ in the basic system (see below).  A standard `forceBeamColumn` alone
+   does **not** provide internal geometric nonlinearity; mind the conditioning
+   caveat in §3.13.
 3. **Apply the analytical `B1`** from `moment_amplification_factor` — the
    amplified-first-order route, exact in the elastic range and the intended
    use of L3.
@@ -84,9 +89,14 @@ route.
    each storey (and its direction set), reusing `build_gravity_patterns` /
    `infer_loads`.  This is a load-authoring step, i.e. a workflow verb /
    Preprocessor concern, not analysis logic.
-3. **Reduced-stiffness application** — scale `E` by `0.8 τ_b` (and `0.8` for
-   axial) in the DAM case, through the existing material-scaling path
-   (`scale_material_dict`), applied **once**, never hand-converted.
+3. **Reduced-stiffness application** — apply the two modifiers separately to
+   the axial and flexural rigidities, not to a single shared `E`: `EA* = 0.8 EA`
+   (axial modifier `0.8`) and `EI* = 0.8 τ_b EI` (flexural modifier `0.8 τ_b`).
+   Because the two reductions differ, scaling one material `E` through
+   `scale_material_dict` alone cannot implement both — the axial and flexural
+   modifiers must be applied separately (e.g. as distinct section `A` / `I`
+   modifiers), with the SI→model-unit conversion applied **exactly once** per
+   quantity and never hand-converted.
 4. **`K = 1` design wiring** — feed the second-order forces (rigorous) or the
    `B1`/`B2`-amplified forces (Appendix 8) into `member_stability` (`K = 1`)
    and the H1 check; surface a per-member DCR like the other `capacity/`
@@ -159,10 +169,15 @@ Beyond `PDelta` (chord P-Δ only), OpenSees offers member-level capabilities
 the DAM/HK route should use:
 
 - **`Corotational` transformation** — a large-displacement member formulation
-  (rigid-body motion + small-strain superelement) that captures **P-δ within a
-  single element** with no subdivision.  Caveat (project §5.7): it does **not**
-  support `eleLoad` in 3D, so span loads must be nodalised or the member
-  subdivided first.
+  (rigid-body motion + small-strain superelement).  A single conventional
+  `elasticBeamColumn` under `Corotational` still does **not** capture internal
+  member bowing (P-δ) or a finite pin-ended buckling load — the element is
+  geometrically linear in the corotational frame, so only the chord rotation is
+  captured.  P-δ within one member requires **suitable subdivision** or an
+  **internally geometrically nonlinear element** (the `-geomNonlinear` / `NL` /
+  `CBDI` family below).  Caveat (project §5.7): it does **not** support
+  `eleLoad` in 3D, so span loads must be nodalised or the member subdivided
+  first.
 - **Geometric nonlinearity inside the element ("one element per member").**
   `dispBeamColumnNL` (Green–Lagrange strain, moderate rotations),
   `forceBeamColumnCBDI` (Lagrange interpolation of curvature; Neuenhofer &
@@ -204,12 +219,13 @@ the analysis or in the design stage":
 |---|---|---|
 | (2) First-order linear | undeformed geometry (§6.6) | `geom_transf_type="Linear"` + `B1`/`B2` (θ + L3) at design |
 | (3) Second-order P-Δ-only | structure deformation, no member bow (§6.7) | `geom_transf_type="PDelta"` |
-| (4) Second-order P-Δ-δ | deformation **and** member bow (§6.8) | `Corotational` (or `PDelta` + subdivision) + notional loads |
+| (4) Second-order P-Δ-δ | deformation **and** member bow (§6.8) | `Corotational` + subdivision (or `PDelta` + subdivision) + notional loads |
 | (5) Advanced analysis | deformation + member + yielding (§6.9) | `PDelta`/`Corotational` + fiber/IMK hinges + material yielding |
 
 Method (4) is the DAM-equivalent — "effective length is not required" — and is
-the target route: **`Corotational` (or subdivided `PDelta`) + notional loads
-`0.002 α Y_i` + `τ_b`-reduced stiffness + `K = 1` member checks (H1/§6.12–6.14)**.
+the target route: **`Corotational` **or** `PDelta` with the members subdivided
+to capture P-δ + notional loads `0.002 α Y_i` + `τ_b`-reduced stiffness +
+`K = 1` member checks (H1/§6.12–6.14)**.
 Member flexural-torsional / torsional buckling (CoP §6.2) is checked separately
 on a member basis — which is where the warping elements (and a `Cw`-aware
 buckling check) enter.  `Cw` is already a section property in the toolkit, so a

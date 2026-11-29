@@ -75,16 +75,22 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    amplification `B1`.  Cheap, comprehensible, interpolatable — and honest
    about being first-order.
 2. **Tier 2 — nonlinear as the verification, gated by Tier 1.**  P-Δ-δ (or
-   advanced) analysis runs *only when* θ / `B1` say second-order effects
-   matter, with code-specified imperfections and enveloped inputs.
+   advanced) analysis runs *only when* θ / `B1` say **second-order (geometric)
+   effects** matter, with code-specified imperfections and enveloped inputs;
+   **material** nonlinearity (yielding, plastic redistribution) is triggered
+   independently by strength demand/capacity, deformation demands and the
+   analysis objective — a case can need it even when θ and `B1` are low.
 
-This mirrors the codes themselves — AISC 360 keys on θ (θ ≤ 0.10 ignore
-second-order effects, θ > 0.25 required) and EN 1993-1-1 on the elastic
-critical load factor α_cr (α_cr ≥ 10 first-order suffices, α_cr < 3
-second-order required) — and is how the project keeps the advantages of a
-simple model *and* the power of a faithful one.  θ and `B1` are the *steel*
-screening quantities; the same two-tier shape carries over to every material
-(see "One principle, several materials" below).
+This mirrors the codes themselves — the seismic P-Δ provisions (ASCE 7 §12.8.7,
+FEMA 356 / ASCE 41) key on the stability coefficient θ = P·Δ/(V·h) (θ ≤ 0.10
+ignore second-order effects, θ > 0.25 required), with θ capped at
+θ_max = 0.5/(β·C_d) ≤ 0.25, above which the structure must be redesigned — a
+second-order analysis does not make an over-limit case acceptable — and
+EN 1993-1-1 on the elastic critical load factor α_cr (α_cr ≥ 10 first-order
+suffices, α_cr < 3 second-order required) — and is how the project keeps the
+advantages of a simple model *and* the power of a faithful one.  θ and `B1`
+are the *steel* screening quantities; the same two-tier shape carries over to
+every material (see "One principle, several materials" below).
 
 ## Simplicity is a real advantage — use it where it is adequate
 
@@ -151,11 +157,13 @@ RC standard; **masonry** — TMS 402/602, EN 1996-1-1, GB 50003; **timber** —
 NDS (AWC), EN 1995-1-1, GB 50005.  As everywhere in this project, clause
 numbers must be verified before relying on them (cite, don't invent).
 
-Of these, the toolkit has implemented **steel** end-to-end (see
-`dam_steel_frames.md`) and **reinforced concrete** partly (GB 50010 / ACI 318 /
-ASCE 41 in `capacity/`, plus the RC-wall work).  Masonry — including infill —
-and timber are **principle-covered but not yet implemented**: the per-material
-depth that a DAM-equivalent document would provide is open work.
+Of these, the toolkit has implemented the **steel** screening and analysis
+primitives (θ / `B1`, `PDelta` second-order analysis) but the complete DAM /
+steel design workflow remains incomplete — see `dam_steel_frames.md` — and
+**reinforced concrete** partly (GB 50010 / ACI 318 / ASCE 41 in `capacity/`,
+plus the RC-wall work).  Masonry — including infill — and timber are
+**principle-covered but not yet implemented**: the per-material depth that a
+DAM-equivalent document would provide is open work.
 
 ## The strands this philosophy draws together
 
