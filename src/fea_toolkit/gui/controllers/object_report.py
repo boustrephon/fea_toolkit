@@ -475,7 +475,13 @@ def frame_diagram_figure(
         loads = span_loads.get(elem, [])
         pls = point_loads.get(elem, [])
         end_i = _local_end_force_tuple(entry)
-        if end_i is not None and x_j > x_i:
+        # An unloaded member (no recorded span *or* point loads) draws the
+        # straight I→J transport — the two end values only.  The interior
+        # sampler must not run here: with no loads ``member_force_at_t``
+        # reduces to "force constant, moment linear", which for a simply-
+        # supported end force (Vz constant, My = 0 at both ends) produces a
+        # non-zero linear ramp the end-force table alone does not describe.
+        if (loads or pls) and end_i is not None and x_j > x_i:
             # Reconstructed interior distribution (P19 Option A): sample the
             # component along the member from the I-end force + span/point loads.
             ts, values = sample_member_forces(end_i, loads, x_j - x_i, quantity, point_loads=pls)
