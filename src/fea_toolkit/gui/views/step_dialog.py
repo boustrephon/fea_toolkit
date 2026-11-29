@@ -306,12 +306,37 @@ class StepDialog(QDialog):
             label.setVisible(visible)
         widget.setVisible(visible)
 
+    def _active_param_names(self) -> set[str]:
+        """Parameter names active for the selected spectrum source.
+
+        The ``response_spectrum`` verb reads ``spectrum`` only for the
+        ``"model"``/``"library"`` sources and ``T_spec``/``Sa_spec`` only for
+        ``"explicit"``; every other verb keeps all of its parameters active.
+        Hidden parameters (the ``modal_case`` preset) are already absent from
+        :attr:`_widgets`.
+        """
+        if self._verb != "response_spectrum":
+            return set(self._widgets)
+        source_widget = self._widgets.get("spectrum_source")
+        source = source_widget.currentText() if source_widget is not None else "explicit"
+        active = {"spectrum_source"}
+        if source in ("model", "library"):
+            active.add("spectrum")
+        elif source == "explicit":
+            active.update(("T_spec", "Sa_spec"))
+        return active
+
     def _on_spectrum_source_changed(self, _index: int = 0) -> None:
         """Show only the fields the selected spectrum source reads."""
         source = self._widgets["spectrum_source"].currentText()
         self._set_param_visible("spectrum", source in ("model", "library"))
         self._set_param_visible("T_spec", source == "explicit")
         self._set_param_visible("Sa_spec", source == "explicit")
+        # Re-gate OK: an error in a field this source just hid must not keep the
+        # dialog disabled.  Skipped during construction (the button box does not
+        # exist yet); the final ``_validate()`` call covers that initial state.
+        if hasattr(self, "_buttons"):
+            self._validate()
 
     def _cases_editor(self, value: Any) -> QWidget:
         """A structured cases picker seeded from the model's own static cases."""
@@ -387,8 +412,9 @@ class StepDialog(QDialog):
                 Selection.from_string(text)
             except ValueError as exc:
                 errors.append(f"selection: {exc}")
+        active = self._active_param_names()
         for name, spec in self._spec.params.items():
-            if name not in self._widgets:
+            if name not in self._widgets or name not in active:
                 continue
             if (
                 spec.manifest is None
@@ -422,8 +448,9 @@ class StepDialog(QDialog):
         text = self._selection_field.text()
         selection = Selection.from_string(text) if text.strip() else None
         params: dict[str, Any] = {}
+        active = self._active_param_names()
         for name, spec in self._spec.params.items():
-            if name not in self._widgets:
+            if name not in self._widgets or name not in active:
                 continue
             value = self._param_value(name)
             if value != spec.default or name in self._force_emit:

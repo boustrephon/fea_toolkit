@@ -475,7 +475,23 @@ class SeismicInputsDialog(QDialog):
             self._library.remove_record(self._records.currentItem().text())
         self._refresh()
 
-    def _on_selection_changed(self, *_args: Any) -> None:
+    def _on_selection_changed(self, current: Any, _previous: Any) -> None:
+        """Keep one list's selection at a time, driving remove and preview.
+
+        Selecting an entry in one list clears the other list's current item (its
+        signal is blocked so this does not recurse), so :meth:`_on_remove` and
+        :meth:`_preview_text` — which both read ``currentItem()`` — always act on
+        the list the user last touched.
+        """
+        if current is not None:
+            if self.sender() is self._spectra:
+                self._records.blockSignals(True)
+                self._records.setCurrentItem(None)
+                self._records.blockSignals(False)
+            elif self.sender() is self._records:
+                self._spectra.blockSignals(True)
+                self._spectra.setCurrentItem(None)
+                self._spectra.blockSignals(False)
         self._preview.setText(self._preview_text())
 
     def _preview_text(self) -> str:
