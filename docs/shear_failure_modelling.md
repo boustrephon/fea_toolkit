@@ -4,7 +4,7 @@ description: "Two-layer RC shear-failure modelling: a simplified-MCFT member she
 status: "complete"
 tags: [validation, shear, mcft, capacity, backbone, duong, force-controlled, reporter]
 category: [analysis-types]
-related: [duong_benchmark.md, vecchio_emara_benchmark.md, pushover_analysis.md, deprecation_plan.md]
+related: [duong_benchmark.md, vecchio_emara_benchmark.md, pushover_analysis.md, archive/deprecation_plan.md]
 ---
 # RC Shear-Failure Modelling
 

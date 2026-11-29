@@ -1081,7 +1081,7 @@ plan.  In summary:
   **shear-failure / post-peak modelling** **P5** closed 2026-08-25 as
   *"documented, not reproduced"* (documented-partial fallback — the V&E
   descent is flexure-softening, not shear; the P4 re-check and the V&B
-  (1990) variant are deferred).  See `docs/deprecation_plan.md` §5–6 and the
+  (1990) variant are deferred).  See `docs/archive/deprecation_plan.md` §5–6 and the
   Tier-2 record in `docs/_pending_work.md`.
 - **Section fiber patches** — ✅ **P6a done 2026-08-25** for
   `Channel`/`Angle`/`DoubleAngle`/`Tee`; 🚧 **P6b pending** for `SDSection`

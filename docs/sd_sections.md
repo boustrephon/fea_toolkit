@@ -1,3 +1,13 @@
+---
+title: "Section Designer (SD) sections — import and roadmap"
+description: "Parser support for SAP2000 Section Designer sections: gross elastic properties now, fibre conversion and fidelity items open."
+status: "partial"
+tags: [sections, sd-section, parser, fibre, roadmap]
+category: [model-features]
+related: [parser_coverage.md, element_classification.md, element_properties_config.md]
+---
+
+
 # Section Designer (SD) sections — import and roadmap
 
 > **Status: ⚠️ Partial (elastic only).**  The parser reads `$ SECTION DESIGNER

@@ -4,7 +4,7 @@ description: "Miscellaneous development notes, design decisions, and technical c
 status: "draft"
 tags: [architecture, development, notes]
 category: [planning]
-related: [analysis_builder_migration_plan.md]
+related: [archive/analysis_builder_migration_plan.md]
 ---
 # fea_toolkit development notes
 

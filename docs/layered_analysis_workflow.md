@@ -4,7 +4,7 @@ description: "Detailed design of the v3 architecture: Preprocessor, MeshModel, A
 status: "complete"
 tags: [architecture, workflow, preprocessor, analysis-builder, mesh-model]
 category: [core-pipeline]
-related: [workflow.md, builder_reference.md, analysis_builder_migration_plan.md]
+related: [workflow.md, builder_reference.md, archive/analysis_builder_migration_plan.md]
 ---
 # Layered Analysis Workflow for the v3 Architecture
 
@@ -12,7 +12,7 @@ This note frames the analysis workflow as a layered system in which the SAP2000 
 
 > **Design record, not a status tracker.** This document is the *conceptual
 > design* of the v3 layered model.  Implementation status is tracked in
-> [`analysis_builder_migration_plan.md`](analysis_builder_migration_plan.md) (the
+> [`analysis_builder_migration_plan.md`](archive/analysis_builder_migration_plan.md) (the
 > reconciliation record) and the [Pending Work Log](_pending_work.md); the
 > current two-stage reference is
 > [`builder_reference.md`](builder_reference.md) / [`workflow.md`](workflow.md).
@@ -275,7 +275,7 @@ In short:
 
 > **Superseded — historical.** This is the original implementation plan;
 > for what actually landed, see
-> [`analysis_builder_migration_plan.md`](analysis_builder_migration_plan.md).
+> [`analysis_builder_migration_plan.md`](archive/analysis_builder_migration_plan.md).
 
 The minimal strategy is to keep the current architecture and make the ownership of the three domains explicit:
 
@@ -568,7 +568,7 @@ Entry points: ``AnalysisBuilder.run_pushover_analysis()`` and the
 ### 14.3 Current status of placeholders
 
 > **Superseded — historical.** This placeholder list predates the migration;
-> see [`analysis_builder_migration_plan.md`](analysis_builder_migration_plan.md)
+> see [`analysis_builder_migration_plan.md`](archive/analysis_builder_migration_plan.md)
 > for current status.
 
 The following items remain as placeholders pending implementation:
@@ -584,7 +584,7 @@ The following items remain as placeholders pending implementation:
 
 > **Superseded — historical.** This is the planned task breakdown; the
 > per-task ✅ / ⚠️ status is recorded in
-> [`analysis_builder_migration_plan.md`](analysis_builder_migration_plan.md).
+> [`analysis_builder_migration_plan.md`](archive/analysis_builder_migration_plan.md).
 
 The work should be broken into the following tasks.
 
@@ -626,7 +626,7 @@ The work should be broken into the following tasks.
 ## 16. Answer to the incidental question: does `MeshModel` still contain the original SAP elements?
 
 > This answer is also recorded in
-> [`analysis_builder_migration_plan.md`](analysis_builder_migration_plan.md).
+> [`analysis_builder_migration_plan.md`](archive/analysis_builder_migration_plan.md).
 
 Yes — in the current implementation, the original super-elements are preserved in the element dictionaries and are marked inactive once the mesh/subdivision process creates children.
 

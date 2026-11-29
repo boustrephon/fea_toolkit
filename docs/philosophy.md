@@ -1,10 +1,10 @@
 ---
 title: "Modelling & Analysis Philosophy"
-description: "The project's guiding philosophy — fit-for-purpose fidelity: a linear first-order workhorse, codified second-order amplification, and nonlinear analysis reserved (by screening) for the phenomena a simpler model cannot see."
+description: "The project's guiding philosophy: a dual-purpose platform — training/education and analysis/design — founded on research and benchmarks, run on a fit-for-purpose modelling workflow."
 status: "guidance"
-tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order]
+tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order, education, training, research, benchmarks, purpose]
 category: [core-pipeline]
-related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_frames.md, llm_guide.md, workflow_authoring.md, analysis.md, units_conversion.md]
+related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_frames.md, llm_guide.md, workflow_authoring.md, analysis.md, units_conversion.md, benchmark_register.md, benchmark_roadmap.md]
 ---
 
 # Modelling & Analysis Philosophy
@@ -16,6 +16,38 @@ related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_fra
 > deciding *which* analysis to run for a question.  **Guidance, not rules** —
 > the same status as `modeling_guidance.md`; revise it as benchmark evidence
 > accumulates.
+
+## Purpose — one platform, two jobs, one foundation
+
+The toolkit is a single platform for two audiences, resting on one foundation:
+
+- **Training and education.**  It is meant to be *read and taught from*, not
+  just run: self-contained, runnable `examples/`; a transparent two-stage
+  pipeline (Preprocessor → frozen `MeshModel` → builder); and linear
+  first-order analysis as the entry point.  The "comprehensibility" advantage
+  of a simple model (§ below) is a *pedagogical* virtue as much as an
+  engineering one — a model a learner can see through is a model a learner can
+  question.
+- **Analysis and design work.**  The same pipeline is production-grade:
+  SAP/ETABS/SAFE ingestion, the recipe/workflow layer, the desktop GUI,
+  reporting, NPZ exchange and Rhino/Grasshopper export.
+
+Both rest on **research and benchmarks**, not assertion:
+
+- The benchmark spine — `benchmark_register.md` (index/status),
+  `benchmark_roadmap.md` (plan) and the individual benchmark evidence records —
+  is the evidence behind every modelling recommendation.
+- Guidance is **evidence-based, not asserted**: `modeling_guidance.md` frames its
+  recommendations as "what has been considered to work, not proof of optimality",
+  and the consultative role (`llm_guide.md` §3) requires every quoted limit to
+  come from a named code/clause or a computed `governing_clause` — never from
+  memory.
+
+A claim that cannot be traced to a benchmark or a code is, in this project, not
+yet a recommendation — it is work in progress.  That is the research stance:
+the benchmarks are *evidence of what has been considered to work*, and this
+philosophy (and the guidance beneath it) is revised as that evidence
+accumulates.
 
 ## The one-line principle
 
@@ -95,6 +127,7 @@ project's other, already-documented commitments, each owned by one place:
 | **Two-stage pipeline** | Preprocessor mutates topology → frozen `MeshModel` → builder emits | `.clinerules` §3.1, `analysis.md` |
 | **Declarative workflows** | configuration-as-data, one operation one spelling | `workflow_authoring.md` |
 | **Consultative interpretation** | review → analyse → interpret; cite, don't invent; consistency ≠ compliance | `llm_guide.md` §3 |
+| **Benchmark / evidence foundation** | a recommendation traces to a benchmark or a code; guidance is evidence, not assertion | `benchmark_register.md`, `benchmark_roadmap.md` |
 
 The code rules are `.clinerules`; the domain guidance is `modeling_guidance.md`;
 this document is the *fidelity* layer between them.

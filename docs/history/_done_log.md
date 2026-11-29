@@ -995,10 +995,10 @@ Covered by ``tests/test_workflows.py::TestResponseSpectrumWorkflow``.
 **Touches.** `opensees/_runner_rs.py`, `tests/test_workflows.py`.
 
 #### P9 — Linting Phase 3 triage
-Source: `docs/linting_fix_plan.md` (status updates 2026-08-21 / 2026-09-17).
+Source: `docs/archive/linting_fix_plan.md` (status updates 2026-08-21 / 2026-09-17).
 
 **Status: ✅ Resolved 2026-10-11.**  Fresh `npx pyright src/` baseline
-(308 errors / 890 warnings / 157 files) recorded in `docs/linting_fix_plan.md`;
+(308 errors / 890 warnings / 157 files) recorded in `docs/archive/linting_fix_plan.md`;
 no new real bugs (the one `reportUndefinedVariable` is a `chart.py` false
 positive, the `reportMissingImports` are the C-extension / optional-GUI deps),
 and the remainder accepted as known-benign (`.clinerules` §11).  Only the
@@ -1007,7 +1007,7 @@ and the remainder accepted as known-benign (`.clinerules` §11).  Only the
 **What.** Phase 1 real bugs are fixed.  **The Phase 2 `pyrightconfig.json` is
 committed** (added 2026-08-02 in `2a0063d`, refined the same day in `8754551`);
 this register's earlier "was never committed" note was incorrect and is
-superseded — see the 2026-09-17 status update in `docs/linting_fix_plan.md`.
+superseded — see the 2026-09-17 status update in `docs/archive/linting_fix_plan.md`.
 The committed rule set is exactly the Phase 2 strategy
 (`src/fea_toolkit/rhino` excluded; `reportOptional*` /
 `reportAttributeAccessIssue` → `warning`), so **Phase 2 is complete** and the
@@ -2318,7 +2318,7 @@ markers rendered as literal tildes on the built site.
 - **Pre-checked before enabling** (read-only render of every `docs/*.md`): 19
   prose `~~…~~` pairs → `<del>`, **zero** `<sub>` introduced, every `~NNN`
   approximation preserved, and the lone `~~~~~~~` tilde code fence left intact.
-- **`docs/linting_fix_plan.md`**: the two spots written without `~~` during the
+- **`docs/archive/linting_fix_plan.md`**: the two spots written without `~~` during the
   P9 correction now use the `~~superseded~~` convention, consistent with this
   register.
 
@@ -2332,7 +2332,7 @@ spot-checked — `<del>` in `_pending_work` (7), `deprecation_plan` (9),
 **What.** Re-checking the two open items (P9, P16) against the repo found one
 factual error and one bookkeeping gap.
 
-- **P9 (linting).** `docs/_pending_work.md` and `docs/linting_fix_plan.md`
+- **P9 (linting).** `docs/_pending_work.md` and `docs/archive/linting_fix_plan.md`
   both claimed Phase 2 `pyrightconfig.json` "was never committed".  It **is**
   tracked — added 2026-08-02 in `2a0063d`, refined the same day in `8754551`
   — and its rule set is exactly the Phase 2 strategy (`src/fea_toolkit/rhino`
@@ -3059,7 +3059,7 @@ no-edge warning, shell nodal-pressure path).
   `1e-12` fallback-tolerance guard was audited (clean — only benign
   geometry guards).  The `_PUSHOVER_RC_DEFAULTS` (analysis/base.py) RC
   preset now carries an empirical caveat.  Docs corrected in
-  `docs/deprecation_plan.md` §5 and the `run_pushover_analysis` comment.
+  `docs/archive/deprecation_plan.md` §5 and the `run_pushover_analysis` comment.
 - **P4 — CSM bilinearisation real-benchmark validation.**  Applied
   `bilinearize_rc()` to the real V&E capacity curve: **S_dy ≈ 14 mm
   (spectral displacement, model length units), equal-area exact**, and — the
@@ -3071,7 +3071,7 @@ no-edge warning, shell nodal-pressure path).
   band re-check is folded into P5 (once the post-peak descent gives the
   curve a real peak).  Regression test
   `tests/test_rc_benchmark.py::test_bilinearize_rc_real_curve`.  Recorded
-  in `docs/deprecation_plan.md` §6 and `docs/csm_bilinearization.md`.
+  in `docs/archive/deprecation_plan.md` §6 and `docs/csm_bilinearization.md`.
 - **P5 partial — nonlinear-shear mechanism validated; V&E descent open.**
   Empirically confirmed `aggregate_shear = "nonlinear"` is inert on the
   shear-strong (flexure-critical) V&E frame (peak 348 vs 353 kN, curve
@@ -3142,11 +3142,11 @@ removed in the deprecation cleanup).
   metadata), and the unified `plot_force_diagram()` dispatcher — infers
   `kind` (`"rs"` via the `z_mid` marker) and 2D-vs-3D from the input shape,
   with manual overrides; normalises `quantity` key styles (`'My_i'`/`'My'`).
-- Naming decision (resolves `docs/deprecation_plan.md` Phase B):
+- Naming decision (resolves `docs/archive/deprecation_plan.md` Phase B):
   **`plot_force_diagram`** is the unified dispatcher; `plot_force_diagram_3d`,
   `plot_rs_force_diagram`, `plot_npz_force_diagram`, `plot_npz_moment_3d`
   were thin signature-preserving wrappers over it and were **removed
-  2026-08-24** (deprecation cleanup — `docs/deprecation_plan.md` Phase B).
+  2026-08-24** (deprecation cleanup — `docs/archive/deprecation_plan.md` Phase B).
 - The hardcoded `kN`/`m` axis fallbacks in the 2D/3D paths are gone — units
   always derive from the source; the 2D matplotlib path imports no PyVista.
 - Tests: 11 `TestForceDiagramUnified` cases (input equivalence Builder/dict/
@@ -3268,7 +3268,7 @@ public-name churn (facade modules re-export every moved name).
   `use_tcl_fallback` kept as an alternate backend (DeprecationWarning
   removed); shared `_build_rc_config` / `_resolve_modal_data` helpers.
 - Restored `mkdocs build --strict` gate in `.github/workflows/docs.yml`.
-- Updated `docs/deprecation_plan.md` → complete (records Phase B:
+- Updated `docs/archive/deprecation_plan.md` → complete (records Phase B:
   unify `plot_rs_force_diagram` + `plot_force_diagram_3d` +
   `plot_npz_force_diagram` into one unit-aware entry point).
 - Validation: full suite `1010 passed, 4 xfailed`.

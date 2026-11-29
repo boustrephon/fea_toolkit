@@ -102,20 +102,26 @@ def get_tag_map(docs: list[tuple[str, dict]]) -> dict[str, list[str]]:
 
 
 def main():
-    md_files = sorted(DOCS_DIR.glob("*.md"))
+    md_files = sorted(DOCS_DIR.rglob("*.md"))
     docs: list[tuple[str, dict]] = []
 
     for f in md_files:
-        if f.name.startswith("_") or f.name in (
-            "README.md",
-            "documentation_index.md",
-            "index.md",
-            "ETABS_checklist_src.md",
+        rel = f.relative_to(DOCS_DIR).as_posix()
+        if (
+            f.name.startswith("_")
+            or f.name
+            in (
+                "README.md",
+                "documentation_index.md",
+                "index.md",
+                "ETABS_checklist_src.md",
+            )
+            or rel.startswith("api/")
         ):
             continue
         content = f.read_text(encoding="utf-8")
         fm = parse_frontmatter(content)
-        docs.append((f.name, fm))
+        docs.append((rel, fm))
 
     # Group by category
     cat_docs: dict[str, list[tuple[str, dict]]] = {}

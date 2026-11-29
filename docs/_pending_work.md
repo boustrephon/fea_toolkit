@@ -11,8 +11,8 @@ category: [planning]
 
 > This log is the single source of truth for pending work; this section is the
 > *sequencing layer* over it (maintained 2026-11-28).  The standalone plan
-> documents are historical records — `analysis_builder_migration_plan.md`,
-> `csm_test_model_plan.md`, `deprecation_plan.md` and `linting_fix_plan.md`
+> documents are historical records — `archive/analysis_builder_migration_plan.md`,
+> `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
 > the remaining diagnostics accepted as known-benign per `.clinerules` §11).
 > The workflow/GUI front (P31, P35, P46) is complete; P49 (link elements)
@@ -842,8 +842,8 @@ layers (Phases 1–4) are stable.
   until a full (non-restricted) build is available.  See
   `docs/shell_support.md` Options C/D1.
 - **Archive / retire the historical plan documents (2026-10-14).**  ✅ **Done
-  2026-10-27** — the four complete plan docs (`analysis_builder_migration_plan.md`,
-  `deprecation_plan.md`, `csm_test_model_plan.md`, `linting_fix_plan.md`) are
+  2026-10-27** — the four complete plan docs (`archive/analysis_builder_migration_plan.md`,
+  `archive/deprecation_plan.md`, `archive/csm_test_model_plan.md`, `archive/linting_fix_plan.md`) are
   tagged `category: [archive]`, moved to a dedicated "Archive (completed plans)"
   nav section, and the "DONE" register was split out of this log into
   [`history/_done_log.md`](history/_done_log.md).  The docs' unique tables are
@@ -1380,7 +1380,7 @@ ignored for those (store `<record_id>_<channel>.AT2` or drop them from
 #### P52 — Story stability coefficient (θ) — P-Δ second-order screening
 
 Source: `docs/member_force_reconstruction.md` → *Second-order effects*;
-`docs/ETABS_checklist_gb.md` §5.4 (the θ check).
+`docs/checklist/ETABS_checklist_gb.md` §5.4 (the θ check).
 
 **What.**  The member-force reconstruction (`member_force_at_t`, P19 Option A)
 is **first-order** — statics on the undeformed member omits the second-order

@@ -447,7 +447,7 @@ full-component block.  `Vy`/`Vz` were originally *derived* from the moment
 gradient (`Vy = dMz/dx`); they now simply mirror the local shears
 (`Vy == rs/elem_fy_*`, `Vz == rs/elem_fz_*`).  They are retained only because
 the 2D RS renderer and archives written before this change read them.  They are
-**scheduled for deletion** — see `docs/deprecation_plan.md`.
+**scheduled for deletion** — see `docs/archive/deprecation_plan.md`.
 
 **Which RS arrays are optional**
 

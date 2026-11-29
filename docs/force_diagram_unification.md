@@ -1,7 +1,7 @@
 ---
 title: "Force-Diagram Unification (Phase B)"
 description: "Detailed design for unifying the four force-diagram plotting entry points into one unit-aware API."
-status: "implemented"
+status: "complete"
 tags: [planning, refactor, plotting, phase-b]
 category: [planning]
 ---
@@ -15,7 +15,7 @@ category: [planning]
 > deprecation cleanup.  The sections below are the historical design
 > record.
 
-**Status:** implemented (2026-08-24) — milestones 1–4 landed; the four legacy
+**Status:** ✅ Complete (2026-08-24) — milestones 1–4 landed; the four legacy
 wrappers were removed in the deprecation cleanup.
 
 ## Goal

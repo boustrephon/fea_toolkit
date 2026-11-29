@@ -4,7 +4,7 @@ description: "Plan for mapping the CSI SAP2000/ETABS triple-pendulum isolator ba
 status: "draft"
 tags: [plan, nonlinear-link, base-isolation, TPB, backbone, OpenSees]
 related: ["nonlinear_link_plan.md", "e_defense_tpb_benchmark.md", "modeling_guidance.md"]
-category: [plan]
+category: [planning]
 ---
 
 # Triple-Pendulum Backbone → OpenSees Geometry — Plan

@@ -391,7 +391,7 @@ accuracy, not from this round-off near-miss.
    Note: the default **primary** pushover test budget is 20
    iterations; the per-step automatic fallback (relaxed
    ``NormUnbalance`` + ``ModifiedNewton -initial``, see
-   `docs/deprecation_plan.md` §5) uses a separate **1000**-iteration
+   `docs/archive/deprecation_plan.md` §5) uses a separate **1000**-iteration
    budget.  Setting ``solver_test_max_iter: 1000`` in the config
    **intentionally overrides the primary budget from 20 to 1000** —
    for RC + LayeredShell this gives the Cholesky zero-pivot path

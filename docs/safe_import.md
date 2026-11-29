@@ -3,7 +3,7 @@ title: "CSi SAFE (.f2k / .$sf) import"
 description: "SAFE tabular (.f2k) and native-database (.$sf) parsers, gmsh floor meshing, and soil/foundation spring supports for slab models."
 status: "partial"
 tags: [safe, f2k, sf, io, parser, gmsh, springs]
-category: [import]
+category: [io]
 related: [e2k_import_plan.md, shell_openings.md, llm_guide.md]
 ---
 

@@ -1,3 +1,13 @@
+---
+title: "FEMA 355C SAC Model Buildings — Source Schedules"
+description: "Transcribed source schedules from FEMA 355C Appendix B (SAC 3/9/20-story, LA/Seattle/Boston), for encoding into fea_toolkit.benchmarks."
+status: "complete"
+tags: [benchmark, sac, fema355c, source, steel, connections]
+category: [planning]
+related: [sac_benchmark.md, ik2005_generic_frame_benchmark.md, benchmark_register.md]
+---
+
+
 # FEMA 355C SAC Model Buildings — Source Schedules
 
 Source: FEMA 355C "State of the Art Report on Connection Performance"

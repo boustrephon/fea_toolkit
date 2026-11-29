@@ -4,7 +4,7 @@ description: "End-to-end validation of the nonlinear RC pushover pipeline agains
 status: "complete"
 tags: [validation, benchmark, pushover, rc, fiber-section, shear, rigid-end-offset, joint]
 category: [analysis-types]
-related: [pushover_analysis.md, deprecation_plan.md, report_generation.md, builder_reference.md]
+related: [pushover_analysis.md, archive/deprecation_plan.md, report_generation.md, builder_reference.md]
 ---
 # Vecchio & Emara (1992) RC-Frame Pushover Benchmark
 
@@ -33,7 +33,7 @@ dispBeamColumn → forceBeamColumn       0.88                 0.93
 
 ## 1. Why this benchmark
 
-Gap 4 of the deprecation-removal programme (`docs/deprecation_plan.md`)
+Gap 4 of the deprecation-removal programme (`docs/archive/deprecation_plan.md`)
 requires that the toolkit's **nonlinear static (pushover) analysis of RC
 frames** be demonstrably trustworthy before the ~820-line deprecated
 ``OpenSeesBuilder`` API can be removed.  A published large-scale frame
@@ -411,5 +411,5 @@ Vecchio (2007)** shear-critical frame is documented in
    analysis with mode of failure prediction capability.” *Magazine of
    Concrete Research*, 71(3), 109–125. doi:10.1680/jmacr.17.00092
 6. Implementation: ``tests/test_rc_benchmark.py``,
-   ``tests/test_rigid_end_zones.py``, ``docs/deprecation_plan.md``
+   ``tests/test_rigid_end_zones.py``, ``docs/archive/deprecation_plan.md``
    (Gap 4), ``docs/report_generation.md`` §3.4.

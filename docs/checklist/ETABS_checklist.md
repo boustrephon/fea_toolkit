@@ -4,7 +4,7 @@ description: "Per-program, per-jurisdiction structural FEA model-review checklis
 status: "complete"
 tags: [checklist, review, qa, etabs, sap2000, model-review]
 category: [checklists]
-related: [ETABS_checklist_is.md, ETABS_checklist_gb.md, ETABS_checklist_hk.md, SAP2000_checklist_gb.md, SAP2000_checklist_hk.md, model_review.md]
+related: [checklist/ETABS_checklist_is.md, checklist/ETABS_checklist_gb.md, checklist/ETABS_checklist_hk.md, checklist/SAP2000_checklist_gb.md, checklist/SAP2000_checklist_hk.md, model_review.md]
 ---
 
 # Structural FEA Model Review Checklist (ETABS & SAP2000)

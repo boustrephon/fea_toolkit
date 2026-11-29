@@ -3,7 +3,7 @@ title: "ETABS (.E2K / .$ET) import"
 description: "Implemented ETABS text-export parser (geometry, sections, materials, restraints, loads, combinations, mass source) plus the deferred-geometry model it is built on; M6 auto-meshing remains open."
 status: "partial"
 tags: [etabs, e2k, io, parser]
-category: [import]
+category: [io]
 related: [json_serialization.md, parser_coverage.md, llm_guide.md, gui_roadmap.md]
 ---
 # ETABS (`.E2K` / `.$ET`) import

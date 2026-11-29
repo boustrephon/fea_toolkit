@@ -1,6 +1,6 @@
 """Generate the per-program, per-jurisdiction model-review checklist editions.
 
-Reads the single tagged source (``docs/ETABS_checklist_src.md``) and writes one
+Reads the single tagged source (``docs/checklist/ETABS_checklist_src.md``) and writes one
 markdown document per entry in :data:`OUTPUTS`.  A filterable table is any
 markdown table whose header contains one or more tag-dimension columns
 (``Jurisdiction`` and/or ``Program``); only rows whose tag matches the target
@@ -22,7 +22,7 @@ import re
 import sys
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
-SRC = ROOT / "docs" / "ETABS_checklist_src.md"
+SRC = ROOT / "docs" / "checklist" / "ETABS_checklist_src.md"
 GENERAL = "general"
 TAG_DIMS = ("jurisdiction", "program")
 
@@ -125,7 +125,7 @@ def main(argv=None) -> int:
     stale: list[str] = []
     for filename, target in OUTPUTS.items():
         text = render(target)
-        path = ROOT / "docs" / filename
+        path = ROOT / "docs" / "checklist" / filename
         if args.check:
             current = path.read_text(encoding="utf-8") if path.exists() else None
             if current != text:
