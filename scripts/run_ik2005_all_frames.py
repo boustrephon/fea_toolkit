@@ -276,19 +276,21 @@ def main(argv: Optional[list[str]] = None) -> int:
     for idx, code in enumerate(codes, 1):
         out = os.path.join(args.out_dir, f"ik2005_{code}.npz")
         if not args.force and _archive_record_ids(out) == list(record_ids):
-            print(
-                f"{_ts()}  [{idx}/{len(codes)}] {code}: complete archive exists — skip",
-                flush=True,
-            )
             # Reconcile the summary entry with the archive before skipping: a
             # stale "run" / "failed" entry — or an archive replaced since the
             # summary was written — must not keep old results in the table and
-            # plot.  Refresh it from the archive now.
+            # plot.  Skip only when that refresh succeeds; if the archive cannot
+            # be read back into the summary, fall through and re-run the frame so
+            # a new result (or an explicit failure) replaces the stale entry.
             entry = _archive_summary_entry(code, args.out_dir)
             if entry is not None:
                 summary[code] = entry
                 _save(summary_path, summary)
-            continue
+                print(
+                    f"{_ts()}  [{idx}/{len(codes)}] {code}: complete archive exists — skip",
+                    flush=True,
+                )
+                continue
         n_storeys = FRAME_DATA[code]["N"]
         t1 = FRAME_DATA[code]["T1"]
         print(
