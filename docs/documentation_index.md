@@ -45,6 +45,11 @@ for automated cross-referencing.
   Tags: `links`, `isolators`, `dampers`, `nonlinear`, `opensees`, `parser`, `workflow`, `s2k`, `e2k`
   Related: [_pending_work.md](_pending_work.md) · [Structural Modeling Guidance](modeling_guidance.md) · [ETABS (.E2K / .$ET) import](e2k_import_plan.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md)
 
+- [Modelling & Analysis Philosophy](philosophy.md) — 🧭 Guidance
+  > The project's guiding philosophy — fit-for-purpose fidelity: a linear first-order workhorse, codified second-order amplification, and nonlinear analysis reserved (by screening) for the phenomena a simpler model cannot see.
+  Tags: `philosophy`, `guidance`, `modelling`, `analysis`, `fidelity`, `linear`, `nonlinear`, `stability`, `second-order`
+  Related: [Structural Modeling Guidance](modeling_guidance.md) · [Second-order element formulations — stability functions vs fibre/interpolation](stability_element_formulations.md) · [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Analysis Helpers](analysis.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md)
+
 - [Recipe CLI — Headless Batch Runs](recipe_cli.md) — ✅ Complete
   > The headless recipe runner: python -m fea_toolkit run. Load any model file (.s2k/.e2k/.f2k/.json), run a recipe of workflow steps, and emit a results archive (NPZ), a model snapshot (JSON) or a plain-text report — with no GUI.
   Tags: `cli`, `recipe`, `workflow`, `batch`, `npz`, `report`, `headless`
@@ -357,6 +362,10 @@ for automated cross-referencing.
   Tags: `validation`, `benchmark`, `cantilever`, `static`, `closed-form`
   Related: [Benchmark & Validation Model Register](benchmark_register.md) · [Vecchio & Emara (1992) RC-Frame Pushover Benchmark](vecchio_emara_benchmark.md)
 
+- [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) — 🚧 Draft
+  > Design note: how the fea_toolkit maps onto AISC 360-16 Chapter C (the Direct Analysis Method) and what remains to close the gap.
+  Tags: `planning`, `stability`, `steel`, `analysis`, `design`
+
 - [Development Notes](dev_notes.md) — 🚧 Draft
   > Miscellaneous development notes, design decisions, and technical context.
   Tags: `architecture`, `development`, `notes`
@@ -450,6 +459,10 @@ for automated cross-referencing.
   Tags: `validation`, `benchmark`, `shear-building`, `modal`, `response-spectrum`, `cqc`, `closed-form`
   Related: [Benchmark & Validation Model Register](benchmark_register.md) · [Modal Analysis Options](modal_analysis.md)
 
+- [Second-order element formulations — stability functions vs fibre/interpolation](stability_element_formulations.md) — 🚧 Draft
+  > Design note: PEFE / MASTAN2 stability functions vs OpenSees in-basic-system elements — lineage, efficiency, accuracy, parallelisation, and the modelling-simplicity-vs-accuracy trade-off.
+  Tags: `planning`, `stability`, `steel`, `analysis`, `elements`, `modelling`
+
 - [Tcl Model Import](tcl_import.md) — ✅ Complete
   > OpenSees Tcl → SAPModelData importer for SAC-style elastic plane frames, including the 2-D to planar-3-D lift.
   Tags: `io`, `tcl`, `sac`, `import`, `benchmark`
@@ -530,7 +543,7 @@ Tags across all documentation files:
 - **`TPB`** — [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`aci-318`** — [stiffness_factors.md](stiffness_factors.md)
 - **`ai`** — [llm_guide.md](llm_guide.md)
-- **`analysis`** — [analysis.md](analysis.md), [load_cases_and_combinations.md](load_cases_and_combinations.md)
+- **`analysis`** — [analysis.md](analysis.md), [dam_steel_frames.md](dam_steel_frames.md), [load_cases_and_combinations.md](load_cases_and_combinations.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`analysis-builder`** — [builder_reference.md](builder_reference.md), [layered_analysis_workflow.md](layered_analysis_workflow.md)
 - **`analysis-type`** — [modal_analysis.md](modal_analysis.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [pushover_analysis.md](pushover_analysis.md), [storey_response.md](storey_response.md)
 - **`analysis-types`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
@@ -592,7 +605,7 @@ Tags across all documentation files:
 - **`dcr`** — [capacity.md](capacity.md)
 - **`declarative`** — [workflow_authoring.md](workflow_authoring.md)
 - **`deprecation`** — [deprecation_plan.md](deprecation_plan.md)
-- **`design`** — [capacity.md](capacity.md), [workflow_palette.md](workflow_palette.md)
+- **`design`** — [capacity.md](capacity.md), [dam_steel_frames.md](dam_steel_frames.md), [workflow_palette.md](workflow_palette.md)
 - **`design-proposal`** — [report_generation.md](report_generation.md)
 - **`desktop`** — [gui.md](gui.md)
 - **`deterioration`** — [imk_deterioration_model.md](imk_deterioration_model.md), [imk_member_classification.md](imk_member_classification.md)
@@ -614,7 +627,7 @@ Tags across all documentation files:
 - **`element-classification`** — [imk_member_classification.md](imk_member_classification.md)
 - **`element-properties`** — [element_properties_config.md](element_properties_config.md)
 - **`element-type`** — [shell_openings.md](shell_openings.md)
-- **`elements`** — [element_classification.md](element_classification.md), [element_splitting.md](element_splitting.md), [shell_support.md](shell_support.md)
+- **`elements`** — [element_classification.md](element_classification.md), [element_splitting.md](element_splitting.md), [shell_support.md](shell_support.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`elwood`** — [units_conversion.md](units_conversion.md)
 - **`end-to-end`** — [workflow.md](workflow.md)
 - **`environment`** — [llm_guide.md](llm_guide.md)
@@ -625,6 +638,7 @@ Tags across all documentation files:
 - **`fea-toolkit`** — [openseespy_local_build.md](openseespy_local_build.md)
 - **`fiber`** — [cft_confinement_plan.md](cft_confinement_plan.md), [element_properties_config.md](element_properties_config.md), [pushover_analysis.md](pushover_analysis.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
 - **`fiber-section`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`fidelity`** — [philosophy.md](philosophy.md)
 - **`force-controlled`** — [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`frames`** — [member_offsets.md](member_offsets.md), [member_releases.md](member_releases.md)
 - **`fsam`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
@@ -636,7 +650,7 @@ Tags across all documentation files:
 - **`gravity`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
 - **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
-- **`guidance`** — [modeling_guidance.md](modeling_guidance.md)
+- **`guidance`** — [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`guide`** — [llm_guide.md](llm_guide.md)
 - **`hdf5`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md), [report_generation.md](report_generation.md)
 - **`headless`** — [recipe_cli.md](recipe_cli.md)
@@ -671,6 +685,7 @@ Tags across all documentation files:
 - **`licensing`** — [ground_motion_data.md](ground_motion_data.md)
 - **`lignos-krawinkler`** — [imk_deterioration_model.md](imk_deterioration_model.md), [imk_member_classification.md](imk_member_classification.md)
 - **`limit-state`** — [units_conversion.md](units_conversion.md)
+- **`linear`** — [philosophy.md](philosophy.md)
 - **`links`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`linting`** — [linting_fix_plan.md](linting_fix_plan.md)
 - **`llm`** — [llm_guide.md](llm_guide.md), [modeling_guidance.md](modeling_guidance.md)
@@ -694,12 +709,13 @@ Tags across all documentation files:
 - **`model-codec`** — [json_serialization.md](json_serialization.md)
 - **`model-review`** — [ETABS_checklist.md](ETABS_checklist.md), [ETABS_checklist_gb.md](ETABS_checklist_gb.md), [ETABS_checklist_hk.md](ETABS_checklist_hk.md), [ETABS_checklist_is.md](ETABS_checklist_is.md), [SAP2000_checklist_gb.md](SAP2000_checklist_gb.md), [SAP2000_checklist_hk.md](SAP2000_checklist_hk.md)
 - **`modeling`** — [modeling_guidance.md](modeling_guidance.md), [opensees_modeling_sources.md](opensees_modeling_sources.md)
+- **`modelling`** — [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`modifiers`** — [stiffness_factors.md](stiffness_factors.md)
 - **`moment-frame`** — [benchmark_roadmap.md](benchmark_roadmap.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_deterioration_model.md](imk_deterioration_model.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`mvlem`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
 - **`nga-west2`** — [nga_west2_download_guidance.md](nga_west2_download_guidance.md)
 - **`nltha`** — [benchmark_roadmap.md](benchmark_roadmap.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
-- **`nonlinear`** — [element_properties_config.md](element_properties_config.md), [modeling_guidance.md](modeling_guidance.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [pushover_analysis.md](pushover_analysis.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
+- **`nonlinear`** — [element_properties_config.md](element_properties_config.md), [modeling_guidance.md](modeling_guidance.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [philosophy.md](philosophy.md), [pushover_analysis.md](pushover_analysis.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
 - **`nonlinear-dynamic`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [imk_deterioration_model.md](imk_deterioration_model.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
 - **`nonlinear-link`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`notes`** — [dev_notes.md](dev_notes.md)
@@ -719,9 +735,10 @@ Tags across all documentation files:
 - **`pbee`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`peak-oriented`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`phase-b`** — [force_diagram_unification.md](force_diagram_unification.md)
+- **`philosophy`** — [philosophy.md](philosophy.md)
 - **`pipeline`** — [pipeline_logging.md](pipeline_logging.md), [workflow.md](workflow.md)
 - **`plan`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
-- **`planning`** — [analysis_builder_migration_plan.md](analysis_builder_migration_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [csm_test_model_plan.md](csm_test_model_plan.md), [deprecation_plan.md](deprecation_plan.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [linting_fix_plan.md](linting_fix_plan.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [versioning.md](versioning.md)
+- **`planning`** — [analysis_builder_migration_plan.md](analysis_builder_migration_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [csm_test_model_plan.md](csm_test_model_plan.md), [dam_steel_frames.md](dam_steel_frames.md), [deprecation_plan.md](deprecation_plan.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [linting_fix_plan.md](linting_fix_plan.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
 - **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md), [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`post-processing`** — [storey_response.md](storey_response.md)
 - **`precast`** — [benchmark_register.md](benchmark_register.md)
@@ -762,6 +779,7 @@ Tags across all documentation files:
 - **`sap2000`** — [ETABS_checklist.md](ETABS_checklist.md), [member_offsets.md](member_offsets.md), [member_releases.md](member_releases.md), [model_review.md](model_review.md), [parser_coverage.md](parser_coverage.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md)
 - **`schema`** — [results_schema.md](results_schema.md)
 - **`scripting`** — [tcl_export.md](tcl_export.md)
+- **`second-order`** — [philosophy.md](philosophy.md)
 - **`section`** — [cft_confinement_plan.md](cft_confinement_plan.md)
 - **`sections`** — [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
 - **`selection`** — [gui.md](gui.md), [workflow_authoring.md](workflow_authoring.md)
@@ -786,8 +804,9 @@ Tags across all documentation files:
 - **`splitting`** — [element_splitting.md](element_splitting.md)
 - **`springs`** — [safe_import.md](safe_import.md)
 - **`ssi`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
+- **`stability`** — [dam_steel_frames.md](dam_steel_frames.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`static`** — [cantilever_benchmark.md](cantilever_benchmark.md)
-- **`steel`** — [imk_deterioration_model.md](imk_deterioration_model.md), [modeling_guidance.md](modeling_guidance.md)
+- **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [imk_deterioration_model.md](imk_deterioration_model.md), [modeling_guidance.md](modeling_guidance.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`steel02`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`steps`** — [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`stiffness`** — [stiffness_factors.md](stiffness_factors.md)

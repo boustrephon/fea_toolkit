@@ -25,6 +25,11 @@ related: [llm_guide.md, sac_trilinear_hinge_approaches.md, sac_nonlinear_benchma
 > fixed specification. When a new benchmark or model contradicts something here,
 > update this document (and its `.clinerules` §3.13 summary) rather than working
 > around it in a one-off script.
+>
+> **Where this sits.**  This is *element-level* guidance — which formulation,
+> hinge model, cyclic law.  The higher-level question, *which fidelity to run*
+> for a question (linear vs nonlinear, simplicity vs accuracy), is the
+> project's modelling philosophy: [`philosophy.md`](philosophy.md).
 
 ## 1. The rule that matters: force-based vs displacement-based elements
 

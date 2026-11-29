@@ -31,6 +31,14 @@ The goal is to create a Python package `fea_toolkit` that:
 - **Exports to Rhino 8** for 3-D visualisation with lightweight extrusion
   solids, section-based layers, and FEA metadata for Grasshopper.
 
+### Design philosophy
+
+The toolkit runs a **fit-for-purpose** modelling workflow — a linear
+first-order workhorse (`member_force_at_t`, the story θ and member `B1`
+amplification), with nonlinear analysis reserved (by screening) for the
+phenomena a simpler model cannot see.  See
+[`docs/philosophy.md`](docs/philosophy.md).
+
 ---
 
 ## LLM / AI Assistant Quick Start

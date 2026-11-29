@@ -222,6 +222,10 @@ Full reference and every flag: `docs/model_review.md`.
 
 Run in increasing sophistication — linear static → modal → response spectrum →
 pushover — using the exact calls in §2.  Only run what the question asks for.
+This is the *fit-for-purpose* principle in action: use the simplest model that
+captures the phenomenon, and escalate to nonlinear only when the screening (the
+story θ, the member `B1`) says second-order or inelastic effects matter — see
+`docs/philosophy.md`.
 
 ### Step 3 — Translate the numbers (evidence-based cheat-sheet)
 

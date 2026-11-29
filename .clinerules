@@ -247,6 +247,11 @@ it as current best-guess, not a binding specification; the benchmarks it draws
 on are themselves only evidence of *what has been considered to work*, not proof
 of optimality.
 
+The higher-level *fidelity* question — which tier of analysis to run for a
+question (linear first-order vs codified second-order vs full nonlinear) — is
+the project's modelling philosophy in `docs/philosophy.md`; this document
+(`modeling_guidance.md`) is the *element-level* layer beneath it.
+
 - Working rule of thumb: **force-based elements (`beamWithHinges`,
   `forceBeamColumn`, `nonlinearBeamColumn`) invert the element flexibility
   matrix and are numerically ill-conditioned at both the too-soft and too-stiff
