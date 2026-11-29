@@ -7,8 +7,6 @@ and if not, prepends the appropriate YAML based on the file's content.
 Safe to re-run: will not double-add frontmatter.
 """
 
-import os
-import re
 from pathlib import Path
 
 DOCS_DIR = Path(__file__).parent
@@ -16,12 +14,12 @@ DOCS_DIR = Path(__file__).parent
 # ── Frontmatter definitions ──────────────────────────────────────
 
 FRONTMATTER: dict[str, dict] = {
-    "analysis_builder_migration_plan.md": {
+    "archive/analysis_builder_migration_plan.md": {
         "title": "AnalysisBuilder Migration Plan",
         "tags": ["architecture", "migration", "planning"],
-        "category": ["planning"],
-        "status": "draft",
-        "description": "Migration plan for the two-stage pipeline, superseding monolithic OpenSeesBuilder.",
+        "category": ["archive"],
+        "status": "complete",
+        "description": "Migration plan for the two-stage pipeline, superseding monolithic OpenSeesBuilder. (Archived — see docs/archive/.)",
         "related": ["layered_analysis_workflow.md", "workflow.md", "dev_notes.md"],
     },
     "builder_reference.md": {
@@ -46,7 +44,7 @@ FRONTMATTER: dict[str, dict] = {
         "category": ["planning"],
         "status": "draft",
         "description": "Miscellaneous development notes, design decisions, and technical context.",
-        "related": ["analysis_builder_migration_plan.md"],
+        "related": ["archive/analysis_builder_migration_plan.md"],
     },
     "element_classification.md": {
         "title": "Element Classification",
@@ -88,7 +86,11 @@ FRONTMATTER: dict[str, dict] = {
         "category": ["core-pipeline"],
         "status": "complete",
         "description": "Detailed design of the v3 architecture: Preprocessor, MeshModel, AnalysisBuilder pipeline.",
-        "related": ["workflow.md", "builder_reference.md", "analysis_builder_migration_plan.md"],
+        "related": [
+            "workflow.md",
+            "builder_reference.md",
+            "archive/analysis_builder_migration_plan.md",
+        ],
     },
     "modal_analysis.md": {
         "title": "Modal Analysis Options",
@@ -250,7 +252,7 @@ def format_frontmatter(fm: dict) -> str:
 
 def process_file(path: Path) -> bool:
     """Add frontmatter if missing. Returns True if modified."""
-    fname = path.name
+    fname = path.relative_to(DOCS_DIR).as_posix()
     if fname not in FRONTMATTER:
         print(f"  ⚠ No frontmatter defined for {fname}, skipping")
         return False
@@ -268,7 +270,7 @@ def process_file(path: Path) -> bool:
 
 
 def main():
-    md_files = sorted(DOCS_DIR.glob("*.md"))
+    md_files = sorted(DOCS_DIR.rglob("*.md"))
     modded = 0
     skipped = 0
     for f in md_files:

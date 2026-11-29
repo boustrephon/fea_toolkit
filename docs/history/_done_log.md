@@ -2323,8 +2323,8 @@ markers rendered as literal tildes on the built site.
   register.
 
 **Validation.** `python -m mkdocs build --strict` green (58.58 s); built HTML
-spot-checked — `<del>` in `_pending_work` (7), `deprecation_plan` (9),
-`pushover_analysis` (3), `linting_fix_plan` (2); **no `<sub>` anywhere**; the
+spot-checked — `<del>` in `_pending_work` (7), `archive/deprecation_plan` (9),
+`pushover_analysis` (3), `archive/linting_fix_plan` (2); **no `<sub>` anywhere**; the
 `~NNN` approximations intact.
 
 ## DONE (2026-09-17 — P9/P16 re-check: the "pyrightconfig.json not committed" claim was wrong)
@@ -3274,9 +3274,9 @@ public-name churn (facade modules re-export every moved name).
 - Validation: full suite `1010 passed, 4 xfailed`.
 
 ## DONE (documentation findings 1–10)
-- analysis_builder_migration_plan.md: rows 92 & 94 updated (UserWarning fallback; Mander ✅ Done).
+- archive/analysis_builder_migration_plan.md: rows 92 & 94 updated (UserWarning fallback; Mander ✅ Done).
 - csm_bilinearization.md: S_dp print now "model length units".
-- csm_test_model_plan.md: 4-node single-storey geometry, beam "3", 20 kN/m DEAD load, control_node_tag=4; date 2026-08-01.
+- archive/csm_test_model_plan.md: 4-node single-storey geometry, beam "3", 20 kN/m DEAD load, control_node_tag=4; date 2026-08-01.
 - mander_confinement_validation.md: NZSEE C5 row εsu = tie-steel ultimate strain.
 
 ## DONE (viz colormap + threshold unification — Findings 5&6)
@@ -3336,8 +3336,8 @@ src/fea_toolkit/plotting/viz.py:
   rebar-yield band, equal-area exact), `test_compute_performance_point_accepts_de_luca_method`
   (dispatch), plus `bilinearize_rc` added to the shared empty/noisy/elastic/
   yield-before-peak loops.  Full suite: **878 passed, 4 xfailed**.
-- Docs: `csm_bilinearization.md` §4, `deprecation_plan.md` Gap 6 status,
-  `analysis_builder_migration_plan.md` RC-solver row, `llm_guide.md` /
+- Docs: `csm_bilinearization.md` §4, `archive/deprecation_plan.md` Gap 6 status,
+  `archive/analysis_builder_migration_plan.md` RC-solver row, `llm_guide.md` /
   `README.md` / `viewer.md` deprecated-plot examples → replacements.
 
 ## DONE (deprecation-programme Phase 2 — Gap 4, 2026-08-16)
@@ -3358,7 +3358,7 @@ src/fea_toolkit/plotting/viz.py:
   bond-slip / shear (~20% share) / distributed-cracking stiffness
   reduction; the frame-action axial (P ≈ −750 kN in beams) inflates the
   confined/hardening section capacity.  Elastic-to-first-yield range and
-  section capacity are correct.  `deprecation_plan.md` Gap 4 → 🟡 with
+  section capacity are correct.  `archive/deprecation_plan.md` Gap 4 → 🟡 with
   the measured numbers.
 - **Second pass (2026-08-16): element formulation was part of the bias.**
   Re-running the fibre rebuild on `forceBeamColumn` instead of
@@ -3397,7 +3397,7 @@ src/fea_toolkit/plotting/viz.py:
 - **3D-only policy documented** — `.clinerules` §3.11 (analysis is
   `ndm=3`/`ndf=6` by design; no `ndm`/`ndf` dispatch in the main workflow;
   2D OpenSees is test-only), `docs/llm_guide.md` §2 note + §6 rule,
-  `README.md` overview bullet.  `deprecation_plan.md` Gap 3 corrected
+  `README.md` overview bullet.  `archive/deprecation_plan.md` Gap 3 corrected
   (was wrongly marked "code complete" — the 2D/3D dispatch never existed).
 - **3D RC validation** — `make_rc_frame_3d()` (single-storey 2-bay × 2-bay
   RC moment frame, genuine Y extent) + `tests/test_rc_3d.py`: geometry,
