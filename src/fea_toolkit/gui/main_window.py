@@ -3733,15 +3733,16 @@ class MainWindow(QMainWindow):
                     params = {"modal_case": default_modal} if default_modal else {}
                     step = Step(verb=verb, params=params)
                 # This dependent step is accepted: ensure its modal precursor now
-                # and realign an unchanged default prefill to the precursor that
-                # will actually run.
+                # and realign an unchanged default prefill — or an omitted
+                # ``modal_case`` (hidden for ``nonlinear_dynamic``/``ida``) — to
+                # the precursor that will actually run.
                 if not modal_case:
                     modal_case = (
                         default_modal
                         if adds_modal
                         else self._recipe_controller.ensure_modal_precursor(default_modal)
                     )
-                if modal_case and step.params.get("modal_case", "") == default_modal:
+                if modal_case and step.params.get("modal_case", "") in ("", default_modal):
                     step = replace(step, params={**step.params, "modal_case": modal_case})
             self._recipe_controller.add_step(step)
             accepted += 1
@@ -4145,9 +4146,9 @@ class MainWindow(QMainWindow):
         """**File ▸ Save project…**: write the full session to a single ``.zip`` archive.
 
         A project is a zip archive (``<name>.zip``) holding the model stage, the
-        results archive, the recipe, the ordered view list and the figure / table
-        payloads — everything needed to reconstruct the session without re-running
-        an analysis.
+        results archive, the recipe, the ordered view list, the seismic-input
+        library and the figure / table payloads — everything needed to
+        reconstruct the session without re-running an analysis.
         """
         from pathlib import Path
 
