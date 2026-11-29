@@ -7,6 +7,9 @@ lives in the package, not in ``examples/``).
 
 The writer renders PyVista frames **off-screen** and stitches them with
 ``imageio`` (the ``[report]`` extra), so it needs neither a display nor a GUI.
+On Linux, ``off_screen=True`` does not remove the need for a working off-screen
+rendering backend: an X-only VTK build still requires a virtual display (e.g.
+``xvfb-run``) when ``DISPLAY`` is unavailable.
 Both heavy imports are function-local, matching the subpackage's lazy-import
 convention: importing this module does not load PyVista, ``imageio``, OpenSees
 or Qt.
@@ -110,6 +113,8 @@ def _write_mode_gif(
 
     Raises:
         RuntimeError: If ``imageio`` is not installed (the ``[report]`` extra).
+        ValueError: If there are no active drawable elements (``segments`` and
+            ``shell_quads`` are both empty).
     """
     import math as _math
 
@@ -122,15 +127,16 @@ def _write_mode_gif(
     import pyvista as pv
 
     if not segments and not shell_quads:
-        print(f"  Skipping {gif_path}: no geometry to render")
-        return gif_path
+        raise ValueError(
+            f"Cannot write {gif_path}: the mode has no active drawable elements "
+            "(no frame segments and no shell quads)."
+        )
 
-    pv.set_plot_theme("document")
-
-    # Pre-compute stable frame point counts from undeformed length, and the
-    # fixed quad/triangle face layout, so the mesh point count is invariant
-    # across frames (only the displaced positions change).
-    seg_npoints = [max(2, int(np.linalg.norm(p2 - p1) * 2)) for p1, p2, _, _ in segments]
+    # Pre-compute the fixed per-segment point count and the fixed quad/triangle
+    # face layout, so the mesh point count is invariant across frames (only the
+    # displaced positions change).  A frame is a straight two-point line, so two
+    # points per segment is exact and independent of model units.
+    seg_npoints = [2] * len(segments)
     shell_tris = [([3, 0, 1, 2], [3, 0, 2, 3]) for _ in shell_quads]
     shell_sec_idxs = [0] * len(shell_quads)  # uniform — no section colouring
 
@@ -139,7 +145,9 @@ def _write_mode_gif(
             segments, seg_npoints, shell_quads, shell_tris, shell_sec_idxs, scale, amp
         )
 
-    plotter = pv.Plotter(off_screen=True, window_size=[1200, 800])
+    # A DocumentTheme instance (not the global theme) keeps the caller's
+    # PyVista defaults untouched while the GIF renders with document styling.
+    plotter = pv.Plotter(off_screen=True, window_size=[1200, 800], theme=pv.themes.DocumentTheme())
     try:
         # Undeformed shells (light grey, translucent).
         if shell_quads:
@@ -149,11 +157,10 @@ def _write_mode_gif(
                     undeformed_shells, color="lightgrey", opacity=0.3, show_edges=True, line_width=1
                 )
 
-        # Undeformed frames (grey lines) — one line set per segment.
+        # Undeformed frames (grey lines) — two endpoints per segment.
         for p1, p2, _, _ in segments:
-            n = max(2, int(np.linalg.norm(p2 - p1) * 2))
             plotter.add_mesh(
-                pv.lines_from_points(np.linspace(p1, p2, n)),
+                pv.lines_from_points(np.linspace(p1, p2, 2)),
                 color="#999999",
                 line_width=1,
                 opacity=0.5,
@@ -225,6 +232,7 @@ def save_mode_gif(
 
     Raises:
         RuntimeError: If ``imageio`` is not installed (the ``[report]`` extra).
+        ValueError: If the mode has no active drawable elements.
     """
     segments, shell_quads = _collect_mode_geometry(builder, mode_shapes, mode_idx)
     out = Path(out_dir)

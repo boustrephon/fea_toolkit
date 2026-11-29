@@ -130,9 +130,17 @@ def _local_end_tuple(entry: dict) -> Optional[tuple]:
     values = []
     for key in ("fx", "fy", "fz", "mx", "my", "mz"):
         # Accept the builder's upper-case local form (``Fx``, ``Fy``, ``Mz``,
-        # …) alongside the lower-case archive aliases (``fx_i`` / ``fx_i_local``).
+        # …) alongside the lower-case archive aliases (``fx_i`` / ``fx_i_local``)
+        # and the capitalized ``*_i_local`` / ``*_i`` spellings some producers
+        # write.  The bare upper-case form (``Fx``) is the builder's fallback.
         upper = key[0].upper() + key[1]
-        value = entry.get(f"{key}_i_local", entry.get(f"{key}_i", entry.get(upper)))
+        value = entry.get(
+            f"{key}_i_local",
+            entry.get(
+                f"{upper}_i_local",
+                entry.get(f"{key}_i", entry.get(f"{upper}_i", entry.get(upper))),
+            ),
+        )
         if value is None:
             return None
         try:

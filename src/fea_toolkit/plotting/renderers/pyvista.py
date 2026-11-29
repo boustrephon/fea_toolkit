@@ -1037,10 +1037,9 @@ class PyVistaRenderer(RenderBackend):
         # ``compute_flag_parts`` negates the J-end value internally
         # (``off_j = -vn * Fj * scale``) so a sign-reversed J-end still draws a
         # constant-width flag — e.g. end forces ``(10, -10)`` yield one trapezoid
-        # of width 10, not a false zero crossing.  The interior path below feeds
-        # consecutive reconstructed station values straight through the same
-        # helper, so a constant reconstructed value (e.g. ``10`` at every
-        # station) stays constant-width with no extra sign handling.
+        # of width 10, not a false zero crossing.  The endpoint path below
+        # therefore passes the raw end-force pair; the interior path passes
+        # negated second stations (see below).
         def _emit(pt_i, pt_j, vi, vj):
             nonlocal vert_offset
             for verts, col_val in compute_flag_parts(pt_i, pt_j, vn, vi, vj, scale_factor):
@@ -1064,7 +1063,13 @@ class PyVistaRenderer(RenderBackend):
                 pts = [start + (end - start) * float(t) for t, _ in interior]
                 vals = [v for _, v in interior]
                 for k in range(len(vals) - 1):
-                    _emit(pts[k], pts[k + 1], vals[k], vals[k + 1])
+                    # The reconstructed stations are continuous section forces
+                    # (a single sign convention), while ``compute_flag_parts``
+                    # negates its J-end argument to draw a constant-width flag
+                    # from a sign-reversed *end* pair.  Negate the subsegment's
+                    # second station so a constant interior value (e.g. ``10``
+                    # at every station) still draws a constant-width flag.
+                    _emit(pts[k], pts[k + 1], vals[k], -vals[k + 1])
             else:
                 vi, vj = fij
                 _emit(start, end, vi, vj)
