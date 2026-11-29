@@ -1419,8 +1419,10 @@ under `geom_transf_type="PDelta"`, understating the interior moment by the
 *The missing N·v term*: (1) thread a `second_order` flag into the case
 metadata, (2) add an optional displaced-shape `N·v(x)` correction to
 `member_force_at_t` (Option C, recommended), (3) the section-response fallback
-(Option B, force-based elements only), (4) `Corotational`/subdivision so the
-analysis itself carries P-δ.  OpenSees warping elements (`ndf=7`,
+(Option B, force-based elements only), (4) `Corotational`/subdivision or an
+in-basic-system element (`dispBeamColumnNL` / `forceBeamColumnCBDI` /
+`mixedBeamColumn -geomNonlinear`) so the analysis itself carries P-δ.
+OpenSees warping elements (`ndf=7`,
 `elasticBeamColumnWarping`/`dispBeamColumnWarping`) and the HK CoP 2011 §6.1
 method mapping are recorded in the same doc.
 

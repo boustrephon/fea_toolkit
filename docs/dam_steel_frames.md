@@ -155,14 +155,30 @@ are right; the mid-span moment is first-order.
 
 ## OpenSees second-order / warping element options
 
-Beyond `PDelta` (chord P-Δ only), OpenSees offers two relevant member-level
-capabilities the DAM/HK route should use:
+Beyond `PDelta` (chord P-Δ only), OpenSees offers member-level capabilities
+the DAM/HK route should use:
 
 - **`Corotational` transformation** — a large-displacement member formulation
   (rigid-body motion + small-strain superelement) that captures **P-δ within a
   single element** with no subdivision.  Caveat (project §5.7): it does **not**
   support `eleLoad` in 3D, so span loads must be nodalised or the member
   subdivided first.
+- **Geometric nonlinearity inside the element ("one element per member").**
+  `dispBeamColumnNL` (Green–Lagrange strain, moderate rotations),
+  `forceBeamColumnCBDI` (Lagrange interpolation of curvature; Neuenhofer &
+  Filippou 1998) and `mixedBeamColumn -geomNonlinear` (Alemdar & White 2005)
+  carry P-δ in the **basic system**, so a single element captures the flexural
+  buckling load — the OpenSees analogue of NIDA's PEFE, *without* its
+  closed-form stability functions.  All three are fiber-based and take the
+  `(transfTag, beamIntTag)` form, so they slot into the toolkit's existing
+  `forceBeamColumn`/`dispBeamColumn` dispatch; they need several integration
+  points (≈5–6).  `ElasticTimoshenkoBeam -geomNonlinear` is the elastic
+  (non-fiber) counterpart, taking `(secTag, transfTag, "-geomNonlinear")`.
+- **Stability-function codes (not OpenSees).**  NIDA's PEFE and MASTAN2
+  (Ziemian & McGuire, free MATLAB, based on *Matrix Structural Analysis*) use
+  closed-form stability functions — the stiffness coefficients are functions of
+  `μ = √(P/EI)` — giving *exact* single-element P-δ; OpenSees' in-basic-system
+  elements interpolate the deflection instead and are approximate per element.
 - **Warping elements** — `elasticBeamColumnWarping` / `dispBeamColumnWarping`
   (and force-based variants) add a **7th DOF per node (warping)** and require
   `ndf=7` + `Corotational`.  They capture **non-uniform (warping) torsion** of
