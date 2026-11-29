@@ -799,6 +799,11 @@ def run_static_cases(
                         "static",
                         f"{case_name} shell corner force extraction failed — {exc}",
                     )
+                # True section forces (P19 Option B) — present only when the
+                # case opted into ``record_section_forces``; kept absent so
+                # ``results_arrays`` archives the block only when enabled.
+                if results.get("section_forces"):
+                    entry["section_forces"] = results["section_forces"]
                 raw_out[case_name] = entry
         except Exception as e:
             fx = fy = fz = mx = my = mz = max_roof_disp = 0.0
