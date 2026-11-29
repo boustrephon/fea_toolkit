@@ -636,13 +636,6 @@ class Preprocessor:
                 parent_id = getattr(child_elem, "parent_id", None)
                 if parent_id and parent_id in frame_element_types:
                     frame_element_types[child_id] = frame_element_types[parent_id]
-            # Re-key gravity-load multipliers onto the active span children so a
-            # subdivided member's explicit gravity loads are not dropped (the
-            # builder skips inactive parents).
-            md.frame_gravity_loads = _redistribute_frame_gravity_loads(
-                getattr(md, "frame_gravity_loads", []), new_elems
-            )
-
         # ── 2b. Frame end releases ────────────────────────────────
         # NOTE: releases are re-mapped onto the final active leaves *after*
         # every frame-splitting pass (interior joints, frame end offsets and
@@ -886,6 +879,17 @@ class Preprocessor:
         # I-end lands on the first active leaf and the J-end on the last,
         # mirroring ``_remap_frame_releases``.
         carried_offsets = _remap_frame_end_offsets(carried_offsets, new_elems)
+
+        # ── 7d. Re-key frame gravity loads onto the final active leaves ──
+        # Gravity-load multipliers are a *member* property, so after every
+        # frame-splitting pass (interior joints, span-load subdivision and
+        # shell-node subdivision) they must land on the ultimate active leaves —
+        # a multiplier left on an inactive parent is dropped by the builder.
+        # Runs after ``_split_frames_at_shell_subdiv`` (step 5), so an unsplit
+        # leaf's multiplier is applied exactly once.
+        md.frame_gravity_loads = _redistribute_frame_gravity_loads(
+            getattr(md, "frame_gravity_loads", []), new_elems
+        )
 
         # ── 8. Build MeshModel ───────────────────────────────────
         base_z = min((nd.z for nd in md.nodes.values()), default=None)
