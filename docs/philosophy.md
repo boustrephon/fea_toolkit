@@ -2,9 +2,9 @@
 title: "Modelling & Analysis Philosophy"
 description: "The project's guiding philosophy: a dual-purpose platform — training/education and analysis/design — founded on research and benchmarks, run on a fit-for-purpose modelling workflow."
 status: "guidance"
-tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order, education, training, research, benchmarks, purpose]
+tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order, education, training, research, benchmarks, purpose, steel, concrete, masonry, timber]
 category: [core-pipeline]
-related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_frames.md, llm_guide.md, workflow_authoring.md, analysis.md, units_conversion.md, benchmark_register.md, benchmark_roadmap.md]
+related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_frames.md, capacity.md, llm_guide.md, workflow_authoring.md, analysis.md, units_conversion.md, benchmark_register.md, benchmark_roadmap.md]
 ---
 
 # Modelling & Analysis Philosophy
@@ -71,9 +71,13 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    advanced) analysis runs *only when* θ / `B1` say second-order effects
    matter, with code-specified imperfections and enveloped inputs.
 
-This mirrors the codes themselves (θ ≤ 0.10 ignore second-order effects;
-θ > 0.25 they are required) and is how the project keeps the advantages of a
-simple model *and* the power of a faithful one.
+This mirrors the codes themselves — AISC 360 keys on θ (θ ≤ 0.10 ignore
+second-order effects, θ > 0.25 required) and EN 1993-1-1 on the elastic
+critical load factor α_cr (α_cr ≥ 10 first-order suffices, α_cr < 3
+second-order required) — and is how the project keeps the advantages of a
+simple model *and* the power of a faithful one.  θ and `B1` are the *steel*
+screening quantities; the same two-tier shape carries over to every material
+(see "One principle, several materials" below).
 
 ## Simplicity is a real advantage — use it where it is adequate
 
@@ -101,11 +105,17 @@ it first appears:
    and collapse are *near-criticality* phenomena, inherently sensitive to
    imperfection.  A linear model is "insensitive" only because it is *blind* to
    the phenomenon — "less sensitive" ≠ "more trustworthy".
-2. **The codes bound it for you.**  DAM and HK CoP method (4) do not ask for a
-   *guessed* imperfection — they *prescribe* it (notional loads `0.002αY_i`,
-   `τ_b` stiffness reduction, member camber `L/1000`).  That turns "small input
-   variation → large output variation" into "a fixed, code-specified worst
-   case."
+2. **The codes bound it for you.**  Every material's code *prescribes* the
+   imperfections and stiffness reductions rather than leaving them to be
+   guessed.  For steel second-order design these are the direct-analysis
+   provisions — AISC 360 Ch. C and HK CoP 2011 method (4) (notional loads
+   `0.002αY_i`, `0.8 τ_b` reduced stiffness, member camber, `K = 1`),
+   GB 50017-2017 §5.5 (直接分析法: a `0.8` flexural-stiffness reduction, a
+   `L/1000` member imperfection, no effective-length check), the AIJ
+   *Recommendations for Stability Design of Steel Structures*, and EN 1993-1-1
+   (global sway imperfection `φ = φ₀·α_h·α_m`, `φ₀ = 1/200`).  That turns
+   "small input variation → large output variation" into "a fixed,
+   code-specified worst case."
 3. **The complex model's advantage is relocated, not eliminated.**  Its value is
    not "more accurate in general" — it is the *only* thing that can answer the
    questions a linear model cannot (collapse load, buckling mode, plastic
@@ -113,6 +123,32 @@ it first appears:
    "less accurate", it is *silent* — and the engineer's job is to *envelope* the
    sensitivity (run lower/upper-bound inputs, report the range), not to retreat
    to a model that cannot see the effect.
+
+## One principle, several materials
+
+The two tiers are **not steel-specific** — they are the general shape of a
+code-faithful analysis for any material.  What changes from material to
+material is *which phenomenon governs* and *which codified inputs bound its
+sensitivity*; θ / `B1` above are simply the steel spelling of that principle.
+
+| Material | Governing phenomenon | Codified bounding inputs | Tier 1 (linear workhorse) | Tier 2 (gated nonlinear) |
+|---|---|---|---|---|
+| **Steel** | P-Δ / P-δ, flexural & lateral-torsional buckling | notional loads `0.002αY_i`, `0.8 τ_b` stiffness, camber `L/1000`, `K = 1` | first-order + θ / `B1` amplification | DAM second-order (P-Δ-δ) / advanced |
+| **Reinforced concrete** | cracking & tension stiffening, slenderness (second-order), rebar yielding | cracked-stiffness factors (`0.35 I_g` beams, `0.70 I_g` columns), geometric imperfection `θ_i`, slenderness limit `λ_lim` | elastic with cracked stiffness + moment magnification | fibre frame / pushover |
+| **Masonry (incl. infill)** | brittle failure, frame–infill interaction | slenderness & eccentricity limits, equivalent diagonal-strut width | elastic frame + diagonal struts | nonlinear strut / micro-model |
+| **Timber** | anisotropy, creep & load duration, connection ductility | `k_mod` / `k_def` (duration/creep), member straightness, buckling length | elastic `E0`/`E90` + amplification | nonlinear connection / brace model |
+
+The code families are: **steel** — AISC 360, HK CoP 2011, GB 50017-2017, AIJ,
+EN 1993-1-1; **reinforced concrete** — ACI 318, EN 1992-1-1, GB 50010, the AIJ
+RC standard; **masonry** — TMS 402/602, EN 1996-1-1, GB 50003; **timber** —
+NDS (AWC), EN 1995-1-1, GB 50005.  As everywhere in this project, clause
+numbers must be verified before relying on them (cite, don't invent).
+
+Of these, the toolkit has implemented **steel** end-to-end (see
+`dam_steel_frames.md`) and **reinforced concrete** partly (GB 50010 / ACI 318 /
+ASCE 41 in `capacity/`, plus the RC-wall work).  Masonry — including infill —
+and timber are **principle-covered but not yet implemented**: the per-material
+depth that a DAM-equivalent document would provide is open work.
 
 ## The strands this philosophy draws together
 

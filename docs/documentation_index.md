@@ -47,8 +47,8 @@ for automated cross-referencing.
 
 - [Modelling & Analysis Philosophy](philosophy.md) — 🧭 Guidance
   > The project's guiding philosophy: a dual-purpose platform — training/education and analysis/design — founded on research and benchmarks, run on a fit-for-purpose modelling workflow.
-  Tags: `philosophy`, `guidance`, `modelling`, `analysis`, `fidelity`, `linear`, `nonlinear`, `stability`, `second-order`, `education`, `training`, `research`, `benchmarks`, `purpose`
-  Related: [Structural Modeling Guidance](modeling_guidance.md) · [Second-order element formulations — stability functions vs fibre/interpolation](stability_element_formulations.md) · [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Analysis Helpers](analysis.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) · [Benchmark & Validation Model Register](benchmark_register.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md)
+  Tags: `philosophy`, `guidance`, `modelling`, `analysis`, `fidelity`, `linear`, `nonlinear`, `stability`, `second-order`, `education`, `training`, `research`, `benchmarks`, `purpose`, `steel`, `concrete`, `masonry`, `timber`
+  Related: [Structural Modeling Guidance](modeling_guidance.md) · [Second-order element formulations — stability functions vs fibre/interpolation](stability_element_formulations.md) · [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) · [Code-Specific Member Capacity Modules](capacity.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Analysis Helpers](analysis.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) · [Benchmark & Validation Model Register](benchmark_register.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md)
 
 - [Recipe CLI — Headless Batch Runs](recipe_cli.md) — ✅ Complete
   > The headless recipe runner: python -m fea_toolkit run. Load any model file (.s2k/.e2k/.f2k/.json), run a recipe of workflow steps, and emit a results archive (NPZ), a model snapshot (JSON) or a plain-text report — with no GUI.
@@ -586,6 +586,7 @@ Tags across all documentation files:
 - **`command`** — [workflow_palette.md](workflow_palette.md)
 - **`comparison`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`composite`** — [benchmark_register.md](benchmark_register.md), [cft_confinement_plan.md](cft_confinement_plan.md), [load_combinations.md](load_combinations.md)
+- **`concrete`** — [philosophy.md](philosophy.md)
 - **`config`** — [element_properties_config.md](element_properties_config.md)
 - **`confinement`** — [cft_confinement_plan.md](cft_confinement_plan.md), [mander_confinement_validation.md](mander_confinement_validation.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
 - **`connections`** — [fema355c_schedules.md](fema355c_schedules.md), [member_releases.md](member_releases.md)
@@ -696,7 +697,7 @@ Tags across all documentation files:
 - **`logging`** — [pipeline_logging.md](pipeline_logging.md)
 - **`macos`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`mander`** — [mander_confinement_validation.md](mander_confinement_validation.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
-- **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md)
+- **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [philosophy.md](philosophy.md)
 - **`mcft`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`medina`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
@@ -810,7 +811,7 @@ Tags across all documentation files:
 - **`ssi`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`stability`** — [dam_steel_frames.md](dam_steel_frames.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`static`** — [cantilever_benchmark.md](cantilever_benchmark.md)
-- **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_deterioration_model.md](imk_deterioration_model.md), [modeling_guidance.md](modeling_guidance.md), [stability_element_formulations.md](stability_element_formulations.md)
+- **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_deterioration_model.md](imk_deterioration_model.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`steel02`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`steps`** — [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`stiffness`** — [stiffness_factors.md](stiffness_factors.md)
@@ -820,6 +821,7 @@ Tags across all documentation files:
 - **`tcl`** — [member_releases.md](member_releases.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_benchmark.md](sac_benchmark.md), [tcl_export.md](tcl_export.md), [tcl_import.md](tcl_import.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`test-model`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md)
 - **`theory`** — [mander_confinement_validation.md](mander_confinement_validation.md)
+- **`timber`** — [philosophy.md](philosophy.md)
 - **`time-history`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md)
 - **`traceability`** — [parser_coverage.md](parser_coverage.md)
 - **`training`** — [philosophy.md](philosophy.md)
