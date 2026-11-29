@@ -44,8 +44,14 @@ phenomena a simpler model cannot see.  See
 ## User Quick Start
 
 Work through these three analyses from the command line, then the same
-workflow in the desktop GUI.  All example scripts add `src/` to the path, so
-they run from any directory.
+workflow in the desktop GUI.  Run the example commands below from the clone
+root (`fea_toolkit/`); from any other directory, invoke the script by its
+absolute path instead — e.g.
+`python /path/to/fea_toolkit/examples/static_analysis.py --sample`.  The
+example scripts add `src/` to `sys.path` so the `fea_toolkit` package is
+importable, but that does **not** make the script itself discoverable from
+outside the clone: a relative `examples/…` path is resolved against your
+working directory, so it only works from the clone root.
 
 ### Install
 
@@ -70,7 +76,7 @@ python examples/modal_rs_analysis.py --sample         # modal + GB 50011 spectru
 python examples/modal_rs_analysis.py path/to/model.s2k
 ```
 
-### Nonlinear time-history — 3-story SAC example
+### Elastic time-history — 3-story SAC example
 
 The bundled 3-story SAC steel moment frame (Ohtori et al. 2004) is available
 programmatically:

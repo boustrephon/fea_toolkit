@@ -130,9 +130,12 @@ distribution:
 
 In practical terms:
 
-- **Internal use is free.** Using `fea_toolkit` (and therefore OpenSeesPy and
-  the OpenSees core it embeds) inside your organisation for analysis requires
-  no OpenSees licence.
+- **Internal use is free**, within the entity-specific scope the OpenSees
+  core notice grants (§4.1).  Using `fea_toolkit` (and therefore OpenSeesPy
+  and the OpenSees core it embeds) inside your organisation for analysis
+  requires no OpenSees licence — for educational, research and non-profit
+  entities that internal use must be **non-commercial**, while other entities
+  are granted **internal** use.
 - **Redistribution is not.** Shipping an application, or operating a
   cloud-based service, that imports `openseespy` requires a commercial licence
   from Oregon State University — and a commercial distribution that embeds the

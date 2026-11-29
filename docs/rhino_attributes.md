@@ -125,7 +125,7 @@ Set on **every** geometry object (joints, frames, shells):
 ## 4. `RES_*` attributes
 
 Set by the results helpers in
-[`fea_toolkit.rhino.results`](rhino_export.md#11-results-visualisation-opensees-rhino)
+[`fea_toolkit.rhino.results`](rhino_export.md#11-results-visualisation-opensees--rhino)
 and `colour_from_npz`.
 
 ### 4.1 Deformed-shape overlays (`create_deformed_geometry`)

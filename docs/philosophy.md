@@ -83,8 +83,9 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    gate is a screening default, not a code exemption: ASCE 41 and FEMA 356's
    nonlinear procedures require P-Δ in the mathematical model *regardless of
    θ*, so a θ = 0.05, low-`B1` story must still include them — the θ / `B1`
-   gate applies only where no such requirement exists (e.g. ASCE 7 linear
-   procedures, θ ≤ 0.10).
+   gate applies only where no such requirement exists (e.g. ASCE 7's
+   equivalent lateral-force procedure, θ ≤ 0.10); a linear response-history
+   analysis still requires P-Δ in the mathematical model even when θ ≤ 0.10.
 
 This mirrors the codes themselves — the seismic P-Δ provisions key on the
 stability coefficient, the story-level ratio of the P·Δ overturning moment to

@@ -818,10 +818,13 @@ mesh‑created nodes in green).  Use ``selection=Selection(element_ids=['1'])``
 to zoom in on a specific element and its neighbours.
 
 ### 6.15 "What elements are connected to this one?"
-→ Use the ``npz_build_child_map()`` / ``npz_build_parent_map()`` helpers
-from ``fea_toolkit.io.npz_reader`` to explore parent-child relationships
-(subdivided elements).  Then feed the resulting element IDs into
-``selection=Selection(element_ids=[...])`` for visual inspection.
+→ For *shared-node* connectivity, join on the endpoint arrays
+``frame_node_i`` / ``frame_node_j`` (from ``fea_toolkit.io.npz_reader``) to
+find every element that shares a node with the one in question.  For
+*subdivision* relationships (a split parent and its children), use
+``npz_build_child_map()`` / ``npz_build_parent_map()``.  Then feed the
+resulting element IDs into ``selection=Selection(element_ids=[...])`` for
+visual inspection.
 
 ### 6.16 "Show me the building views"
 → ``plot_building_views(md)`` (or ``plot_building_views(md, mesh_model=mm)``)

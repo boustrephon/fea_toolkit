@@ -1110,7 +1110,7 @@ address them.
 
 #### The single‑mode assumption
 
-The ADRS conversion (Section 1) assumes the structure responds
+The ADRS conversion (Section 12.1) assumes the structure responds
 predominantly in the **first mode**.  This is reasonable for low‑to‑mid‑rise
 shear‑wall and moment‑frame buildings, but can be unconservative for:
 

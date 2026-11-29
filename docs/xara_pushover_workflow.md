@@ -218,7 +218,7 @@ for nid in sorted(base_ids - frame_conn):
 # For the Xara pushover all areas must be loads-only — Xara's
 # OpenSeesRT does not support ``ElasticMembranePlateSection`` so
 # no shell elements can be created.  This differs from the precursor
-# static/modal analyses (Section A) where only brick walls are
+# static/modal analyses (Section 2) where only brick walls are
 # loads-only and shear walls/slabs become ``ShellMITC4`` elements.
 sel = Selection(element_types=["Area"])
 ```

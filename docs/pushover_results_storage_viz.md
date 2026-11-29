@@ -358,12 +358,13 @@ the per-direction archive whose ``direction`` key matches the PP
 direction they want.
 
 Consumers (e.g. the GB 50010/GB 50011 checks scripts) locate the PP step
-by reading ``static/pp/{direction}/control_step`` — the deterministic,
-authoritative index into the recorded ``pushover/{direction}/{load_type}/control_disp``
-and ``pushover/{direction}/{load_type}/base_shear`` arrays.  ``D_roof`` is used only
-to validate the match (``abs(control_disp[control_step])`` ≈ ``D_roof``),
-never for nearest-value lookup — see the deterministic step-selection rule
-in `docs/results_schema.md` §3.2.
+by value, not by index: no step index is persisted in the ``"pp"`` static
+case, so ``static/pp/{direction}/control_step`` is **not** part of the schema.
+Find the index of ``pushover/{direction}/{load_type}/control_disp`` closest to
+``D_roof`` and use the same index into
+``pushover/{direction}/{load_type}/base_shear``.  Because ``D_roof`` is a
+non-negative magnitude, always compare against ``abs(control_disp)`` — see the
+deterministic step-selection rule in `docs/results_schema.md` §3.2.
 
 ### 4.4 File naming convention
 
@@ -396,7 +397,7 @@ For the Project B building: `project_b_pushover_+X.npz`
   - High demand (ratio ≥ 1.0) = sampled at cmap position 1.0
 - Each horizontal slice is one element's state evolution.
 - The three sampled colours come from the named matplotlib colormap
-  (`colormap="plasma"` by default, see §4.5) — the same 0.5 threshold and
+  (`colormap="plasma"` by default, see §5.5) — the same 0.5 threshold and
   palette used by the 3D hinge view.
 
 **Yield detection**: The hinge ratio is **range-normalised**: for each
@@ -513,7 +514,7 @@ we defer.
 **Config key**: `pushover_record_section_deformations: True`.  The verb exposes
 it as the ``store_section_deformations`` parameter (default ``False``); the
 recorder, schema slot and writer land in this provision, and the fiber replay
-tool (§5.3) that consumes these arrays is implemented.
+tool (§6.3) that consumes these arrays is implemented.
 
 **Data recorded** (per selected frame element, per integration point, per step):
 the **section deformation vector** — axial strain and two curvatures
@@ -531,7 +532,7 @@ therefore exactly reconstructible from a single section deformation; fiber
 determined by the recorded ε,κ sequence plus the section's fiber discretisation
 and material definitions — so replaying the recorded history through a fresh copy
 of the section reproduces every fiber's stress-strain.  This replay is a
-**separate tool implemented in §5.3**, not part of this provision.
+**separate tool implemented in §6.3**, not part of this provision.
 
 **NPZ namespace**: `pushover/{direction}/{load_type}/section_...` — the
 ``section_frame_sap_id`` / ``section_num`` index arrays plus the
@@ -570,7 +571,7 @@ if config.get("pushover_record_fiber") and config.get("pushover_record_selection
 
 **Decision — deferred, with a preferred future route.**  The
 record-during-analysis path above stays deferred.  The intended way to get
-on-disk per-fiber stress/strain is **offline reconstruction** via §5.3's
+on-disk per-fiber stress/strain is **offline reconstruction** via §6.3's
 `replay_fiber_section`: replay the already-recorded ε,κ history for a chosen
 subset of sections and persist the result.  Two sinks are possible:
 
@@ -582,7 +583,7 @@ subset of sections and persist the result.  Two sinks are possible:
 
 Both reproduce the direct recording to numerical precision, cost nothing at
 analysis time, and let the subset be chosen *after* the run instead of before
-it.  The resolve-and-write wrapper C/D would use is itself deferred (see §5.3)
+it.  The resolve-and-write wrapper C/D would use is itself deferred (see §6.3)
 — this is deliberate: we will implement it if and when we want to review fiber
 stresses, and until then no fiber output is persisted.
 
@@ -609,7 +610,7 @@ conveniences that would drive it are **deferred by decision**:
   inside `AnalysisBuilder._create_single_section`, not standalone), then call
   this engine.
 - **C/D persistence** — write the replayed arrays to NPZ (C) or the stage H5
-  (D), per §5.2.
+  (D), per §6.2.
 - **Local admin regeneration (gate + diff).**  The Admin Building outputs
   (`local/…/output/*.npz`, `admin_v13.h5`) were written before the κy/κz
   component-order fix, so their `section_deformation_ky`/`..._kz` arrays are
