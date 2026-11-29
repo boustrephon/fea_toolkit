@@ -306,8 +306,15 @@ import json
 with open('/tmp/pyright_src.json') as f:
     diags = json.load(f)['generalDiagnostics']
 from collections import Counter
+errs = [d for d in diags if d.get('severity') == 'error']
+warns = [d for d in diags if d.get('severity') == 'warning']
+print(f'Errors: {len(errs)}')
+print(f'Warnings: {len(warns)}')
 print(f'Total: {len(diags)}')
-print('By rule:')
-for r, c in Counter(d['rule'] for d in diags).most_common(15):
+print('By rule (errors):')
+for r, c in Counter(d.get('rule', 'unclassified') for d in errs).most_common(15):
+    print(f'  {r}: {c}')
+print('By rule (warnings):')
+for r, c in Counter(d.get('rule', 'unclassified') for d in warns).most_common(15):
     print(f'  {r}: {c}')
 "
