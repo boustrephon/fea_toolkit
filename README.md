@@ -41,6 +41,68 @@ phenomena a simpler model cannot see.  See
 
 ---
 
+## User Quick Start
+
+Work through these three analyses from the command line, then the same
+workflow in the desktop GUI.  All example scripts add `src/` to the path, so
+they run from any directory.
+
+### Install
+
+```bash
+git clone https://github.com/boustrephon/fea_toolkit.git
+cd fea_toolkit
+pip install -e ".[report]"       # core; add [mesh-remesh] for Gmsh
+pip install -e ".[gui]"          # the desktop GUI (Python 3.10+)
+```
+
+### Static analysis (command line)
+
+```bash
+python examples/static_analysis.py --sample           # built-in cantilever sample
+python examples/static_analysis.py path/to/model.s2k  # your SAP2000 / ETABS model
+```
+
+### Modal analysis (command line)
+
+```bash
+python examples/modal_rs_analysis.py --sample         # modal + GB 50011 spectrum
+python examples/modal_rs_analysis.py path/to/model.s2k
+```
+
+### Nonlinear time-history — 3-story SAC example
+
+The bundled 3-story SAC steel moment frame (Ohtori et al. 2004) is available
+programmatically:
+
+```python
+import numpy as np
+from fea_toolkit.benchmarks.sac import build_builder
+
+b = build_builder(nonlinear=False)      # elastic anchor; the domain is already built
+
+dt, n = 0.005, 200                      # 1 s of record at 200 Hz
+accel = np.zeros(n)
+accel[:40] = 2.0 * np.sin(2.0 * np.pi * 1.0 * np.arange(40) * dt)  # synthetic pulse
+
+res = b.run_transient_analysis(accel, dt, direction="X", damping_ratio=0.05)
+print("peak roof displacement:", res["peak_displacement"])
+```
+
+### The same workflow in the GUI
+
+```bash
+fea-gui                         # launch with the built-in demo frame
+fea-gui path/to/model.s2k       # or open a SAP2000 model
+```
+
+Then use the **Analysis** menu — **Static**, **Modal analysis**, **Response
+spectrum**, **Pushover**, **Nonlinear time-history…** — or **Analysis
+wizard…** to run the modal → spectrum → pushover → time-history chain in one
+guided dialog.
+
+---
+
 ## LLM / AI Assistant Quick Start
 
 This section is designed for **language model (LLM) assistants** working with
@@ -1204,7 +1266,7 @@ fea-gui path/to/model.s2k  # or open a SAP2000 model
   **presets over that recipe** — each writes its step and runs it, so the work
   performed stays visible and editable.  See
   [`docs/workflow_authoring.md`](docs/workflow_authoring.md) and the
-  [user guide](docs/gui.md#workflows-recipes).
+  [user guide](docs/gui.md#10-workflows-recipes).
 * **Two ways to make masonry non-structural**, both available and independent:
   `scale_sections` keeps the wall elements and reduces their stiffness (their
   weight stays with them), while a `mesh` step whose selection matches the walls
@@ -1228,10 +1290,19 @@ a modified copy: keep the copyright notice and licence text, mark modified
 versions as changed, make the corresponding source available, and state the
 absence of warranty.
 
-## OpenSeesPy — commercial redistribution requires a licence
+## OpenSees and OpenSeesPy — commercial redistribution requires licences
 
 `fea_toolkit` drives OpenSees models but does **not** bundle or redistribute
-OpenSeesPy, which carries its own licence:
+the OpenSees core or OpenSeesPy, which carry their own licences.
+
+**OpenSees** — the finite-element framework itself, copyright © 1999-2020 The
+Regents of the University of California — is free for research, education and
+internal use; incorporating it into a product for **commercial distribution**
+requires a licence from the University of California Office of Technology
+Licensing (see
+[`OpenSees-COPYRIGHT.txt`](https://github.com/boustrephon/fea_toolkit/blob/main/OpenSees-COPYRIGHT.txt)).
+
+**OpenSeesPy** carries its own licence:
 
 > OpenSeesPy is free for research, education, and internal use. Commercial
 > redistribution of OpenSeesPy, such as, but not limited to, an application or
@@ -1241,13 +1312,14 @@ OpenSeesPy, which carries its own licence:
 
 In short: **internal use is free**, but shipping an application — or running a
 cloud-based service — that imports `openseespy` requires a **commercial
-licence from Oregon State University**.  That obligation is independent of, and
+licence from Oregon State University** (and, for the OpenSees core, from the UC
+Office of Technology Licensing).  Those obligations are independent of, and
 additional to, `fea_toolkit`'s GPL-3.0 terms.
 
 ## SAP2000 and CSI
 
 `fea_toolkit` reads `.s2k` (SAP2000), `.e2k` / `.$et` (ETABS) and `.f2k` /
-`.$sf` (SAFE) text files exported from CSi products.  **SAP2000® and
+`.$sf` (SAFE) text files exported from CSi products.  **SAP2000®, ETABS®, SAFE® and
 CSi® are registered trademarks of Computers and Structures, Inc.**  This
 project is an independent interoperability tool and is not affiliated with,
 authorised by, sponsored by or endorsed by CSI; no CSI branding is used.

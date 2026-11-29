@@ -1,8 +1,8 @@
 ---
 title: "Licence and Disclaimer"
-description: "Licensing terms for fea_toolkit (GPL-3.0-or-later), the absence of any warranty, how the toolkit is distributed (source, by git clone, not PyPI), and the third-party dependency licences — including OpenSeesPy's commercial-redistribution clause."
+description: "Licensing terms for fea_toolkit (GPL-3.0-or-later), the absence of any warranty, how the toolkit is distributed (source, by git clone, not PyPI), and the third-party dependency licences — including the OpenSees core and OpenSeesPy commercial-redistribution clauses."
 status: "complete"
-tags: [licence, gpl, warranty, disclaimer, distribution, openseespy, legal]
+tags: [licence, gpl, warranty, disclaimer, distribution, opensees, openseespy, legal]
 category: [about]
 related: [openseespy_local_build.md, rhino_export.md, workflow.md]
 ---
@@ -20,7 +20,7 @@ related: [openseespy_local_build.md, rhino_export.md, workflow.md]
 > construction or assessment. Nothing produced by this software is a
 > substitute for engineering judgement or for the applicable design code.
 
-## Licence
+## 1. Licence
 
 `fea_toolkit` is free software, licensed under the **GNU General Public
 License, version 3 or later** (SPDX: `GPL-3.0-or-later`).
@@ -47,7 +47,7 @@ GPL-3.0 does not extend to network use — delivering an analysis *service* over
 the network does not by itself trigger the source-availability duty (that
 would require AGPL, which this project does not use).
 
-## Distribution
+## 2. Distribution
 
 `fea_toolkit` is currently distributed **as source, by git clone only**:
 
@@ -62,7 +62,7 @@ and there is no released wheel to install. Because distribution is
 source-only, GPL-3.0 obligations arise only when *you* redistribute the source
 or a modified copy — and the git history is the record of provenance.
 
-## Third-party dependencies
+## 3. Third-party dependencies
 
 `fea_toolkit` depends on the following packages. None of them are vendored or
 re-bundled by this project; they are installed from their own distributions
@@ -71,6 +71,7 @@ under their own terms.
 | Package | Required? | Licence |
 |---|---|---|
 | `openseespy` (with the platform binary `openseespylinux` / `openseespywin` / `openseespymac`) | yes | OpenSeesPy licence — see below |
+| OpenSees (core, embedded in `openseespy`) | yes | UC Regents (non-commercial / internal use) — see below |
 | `numpy` | yes | BSD-3-Clause |
 | `matplotlib` | yes | Matplotlib licence (PSF-based, BSD-compatible) |
 | `pyvista` | yes | MIT |
@@ -94,12 +95,32 @@ application and **not** distributed here. The `fea_toolkit.rhino` subpackage
 runs inside that host; GPL-3.0 applies to the subpackage's source, while the
 host remains governed by McNeel's own terms.
 
-## OpenSeesPy: commercial redistribution requires a licence
+## 4. OpenSees and OpenSeesPy: commercial redistribution requires licences
 
 `fea_toolkit` builds and drives OpenSees models, but it does **not** bundle or
-redistribute OpenSeesPy. OpenSeesPy carries its own licence, which is more
-restrictive than GPL-3.0 in one important respect. Verbatim from the
-`openseespy` distribution:
+redistribute OpenSees (the finite-element framework) or OpenSeesPy (the Python
+binding). Both carry their own licences, which are more restrictive than
+GPL-3.0 in one important respect.
+
+### 4.1 OpenSees (core)
+
+OpenSees's copyright notice (reproduced verbatim in
+[`OpenSees-COPYRIGHT.txt`](https://github.com/boustrephon/fea_toolkit/blob/main/OpenSees-COPYRIGHT.txt))
+grants:
+
+- use, reproduction, modification and distribution to educational, research and
+  non-profit entities for **non-commercial purposes only**; and
+- use, reproduction and modification by other entities for **internal purposes
+  only**.
+
+Incorporation of OpenSees into a product for **commercial distribution**
+requires a licence from the University of California Office of Technology
+Licensing (2150 Shattuck Avenue #510, Berkeley, CA 94720-1620, (510) 643-7201).
+
+### 4.2 OpenSeesPy
+
+OpenSeesPy carries its own licence. Verbatim from the `openseespy`
+distribution:
 
 > OpenSeesPy is free for research, education, and internal use. Commercial
 > redistribution of OpenSeesPy, such as, but not limited to, an application or
@@ -109,17 +130,20 @@ restrictive than GPL-3.0 in one important respect. Verbatim from the
 
 In practical terms:
 
-- **Internal use is free.** Using `fea_toolkit` (and therefore OpenSeesPy)
-  inside your organisation for analysis requires no OpenSees licence.
+- **Internal use is free.** Using `fea_toolkit` (and therefore OpenSeesPy and
+  the OpenSees core it embeds) inside your organisation for analysis requires
+  no OpenSees licence.
 - **Redistribution is not.** Shipping an application, or operating a
   cloud-based service, that imports `openseespy` requires a commercial licence
-  from Oregon State University. This obligation is **independent of** and
-  **additional to** `fea_toolkit`'s own GPL-3.0 terms — choosing a permissive
-  licence for this project would not remove it.
+  from Oregon State University — and a commercial distribution that embeds the
+  OpenSees core also requires a licence from the UC Office of Technology
+  Licensing. These obligations are **independent of** and **additional to**
+  `fea_toolkit`'s own GPL-3.0 terms — choosing a permissive licence for this
+  project would not remove them.
 
 - **Invoking a separately-installed OpenSees is a different case.**  Nothing
   above restricts an application that contains **no OpenSees code** and drives
-  an `OpenSees` interpreter the *user* installed and licensed: the clause bites
+  an `OpenSees` interpreter the *user* installed and licensed: the clauses bite
   on shipping the software, not on calling it.  That is the basis of the
   future packaged-GUI option in [`docs/gui_roadmap.md`](gui_roadmap.md) §5 and
   P22 of [`docs/_pending_work.md`](_pending_work.md) — a bundle that ships no
@@ -127,10 +151,10 @@ In practical terms:
   Whatever build the user installs carries its own terms.
 
 If you intend to distribute a product or run a service built on this toolkit,
-confirm your OpenSeesPy licensing position with Oregon State University before
-release.
+confirm your OpenSees and OpenSeesPy licensing position with Oregon State
+University and the UC Office of Technology Licensing before release.
 
-### Packaging into an executable (Nuitka) changes this
+### 4.3 Packaging into an executable (Nuitka) changes this
 
 The "shell out" case above holds only while the bundle ships **no OpenSees
 code**. A Nuitka "standalone" build does the opposite: it compiles `fea_toolkit`
@@ -156,12 +180,12 @@ notice. Build tooling lives in
 [`.github/workflows/release.yml`](https://github.com/boustrephon/fea_toolkit/blob/main/.github/workflows/release.yml),
 which builds the "separate" (no OpenSeesPy) executable on tag push.
 
-## Third-party software, data and trademarks
+## 5. Third-party software, data and trademarks
 
-### SAP2000 and CSi
+### 5.1 SAP2000 and CSi
 
-**SAP2000® and CSi® are registered trademarks of Computers and Structures,
-Inc. (CSI).** `fea_toolkit` is an **independent interoperability tool**: it is
+**SAP2000®, ETABS®, SAFE® and CSi® are registered trademarks of Computers and
+Structures, Inc. (CSI).** `fea_toolkit` is an **independent interoperability tool**: it is
 not affiliated with, authorised by, sponsored by, or endorsed by CSI. The
 SAP2000 name is used only to identify the `.s2k` text file format that this
 project reads — a nominative use. No CSI logo or other CSI branding is used or
@@ -178,7 +202,7 @@ This project therefore **cites or links to** CSI material instead of copying
 it, and contributors must not paste CSI manual text, tables or figures into
 this repository.
 
-### Imported data
+### 5.2 Imported data
 
 Data read from third-party files is converted **as-is**:
 
@@ -191,7 +215,7 @@ The converted model must therefore be cross-checked against the source model —
 mass, reactions, load totals and section properties — before its results are
 relied upon. See the warranty notice at the top of this page.
 
-### Your data stays local
+### 5.3 Your data stays local
 
 Parsing, analysis and export run entirely on your machine. `fea_toolkit` makes
 **no network calls and transmits no telemetry**, so model data never leaves the
@@ -202,7 +226,7 @@ You are responsible for having the right to process the files you supply
 proprietary model data to this repository — `local/` and `data/` are excluded
 from version control for exactly that reason.
 
-## Support and verification
+## 6. Support and verification
 
 The toolkit is provided as-is, with no support, maintenance or
 fitness-for-purpose commitment of any kind and, as noted above, no warranty.

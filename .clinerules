@@ -446,7 +446,7 @@ consolidation in commit `test: dissolve extracted grab-bag …`).
   Never bundle or redistribute the OpenSeesPy binary from this project.
 - User-facing licence/disclaimer text lives in `README.md` ("Licence and
   Disclaimer") and `docs/licence.md` — keep the two in step.
-- **Never reproduce CSI documentation.** SAP2000® and CSi® are registered
+- **Never reproduce CSI documentation.** SAP2000®, ETABS®, SAFE® and CSi® are registered
   trademarks of Computers and Structures, Inc. Cite or link to CSI material
   (e.g. `help.csiamerica.com`) — never paste manual text, tables or figures.
   This is an independent interoperability tool: do not imply CSI affiliation,

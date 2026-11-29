@@ -31,7 +31,7 @@ category: [checklists]
 
 > **Software-specific guidance.** Menu paths, table names and features are
 > those of the named program at the time of writing and may change between
-> versions; confirm them in the program's own documentation. **ETABS® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).** This
+> versions; confirm them in the program's own documentation. **ETABS®, SAP2000®, SAFE® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).** This
 > checklist is independent and is not affiliated with, authorised by, sponsored
 > by or endorsed by CSI or any other software vendor. CSI software and its
 > documentation are copyrighted, so this document cites or links to CSI

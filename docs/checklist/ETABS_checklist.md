@@ -13,7 +13,7 @@ The model-review checklist is published as **per-program, per-jurisdiction
 editions**, generated from a single tagged source so that shared content cannot
 drift.
 
-## Editions
+## 1. Editions
 
 | Document | Program | Jurisdiction | Codes referenced |
 |---|---|---|---|
@@ -27,7 +27,7 @@ Every edition carries the same *Disclaimer and legal notices* section (see
 below) and the same eight-phase workflow; only the code references and the
 program-specific menu paths and tables differ.
 
-## Disclaimer and legal notices
+## 2. Disclaimer and legal notices
 
 > **Not a design authority.** This checklist is a quality-assurance aid. It is
 > not a substitute for the applicable design code or for the judgement of a
@@ -40,13 +40,13 @@ program-specific menu paths and tables differ.
 > Confirm each reference against the current official edition of the relevant
 > standard before relying on it.
 
-> **Trademarks.** **ETABS®, SAP2000® and CSi® are registered trademarks of
+> **Trademarks.** **ETABS®, SAP2000®, SAFE® and CSi® are registered trademarks of
 > Computers and Structures, Inc. (CSI).** These documents are independent and
 > are not affiliated with, authorised by, sponsored by or endorsed by CSI;
 > CSI software and its documentation are copyrighted, so they cite or link to
 > CSI material rather than reproducing manual text, tables or figures.
 
-## Source of truth
+## 3. Source of truth
 
 `ETABS_checklist_src.md` is the single source. Every checklist row carries two
 trailing tags:
@@ -60,7 +60,7 @@ variant sharing the same `Ref`, so numbering stays aligned across editions.
 Tables without a tag column (the phase summary and the key-resources summary)
 pass through unchanged.
 
-## Build
+## 4. Build
 
 ```bash
 python docs/checklist/build.py          # regenerate the editions

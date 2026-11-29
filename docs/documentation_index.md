@@ -528,8 +528,8 @@ for automated cross-referencing.
 ## 📜 Licence & Legal
 
 - [Licence and Disclaimer](licence.md) — ✅ Complete
-  > Licensing terms for fea_toolkit (GPL-3.0-or-later), the absence of any warranty, how the toolkit is distributed (source, by git clone, not PyPI), and the third-party dependency licences — including OpenSeesPy's commercial-redistribution clause.
-  Tags: `licence`, `gpl`, `warranty`, `disclaimer`, `distribution`, `openseespy`, `legal`
+  > Licensing terms for fea_toolkit (GPL-3.0-or-later), the absence of any warranty, how the toolkit is distributed (source, by git clone, not PyPI), and the third-party dependency licences — including the OpenSees core and OpenSeesPy commercial-redistribution clauses.
+  Tags: `licence`, `gpl`, `warranty`, `disclaimer`, `distribution`, `opensees`, `openseespy`, `legal`
   Related: [Custom OpenSeesPy local build — swap recipe](openseespy_local_build.md) · [Rhino 3-D Export](rhino_export.md) · [Analysis Workflow](workflow.md)
 
 
@@ -730,7 +730,7 @@ Tags across all documentation files:
 - **`nuitka`** — [build_nuitka.md](build_nuitka.md)
 - **`offsets`** — [member_offsets.md](member_offsets.md)
 - **`openings`** — [shell_openings.md](shell_openings.md)
-- **`opensees`** — [build_nuitka.md](build_nuitka.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [tcl_export.md](tcl_export.md)
+- **`opensees`** — [build_nuitka.md](build_nuitka.md), [licence.md](licence.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [tcl_export.md](tcl_export.md)
 - **`openseespy`** — [licence.md](licence.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`openseesrt`** — [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`orchestration`** — [analysis.md](analysis.md)

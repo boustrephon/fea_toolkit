@@ -44,8 +44,8 @@ DISPLAY = {
 }
 
 TRADEMARK = {
-    "etabs": "**ETABS® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).**",
-    "sap2000": "**SAP2000® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).**",
+    "etabs": "**ETABS®, SAP2000®, SAFE® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).**",
+    "sap2000": "**SAP2000®, ETABS®, SAFE® and CSi® are registered trademarks of Computers and Structures, Inc. (CSI).**",
 }
 
 CODE_NOTICE = {
