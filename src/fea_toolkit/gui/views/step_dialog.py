@@ -73,6 +73,12 @@ class StepDialog(QDialog):
         model_data: Optional parsed source model; when set, the ``run_static``
             ``cases`` parameter renders as a structured editor seeded from the
             model's own static cases.
+        seismic_inputs: Optional :class:`~fea_toolkit.seismic.SeismicInputLibrary`;
+            when set, the ``response_spectrum`` ``spectrum`` parameter renders as
+            an editable dropdown of the library's spectrum names.
+        hidden_params: Optional set of parameter names to omit from the form —
+            used for parameters a preset manages itself (e.g. ``modal_case``),
+            which remain editable through the Recipe panel's Add-step path.
     """
 
     def __init__(
@@ -80,6 +86,8 @@ class StepDialog(QDialog):
         step: Step,
         parent: Optional[QWidget] = None,
         model_data: Optional[Any] = None,
+        seismic_inputs: Optional[Any] = None,
+        hidden_params: Optional[set] = None,
     ):
         super().__init__(parent)
         self._verb = step.verb
@@ -88,6 +96,11 @@ class StepDialog(QDialog):
         #: itself from the model's own static cases.  ``None`` falls back to the
         #: literal dict editor.
         self._model_data = model_data
+        #: Seismic-input library, when available — the ``spectrum`` parameter's
+        #: dropdown of library spectrum names for a ``response_spectrum`` step.
+        self._seismic_inputs = seismic_inputs
+        #: Parameter names omitted from the form (and from the edited step).
+        self._hidden_params: set = hidden_params or set()
         self._widgets: dict[str, Any] = {}
         #: The value seeded into each parameter field, before any rounding a
         #: spin box applies — returned verbatim when the user leaves it untouched.
@@ -174,11 +187,20 @@ class StepDialog(QDialog):
         group = QGroupBox("Parameters", self)
         form = QFormLayout(group)
         form.setFieldGrowthPolicy(QFormLayout.FieldGrowthPolicy.AllNonFixedFieldsGrow)
+        self._form = form
         for name, spec in self._spec.params.items():
+            if name in self._hidden_params:
+                continue
             value = step.params.get(name, spec.default)
             self._originals[name] = value
             if name == "cases" and self._verb == "run_static" and self._model_data is not None:
                 editor = self._cases_editor(value)
+            elif (
+                name == "spectrum"
+                and self._verb == "response_spectrum"
+                and self._seismic_inputs is not None
+            ):
+                editor = self._spectrum_editor(value)
             else:
                 editor = self._param_editor(spec, value)
             self._widgets[name] = editor
@@ -203,7 +225,12 @@ class StepDialog(QDialog):
             if spec.manifest is not None:
                 form.addRow(editor)  # a collapsible ConfigEditor spans the row
             else:
-                form.addRow(name, editor)
+                form.addRow(spec.label or name, editor)
+        if self._verb == "response_spectrum":
+            source_widget = self._widgets.get("spectrum_source")
+            if source_widget is not None:
+                source_widget.currentIndexChanged.connect(self._on_spectrum_source_changed)
+            self._on_spectrum_source_changed()
         return group
 
     def _param_editor(self, spec: Any, value: Any) -> QWidget:
@@ -253,6 +280,39 @@ class StepDialog(QDialog):
             widget.setToolTip(spec.help)
         return widget
 
+    def _spectrum_editor(self, value: Any) -> QWidget:
+        """An editable dropdown of the library's spectrum names.
+
+        Editable so it serves both ``spectrum_source`` readings — a picked (or
+        typed) library name, and a typed model function name — without a second
+        widget that would drift from the verb's single ``spectrum`` parameter.
+        """
+        widget = QComboBox(self)
+        widget.setEditable(True)
+        for name in self._seismic_inputs.list_spectra():
+            widget.addItem(name)
+        if value:
+            widget.setCurrentText(str(value))
+        widget.setToolTip(self._spec.params["spectrum"].help)
+        return widget
+
+    def _set_param_visible(self, name: str, visible: bool) -> None:
+        """Show or hide a parameter row (its label and field together)."""
+        widget = self._widgets.get(name)
+        if widget is None:
+            return
+        label = self._form.labelForField(widget)
+        if label is not None:
+            label.setVisible(visible)
+        widget.setVisible(visible)
+
+    def _on_spectrum_source_changed(self, _index: int = 0) -> None:
+        """Show only the fields the selected spectrum source reads."""
+        source = self._widgets["spectrum_source"].currentText()
+        self._set_param_visible("spectrum", source in ("model", "library"))
+        self._set_param_visible("T_spec", source == "explicit")
+        self._set_param_visible("Sa_spec", source == "explicit")
+
     def _cases_editor(self, value: Any) -> QWidget:
         """A structured cases picker seeded from the model's own static cases."""
         from ...analysis.case_listing import list_static_cases
@@ -273,6 +333,12 @@ class StepDialog(QDialog):
         if name == "cases" and self._verb == "run_static" and self._model_data is not None:
             return self._widgets[name].value()
         widget = self._widgets[name]
+        if (
+            name == "spectrum"
+            and self._verb == "response_spectrum"
+            and isinstance(widget, QComboBox)
+        ):
+            return widget.currentText()
         if spec.type is bool:
             return bool(widget.isChecked())
         if spec.choices:
@@ -322,6 +388,8 @@ class StepDialog(QDialog):
             except ValueError as exc:
                 errors.append(f"selection: {exc}")
         for name, spec in self._spec.params.items():
+            if name not in self._widgets:
+                continue
             if (
                 spec.manifest is None
                 and spec.type in _LITERAL_TYPES
@@ -355,6 +423,8 @@ class StepDialog(QDialog):
         selection = Selection.from_string(text) if text.strip() else None
         params: dict[str, Any] = {}
         for name, spec in self._spec.params.items():
+            if name not in self._widgets:
+                continue
             value = self._param_value(name)
             if value != spec.default or name in self._force_emit:
                 params[name] = value
@@ -372,6 +442,8 @@ class StepDialog(QDialog):
         step: Step,
         parent: Optional[Any] = None,
         model_data: Optional[Any] = None,
+        seismic_inputs: Optional[Any] = None,
+        hidden_params: Optional[set] = None,
     ) -> Optional[Step]:
         """Run the dialog modally and return the edited step, or ``None``.
 
@@ -380,12 +452,15 @@ class StepDialog(QDialog):
             parent: Optional Qt parent widget.
             model_data: Optional parsed source model, used to seed the
                 ``run_static`` cases editor from the model's own static cases.
+            seismic_inputs: Optional seismic-input library, used to populate the
+                ``response_spectrum`` ``spectrum`` dropdown.
+            hidden_params: Optional set of parameter names to omit from the form.
 
         Returns:
             The edited :class:`~fea_toolkit.workflow.steps.Step`, or ``None``
             when the dialog is cancelled.
         """
-        dialog = StepDialog(step, parent, model_data)
+        dialog = StepDialog(step, parent, model_data, seismic_inputs, hidden_params)
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
         return dialog.edited_step()

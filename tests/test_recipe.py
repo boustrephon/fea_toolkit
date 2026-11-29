@@ -512,6 +512,37 @@ class TestAnalysisVerbs:
         with pytest.raises(ValueError):
             resolve_spectrum(context, source="auto_seismic", name="", T_spec=[], Sa_spec=[])
 
+    def test_response_spectrum_resolves_library_source(self):
+        """``resolve_spectrum`` reads a named spectrum from ``context.seismic_inputs``."""
+        from fea_toolkit.seismic import SeismicInputLibrary, SpectrumEntry
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.response_spectrum import resolve_spectrum
+
+        library = SeismicInputLibrary()
+        library.add_spectrum(
+            SpectrumEntry(
+                name="rare",
+                kind="code",
+                code="GB50011",
+                params={"alpha_max": 0.5, "tg": 0.35},
+            )
+        )
+        context = StepContext(
+            model_data=_slab_model(), model=object(), results={}, seismic_inputs=library
+        )
+        T, Sa = resolve_spectrum(context, source="library", name="rare", T_spec=[], Sa_spec=[])
+        assert T[0] == 0.0
+        assert len(T) == len(Sa)
+
+    def test_response_spectrum_library_requires_a_library(self):
+        """A ``"library"`` source without ``context.seismic_inputs`` fails clearly."""
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.response_spectrum import resolve_spectrum
+
+        context = StepContext(model_data=_slab_model(), model=object(), results={})
+        with pytest.raises(ValueError):
+            resolve_spectrum(context, source="library", name="rare", T_spec=[], Sa_spec=[])
+
 
 class TestAnalysisChain:
     """The wizard's chain planner mirrors the recipe validator's ``needs``."""

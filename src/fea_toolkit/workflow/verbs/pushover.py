@@ -97,6 +97,7 @@ PUSHOVER_PARAMS: dict[str, ParamSpec] = {
             "Name of the modal step whose first mode shapes the lateral load.  "
             "Leave empty to use the only modal result present."
         ),
+        label="Modal result",
     ),
     "name": ParamSpec(
         default="Pushover",

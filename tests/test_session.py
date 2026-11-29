@@ -26,6 +26,23 @@ def test_reset_clears_document_state():
     assert session.last_run is None
 
 
+def test_seismic_inputs_default_and_preserved_across_reset():
+    """The seismic-input library is a reusable palette, not document state."""
+    from fea_toolkit.seismic import SeismicInputLibrary, SpectrumEntry
+
+    session = Session()
+    assert isinstance(session.seismic_inputs, SeismicInputLibrary)
+    session.seismic_inputs.add_spectrum(
+        SpectrumEntry.from_code("rare", "GB50011", {"alpha_max": 0.5, "tg": 0.35})
+    )
+
+    session.reset()
+
+    # The library survives a document switch: it is a reusable input palette,
+    # not something tied to the document being cleared.
+    assert session.seismic_inputs.list_spectra() == ["rare"]
+
+
 def test_reset_preserves_the_recipe():
     """Reset clears the document state but keeps the workflow recipe.
 

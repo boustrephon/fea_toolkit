@@ -31,11 +31,13 @@ MODAL_PARAMS: dict[str, ParamSpec] = {
         default=12,
         type=int,
         help="Number of modes to extract.",
+        label="Number of modes",
     ),
     "name": ParamSpec(
         default="ModalAnalysis",
         type=str,
         help="Result label.",
+        label="Result name",
     ),
     "config": ParamSpec(
         default={},

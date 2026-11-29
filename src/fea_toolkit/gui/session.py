@@ -17,6 +17,7 @@ import contextlib
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from ..seismic import SeismicInputLibrary
 from ..workflow.recipe import Recipe
 from .controllers.view_registry import FIGURE, GEOMETRY, RESULTS, TABLE, ViewRegistry
 
@@ -33,6 +34,9 @@ class Session:
         views: The registered views (geometry / results / table / figure).
         recipe: The workflow recipe being authored.
         named_selections: Named selections, keyed by name.
+        seismic_inputs: The named response spectra and ground-motion records
+            imported/generated in the GUI — resolved by a ``response_spectrum``
+            step whose ``spectrum_source`` is ``"library"``.
         hidden_elem_ids: Element ids hidden from the viewport.
         last_run: The last completed
             :class:`~fea_toolkit.workflow.recipe.RecipeRun`, retained so
@@ -43,6 +47,7 @@ class Session:
     views: ViewRegistry = field(default_factory=ViewRegistry)
     recipe: Recipe = field(default_factory=Recipe)
     named_selections: dict[str, Any] = field(default_factory=dict)
+    seismic_inputs: SeismicInputLibrary = field(default_factory=SeismicInputLibrary)
     hidden_elem_ids: set[str] = field(default_factory=set)
     last_run: Any = None
     #: The serialized figure payload a project bundle carried on load, retained

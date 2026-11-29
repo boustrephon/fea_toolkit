@@ -1442,6 +1442,11 @@ class MainWindow(QMainWindow):
             self._on_analysis_wizard,
             tip="Pick the modal \u2192 spectrum \u2192 pushover \u2192 time-history chain in one guided dialog",
         )
+        a["analysis.seismic"] = self._real_action(
+            "Seismic inputs…",
+            self._on_seismic_inputs,
+            tip="Generate or import response spectra and ground-motion records (for a response-spectrum analysis)",
+        )
         for key in (
             "analysis.modal",
             "analysis.spectrum",
@@ -1569,6 +1574,7 @@ class MainWindow(QMainWindow):
         m.addAction(a["analysis.run"])
         m.addAction(a["analysis.modal"])
         m.addAction(a["analysis.spectrum"])
+        m.addAction(a["analysis.seismic"])
         m.addSeparator()
         m.addAction(_menu_header("Nonlinear"))
         m.addAction(a["analysis.pushover"])
@@ -3642,6 +3648,12 @@ class MainWindow(QMainWindow):
         """**Analysis ▸ Response spectrum**: compose an RS step and run it."""
         self._analysis_preset("response_spectrum", "Response spectrum")
 
+    def _on_seismic_inputs(self) -> None:
+        """**Analysis ▸ Seismic inputs…**: manage the session's seismic-input library."""
+        from .views.seismic_inputs_dialog import SeismicInputsDialog
+
+        SeismicInputsDialog.open(self._session.seismic_inputs, self)
+
     def _on_pushover_preset(self) -> None:
         """**Analysis ▸ Pushover**: compose a pushover step and run it."""
         self._analysis_preset("pushover", "Pushover")
@@ -3709,7 +3721,12 @@ class MainWindow(QMainWindow):
                     # _analysis_preset() does, instead of adding a step that will
                     # fail validation for a missing ground_motion_file.
                     prefill = {"modal_case": default_modal} if default_modal else {}
-                    step = StepDialog.edit(Step(verb=verb, params=prefill), self, store.raw())
+                    step = StepDialog.edit(
+                        Step(verb=verb, params=prefill),
+                        self,
+                        store.raw(),
+                        hidden_params={"modal_case"},
+                    )
                     if step is None:
                         continue  # cancelled — skip this step
                 else:
@@ -3767,19 +3784,30 @@ class MainWindow(QMainWindow):
 
         default_modal = resolve_default_modal_case(store.raw())
         prefill = AnalysisController.preset_prefill(verb, default_modal)
+        if verb == "response_spectrum" and self._session.seismic_inputs.list_spectra():
+            # The common case: the user generated/imported a spectrum, so default
+            # the step to resolve it from the library rather than an explicit
+            # T_spec/Sa_spec pair they would have to type by hand.
+            prefill.setdefault("spectrum_source", "library")
 
-        edited = StepDialog.edit(Step(verb=verb, params=prefill), self, store.raw())
+        edited = StepDialog.edit(
+            Step(verb=verb, params=prefill),
+            self,
+            store.raw(),
+            self._session.seismic_inputs,
+            hidden_params={"modal_case"}
+            if verb in ("response_spectrum", "pushover", "nonlinear_dynamic", "ida")
+            else None,
+        )
         if edited is None:
             return
         if verb in ("response_spectrum", "pushover", "nonlinear_dynamic", "ida"):
             from dataclasses import replace
 
             selected = self._recipe_controller.ensure_modal_precursor(default_modal)
-            # The precursor actually enabled may not carry *default_modal*'s name
-            # (a recipe's own modal step wins when the model's case name is
-            # absent), so realign the step's ``modal_case`` with it when the
-            # dialog's prefill was accepted unchanged.
-            if selected and edited.params.get("modal_case", "") == default_modal:
+            # ``modal_case`` is hidden in the preset (auto-managed), so always
+            # point the step at the modal precursor the preset just ensured.
+            if selected:
                 edited = replace(edited, params={**edited.params, "modal_case": selected})
         self._recipe_controller.preset_step(edited, label)
 

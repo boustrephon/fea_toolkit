@@ -81,11 +81,13 @@ IDA_PARAMS: dict[str, ParamSpec] = {
             "Name of the modal step whose periods set the Rayleigh damping.  "
             "Leave empty to use the only modal result present."
         ),
+        label="Modal result",
     ),
     "name": ParamSpec(
         default="IDA",
         type=str,
         help="Result label.",
+        label="Result name",
     ),
     "export_path": ParamSpec(
         default="",

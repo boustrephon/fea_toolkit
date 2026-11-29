@@ -499,6 +499,7 @@ def run_recipe(
     on_progress: Any = None,
     opensees_python: Any = None,
     named_selections: Any = None,
+    seismic_inputs: Any = None,
 ) -> RecipeRun:
     """Run a recipe's steps in order against *model_data*.
 
@@ -548,6 +549,11 @@ def run_recipe(
             selection resolves it.  Copied into the context, never mutated in
             place.  ``None`` starts the run with an empty store (the ``select``
             verb still adds to it).
+        seismic_inputs: Optional :class:`~fea_toolkit.seismic.SeismicInputLibrary`
+            to seed the run's context with — the GUI's window-owned seismic
+            inputs, so a ``response_spectrum`` step whose ``spectrum_source`` is
+            ``"library"`` resolves a named spectrum from it.  ``None`` leaves the
+            context without a library (a library-backed step then fails clearly).
 
     Returns:
         The :class:`RecipeRun` — its results, tolerated failures and whether it
@@ -577,6 +583,8 @@ def run_recipe(
     context = StepContext(model_data=model_data, model=model)
     if named_selections is not None:
         context.named_selections.update(dict(named_selections))
+    if seismic_inputs is not None:
+        context.seismic_inputs = seismic_inputs
     if cancel is not None:
         context.cancel = cancel
     if pipeline_log is not None:

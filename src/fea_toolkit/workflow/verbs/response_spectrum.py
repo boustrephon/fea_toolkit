@@ -3,12 +3,15 @@
 Wraps :func:`~fea_toolkit.analysis.rs.run_response_spectrum_analysis`, which
 requires the modal result a preceding
 :mod:`~fea_toolkit.workflow.verbs.modal` step stored on the context.  The
-demand spectrum can come from three places, selected by ``spectrum_source``:
+demand spectrum can come from four places, selected by ``spectrum_source``:
 
 * ``"explicit"`` — the raw ``T_spec`` / ``Sa_spec`` pair the step declares;
 * ``"model"`` — a named ``FUNCTION - RESPONSE SPECTRUM`` parsed from the .s2k;
 * ``"auto_seismic"`` — rebuilt from the model's ``AUTO SEISMIC`` table
-  (:func:`~fea_toolkit.spectrum.spectrum_from_auto_seismic`).
+  (:func:`~fea_toolkit.spectrum.spectrum_from_auto_seismic`);
+* ``"library"`` — a named spectrum from the run context's
+  :class:`~fea_toolkit.seismic.SeismicInputLibrary` (``context.seismic_inputs``),
+  resolved in the model's unit system by the library.
 
 The heavy import lives inside the function, so importing this module — and the
 verb manifest — does not load OpenSees.
@@ -28,42 +31,53 @@ RS_PARAMS: dict[str, ParamSpec] = {
         type=str,
         choices=("X", "Y"),
         help="Spectrum direction to combine.",
+        label="Direction",
     ),
     "spectrum_source": ParamSpec(
         default="explicit",
         type=str,
-        choices=("explicit", "model", "auto_seismic"),
+        choices=("explicit", "model", "auto_seismic", "library"),
         help=(
             "Where the demand spectrum comes from — 'explicit' (T_spec/Sa_spec), "
-            "'model' (a named 'FUNCTION - RESPONSE SPECTRUM'), or 'auto_seismic' "
-            "(rebuilt from the model's AUTO SEISMIC table)."
+            "'model' (a named 'FUNCTION - RESPONSE SPECTRUM'), 'auto_seismic' "
+            "(rebuilt from the model's AUTO SEISMIC table), or 'library' (a "
+            "named spectrum from the run's seismic-input library)."
         ),
+        label="Spectrum source",
     ),
     "spectrum": ParamSpec(
         default="",
         type=str,
-        help="Model response-spectrum function name (used when source is 'model').",
+        help=(
+            "Spectrum name — a model response-spectrum function (source 'model') "
+            "or a seismic-library spectrum (source 'library')."
+        ),
+        label="Spectrum",
     ),
     "T_spec": ParamSpec(
         default=[],
         type=list,
         help="Period axis of the demand spectrum (used when source is 'explicit').",
+        label="Periods (T)",
     ),
     "Sa_spec": ParamSpec(
         default=[],
         type=list,
         help="Spectral accelerations corresponding to T_spec.",
+        label="Accelerations (Sa)",
     ),
     "damping": ParamSpec(
         default=0.05,
         type=float,
         help="Damping ratio for the CQC combination.",
+        label="Damping ratio",
     ),
     "n_modes": ParamSpec(
         default=None,
         type=int,
         help="Number of modes to include; leave at 'all' to use every mode.",
         allow_none=True,
+        label="Number of modes",
     ),
     "modal_case": ParamSpec(
         default="",
@@ -72,21 +86,25 @@ RS_PARAMS: dict[str, ParamSpec] = {
             "Name of the modal step whose result this spectrum combines.  Leave "
             "empty to use the only modal result present."
         ),
+        label="Modal result",
     ),
     "record_frame_forces": ParamSpec(
         default=True,
         type=bool,
         help="Record CQC-combined frame end forces (the element-level RS force diagram).",
+        label="Record frame forces",
     ),
     "record_shell_forces": ParamSpec(
         default=True,
         type=bool,
         help="Record CQC-combined shell (area) stress resultants.",
+        label="Record shell forces",
     ),
     "name": ParamSpec(
         default="ResponseSpectrum",
         type=str,
         help="Result label.",
+        label="Result name",
     ),
     **EXPORT_TCL_PARAMS,
 }
@@ -145,11 +163,12 @@ def resolve_spectrum(
     Args:
         context: The run's working state.  ``model_data`` supplies the parsed
             response-spectrum functions / ``AUTO SEISMIC`` tables a ``"model"``
-            or ``"auto_seismic"`` source reads from.
+            or ``"auto_seismic"`` source reads from; ``seismic_inputs`` supplies
+            the library a ``"library"`` source reads from.
         source: Where the demand spectrum comes from — ``"explicit"``,
-            ``"model"``, or ``"auto_seismic"``.
-        name: The model response-spectrum function name (used when *source* is
-            ``"model"``).
+            ``"model"``, ``"auto_seismic"``, or ``"library"``.
+        name: The spectrum name — a model response-spectrum function (*source*
+            ``"model"``) or a seismic-library spectrum (*source* ``"library"``).
         T_spec: The period axis of an explicit spectrum (used when *source* is
             ``"explicit"``).
         Sa_spec: The spectral accelerations paired with *T_spec*.
@@ -160,7 +179,8 @@ def resolve_spectrum(
 
     Raises:
         ValueError: If the chosen source cannot provide a spectrum (unknown
-            function name, no ``AUTO SEISMIC`` table, or an empty explicit pair).
+            function or library name, no ``AUTO SEISMIC`` table, no seismic-input
+            library, or an empty explicit pair).
     """
     if source == "model":
         functions = getattr(context.model_data, "response_spectrum_functions", None) or {}
@@ -184,6 +204,16 @@ def resolve_spectrum(
             raise ValueError("response_spectrum: the model defines no AUTO SEISMIC table")
         T, Sa = spectrum_from_auto_seismic(record, units=context.model_data.units)
         return T, Sa
+
+    if source == "library":
+        library = getattr(context, "seismic_inputs", None)
+        if library is None:
+            raise ValueError(
+                "response_spectrum: 'library' source needs a seismic-input library "
+                "on the run context (context.seismic_inputs)"
+            )
+        spec = library.resolve_spectrum(name, units=getattr(context.model_data, "units", None))
+        return spec.T, spec.Sa
 
     if not T_spec or not Sa_spec:
         raise ValueError("response_spectrum needs a T_spec / Sa_spec spectrum")

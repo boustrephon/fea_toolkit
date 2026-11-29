@@ -277,7 +277,31 @@ recipe run at that step, so those dependent analyses cannot complete through
 the preset flow until the modal analysis is reliable (see
 [What is still missing](#13-what-is-still-missing)).
 
-### 3.5 A view is a lens
+### 3.5 Seismic inputs
+
+**Analysis ▸ Seismic inputs…** opens the session's seismic-input library — the
+named response spectra and ground-motion records a response-spectrum analysis
+can draw on:
+
+* **Spectra** — generate one from a design code (GB 50011, EN 1998-1,
+  IEC 62271-207), import one from a PEER ``.050`` spectrum file or a CSV/text
+  file (units auto-detected, default g), or derive one from an imported
+  ground-motion record.  The model's own parsed ``FUNCTION - RESPONSE SPECTRUM``
+  / ``AUTO SEISMIC`` definitions are also available, through the spectrum
+  *source* the response-spectrum step chooses rather than the library.
+* **Ground motions** — import a PEER ``.AT2``, a USGS ``.smc`` or a two-column
+  CSV, with optional baseline correction, PGA scaling and an amplitude factor.
+
+A spectrum generated or imported here is resolved in the **model's own unit
+system** when a ``response_spectrum`` step runs with ``spectrum_source =
+library`` and its name — the library stores the *definition* (code + parameters,
+or record name + grid), not a resolved snapshot, so one entry re-resolves
+correctly against whichever model is open.  The **Response spectrum** preset's
+step dialog offers the library's spectra in the *spectrum* dropdown.  Ground
+motions in the library feed the record-derived spectra; routing them into
+nonlinear time-history / IDA is a separate, later workstream.
+
+### 3.6 A view is a lens
 
 A view is a **lens, not a copy**: every view shares the one model in memory, and
 re-running `Split` refreshes the `Processed` view rather than piling up
@@ -731,7 +755,7 @@ jarring than a greyed-out one.
 | **Edit** | Duplicate view, Edit view selection… | Copy, Preferences |
 | **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
 | **Model** | Mesh… (composes a `mesh` step in a dialog and runs it on OK), Combinations (Edit… / Open… / Save…), Name selection… | Units |
-| **Analysis** | Static (`Ctrl+R`), Modal analysis, Response spectrum (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
+| **Analysis** | Static (`Ctrl+R`), Modal analysis, Response spectrum, Seismic inputs… (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
 | **Recipe** | Run recipe (`Ctrl+Shift+R`), Open recipe…, Save recipe…, Export as Python…, Import script…, Command… (`Ctrl+K`), Clear recipe | — |
 | **Results** | Deformed shape (+ Deform %), Force diagrams (+ Force selector + Flags %), Shell results (+ Shell selector), Animate deformed shape, Clear results | Storey response, Pushover curve |
 | **Help** | Documentation, Modeling guidance, Benchmark register, LLM guide, Source repository, Copy model context…, About | — |

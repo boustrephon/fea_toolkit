@@ -131,6 +131,8 @@ class ParamSpec:
             ``dict`` or ``list``.  A ``dict`` or ``list`` default is copied per
             step, so editing one step's parameters cannot reach another's.
         help: One-line description, shown beside the field.
+        label: Optional human-readable field label; the GUI falls back to the
+            parameter name when it is empty.
         choices: Accepted values when the parameter is an enumeration;
             ``None`` means any value of :attr:`type`.
         manifest: For a ``dict``-typed parameter, an optional mapping of
@@ -146,6 +148,7 @@ class ParamSpec:
     default: Any
     type: type
     help: str = ""
+    label: str = ""
     choices: Optional[tuple] = None
     manifest: Optional[dict] = None
     allow_none: bool = False
@@ -356,6 +359,12 @@ class StepContext:
     #: The named-selections store — ``{name: NamedSelection}``, written by the
     #: ``select`` verb and referenced by a step's ``Selection.selections`` field.
     named_selections: dict = field(default_factory=dict)
+    #: The seismic-input library — named response spectra and ground-motion
+    #: records imported/generated in the GUI — referenced by a
+    #: ``response_spectrum`` step whose ``spectrum_source`` is ``"library"``.
+    #: ``None`` (the default) means no library is attached, so a library-backed
+    #: step fails with a clear error rather than silently resolving nothing.
+    seismic_inputs: Optional[Any] = None
 
 
 @dataclass(frozen=True)

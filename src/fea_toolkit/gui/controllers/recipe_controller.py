@@ -279,6 +279,7 @@ class RecipeController:
                 on_progress=on_progress,
                 opensees_python=opensees_python,
                 named_selections=named_snapshot,
+                seismic_inputs=self._window._session.seismic_inputs,
             )
             return run, messages
 

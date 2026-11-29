@@ -63,6 +63,7 @@ NLD_PARAMS: dict[str, ParamSpec] = {
             "Name of the modal step whose periods set the Rayleigh damping.  "
             "Leave empty to use the only modal result present."
         ),
+        label="Modal result",
     ),
     "name": ParamSpec(
         default="NonlinearDynamic",
