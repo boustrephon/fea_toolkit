@@ -46,8 +46,8 @@ for automated cross-referencing.
   Related: [_pending_work.md](_pending_work.md) · [Structural Modeling Guidance](modeling_guidance.md) · [ETABS (.E2K / .$ET) import](e2k_import_plan.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md)
 
 - [Modelling & Analysis Philosophy](philosophy.md) — 🧭 Guidance
-  > The project's guiding philosophy: a dual-purpose platform — training/education and analysis/design — founded on research and benchmarks, run on a fit-for-purpose modelling workflow.
-  Tags: `philosophy`, `guidance`, `modelling`, `analysis`, `fidelity`, `linear`, `nonlinear`, `stability`, `second-order`, `education`, `training`, `research`, `benchmarks`, `purpose`, `steel`, `concrete`, `masonry`, `timber`
+  > The project's guiding philosophy: a threefold platform — training/education, analysis/design, and LLM assistance — founded on research and benchmarks, run on a fit-for-purpose modelling workflow.
+  Tags: `philosophy`, `guidance`, `modelling`, `analysis`, `fidelity`, `linear`, `nonlinear`, `stability`, `second-order`, `education`, `training`, `research`, `benchmarks`, `purpose`, `steel`, `concrete`, `masonry`, `timber`, `llm`
   Related: [Structural Modeling Guidance](modeling_guidance.md) · [Second-order element formulations — stability functions vs fibre/interpolation](stability_element_formulations.md) · [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) · [Code-Specific Member Capacity Modules](capacity.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Analysis Helpers](analysis.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) · [Benchmark & Validation Model Register](benchmark_register.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md)
 
 - [Recipe CLI — Headless Batch Runs](recipe_cli.md) — ✅ Complete
@@ -690,7 +690,7 @@ Tags across all documentation files:
 - **`linear`** — [philosophy.md](philosophy.md)
 - **`links`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`linting`** — [archive/linting_fix_plan.md](archive/linting_fix_plan.md)
-- **`llm`** — [llm_guide.md](llm_guide.md), [modeling_guidance.md](modeling_guidance.md)
+- **`llm`** — [llm_guide.md](llm_guide.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`load-case`** — [load_cases_and_combinations.md](load_cases_and_combinations.md)
 - **`load-redistribution`** — [element_splitting.md](element_splitting.md)
 - **`loads`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md)

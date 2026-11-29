@@ -1,8 +1,8 @@
 ---
 title: "Modelling & Analysis Philosophy"
-description: "The project's guiding philosophy: a dual-purpose platform — training/education and analysis/design — founded on research and benchmarks, run on a fit-for-purpose modelling workflow."
+description: "The project's guiding philosophy: a threefold platform — training/education, analysis/design, and LLM assistance — founded on research and benchmarks, run on a fit-for-purpose modelling workflow."
 status: "guidance"
-tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order, education, training, research, benchmarks, purpose, steel, concrete, masonry, timber]
+tags: [philosophy, guidance, modelling, analysis, fidelity, linear, nonlinear, stability, second-order, education, training, research, benchmarks, purpose, steel, concrete, masonry, timber, llm]
 category: [core-pipeline]
 related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_frames.md, capacity.md, llm_guide.md, workflow_authoring.md, analysis.md, units_conversion.md, benchmark_register.md, benchmark_roadmap.md]
 ---
@@ -17,9 +17,9 @@ related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_fra
 > the same status as `modeling_guidance.md`; revise it as benchmark evidence
 > accumulates.
 
-## Purpose — one platform, two jobs, one foundation
+## Purpose — one platform, three jobs, one foundation
 
-The toolkit is a single platform for two audiences, resting on one foundation:
+The toolkit is a single platform with three jobs, resting on one foundation:
 
 - **Training and education.**  It is meant to be *read and taught from*, not
   just run: self-contained, runnable `examples/`; a transparent two-stage
@@ -31,8 +31,15 @@ The toolkit is a single platform for two audiences, resting on one foundation:
 - **Analysis and design work.**  The same pipeline is production-grade:
   SAP/ETABS/SAFE ingestion, the recipe/workflow layer, the desktop GUI,
   reporting, NPZ exchange and Rhino/Grasshopper export.
+- **LLM assistance.**  The library is designed to be used *by and through
+  language-model assistants*: a compact, discoverable API with a one-to-one
+  "task → function" mapping (`llm_guide.md`), declarative recipes that export
+  runnable scripts (`Recipe.to_python()`), and backend-agnostic plotting that
+  renders from a builder, a results dict, or an NPZ file — so an assistant can
+  generate both the analysis script and the visualisation along a single,
+  clear path.
 
-Both rest on **research and benchmarks**, not assertion:
+All three rest on **research and benchmarks**, not assertion:
 
 - The benchmark spine — `benchmark_register.md` (index/status),
   `benchmark_roadmap.md` (plan) and the individual benchmark evidence records —
@@ -163,6 +170,7 @@ project's other, already-documented commitments, each owned by one place:
 | **Two-stage pipeline** | Preprocessor mutates topology → frozen `MeshModel` → builder emits | `.clinerules` §3.1, `analysis.md` |
 | **Declarative workflows** | configuration-as-data, one operation one spelling | `workflow_authoring.md` |
 | **Consultative interpretation** | review → analyse → interpret; cite, don't invent; consistency ≠ compliance | `llm_guide.md` §3 |
+| **LLM assistance** | clear paths to generate analysis scripts and visualisations | `llm_guide.md`, `workflow_authoring.md` |
 | **Benchmark / evidence foundation** | a recommendation traces to a benchmark or a code; guidance is evidence, not assertion | `benchmark_register.md`, `benchmark_roadmap.md` |
 
 The code rules are `.clinerules`; the domain guidance is `modeling_guidance.md`;

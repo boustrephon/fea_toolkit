@@ -225,6 +225,33 @@ warranted — `pushover_step_stride` and the per-block flags are the answer):
 
 ### Tier 3 — Feature gaps (placeholders / partial)
 
+#### P53 — Material coverage beyond steel: masonry (incl. infill) and timber analysis + capacity
+
+Source: `docs/philosophy.md` → "One principle, several materials";
+`docs/benchmark_roadmap.md` §6 (masonry/URM workstream).
+
+**Status: 🚧 Aim — not started.**  The philosophy is material-agnostic but the
+implementation is not: **steel** second-order design is done end-to-end
+(`docs/dam_steel_frames.md`), **RC** is partial (GB 50010 / ACI 318 / ASCE 41
+in `capacity/` + the RC-wall work), and **masonry (incl. infill)** and
+**timber** are principle-covered only.  This item is the aim to close that gap,
+in philosophy order:
+
+1. **Masonry (incl. infill).**  Equivalent diagonal-strut modelling for the
+   Tier-1 workhorse and a nonlinear strut / macro-model for Tier 2; a
+   `capacity/masonry.py` (TMS 402/602, EN 1996-1-1, GB 50003); a
+   `docs/masonry_design.md` DAM-equivalent design note.  The benchmark side is
+   already queued — `benchmark_roadmap.md` §6 (URM Benchmark Project BS1–BS6)
+   and §4 (the DesignSafe infilled-RC diagonal-strut work).
+2. **Timber.**  Elastic `E0`/`E90` first-order + amplification (Tier 1) and
+   nonlinear connection/brace models (Tier 2); a `capacity/timber.py`
+   (NDS (AWC), EN 1995-1-1, GB 50005); a `docs/timber_design.md` design note.
+3. **Round out RC.**  Close the "partial" caveat — a complete RC design path
+   (cracked-stiffness defaults, slenderness/`λ_lim` screening, moment
+   magnification) beyond the current `capacity/` + wall coverage.
+
+**Where.** TBD — one new `capacity/` module + one design note per material.
+
 #### P42 — IMK calibration equations + A2/A3 (Krawinkler collapse)
 
 Source: `docs/benchmark_roadmap.md` §3 (canonical); `docs/imk_deterioration_model.md`.
