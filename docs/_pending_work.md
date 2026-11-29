@@ -1426,6 +1426,17 @@ OpenSees warping elements (`ndf=7`,
 `elasticBeamColumnWarping`/`dispBeamColumnWarping`) and the HK CoP 2011 §6.1
 method mapping are recorded in the same doc.
 
+**Follow-up — expose the in-basic-system P-δ elements.**  `dispBeamColumnNL`,
+`forceBeamColumnCBDI`, `mixedBeamColumn -geomNonlinear` and
+`ElasticTimoshenkoBeam -geomNonlinear` are **already merged in OpenSees**, so
+wiring them into the builder is a config-surface change, not a new element:
+(1) accept the names in `element_type`/`fiber_element_type` — the non-elastic
+dispatch already emits their `(transfTag, beamIntTag)` signature; (2) append
+`"-geomNonlinear"` for `mixedBeamColumn`; (3) raise `num_int_pts` to ≈5–6 (and
+`beam_integration="Legendre"`); (4) add the names to the `typings/openseespy`
+stubs.  A bespoke stability-function (PEFE) element in OpenSees C++ is **not
+warranted**.
+
 **Where.** `src/fea_toolkit/model/storey_response.py`,
 `src/fea_toolkit/capacity/stability.py`;
 `tests/test_storey_response.py::TestStoreyStability`,
