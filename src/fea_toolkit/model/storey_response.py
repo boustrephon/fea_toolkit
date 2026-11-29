@@ -1329,12 +1329,13 @@ def sum_storey_forces(
         if L <= 0.0:
             return None
         # ``member_force_at_t`` measures from the I-end (node_i), while ``t`` is
-        # measured from the member's lower end.  When node_i is the upper end,
-        # the I-end frame already runs top→bottom (``local_f_i``, ``span_loads``
-        # and ``point_loads`` are all expressed in that frame), so only the
-        # station position needs mirroring — no force re-expression is required
-        # and the reconstructed force is unchanged by reversing connectivity.
-        t_i = t if p_i[2] <= p_j[2] else 1.0 - t
+        # measured from the member's lower end.  When node_i is the upper end
+        # (downward connectivity) the I-end frame runs top→bottom, so the
+        # station position is mirrored (``1 − t``) and the reconstructed wrench
+        # is negated to match the lower-side ``f_lo`` convention the cut mode
+        # credits; upward connectivity (node_i is the lower end) needs neither.
+        downward = p_i[2] > p_j[2]
+        t_i = t if not downward else 1.0 - t
         n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L, point_loads)
         vx, vy_ax, vz_ax = get_local_axes(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
@@ -1342,6 +1343,9 @@ def sum_storey_forces(
         rot = np.vstack([vx, vy_ax, vz_ax]).T  # local -> global
         f_g = rot @ np.array([n, vy, vz])
         m_g = rot @ np.array([tor, my, mz])
+        if downward:
+            f_g = -f_g
+            m_g = -m_g
         return (f_g[0], f_g[1], f_g[2], m_g[0], m_g[1], m_g[2])
 
     def _credit(level, point, force, crossing):
@@ -1511,11 +1515,12 @@ def storey_stability_coefficient(
         height: Storey height ``h``, in model length units.
 
     Returns:
-        The dimensionless stability coefficient, or ``0.0`` when ``V`` or
-        ``h`` is not positive (no lateral demand, or a zero-height storey).
+        The dimensionless stability coefficient, or ``float("inf")`` when
+        ``V`` or ``h`` is not positive (a zero denominator — unbounded, not
+        "stable").  A zero drift gives ``θ = 0`` for positive ``V``/``h``.
     """
     if shear <= 0.0 or height <= 0.0:
-        return 0.0
+        return float("inf")
     # The coefficient uses the drift magnitude so screening is independent of
     # the drift direction; the signed drift is kept by the caller when a
     # report needs its direction.

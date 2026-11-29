@@ -855,9 +855,12 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
 
-    Sign convention: ``N`` axial (tension +ve), ``Vy``/``Vz`` transverse shears,
-    ``T`` torsion, ``My``/``Mz`` bending.  For a simply-supported beam under a
-    downward ``wz`` load, midspan ``My = wL²/8`` (sagging, +ve) and ``Vz = 0``.
+    Sign convention: ``N`` axial (compression +ve — the I-end resisting-force
+    convention of ``eleResponse(tag, "localForces")``, matching
+    :func:`fea_toolkit.capacity.stability.member_stability`'s compressive-positive
+    demand), ``Vy``/``Vz`` transverse shears, ``T`` torsion, ``My``/``Mz``
+    bending.  For a simply-supported beam under a downward ``wz`` load, midspan
+    ``My = wL²/8`` (sagging, +ve) and ``Vz = 0``.
 
     The function is **not connectivity-aware**: *end_force_i*, *span_loads* and
     *point_loads* must all be expressed in the same I-end local frame (x along
@@ -1686,7 +1689,8 @@ def subdivide_members_for_span_loads(
             continue
         p_i = np.array([ni.x, ni.y, ni.z], dtype=float)
         p_j = np.array([nj.x, nj.y, nj.z], dtype=float)
-        if np.linalg.norm(p_j - p_i) < 1e-12:
+        parent_len = float(np.linalg.norm(p_j - p_i))
+        if parent_len < 1e-12:
             continue
         points = sorted({p for p in raw_points if p > 1e-12 and p < 1.0 - 1e-12})
         if not points:
@@ -1759,6 +1763,8 @@ def subdivide_members_for_span_loads(
                         frame_id=child_id,
                         rdist_a=0.0,
                         rdist_b=1.0,
+                        dist_a=0.0,
+                        dist_b=(t_b - t_a) * parent_len,
                         val_a=w,
                         val_b=w,
                         shape="Uniform",

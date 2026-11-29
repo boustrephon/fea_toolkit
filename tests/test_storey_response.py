@@ -813,9 +813,17 @@ class TestStoreyStability:
         )
         assert theta == pytest.approx(0.10)
 
-    def test_zero_lateral_demand_returns_zero(self):
-        assert storey_stability_coefficient(1000.0, 0.06, 0.0, 3.0) == 0.0
-        assert storey_stability_coefficient(1000.0, 0.06, 200.0, 0.0) == 0.0
+    def test_zero_denominator_is_unbounded_not_zero(self):
+        # Zero shear (or zero height) is a division-by-zero, not "stable":
+        # θ = P·Δ/(V·h) is unbounded, so the coefficient is unavailable (inf),
+        # never zero stability.
+        assert storey_stability_coefficient(1000.0, 0.06, 0.0, 3.0) == float("inf")
+        assert storey_stability_coefficient(1000.0, 0.06, 200.0, 0.0) == float("inf")
+        assert storey_stability_coefficient(1000.0, 0.0, 0.0, 3.0) == float("inf")
+
+    def test_zero_drift_is_zero_stability(self):
+        # Zero drift with positive shear and height is legitimately θ = 0.
+        assert storey_stability_coefficient(1000.0, 0.0, 200.0, 3.0) == 0.0
 
     def test_verdict_bands(self):
         assert stability_verdict(0.0) == "negligible"
