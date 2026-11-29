@@ -144,6 +144,7 @@ from .model.sap_data import (
 )
 from .model.sections import SectionLibrary
 from .model.selection import Selection
+from .seismic import GroundMotionEntry, SeismicInputLibrary, SpectrumEntry
 
 __all__ = [
     "AnalysisBuilder",
@@ -152,6 +153,7 @@ __all__ = [
     "CircularSection",
     "FrameDistributedLoad",
     "FrameElement",
+    "GroundMotionEntry",
     "ISection",
     "JointLoad",
     "LoadPattern",
@@ -169,7 +171,9 @@ __all__ = [
     "SAPModelData",
     "Section",
     "SectionLibrary",
+    "SeismicInputLibrary",
     "Selection",
+    "SpectrumEntry",
     # Version
     "__version__",
     "compare_meshes",

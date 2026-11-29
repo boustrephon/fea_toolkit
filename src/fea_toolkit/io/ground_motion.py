@@ -309,6 +309,67 @@ def read_peer_record(path: str) -> tuple[np.ndarray, np.ndarray]:
     return times, accel
 
 
+def read_peer_spectrum(path: str) -> tuple[np.ndarray, np.ndarray, float]:
+    """Read a PEER NGA response-spectrum file (``.000`` / ``.020`` / ``.050`` / …).
+
+    The PEER spectrum format is a 4-line header (the fourth line carries the
+    column labels and ``DAMP``) followed by rows of 9 space-separated values in
+    the order ``FREQ NO, FREQ, RD, RV, PRV, AA, PAA, MAG RAT, PER``.  The period
+    (s) is column 9 (``PER``) and the absolute spectral acceleration in **g** is
+    column 6 (``AA``).  The file lists periods **descending** (by increasing
+    frequency), so the returned arrays are re-ordered ascending.
+
+    Args:
+        path: Path to the ``.050``-style spectrum file.
+
+    Returns:
+        ``(T, Sa, damping)`` — period (s) ascending, spectral acceleration in
+        **g** (the ``AA`` column), and the damping ratio read from the header's
+        ``DAMP`` (default 0.05).
+
+    Raises:
+        ValueError: If the file contains no spectrum rows.
+    """
+    with open(path, encoding="utf-8", errors="replace") as f:
+        lines = f.readlines()
+
+    damping = 0.05
+    aa_idx = per_idx = None
+    rows: list = []
+    for line in lines:
+        stripped = line.strip()
+        if not stripped:
+            continue
+        upper = stripped.upper()
+        if "DAMP" in upper and "PER" in upper and "AA" in upper:
+            # Header line, e.g. ``NO FREQ=112,DAMP=.050: FREQ NO,FREQ,RD,RV,PRV,AA,PAA,MAG RAT,PER``.
+            m = re.search(r"DAMP\s*=\s*([0-9.eE+-]+)", stripped, re.IGNORECASE)
+            if m:
+                damping = float(m.group(1))
+            names = [name.strip().upper() for name in stripped.split(":")[-1].split(",")]
+            if len(names) >= 9:
+                aa_idx = names.index("AA")
+                per_idx = names.index("PER")
+            continue
+        tokens = stripped.split()
+        if len(tokens) != 9:
+            continue
+        try:
+            values = [float(t) for t in tokens]
+        except ValueError:
+            continue
+        rows.append(values)
+
+    if not rows:
+        raise ValueError(f"No spectrum data found in PEER spectrum file: {path}")
+    if aa_idx is None:
+        aa_idx, per_idx = 5, 8
+    T = np.array([r[per_idx] for r in rows], dtype=float)
+    Sa = np.array([r[aa_idx] for r in rows], dtype=float)
+    order = np.argsort(T)
+    return T[order], Sa[order], damping
+
+
 def read_time_history_csv(
     path: str, col_time: int = 0, col_accel: int = 1, skip_header: int = 1
 ) -> tuple[np.ndarray, np.ndarray]:

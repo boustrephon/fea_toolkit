@@ -286,6 +286,11 @@ for automated cross-referencing.
   Tags: `etabs`, `e2k`, `io`, `parser`
   Related: [JSON Serialization: Raw Tables vs Model Codec](json_serialization.md) · [SAP2000 Parser — Table & Keyword Coverage](parser_coverage.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Desktop GUI Roadmap](gui_roadmap.md)
 
+- [Ground-Motion File Formats](ground_motion_formats.md) — ⚠️ Partial
+  > A reference catalogue of the strong-motion file formats the toolkit can read — structure, units, reader status and sources — used to decide which readers to implement.
+  Tags: `ground-motion`, `io`, `formats`, `response-spectrum`, `nonlinear-dynamic`
+  Related: [Ground-Motion Data & Benchmark Sources](ground_motion_data.md) · [Analysis Helpers](analysis.md)
+
 - [Model Stage File](model_stage_file.md) — ✅ Complete
   > Self-describing NPZ/HDF5 export of SAPModelData + MeshModel stages, with lossless round-trip and Rhino/analysis consumption.
   Tags: `io`, `serialisation`, `rhino`, `round-trip`, `hdf5`, `npz`
@@ -647,6 +652,7 @@ Tags across all documentation files:
 - **`fibre`** — [sd_sections.md](sd_sections.md)
 - **`fidelity`** — [philosophy.md](philosophy.md)
 - **`force-controlled`** — [shear_failure_modelling.md](shear_failure_modelling.md)
+- **`formats`** — [ground_motion_formats.md](ground_motion_formats.md)
 - **`frames`** — [member_offsets.md](member_offsets.md), [member_releases.md](member_releases.md)
 - **`fsam`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
 - **`gb50010`** — [capacity.md](capacity.md)
@@ -655,7 +661,7 @@ Tags across all documentation files:
 - **`gmsh`** — [safe_import.md](safe_import.md)
 - **`gpl`** — [licence.md](licence.md)
 - **`gravity`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
-- **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
+- **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
 - **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`guidance`** — [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`guide`** — [llm_guide.md](llm_guide.md)
@@ -680,7 +686,7 @@ Tags across all documentation files:
 - **`interactive`** — [viewer.md](viewer.md)
 - **`internal`** — [parser_coverage.md](parser_coverage.md)
 - **`interoperability`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
-- **`io`** — [e2k_import_plan.md](e2k_import_plan.md), [json_serialization.md](json_serialization.md), [model_stage_file.md](model_stage_file.md), [pipeline_logging.md](pipeline_logging.md), [results_schema.md](results_schema.md), [safe_import.md](safe_import.md), [tcl_import.md](tcl_import.md)
+- **`io`** — [e2k_import_plan.md](e2k_import_plan.md), [ground_motion_formats.md](ground_motion_formats.md), [json_serialization.md](json_serialization.md), [model_stage_file.md](model_stage_file.md), [pipeline_logging.md](pipeline_logging.md), [results_schema.md](results_schema.md), [safe_import.md](safe_import.md), [tcl_import.md](tcl_import.md)
 - **`isolators`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`jntOffset`** — [member_offsets.md](member_offsets.md)
 - **`joint`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
@@ -723,7 +729,7 @@ Tags across all documentation files:
 - **`nga-west2`** — [nga_west2_download_guidance.md](nga_west2_download_guidance.md)
 - **`nltha`** — [benchmark_roadmap.md](benchmark_roadmap.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`nonlinear`** — [element_properties_config.md](element_properties_config.md), [modeling_guidance.md](modeling_guidance.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [philosophy.md](philosophy.md), [pushover_analysis.md](pushover_analysis.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
-- **`nonlinear-dynamic`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [imk_deterioration_model.md](imk_deterioration_model.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
+- **`nonlinear-dynamic`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [imk_deterioration_model.md](imk_deterioration_model.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
 - **`nonlinear-link`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`notes`** — [dev_notes.md](dev_notes.md)
 - **`npz`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [recipe_cli.md](recipe_cli.md), [results_schema.md](results_schema.md)
@@ -771,7 +777,7 @@ Tags across all documentation files:
 - **`reporter`** — [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`reporting`** — [report_generation.md](report_generation.md)
 - **`research`** — [cft_confinement_plan.md](cft_confinement_plan.md), [philosophy.md](philosophy.md)
-- **`response-spectrum`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [model_review.md](model_review.md), [shear_building_benchmark.md](shear_building_benchmark.md)
+- **`response-spectrum`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [model_review.md](model_review.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`results`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [results_schema.md](results_schema.md)
 - **`review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [model_review.md](model_review.md)
 - **`rhino`** — [model_stage_file.md](model_stage_file.md), [rhino_attributes.md](rhino_attributes.md), [rhino_export.md](rhino_export.md)
