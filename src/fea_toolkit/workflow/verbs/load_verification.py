@@ -114,6 +114,11 @@ def run_load_verification(context: StepContext, step: Step) -> list[StepResult]:
         title="Load/reaction summary",
         columns=columns,
         rows=tuple(tuple(_cell(row[column]) for column in columns) for row in rows),
+        # The summary accumulates across runs: a later static solve upserts its
+        # rows (keyed on the ``Analysis`` column) into the existing table instead
+        # of replacing it, so running the analysis twice grows the table rather
+        # than overwriting the first run's rows.
+        accumulate=True,
     )
     context.log(f"Load/reaction summary: {len(rows)} analysis row(s)")
     return [StepResult(kind=TABLE, label="Load/reaction summary", payload=table)]

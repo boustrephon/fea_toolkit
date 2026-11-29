@@ -93,11 +93,18 @@ class Table:
         title: What the table is, e.g. ``"Connectivity"``.
         columns: The column headings.
         rows: One tuple of cell strings per row.
+        accumulate: When ``True``, a presenter registering this table merges its
+            rows into an existing table of the same key rather than replacing it
+            — rows are upserted on the first column, so re-running one analysis
+            refreshes its row while a new analysis adds one.  The load/reaction
+            summary sets this so successive static solves accumulate instead of
+            overwriting each other.
     """
 
     title: str
     columns: tuple
     rows: tuple
+    accumulate: bool = False
 
 
 def _never_cancel() -> bool:

@@ -100,6 +100,83 @@ def test_show_table_result_none_is_a_warning():
     assert ("warn", "Checks: nothing to show.") in log.lines
 
 
+def test_a_repeat_non_accumulating_table_replaces():
+    """A table that does not opt into ``accumulate`` still replaces by key."""
+    from fea_toolkit.workflow.steps import Table
+
+    session = SimpleNamespace(views=ViewRegistry(), store=None)
+    log = _Log()
+    shown = []
+    presenter = _presenter(session, log, shown)
+
+    presenter.show_table_result("Checks", Table(title="Checks", columns=("a",), rows=(("1",),)))
+    presenter.show_table_result("Checks", Table(title="Checks", columns=("a",), rows=(("2",),)))
+
+    assert session.views.table(_table_key("Checks")).rows == (("2",),)
+
+
+def test_an_accumulating_table_upserts_rows_by_first_column():
+    """A second run's rows join the existing summary instead of overwriting it."""
+    from fea_toolkit.workflow.steps import Table
+
+    session = SimpleNamespace(views=ViewRegistry(), store=None)
+    log = _Log()
+    shown = []
+    presenter = _presenter(session, log, shown)
+
+    def summary(*analyses):
+        return Table(
+            title="Load/reaction summary",
+            columns=("Analysis", "Type"),
+            rows=tuple((analysis, "Static") for analysis in analyses),
+            accumulate=True,
+        )
+
+    presenter.show_table_result("Load/reaction summary", summary("DEAD"))
+    presenter.show_table_result("Load/reaction summary", summary("WIND"))
+
+    table = session.views.table(_table_key("Load/reaction summary"))
+    assert table.rows == (("DEAD", "Static"), ("WIND", "Static"))
+    assert ("info", "Updated table view: Load/reaction summary (2 row(s)).") in log.lines
+
+    # A re-run of an analysis already present refreshes its row in place, so the
+    # table never carries a duplicate ``DEAD``.
+    presenter.show_table_result("Load/reaction summary", summary("DEAD"))
+    table = session.views.table(_table_key("Load/reaction summary"))
+    assert table.rows == (("DEAD", "Static"), ("WIND", "Static"))
+    assert len(table.rows) == 2
+
+
+def test_an_accumulating_table_with_mismatched_columns_replaces():
+    """A schema change is a fresh table, not a merge of incompatible columns."""
+    from fea_toolkit.workflow.steps import Table
+
+    session = SimpleNamespace(views=ViewRegistry(), store=None)
+    log = _Log()
+    shown = []
+    presenter = _presenter(session, log, shown)
+
+    presenter.show_table_result(
+        "Load/reaction summary",
+        Table(
+            title="Load/reaction summary", columns=("Analysis",), rows=(("DEAD",),), accumulate=True
+        ),
+    )
+    presenter.show_table_result(
+        "Load/reaction summary",
+        Table(
+            title="Load/reaction summary",
+            columns=("Analysis", "Type"),
+            rows=(("WIND", "Static"),),
+            accumulate=True,
+        ),
+    )
+
+    table = session.views.table(_table_key("Load/reaction summary"))
+    assert table.columns == ("Analysis", "Type")
+    assert table.rows == (("WIND", "Static"),)
+
+
 def test_show_figure_result_registers_and_shows():
     session = SimpleNamespace(views=ViewRegistry(), store=None)
     log = _Log()

@@ -70,16 +70,54 @@ class ResultsPresenter:
         """Register a check's ``table`` result as a view and show it.
 
         The view key is derived from the step's label, so re-running the same
-        check replaces its view rather than piling one up per run.
+        check replaces its view rather than piling one up per run.  A table that
+        opts into :attr:`~fea_toolkit.workflow.steps.Table.accumulate` is the
+        exception: its rows are merged into the existing table of the same key
+        (upserted on the first column), so successive solves — e.g. the
+        load/reaction summary — grow instead of overwriting.
         """
         if table is None:
             self._log(f"{label}: nothing to show.", "warn")
             return
         key = _table_key(label)
         name = getattr(table, "title", None) or label
+        merged = False
+        if getattr(table, "accumulate", False):
+            existing = self._session.views.table(key)
+            if existing is not None:
+                table = self._merge_table_rows(existing, table)
+                merged = True
         view = self._session.views.add_table(key, name, table, source=f"Recipe: {label}")
         self._show_view(view)
-        self._log(f"Added table view: {name}.")
+        if merged:
+            self._log(f"Updated table view: {name} ({len(table.rows)} row(s)).")
+        else:
+            self._log(f"Added table view: {name}.")
+
+    @staticmethod
+    def _merge_table_rows(existing: Any, incoming: Any) -> Any:
+        """Merge *incoming* rows into *existing*, upserted on the first column.
+
+        A row whose first cell matches an existing row replaces it (so re-running
+        the same analysis refreshes its numbers); a new first cell appends.  When
+        the two tables' columns differ they describe different data, so the
+        incoming table is returned untouched — a schema change is a fresh table,
+        not a merge.
+        """
+        if getattr(existing, "columns", None) != getattr(incoming, "columns", None):
+            return incoming
+        from dataclasses import replace
+
+        rows = list(existing.rows)
+        index = {row[0]: i for i, row in enumerate(rows)}
+        for row in incoming.rows:
+            position = index.get(row[0])
+            if position is None:
+                index[row[0]] = len(rows)
+                rows.append(row)
+            else:
+                rows[position] = row
+        return replace(incoming, rows=tuple(rows))
 
     def show_figure_result(self, label: str, figure: Any) -> None:
         """Register a chart's ``figure`` result as a view and show it."""

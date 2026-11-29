@@ -176,6 +176,23 @@ def test_a_second_case_is_added_beside_the_first(window):
     assert window._session.views.get("results:WIND") is not None
 
 
+def test_re_running_static_accumulates_the_summary_table(window):
+    """A second static solve grows the load/reaction summary, not overwrite it."""
+    _preprocess(window)
+
+    window.run_static_analysis({"DEAD": {"DEAD": 1.0}})
+    _spin(window)
+    window.run_static_analysis({"WIND": {"WIND": 1.0}})
+    _spin(window)
+
+    table = window._session.views.table("table:load/reaction-summary")
+    assert table is not None
+    analyses = [row[0] for row in table.rows]
+    assert "DEAD" in analyses
+    assert "WIND" in analyses
+    assert len(table.rows) >= 2
+
+
 def test_a_run_registers_the_load_reaction_summary_table(window):
     """The run registers a load/reaction summary table beside the case views."""
     _preprocess(window)
