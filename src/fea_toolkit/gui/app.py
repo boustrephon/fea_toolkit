@@ -25,14 +25,34 @@ from typing import Optional
 #: evidence, and the attempts that failed: ``docs/dev_notes.md``.
 APP_NAME = "FEA Toolkit"
 
-#: One-sentence mission statement — shown in the Help ▸ About box and recorded
-#: in ``docs/gui.md`` → "Application identity".
-APP_MISSION = (
+#: What the app does — the factual half of the mission statement, shown in the
+#: Help ▸ About box and recorded in ``docs/gui.md`` → "Application identity".
+APP_WHAT = (
     "A study and teaching desktop app that imports CSi structural models, "
-    "shows their geometry, loading and results in 3-D, and runs linear, modal, "
+    "shows their geometry, loading and results in 3-D, runs linear, modal, "
     "response-spectrum, pushover and nonlinear time-history analyses through "
-    "OpenSees."
+    "OpenSees, and checks member and wall capacities against named code clauses."
 )
+
+#: Why it teaches — the mechanism behind the claim: the model and its results
+#: can be explored interactively (rotated, queried and inspected in the GUI) or
+#: taken away as a readable command, an exportable script and a replayable
+#: animation, so a learner can see the load path, the governing check and the
+#: clause behind each answer.
+APP_WHY = (
+    "The model and its results can be explored interactively — rotated, "
+    "queried and inspected in the GUI — or taken away as a readable command, "
+    "an exportable script and a replayable animation, so a learner can see the "
+    "load path, the governing check and the clause behind each answer."
+)
+
+#: The one-sentence mission statement, composed from the what/why split.
+#:
+#: Design grows script-first: today the toolkit *checks* design (capacity vs.
+#: demand, clause-cited) rather than auto-sizes; a new check arrives as a
+#: ``capacity/`` module plus a verb in ``STEP_SPECS``, and a script becomes
+#: part of the library through ``Recipe.to_python()`` / ``from_python()``.
+APP_MISSION = f"{APP_WHAT} {APP_WHY}"
 
 #: Internal organisation name; only used for ``QSettings`` paths (Milestone 8).
 ORG_NAME = "fea_toolkit"

@@ -744,14 +744,24 @@ The window title, the About box and Qt's own naming read **FEA Toolkit**
 (`gui/app.py` → `APP_NAME`), and on macOS the Application menu's *About* /
 *Hide* / *Quit* items are retitled accordingly at launch.
 
-The application's mission statement (`gui/app.py` → `APP_MISSION`) is:
+The application's mission statement (`gui/app.py` → `APP_MISSION`, composed
+from `APP_WHAT` + `APP_WHY`) is:
 
-> A study and teaching desktop app that imports CSi structural models, shows
-> their geometry, loading and results in 3-D, and runs linear, modal,
+> **What** — a study and teaching desktop app that imports CSi structural
+> models, shows their geometry, loading and results in 3-D, runs linear, modal,
 > response-spectrum, pushover and nonlinear time-history analyses through
-> OpenSees.
+> OpenSees, and checks member and wall capacities against named code clauses.
+>
+> **Why** — the model and its results can be explored interactively (rotated,
+> queried and inspected in the GUI) or taken away as a readable command, an
+> exportable script and a replayable animation, so a learner can see the load
+> path, the governing check and the clause behind each answer.
 
-It is shown in the **Help ▸ About** box alongside the version.
+It is shown in the **Help ▸ About** box alongside the version.  Design grows
+script-first: the toolkit *checks* design (capacity vs. demand, clause-cited)
+rather than auto-sizes; a new check arrives as a `capacity/` module plus a verb
+in `STEP_SPECS`, and a script becomes part of the library through
+`Recipe.to_python()` / `from_python()`.
 
 The **bold menu-bar label, the Dock entry and the Cmd-Tab name still say
 `Python`**, because macOS paints those from the interpreter's framework bundle
