@@ -1,9 +1,9 @@
-"""Fiber-section stress-strain replay (``docs/pushover_results_storage_viz.md`` §5.3).
+"""Fiber-section stress-strain replay (``docs/pushover_results_storage_viz.md`` §6.3).
 
 Rebuild a fiber section in a fresh OpenSees domain and replay a recorded
 section-deformation history through it, reading back every fiber's
 stress-strain.  This is the reconstruction half of the condensed
-section-deformation provision (§5.1): a recorded ε,κ history plus the section's
+section-deformation provision (§6.1): a recorded ε,κ history plus the section's
 fiber discretisation and material definitions fully determine every fiber's
 strain (``ε_fiber = ε + κ_z·y + κ_y·z`` under plane-sections-remain-plane), and
 replaying the history through a fresh copy of the section reproduces the

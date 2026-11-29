@@ -998,7 +998,7 @@ def pushover_strength_ratio(
       *first_yield_drop* (default 5 %) secant-stiffness reduction
       (:func:`_first_yield`); matches IK-2005's first-yield ``Vy/W``.
 
-    Mirrors ``docs/sac_imk_collapse_benchmark.md`` §"Strength ratio γ":
+    Mirrors ``docs/sac_imk_collapse_benchmark.md`` §6 ("Strength ratio γ"):
     triangular lateral pattern, X direction.
 
     Args:

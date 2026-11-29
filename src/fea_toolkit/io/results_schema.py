@@ -453,7 +453,7 @@ PUSHOVER_NODE_DISP_ARRAYS: dict[str, tuple] = {
     "pushover/{direction}/{load_type}/node_disp_z": ("N_step N_node", "float"),
 }
 
-# Condensed section-deformation provision (§5.1): per recorded frame element,
+# Condensed section-deformation provision (§6.1): per recorded frame element,
 # per integration point, per step.  The deformation vector is stored as four
 # components in the OpenSees ``eleResponse(tag, 'section', n, 'deformation')``
 # order ``[ε, κ_z, κ_y, φ]`` — ``torsion`` (φ) is NaN when the section is
