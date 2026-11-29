@@ -120,6 +120,20 @@ class TestSeismicInputLibrary:
         spec = lib.resolve_spectrum("si", units=UNITS_MM)
         assert spec.Sa[0] == pytest.approx(1000.0)
 
+    def test_resolve_arrays_converts_to_si_without_units(self):
+        lib = SeismicInputLibrary()
+        lib.add_spectrum(SpectrumEntry.from_arrays_data("s", [0.0, 1.0], [1.0, 0.5], unit="g"))
+        spec = lib.resolve_spectrum("s")  # units omitted → SI (m/s²)
+        assert spec.Sa[0] == pytest.approx(DEFAULT_GRAVITY_MS2)
+        assert spec.Sa[1] == pytest.approx(0.5 * DEFAULT_GRAVITY_MS2)
+
+    def test_resolve_arrays_si_alias_scales_like_m_s2(self):
+        lib = SeismicInputLibrary()
+        lib.add_spectrum(SpectrumEntry.from_arrays_data("s", [0.0, 1.0], [1.0, 2.0], unit="si"))
+        spec = lib.resolve_spectrum("s", units=UNITS_MM)
+        assert spec.Sa[0] == pytest.approx(1000.0)
+        assert spec.Sa[1] == pytest.approx(2000.0)
+
     def test_resolve_record_reads_csv(self, tmp_path):
         path = tmp_path / "gm.csv"
         path.write_text("t,a\n0.0,0.0\n0.5,1.0\n1.0,0.0\n")

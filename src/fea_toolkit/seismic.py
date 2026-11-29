@@ -47,10 +47,12 @@ __all__ = ["GroundMotionEntry", "SeismicInputLibrary", "SpectrumEntry"]
 _SPECTRUM_KINDS = ("code", "arrays", "record")
 
 #: The acceleration units an imported spectrum ordinate may be authored in,
-#: mapped to the factor that converts one ordinate to m/s².  ``"model"`` is
-#: special-cased: ordinates are already in the model's own units.
+#: mapped to the factor that converts one ordinate to m/s².  ``"si"`` (and its
+#: spelled-out ``"m/s2"``) is the SI base.  ``"model"`` is special-cased:
+#: ordinates are already in the model's own units.
 _ACCEL_UNITS_TO_M_S2: dict[str, float] = {
     "g": DEFAULT_GRAVITY_MS2,
+    "si": 1.0,
     "m/s2": 1.0,
     "cm/s2": 0.01,
     "in/s2": 0.0254,
@@ -105,8 +107,9 @@ class SpectrumEntry:
         T: Period ordinates (s) for ``kind="arrays"``.
         Sa: Spectral accelerations for ``kind="arrays"``.
         unit: Unit of :attr:`Sa` for ``kind="arrays"`` — ``"model"`` (returned
-            as-is) or an acceleration unit scaled to model units at resolution:
-            ``"g"``, ``"m/s2"``, ``"cm/s2"``, ``"in/s2"`` or ``"ft/s2"``.
+            as-is) or an acceleration unit converted to SI and scaled to model
+            units at resolution: ``"si"`` / ``"m/s2"`` (SI), ``"g"``,
+            ``"cm/s2"``, ``"in/s2"`` or ``"ft/s2"``.
         record: Name of the :class:`GroundMotionEntry` for ``kind="record"``.
         periods: Optional explicit period grid (s) for ``kind="record"``; an
             empty list selects the default grid.
@@ -173,7 +176,9 @@ class SpectrumEntry:
             name: Library key and display name.
             T: Period ordinates (s).
             Sa: Spectral accelerations.
-            unit: ``"model"`` (as-is) or ``"si"`` (scaled to model units).
+            unit: ``"model"`` (as-is) or an acceleration unit — ``"si"`` /
+            ``"m/s2"`` (SI), ``"g"``, ``"cm/s2"``, ``"in/s2"``, ``"ft/s2"`` —
+            converted to SI and then to model units at resolution.
             description: Optional free-text note.
         """
         return cls(
@@ -406,12 +411,14 @@ class SeismicInputLibrary:
         Args:
             name: The spectrum entry's name.
             units: Optional model units dict.  When given, code- and
-                record-derived ordinates are scaled SI → model units;
-                ``"arrays"`` entries with ``unit="si"`` are likewise scaled.
+                record-derived ordinates are scaled SI → model units; imported
+                ``"arrays"`` entries are converted to SI (always) and likewise
+                scaled to model units.
 
         Returns:
             A :class:`~fea_toolkit.spectrum.ResponseSpectrum` whose ``Sa``
-            ordinates are in model units when *units* was supplied.
+            ordinates are in model units when *units* was supplied, and SI
+            (m/s²) otherwise.
 
         Raises:
             ValueError: If the name is unknown or the entry cannot be resolved.
@@ -507,11 +514,13 @@ class SeismicInputLibrary:
         T = list(entry.T)
         Sa = list(entry.Sa)
         unit = entry.unit or "model"
-        if unit != "model" and units is not None:
+        if unit != "model":
             factor = _ACCEL_UNITS_TO_M_S2.get(unit)
             if factor is None:
                 raise ValueError(f"seismic library: unknown spectrum unit {unit!r}")
-            Sa = [s * factor * length_scale_factor(units) for s in Sa]
+            Sa = [s * factor for s in Sa]  # always convert to SI (m/s²)
+            if units is not None:
+                Sa = [s * length_scale_factor(units) for s in Sa]  # SI → model units
         return ResponseSpectrum.from_arrays(T, Sa, code="Imported", description=entry.description)
 
     # ── Serialisation ─────────────────────────────────────────────────
