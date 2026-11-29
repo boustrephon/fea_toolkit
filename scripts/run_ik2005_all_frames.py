@@ -84,17 +84,49 @@ def _archive_record_ids(path: str) -> Optional[list[str]]:
         return None
 
 
-def _seed_existing(summary: dict, out_dir: str) -> None:
-    """Back-fill already-written archives (e.g. ``0909``) into the summary.
+def _archive_summary_entry(code: str, out_dir: str) -> Optional[dict]:
+    """The summary entry for *code* read from its archive file, or ``None``.
 
-    An archive that cannot be read (``np.load`` fails on a corrupt or
-    interrupted write) is treated as incomplete: it is left out of the summary,
-    so the main loop re-runs that frame and later frames keep processing.  A
+    ``None`` means the archive is missing or unreadable, so a caller must not
+    keep (or must not create) a summary entry for *code* from that archive.  A
     readable archive with an ``ida/record_id`` array is complete even when its
     ``ida/median_collapse_Sa_T1_gamma`` / ``ida/sigma_ln`` scalars are absent —
     a censored frame (records that survived the ladder) stores those as
-    ``None``, which the writer omits — so they are back-filled as ``None``
-    rather than dropping the frame from the summary.
+    ``None``, which the writer omits — so they are read back as ``None`` rather
+    than dropping the frame.
+    """
+    path = os.path.join(out_dir, f"ik2005_{code}.npz")
+    if not os.path.exists(path):
+        return None
+    try:
+        with np.load(path) as z:
+            return {
+                "code": code,
+                "N": FRAME_DATA[code]["N"],
+                "T1": FRAME_DATA[code]["T1"],
+                "n_records": int(z["ida/record_id"].size),
+                "median_collapse_sa_gamma": (
+                    float(z["ida/median_collapse_Sa_T1_gamma"])
+                    if "ida/median_collapse_Sa_T1_gamma" in z.files
+                    else None
+                ),
+                "sigma_ln": (float(z["ida/sigma_ln"]) if "ida/sigma_ln" in z.files else None),
+                "elapsed_s": None,
+                "source": "archive",
+            }
+    except Exception:
+        return None
+
+
+def _seed_existing(summary: dict, out_dir: str) -> None:
+    """Back-fill already-written archives (e.g. ``0909``) into the summary.
+
+    A readable archive is back-filled as an ``"archive"`` entry.  A missing or
+    unreadable archive is *removed* from the summary, so a stale ``"archive"``
+    entry from an earlier, partial run cannot survive once its file is gone or
+    corrupt — an excluded frame (not in ``--codes``) must not keep a stale
+    median in the table and plot.  A live ``"run"`` / ``"failed"`` entry is
+    left for the main loop to overwrite.
     """
     for code in FRAME_CODES:
         existing = summary.get(code)
@@ -104,27 +136,11 @@ def _seed_existing(summary: dict, out_dir: str) -> None:
         # entry is left for the main loop to overwrite.
         if existing is not None and existing.get("source") != "archive":
             continue
-        path = os.path.join(out_dir, f"ik2005_{code}.npz")
-        if not os.path.exists(path):
-            continue
-        try:
-            with np.load(path) as z:
-                summary[code] = {
-                    "code": code,
-                    "N": FRAME_DATA[code]["N"],
-                    "T1": FRAME_DATA[code]["T1"],
-                    "n_records": int(z["ida/record_id"].size),
-                    "median_collapse_sa_gamma": (
-                        float(z["ida/median_collapse_Sa_T1_gamma"])
-                        if "ida/median_collapse_Sa_T1_gamma" in z.files
-                        else None
-                    ),
-                    "sigma_ln": (float(z["ida/sigma_ln"]) if "ida/sigma_ln" in z.files else None),
-                    "elapsed_s": None,
-                    "source": "archive",
-                }
-        except Exception:
-            continue
+        entry = _archive_summary_entry(code, out_dir)
+        if entry is None:
+            summary.pop(code, None)
+        else:
+            summary[code] = entry
 
 
 def _record_count_suffix(rows: list) -> str:
@@ -264,6 +280,14 @@ def main(argv: Optional[list[str]] = None) -> int:
                 f"{_ts()}  [{idx}/{len(codes)}] {code}: complete archive exists — skip",
                 flush=True,
             )
+            # Reconcile the summary entry with the archive before skipping: a
+            # stale "run" / "failed" entry — or an archive replaced since the
+            # summary was written — must not keep old results in the table and
+            # plot.  Refresh it from the archive now.
+            entry = _archive_summary_entry(code, args.out_dir)
+            if entry is not None:
+                summary[code] = entry
+                _save(summary_path, summary)
             continue
         n_storeys = FRAME_DATA[code]["N"]
         t1 = FRAME_DATA[code]["T1"]
