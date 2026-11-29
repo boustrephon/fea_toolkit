@@ -121,25 +121,23 @@ def _end_force_values(entry: dict, quantity: str, use_local: bool) -> Optional[t
 def _local_end_tuple(entry: dict) -> Optional[tuple]:
     """The I-end local force 6-tuple ``(N, Vy, Vz, T, My, Mz)`` from a force entry.
 
-    Reads the lower-case schema spelling (``fx_i`` … ``mz_i``), preferring the
-    ``*_i_local`` aliases; returns ``None`` when any component is missing (the
+    Reads only the **local** spellings — the lower-case ``*_i_local`` aliases,
+    the capitalized ``*_i_local`` spellings, and the builder's bare upper-case
+    local form (``Fx``, ``Fy``, ``Mz``, …).  The bare ``{q}_i`` / ``{q}_j``
+    keys are **global** results and are deliberately not read here:
+    :func:`~fea_toolkit.model.geometry_frames.sample_member_forces`
+    reconstructs in the element-local frame, so feeding it global values would
+    draw a bogus interior.  Returns ``None`` when any component is missing (the
     caller then falls back to the straight I→J flag).  Used by
     :meth:`ModelViewer.overlay_forces` to reconstruct the interior via
     :func:`~fea_toolkit.model.geometry_frames.sample_member_forces`.
     """
     values = []
     for key in ("fx", "fy", "fz", "mx", "my", "mz"):
-        # Accept the builder's upper-case local form (``Fx``, ``Fy``, ``Mz``,
-        # …) alongside the lower-case archive aliases (``fx_i`` / ``fx_i_local``)
-        # and the capitalized ``*_i_local`` / ``*_i`` spellings some producers
-        # write.  The bare upper-case form (``Fx``) is the builder's fallback.
         upper = key[0].upper() + key[1]
         value = entry.get(
             f"{key}_i_local",
-            entry.get(
-                f"{upper}_i_local",
-                entry.get(f"{key}_i", entry.get(f"{upper}_i", entry.get(upper))),
-            ),
+            entry.get(f"{upper}_i_local", entry.get(upper)),
         )
         if value is None:
             return None
