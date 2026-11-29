@@ -18,7 +18,7 @@ The review is **solver-free by default** — it never builds an OpenSees
 domain.  An optional second phase runs a modal + linear-static analysis to
 confirm static and dynamic behaviour.
 
-## Quick start
+## 1. Quick start
 
 The model file is always supplied by the caller — nothing is hard-coded.
 
@@ -71,7 +71,7 @@ The process exit code is `0` when the model is clean, `1` when blocking
 issues were found, and `2` on a file/usage error — so the command can gate
 a CI step.
 
-### Element-level response-spectrum forces
+### 1.1 Element-level response-spectrum forces
 
 `--rs-element-forces` records the **element-local** end forces of every mode
 and combines them across modes — CQC by default, SRSS with
@@ -97,7 +97,7 @@ the flag simply has no `rs/elem_*` block — the viewer reports that rather than
 failing.  See [`results_schema`](results_schema.md) for the local-force
 component ordering and the full key list.
 
-### Python API
+### 1.2 Python API
 
 ```python
 from fea_toolkit.model import review_model, review_s2k_file
@@ -139,19 +139,19 @@ print(result["npz"])                             # written path (or None)
 print(result["npz_error"])                        # captured failure, or None
 ```
 
-## What it checks
+## 2. What it checks
 
-### Inventory
+### 2.1 Inventory
 Counts of every object category: nodes, restraints, frame/area elements,
 materials, sections, section assignments, frame releases, groups,
 constraints, load cases, load patterns, joint / distributed / gravity /
 area loads, mass sources, frame auto-mesh assignments and end offsets.
 
-### Breakdown
+### 2.2 Breakdown
 Per-type frequency tables for restraint DOF patterns, materials, sections,
 load cases and load patterns.
 
-### Connectivity
+### 2.3 Connectivity
 - **Connected components** — union-find over the node↔element graph
   (element connectivity plus joint constraints) reports every independent
   sub-structure and whether it reaches a support.
@@ -161,12 +161,12 @@ load cases and load patterns.
 - **Duplicate coordinates** — coincident nodes that are not merged.
 - **Shell-only base nodes** — base nodes carried only by shell elements.
 
-### Element releases
+### 2.4 Element releases
 Frames with end releases (partial or full), per local DOF (`P, V2, V3, T,
 M2, M3`) at each end, parsed from SAP2000's *"FRAME RELEASE ASSIGNMENTS 1 -
 GENERAL"* (or legacy *"FRAME RELEASES"*) table.
 
-### Constraints
+### 2.5 Constraints
 Joint constraint definitions (`CONSTRAINT DEFINITIONS - <TYPE>`) with a
 per-type count and whether the toolkit supports each type.  Only **Z-axis
 `DIAPHRAGM`** (and `DIAPHRAGM` definitions with an unspecified or empty
@@ -190,7 +190,7 @@ individual unsupported group is named in the `unsupported` list.  The
 report states toolkit *support*, not that a constraint was applied — the
 review itself runs no analysis.
 
-### Integrity
+### 2.6 Integrity
 - Elements referencing **missing nodes**.
 - Frames/areas with **no section assignment**.
 - Sections referencing **missing materials**.
@@ -202,14 +202,14 @@ review itself runs no analysis.
 Counts for every category are returned under `result["integrity"]["counts"]`;
 a non-zero count in a *blocking* category sets `result["ok"] = False`.
 
-### Observations (not pass/fail)
+### 2.7 Observations (not pass/fail)
 Support fixity summary (e.g. all-pinned vs all-fixed), non-default
 insertion (cardinal) points, auto-mesh usage, and the **mass source** —
 its name, whether it draws on elements / added masses / load patterns, and
 the **load patterns it includes** with their multipliers (e.g.
 `Mass source load patterns: Pipe Dead Load x1`).
 
-### Self-weight (analytical) — `--self-weight`
+### 2.8 Self-weight (analytical) — `--self-weight`
 The expected self-weight derived from element geometry and material unit
 weights (via `check_self_weight_consistency()`), presented as two tables:
 
@@ -223,7 +223,7 @@ self-weight*), and the two groupings always sum to the same total.  This is
 stay `None` because confirming the applied load against the reactions is
 the analysis phase's job (see *Load verification* below).
 
-### Brace buckling — `--brace-buckling`
+### 2.9 Brace buckling — `--brace-buckling`
 The Euler buckling capacity `P_cr = π²EI₂₂/(KL)²` of the model's braces,
 via `check_brace_buckling()`. Braces are auto-detected by section shape
 (Pipe / Angle / Double Angle / Tee / Channel) — **the check is skipped
@@ -231,7 +231,7 @@ entirely when the model has no brace sections** (no Euler capacity is
 fabricated for non-brace members). `--k-factor` sets the effective length
 factor `K` (default 1.0) and `--num-braces N` caps the rows displayed.
 
-### Optional analysis phase (`include_analysis=True`)
+### 2.10 Optional analysis phase (`include_analysis=True`)
 Builds the OpenSees domain via the normal
 Preprocessor → AnalysisBuilder pipeline and reports:
 - **Modal**: periods and the **6-DOF** mass-participation ratios —
@@ -326,7 +326,7 @@ pressures agree, the signature of a consistent wind load set.  A large
 mismatch usually flags a missing/duplicated wind area or a load applied to
 the wrong face.  All quantities are in the model's own unit system.
 
-### NPZ export (`--npz`)
+### 2.11 NPZ export (`--npz`)
 
 Writes a single compressed NumPy archive through the canonical
 [`write_results()`](results_schema.md) unified writer, so a reviewed model
@@ -471,7 +471,7 @@ from fea_toolkit.model import format_review_report
 text = format_review_report(result, max_modes=3, min_participation=1.0)
 ```
 
-## Result structure
+## 3. Result structure
 
 ```
 result = {
@@ -538,7 +538,7 @@ parsed SAP2000 tables (handled / known-gap / ignored / unhandled) as a
 dict when the caller supplied ``raw_tables``, and ``None`` otherwise (e.g.
 for a hand-built ``SAPModelData``).
 
-## Notes
+## 4. Notes
 
 - The core review has **no pandas dependency** (plain dicts/lists), so it
   stays importable in dependency-light environments.  Tables are rendered

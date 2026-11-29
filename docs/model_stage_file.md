@@ -25,10 +25,10 @@ assert mesh2 == mesh                     # lossless dataclass equality
 AnalysisBuilder(mesh2, config2)          # re-analysable
 ```
 
-## Why
+## 1. Why
 
 * **Round-trip guarantee** — every one of the 40 `MeshModel` / 26
-  `SAPModelData` fields is serialised (see §Codec below).  `==` equality
+  `SAPModelData` fields is serialised (see §4 below).  `==` equality
   is asserted by tests, and the tag maps (`frame_tag_map`,
   `material_tags`, …) round-trip exactly so **existing result arrays
   remain valid** against the re-read model.
@@ -44,7 +44,7 @@ AnalysisBuilder(mesh2, config2)          # re-analysable
   lazy-importing (PEP 562).  Inside Rhino 8 (CPython 3.9 — where
   openseespy cannot install), only `numpy` + `h5py==3.13.0` are needed.
 
-## File layout
+## 2. File layout
 
 ```
 /  attrs/datasets: schema_version (int), metadata_json
@@ -68,7 +68,7 @@ AnalysisBuilder(mesh2, config2)          # re-analysable
 NPZ and HDF5 carry **identical key names**; `read_results()` and the
 stage reader expose one flat, format-independent view.
 
-## Public API (`fea_toolkit.io`)
+## 3. Public API (`fea_toolkit.io`)
 
 | Function | Purpose |
 |---|---|
@@ -83,7 +83,7 @@ The embedded `model_json` carries its own `__schema_version__` (the
 *model-object* layout version, `model_codec.MODEL_SCHEMA_VERSION`), distinct
 from the file-level `schema_version` above.
 
-## The codec (`fea_toolkit.io.model_codec`)
+## 4. The codec (`fea_toolkit.io.model_codec`)
 
 * **Introspection-driven** — `dataclasses.fields()` + `get_type_hints()`
   drive both directions; new fields serialise automatically.  The guard
@@ -101,7 +101,7 @@ from the file-level `schema_version` above.
 * **Forward-compatible** — unknown payload keys are ignored; missing
   fields fall back to dataclass defaults.
 
-## Consuming in Rhino
+## 5. Consuming in Rhino
 
 ```python
 from fea_toolkit.rhino import RhinoImporter
@@ -120,7 +120,7 @@ matches what is actually analysed.  Geometry objects carry `FEA_Stage`,
 in addition to the existing `SAP_*` keys, so that result colouring can 
 filter by stage.
 
-## Performance notes
+## 6. Performance notes
 
 * HDF5 (`fmt="h5"`) is the recommended transport when results are large;
   `h5py==3.13.0` is the last release with CPython 3.9 macOS arm64 wheels

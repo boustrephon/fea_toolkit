@@ -32,7 +32,7 @@ parts, all about *input*:
 4. **Precursor-aware completion** — the palette reads `kind`/`needs` and greys
    an unsatisfied step, or offers to insert its precursor.
 
-## Recon findings
+## 1. Recon findings
 
 - `needs` is *declared but never validated*: `run_recipe` runs steps in order
   with no precursor check; a verb needing a mesh raises inside its own body.
@@ -48,7 +48,7 @@ parts, all about *input*:
   one, but still rejects other strings for `float`/`int`/`bool`, so a palette's
   free-text values need an `ast.literal_eval` pass before `coerce`.
 
-## Shared foundation (the P31 ↔ P32 bridge)
+## 2. Shared foundation (the P31 ↔ P32 bridge)
 
 **One ordering vocabulary, one home.**
 
@@ -59,7 +59,7 @@ parts, all about *input*:
   from § *Precursors* (no graph, no topo-sort).  P31 uses it to grey; P32 uses
   it to validate and to order `generate_report`'s analyses.
 
-## Command grammar
+## 3. Command grammar
 
 ```
 <verb>  [<clause> ...]     # verb first; clauses are Selection-style KEY=VALUE
@@ -85,7 +85,7 @@ check_brace_buckling NOT section=COL K=1.0
 Selection values with spaces/semicolons/commas must be quoted — the existing
 `Selection` grammar's own rule, reused verbatim.
 
-## Work items
+## 4. Work items
 
 1. **Foundation** — fix `run_static.needs`; registry self-consistency test;
    `satisfied_kinds` in `workflow/recipe.py`.
@@ -99,12 +99,12 @@ Selection values with spaces/semicolons/commas must be quoted — the existing
 5. **Script import** — `Recipe.from_python(source)` via `ast.parse` +
    `ast.literal_eval` on the `RECIPE` literal (no `exec`); `&Recipe ▸ Import…`.
 
-## Sequencing
+## 5. Sequencing
 
 Foundation → compiler → palette widget → echo → script import.  Each increment
 is independently reviewable; nothing blocks on P32.
 
-## Hand-off to P32
+## 6. Hand-off to P32
 
 - `satisfied_kinds` — P32's `run_recipe` validator calls it and raises.
 - Reconciled `kind`/`needs` — P32 adds the `modal` kind and
@@ -116,7 +116,7 @@ is independently reviewable; nothing blocks on P32.
 P31 does **not** add `run_recipe`'s precursor *raise* — that is P32's, and the
 modal chain is what makes enforcement meaningful.
 
-## Guardrails
+## 7. Guardrails
 
 - No second selection language (reuse `Selection`'s scanner).
 - No second ordering vocabulary (`satisfied_kinds` is the one home).
@@ -125,7 +125,7 @@ modal chain is what makes enforcement meaningful.
 - No `exec` in `from_python`.
 - Parameter/selection key collision asserted at test time.
 
-## Tests
+## 8. Tests
 
 - `tests/test_command.py` — grammar, disambiguation, quoting, `NOT`, `z`,
   value parsing, `choices`, errors, round-trip, `satisfied_kinds`,
@@ -136,7 +136,7 @@ modal chain is what makes enforcement meaningful.
   command inserts the right step; a greyed verb offers its precursor; Enter
   logs the echo line.
 
-## Open decisions (to confirm before implementation)
+## 9. Open decisions (to confirm before implementation)
 
 1. The grammar — `verb [clause]…` with "param key wins, else selection"
    (recommended), vs an explicit separator between scope and params.

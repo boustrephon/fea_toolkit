@@ -40,7 +40,7 @@ any confinement change lands in all three paths at once.
 
 ## 3. Decision record
 
-### A. Geometry scope
+### 3.1 Geometry scope
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -52,7 +52,7 @@ any confinement change lands in all three paths at once.
 walls flex outward and only corners confine, so RHS needs a validated model of
 its own.  Keep RHS unconfined until then.
 
-### B. Confinement formulation
+### 3.2 Confinement formulation
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -64,7 +64,7 @@ its own.  Keep RHS unconfined until then.
 **Recommendation: B2** for the fiber core; **B0** as the interim; **B3** as a
 separate `capacity/` concern.
 
-### C. Architecture
+### 3.3 Architecture
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -74,7 +74,7 @@ separate `capacity/` concern.
 
 **Recommendation: C1.**
 
-### D. Role wiring
+### 3.4 Role wiring
 
 | Option | Pros | Cons |
 |---|---|---|
@@ -97,7 +97,7 @@ section overrides it and implements `fiber_confinement` against the tube yield.
 
 ## 5. Researched open questions
 
-### Q1 — which published CFT σ–ε model for the CHS core?
+### 5.1 Q1 — which published CFT σ–ε model for the CHS core?
 
 Reviewed models:
 
@@ -127,7 +127,7 @@ dataset, and the only option that gives one family covering CHS now and RHS late
 The exact coefficients **must be transcribed from Han (2007) / GB 50936-2014** at
 implementation time, not from this summary (guardrail §12).
 
-### Q2 — Concrete01 or Concrete02 for the confined core?
+### 5.2 Q2 — Concrete01 or Concrete02 for the confined core?
 
 **Concrete02.**  Both share the same compressive envelope (Kent–Scott–Park
 backbone), but Concrete02 adds a genuinely descending post-crushing branch,
@@ -139,7 +139,7 @@ Concrete01 flattens out.  The resolver already supports `concrete_material =
 "Concrete02"` (an opt-in config), so this is a default/selection choice, not new
 code.
 
-### Q3 — Steel01 or Steel02 for the tube?
+### 5.3 Q3 — Steel01 or Steel02 for the tube?
 
 **Steel01 for monotonic (pushover), Steel02 for cyclic/dynamic.**  Steel01 is a
 bilinear kinematic material with 1 % hardening — sufficient for a monotonic

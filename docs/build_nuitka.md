@@ -20,7 +20,7 @@ decide *what* is built:
 All four combinations are valid.  This guide walks through building, naming,
 icon-ing, and wiring up the OpenSees runtime.
 
-## Prerequisites
+## 1. Prerequisites
 
 * **Python with Nuitka installed.**  The script runs `"$PYTHON" -m nuitka`,
   so the interpreter named by `PYTHON` (default `python`) must have `nuitka`
@@ -43,7 +43,7 @@ icon-ing, and wiring up the OpenSees runtime.
 * **macOS for the `.app` bundle** — the `--gui` build is an app-dist bundle and
   uses the `pyobjc` AppKit/Foundation bridge on macOS.
 
-## Building
+## 2. Building
 
 ```bash
 scripts/build_nuitka.sh                     # CLI, separate (no OpenSees)
@@ -63,7 +63,7 @@ The compile is slow — the first run generates and `clang`-compiles on the orde
 of ~1,700 C translation units (VTK + Qt + pyvista), so expect 30–60 minutes.
 Subsequent rebuilds reuse Nuitka's cache and are faster.
 
-### App name
+### 2.1 App name
 
 The binary name and the `.app` bundle name come from the `OUTPUT_NAME`
 environment variable (default `fea_toolkit`), which feeds Nuitka's
@@ -74,7 +74,7 @@ OUTPUT_NAME="FeaToolkit" scripts/build_nuitka.sh --gui
 # → build/nuitka/FeaToolkit.app
 ```
 
-### Icon
+### 2.2 Icon
 
 macOS app icons are `.icns` files.  Pass one with `--icon` (or the `ICON`
 environment variable); when omitted the bundle is built with **no icon**
@@ -107,7 +107,7 @@ Windows builds would use an `.ico` instead (`--windows-icon-from-ico`); the
 current `scripts/build_nuitka.sh` only wires up the macOS `.icns`, so no `.ico`
 is produced yet.
 
-## Pointing the separate build at OpenSeesPy
+## 3. Pointing the separate build at OpenSeesPy
 
 The **separate** build (the default) deliberately excludes `openseespy`
 (`--nofollow-import-to=openseespy`), so it is a clean GPL-3.0-or-later bundle
@@ -124,7 +124,7 @@ The target interpreter must be an environment with **both**:
    must be reachable (e.g. `pip install -e "path/to/fea_toolkit"` in the same
    environment).
 
-### Creating the runtime environment
+### 3.1 Creating the runtime environment
 
 A dedicated virtualenv is the cleanest ("point at an environment"):
 
@@ -138,7 +138,7 @@ A direct install into the system/user Python works just as well ("installed
 direct") — the only requirement is that `import openseespy` and
 `import fea_toolkit` both succeed in that interpreter.
 
-### Telling the app where it is
+### 3.2 Telling the app where it is
 
 Resolution order, highest precedence first:
 
@@ -172,7 +172,7 @@ GUI's Message Log.
 > result its preceding `modal` step produced and ships it to the subprocess, so
 > the modal analysis is not re-run.  See `docs/gui.md` → *OpenSees runtime*.
 
-## Licence
+## 4. Licence
 
 The **separate** build contains no OpenSees code and may be shared freely under
 GPL-3.0-or-later.  The **`--with-opensees`** build redistributes OpenSees and

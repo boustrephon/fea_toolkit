@@ -260,7 +260,7 @@ Open A3 items, in build order:
 
 ## 6. Calibration equations
 
-### Beams (transcribed)
+### 6.1 Beams (transcribed)
 
 Transcribed verbatim from Lignos' EPFL component tool
 (`resslabtools.epfl.ch/component/`) and cross-checked against PEER/ATC-72-1
@@ -301,7 +301,7 @@ $\kappa = 0.4$), $\theta_u$ from a `theta_u_model` convention (default
 `as` — the post-yield hardening is folded into the capping point
 $(\theta_p, M_c)$.
 
-### Columns (transcribed — Lignos et al. 2019)
+### 6.2 Columns (transcribed — Lignos et al. 2019)
 
 Wide-flange steel columns, from Lignos, Hartloper, Elkady, Deierlein &
 Hamburger (2019), DOI `10.1061/(ASCE)ST.1943-541X.0002353`.  Variables:
@@ -354,7 +354,7 @@ the same paper (Eq. 13):
 | $\Lambda_s$ (basic-strength deterioration) | $\Lambda_s = 25500\,(h/t_w)^{-2.14}\,(L_b/r_y)^{-0.53}\,(1 - P_g/P_{ye})^{4.92} \le 3.0$ if $P_g/P_{ye} \le 0.35$; $\Lambda_s = 268000\,(h/t_w)^{-2.30}\,(L_b/r_y)^{-1.30}\,(1 - P_g/P_{ye})^{1.19} \le 3.0$ otherwise |
 | $\Lambda_c$, $\Lambda_k$ (post-capping / unloading-stiffness) | $\Lambda_c = \Lambda_k = 0.9\,\Lambda_s$ |
 
-### The ultimate rotation $\theta_u$
+### 6.3 The ultimate rotation $\theta_u$
 
 The `IMKBilin` material's `du` is the rotation at which the flexural strength
 drops to zero.  The papers do not give a single flexural `du` regression
@@ -401,7 +401,7 @@ an uncalibrated hinge never overstates its ductility.  (The calibration path
 resolves $\theta_u$ explicitly via `theta_u_model`, so this fallback only fires
 for hand-built dicts.)
 
-## 7. References
+## References
 
 BibTeX keys in `papers/references.bib` (the entries this document draws on):
 
@@ -464,7 +464,7 @@ BibTeX keys in `papers/references.bib` (the entries this document draws on):
 
 - OpenSees `IMKBilin` material (`IMKBilin.cpp`; the deprecated alias is `Bilin`).
 
-## 8. External validation (community survey, 2026)
+## 7. External validation (community survey, 2026)
 
 Collected 2026-11 from English / Chinese / Turkish / Portuguese / Spanish / Thai
 sources; it confirms the IMK choice above and adds one operational caveat.

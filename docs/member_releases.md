@@ -13,7 +13,7 @@ end (freed), optionally with a **partial-fixity** (semi-rigid) spring.
 `fea_toolkit` parses these assignments and reproduces them in the OpenSees
 domain and in the Tcl export.
 
-## SAP2000 source tables
+## 1. SAP2000 source tables
 
 | Table | Content |
 |---|---|
@@ -24,7 +24,7 @@ Both feed :class:`~fea_toolkit.model.sap_data.FrameRelease`
 (`end_i`/`end_j` flags + `end_i_k`/`end_j_k` spring stiffnesses), threaded
 through the Preprocessor onto ``MeshModel.frame_releases``.
 
-## Local DOF mapping
+## 2. Local DOF mapping
 
 The six SAP2000 release DOFs map **1:1** onto OpenSees ``zeroLength`` local
 DOFs ``1..6``:
@@ -38,7 +38,7 @@ DOFs ``1..6``:
 | M2 (moment 22, minor) | 5 |
 | M3 (moment 33, major) | 6 |
 
-## OpenSees representation
+## 3. OpenSees representation
 
 A release is an **end** property, so it cannot be set on a beam-column
 element directly.  Following M. Scott's *"Force-Based Element Moment
@@ -65,7 +65,7 @@ springs alongside the hinge backbone (see *Configuration* below).  Setting
 ignored rather than folded into the hinge spring); it does not change the
 hinge spring otherwise.
 
-### Formulation-aware stiffness
+### 3.1 Formulation-aware stiffness
 
 The stiffness of each DOF on the release element is derived from the
 **member's own section and material** (unit-consistent), so it is rigid
@@ -92,7 +92,7 @@ For fibre members the gross-section ``A/I/J`` + ``E/G`` provide the rigid
 reference (the fibre member's own inelasticity is separate — the release only
 needs to be much stiffer than the end rotation).
 
-### Partial fixity
+### 3.2 Partial fixity
 
 When the ``... 2 - PARTIAL FIXITY`` table supplies a spring for a released
 DOF, that **physical stiffness** (force/length for translational DOFs,
@@ -100,14 +100,14 @@ moment/radian for rotational DOFs, model units) is used **directly** at that
 DOF — no ``η``/``μ`` scaling.  This is identical for elastic and fibre
 members, since it is a connection property.
 
-## Split members
+## 4. Split members
 
 A release is an end property of the *original* member.  When the Preprocessor
 splits a frame at interior joints, the I-end release moves to the first leaf
 and the J-end release to the last leaf, so ``MeshModel.frame_releases`` is
 always keyed by an active element.
 
-## Configuration
+## 5. Configuration
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -130,7 +130,7 @@ release's retained ``η·EI/L`` in series with the hinge's
 skipped (with a warning) when section/material data are insufficient, and are
 skipped for degenerate/zero-length members.
 
-## Single shared planner (OpenSeesPy & Tcl)
+## 6. Single shared planner (OpenSeesPy & Tcl)
 
 All three consumers obtain their release topology and per-DOF stiffnesses
 from **one** function, :func:`~fea_toolkit.opensees.releases.plan_releases`:
@@ -150,7 +150,7 @@ The canonical η / μ values are the module-level constants
 imports them for the config keys, and ``plan_releases`` uses them as its
 fallbacks.  They are defined in exactly one place.
 
-## Validation
+## 7. Validation
 
 The conversion is verified against closed-form results
 (``tests/test_member_releases.py``):
@@ -175,7 +175,7 @@ The conversion is verified against closed-form results
 - CSi America — *Frame Releases / Partial Fixity*:
   <https://help.csiamerica.com/help/sap2000/26/26.0.0/SAP2000/WebHelp/Menus/Assign/Frame/Frame_Releases_and_Partial_Fixity.htm>
 
-## Limitations
+## 8. Limitations
 
 - Releases act on the member's **local** DOFs; the zero-length orient is
   taken from the same local-axis convention as the frame elements.

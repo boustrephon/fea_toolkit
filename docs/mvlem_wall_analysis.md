@@ -77,7 +77,7 @@ nDMaterial FSAM $mattag $rho $sX $sY $conc $rouX $rouY $nu $alfadow
 - `nu` — Poisson's ratio.
 - `alfadow` — wall inclination angle in **degrees** (45 is typical).
 
-### Verified working FSAM + ConcreteCM + SFI_MVLEM_3D stack (kN-m units)
+### 2.1 Verified working FSAM + ConcreteCM + SFI_MVLEM_3D stack (kN-m units)
 
 ```python
 # Model units: kN, m → stress in kN/m²
@@ -271,7 +271,7 @@ macro-element path).  Both run the same 3 m × 4 m × 0.3 m wall through
 `Preprocessor → AnalysisBuilder` and are covered by integration tests
 in `tests/test_wall_pushover.py`.
 
-#### 5.1 LayeredShell / ShellNLDKGQ path
+### 5.1 LayeredShell / ShellNLDKGQ path
 
 ```python
 config = {
@@ -304,7 +304,7 @@ uniaxial model material (declared in ``model_data.materials`` — not
 `Steel02` for them automatically (see §4.3).  The layered stack is
 consumed by `ShellNLDKGQ` quads.
 
-#### 5.2 SFI_MVLEM_3D path (macro-element)
+### 5.2 SFI_MVLEM_3D path (macro-element)
 
 ```python
 config = {
@@ -364,7 +364,7 @@ The Preprocessor converts the wall-classified area into a single
 (no shell is created).  `AnalysisBuilder._create_wall_elements()`
 emits the `SFI_MVLEM_3D` command after FSAM materials are resolved.
 
-#### 5.3 Approach comparison
+### 5.3 Approach comparison
 
 | Aspect | LayeredShell / ShellNLDKGQ | SFI_MVLEM_3D | **MVLEM_3D** |
 |---|---|---|---|
@@ -686,9 +686,9 @@ for both shear- and flexure-dominated walls, and **LayeredShell /
 ShellNLDKGQ** when through-thickness layering and per-layer detailing
 control are required.
  
-## 7.1 Head-to-head comparison (August 2026)
+### 7.1 Head-to-head comparison (August 2026)
 
-### Method
+#### Method
 
 `examples/wall_pushover_compare.py` compares the two converging toolkit
 paths — **MVLEM_3D** (uniaxial macro-element) and
@@ -720,7 +720,7 @@ the full 4 m section at the very first lateral step in
 OpenSeesPy 3.8.0.0, so the pipeline head-to-head is MVLEM_3D vs
 LayeredShell.
 
-### Results
+#### Results
 
 | H (m) | H/W | Path | ux@100kN (m) | k@100kN (kN/m) | V_max (kN) |
 |---|---|---|---|---|---|
@@ -735,7 +735,7 @@ Figure: ``examples/output/wall_pushover_compare.png`` — one figure, one
 subplot per height, MVLEM_3D vs LayeredShell overlaid (u = 0.2 m,
 V = 100 kN reference dashed).
 
-### Conclusions
+#### Conclusions
 
 1. **MVLEM_3D is ~100–150× more flexible than the elastic LayeredShell
    upper bound** at every height (k@100kN ratio ≈ 1/146 at H/W = 0.5,

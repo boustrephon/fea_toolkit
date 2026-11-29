@@ -25,7 +25,7 @@ This plan defines a unified approach for per-step pushover recording, NPZ storag
 
 ---
 
-## Architecture Alignment
+## 1. Architecture Alignment
 
 All components follow existing project patterns:
 
@@ -40,9 +40,9 @@ All components follow existing project patterns:
 
 ---
 
-## Phase 1 — Selection Extensibility
+## 2. Phase 1 — Selection Extensibility
 
-### 1.1 Add `elevation_range` field
+### 2.1 Add `elevation_range` field
 
 ```python
 @dataclass
@@ -59,7 +59,7 @@ class Selection:
 
 **Backward compatibility**: Both default to `None` (no filter), so existing Selection usage is unchanged. No existing method signatures change.
 
-### 1.2 Add `resolve_to_mesh_sets()` method
+### 2.2 Add `resolve_to_mesh_sets()` method
 
 ```python
 def resolve_to_mesh_sets(
@@ -77,9 +77,9 @@ This mirrors the existing `_frame_matches()` / `_area_matches()` logic but reads
 
 ---
 
-## Phase 2 — Engine Recording
+## 3. Phase 2 — Engine Recording
 
-### 2.1 New config keys
+### 3.1 New config keys
 
 ```python
 config = {
@@ -102,7 +102,7 @@ config = {
 }
 ```
 
-### 2.2 `run_pushover_analysis()` changes
+### 3.2 `run_pushover_analysis()` changes
 
 In `AnalysisBuilder.run_pushover_analysis()`:
 
@@ -163,7 +163,7 @@ def run_pushover_analysis(self, ...):
     return {**global_results, "step_results": step_results}
 ```
 
-### 2.3 `_record_step()` helper
+### 3.3 `_record_step()` helper
 
 Implemented in `opensees/_runner_pushover.py` (part of `PushoverRunnerMixin`).
 The sketch below is a simplified design-intent outline; the real helper
@@ -223,7 +223,7 @@ def _record_step(builder, step, frame_ids, area_ids, node_tags=None):
     return data
 ```
 
-### 2.4 `export_pushover_results()` convenience method
+### 3.4 `export_pushover_results()` convenience method
 
 ```python
 def export_pushover_results(self, path: str, direction: str) -> str:
@@ -237,9 +237,9 @@ def export_pushover_results(self, path: str, direction: str) -> str:
 
 ---
 
-## Phase 3 — NPZ Schema Extension
+## 4. Phase 3 — NPZ Schema Extension
 
-### 3.1 New arrays in `results_schema.py`
+### 4.1 New arrays in `results_schema.py`
 
 ```python
 PUSHOVER_GLOBAL_ARRAYS: Dict[str, Tuple] = {
@@ -270,7 +270,7 @@ PUSHOVER_SHELL_ARRAYS: Dict[str, Tuple] = {
 
 **Direction keying**: `+X`, `-X`, `+Y`, `-Y` — matching `run_pushover_4dir()`.
 
-### 3.2 `write_pushover_results_npz()` in `npz_writer.py`
+### 4.2 `write_pushover_results_npz()` in `npz_writer.py`
 
 ```python
 def write_pushover_results_npz(
@@ -293,7 +293,7 @@ def write_pushover_results_npz(
     """
 ```
 
-### 3.3 Performance-point scalars — `static/pp/{direction}/{field}`
+### 4.3 Performance-point scalars — `static/pp/{direction}/{field}`
 
 **Status**: ✅ Complete — `write_results_npz()` now persists scalar
 entries from a static-result case (see ``npz_writer._collect_static``).
@@ -363,9 +363,9 @@ authoritative index into the recorded ``pushover/{direction}/{load_type}/control
 and ``pushover/{direction}/{load_type}/base_shear`` arrays.  ``D_roof`` is used only
 to validate the match (``abs(control_disp[control_step])`` ≈ ``D_roof``),
 never for nearest-value lookup — see the deterministic step-selection rule
-in `docs/results_schema.md` §PP authoring.
+in `docs/results_schema.md` §3.2.
 
-### 3.4 File naming convention
+### 4.4 File naming convention
 
 ```
 {model_stem}_pushover_{direction}.npz
@@ -376,11 +376,11 @@ For the Project B building: `project_b_pushover_+X.npz`
 
 ---
 
-## Phase 4 — Nonlinear Visualization
+## 5. Phase 4 — Nonlinear Visualization
 
 **Status**: ✅ Complete — all visualization functions implemented including polish items (M2 color legends, M3 `use_biaxial`, M4 `animation_interval_ms`).
 
-### 4.1 `plot_plastic_hinge_formation()`
+### 5.1 `plot_plastic_hinge_formation()`
 
 **Status**: ✅ Complete (M1 unified data source, M2 scalar bar legend added, M3 `use_biaxial` parameter available)
 
@@ -411,7 +411,7 @@ response from fiber-section analysis (`forceBeamColumn` + fiber sections);
 hinge classification output is demand-relative, so it must not be
 confused with an absolute yield-capacity check.
 
-### 4.2 `plot_shell_damage_map()`
+### 5.2 `plot_shell_damage_map()`
 
 **Purpose**: 3D view of shell elements colored by damage index at a selected push step.
 
@@ -423,7 +423,7 @@ confused with an absolute yield-capacity check.
 
 **Damage index**: For layered shells (ShellNLDKGQ), computed from nD material stress/strain at Gauss points. For elastic shells (ShellMITC4), stress resultants normalized by section capacity.
 
-### 4.3 `plot_pushover_envelope()`
+### 5.3 `plot_pushover_envelope()`
 
 **Purpose**: 3D force envelope on model geometry.
 
@@ -432,7 +432,7 @@ confused with an absolute yield-capacity check.
 - Shell elements: principal stress vectors or contour fill
 - Shows the extreme state across all push steps
 
-### 4.4 `animate_pushover_deformation()`
+### 5.4 `animate_pushover_deformation()`
 
 **Purpose**: Animated 3D view of the structure deforming through push steps.
 
@@ -456,7 +456,7 @@ def animate_pushover_deformation(
     # ... use plotter.add_time_set() or timer callback ...
 ```
 
-### 4.5 Colour Legend Helpers
+### 5.5 Colour Legend Helpers
 
 Two private helper functions generate PyVista colour legends for pushover visualizations:
 
@@ -488,7 +488,7 @@ Both build a ``pyvista.LookupTable`` and call ``plotter.add_scalar_bar()``.  The
 - ``LookupTable.values`` is set directly (RGB ``uint8`` array) instead of the removed ``table`` attribute.
 - The ``lookup_table`` keyword argument to ``add_scalar_bar()`` is provided when supported; a ``TypeError`` fallback omits it for older PyVista (< v0.44).
 
-### 4.6 `plot_frame_force_evolution()`
+### 5.6 `plot_frame_force_evolution()`
 
 **Purpose**: For selected elements, plot force component vs. roof drift.
 
@@ -500,7 +500,7 @@ Both build a ``pyvista.LookupTable`` and call ``plotter.add_scalar_bar()``.  The
 
 ---
 
-## Phase 5 — Fiber-Level Output (two-tier: provision now, full fibers deferred)
+## 6. Phase 5 — Fiber-Level Output (two-tier: provision now, full fibers deferred)
 
 Fiber stress-strain is the one thing we do **not** want to store by default: it
 is per-fiber, per-integration-point, per-step, and the volume is hundreds of
@@ -508,7 +508,7 @@ times the section-deformation history (gigabytes at large-model scale).  So the
 output is split into a cheap *provision* we can land now and a *full* fiber dump
 we defer.
 
-### 5.1 Condensed section-deformation provision (implemented)
+### 6.1 Condensed section-deformation provision (implemented)
 
 **Config key**: `pushover_record_section_deformations: True`.  The verb exposes
 it as the ``store_section_deformations`` parameter (default ``False``); the
@@ -547,7 +547,7 @@ of the section reproduces every fiber's stress-strain.  This replay is a
   in ``FiberSection3d::setTrialSectionDeformation``).  A flexure-only section
   returns only three values, so ``φ`` (torsion) is recorded as NaN.
 
-### 5.2 Full fiber stress-strain (deferred)
+### 6.2 Full fiber stress-strain (deferred)
 
 **Config**: `pushover_record_fiber: True` — requires an explicit
 `pushover_record_selection` (no `None` = all allowed).
@@ -586,7 +586,7 @@ it.  The resolve-and-write wrapper C/D would use is itself deferred (see §5.3)
 — this is deliberate: we will implement it if and when we want to review fiber
 stresses, and until then no fiber output is persisted.
 
-### 5.3 Fiber-stress-strain replay tool (implemented)
+### 6.3 Fiber-stress-strain replay tool (implemented)
 
 ``fea_toolkit.opensees.fiber_replay.replay_fiber_section(patches, materials,
 deform_history, J)`` rebuilds a `FiberSection` in a fresh OpenSees domain and
@@ -625,7 +625,7 @@ output.
 
 ---
 
-## Implementation Order
+## 7. Implementation Order
 
 | Step | Description | Files touched |
 |---|---|---|
@@ -648,7 +648,7 @@ output.
 
 ---
 
-## Selection Examples
+## 8. Selection Examples
 
 ```python
 # Record only base-level columns (Z 0–3m)
@@ -676,7 +676,7 @@ sel = Selection(
 
 ---
 
-## Notes
+## 9. Notes
 
 - **Memory**: Per-step recording of all elements for 100 steps with 500 frames + 170 shells ≈ 100 × (500 × 12 + 170 × 6) × 8 bytes ≈ 5.6 MB. Negligible for modern systems. Fiber-level output (deferred Phase 5) would be 10–100× larger and requires Selection.
 - **Performance**: `ops.eleResponse()` calls per element per step add overhead proportional to selection size. For full-model recording, expect ~10–20% increase in pushover runtime.

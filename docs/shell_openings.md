@@ -26,9 +26,9 @@ related: [shell_support.md, constraint_detection.md, element_splitting.md, eleme
 | 3 | **Pair like with like** — never mix thick and thin | Two consistent families; no thick/thin mismatch at the hole interface (§4.3) |
 | 4 | Default family = **thin (DKT/DKQ)** | `ShellDKGQ`/`ShellDKGT` + `ShellNLDKGQ`/`ShellNLDKGT`; matches Tcl export + nonlinear path; elastic quads switch `ShellMITC4` → `ShellDKGQ` |
 | 5 | Thick family = **`ASDShellQ4`/`ASDShellT3`** (MITC), not `ShellMITC4` | `ShellMITC4` is quad-only (no `ShellMITC3`); `ASDShellQ4` shares its MITC4 bending + AGQ6 membrane; foundation mats use the ASDShell pair |
-| 6 | Default formulation from the **parsed CSI `Type` field** | Honors SAP/ETABS thin/thick/membrane/plate intent (§CSI) |
+| 6 | Default formulation from the **parsed CSI `Type` field** | Honors SAP/ETABS thin/thick/membrane/plate intent (§4.4) |
 | 7 | `Membrane`/`Plate-*` map to a **full shell** for now | In-plane-only / bending-only not faithfully represented; type preserved on `ShellSection` for a later faithful pass |
-| 8 | Override is **per-selection `element_type`**, not a new section | Section is shared across families (verified); only the element name changes (§Element selection) |
+| 8 | Override is **per-selection `element_type`**, not a new section | Section is shared across families (verified); only the element name changes (§4.5) |
 | 9 | **Boundary-node reuse**: opening corners (`o1..o4`) become mesh nodes | Beams/loads framing the opening connect; orphan removal becomes a no-op (§5) |
 
 **Verified facts** (OpenSeesPy 3.8.0, mesh-converged / registration probes):
@@ -285,7 +285,7 @@ inconsistency.  Its cost is switching the elastic quad from `ShellMITC4` to
 Both triangles accept `ElasticMembranePlateSection` (verified on OpenSeesPy
 3.8.0), so either pairing works with the existing section.
 
-## CSI section type — the source of truth for the family
+### 4.4 CSI section type — the source of truth for the family
 
 SAP2000 and ETABS specify the shell formulation **per section** (the
 "Modeling Type" / `Type` field), not per model:
@@ -313,7 +313,7 @@ Mapping to OpenSees:
 `opensees/shell_families.py` (`default_shell_element`) selects the thin
 (`ShellDKGQ`/`ShellDKGT`) or thick (`ASDShellQ4`/`ASDShellT3`) family from it.
 
-## Element selection and per-selection override
+### 4.5 Element selection and per-selection override
 
 Resolution order (reusing the existing three-level `AreaElementProperties`
 mechanism in `element_properties_config.md`):

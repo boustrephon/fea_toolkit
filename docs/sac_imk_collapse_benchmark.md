@@ -9,7 +9,7 @@ related: [benchmark_register.md, imk_deterioration_model.md, sac_nonlinear_bench
 
 # SAC 3-Story IMK Collapse Benchmark (IDA)
 
-## Purpose
+## 1. Purpose
 
 The **T4** (published-FE-model) anchor for the **collapse / IDA** path: the
 three-story SAC steel moment frame ([SAC 3-Story Frame Benchmark (T2)](sac_benchmark.md))
@@ -18,7 +18,7 @@ dynamic analysis (IDA) to **sidesway collapse**, reproducing the
 Ibarra–Krawinkler (2005) collapse-capacity methodology.  This is the headline
 A3 result of [the IMK deterioration-model plan](imk_deterioration_model.md).
 
-## Model
+## 2. Model
 
 The SAC 3-story frame is built by `fea_toolkit.benchmarks.sac.build_builder`
 with `nonlinear=True`, `backbone="imk"`, `hinge_model="lumped"`.  Beam hinges
@@ -33,7 +33,7 @@ gravity framing for P-Δ.  The transcription carries **no gravity loads** (see
 the strength-ratio section below).  The model is SI
 (`{"F": "N", "L": "m", "T": "C"}`), so the m/s² records apply directly.
 
-## Method
+## 3. Method
 
 1. **IM ladder.**  Each record is scaled over an ascending ladder of scale
    factors; the ladder is extended geometrically (doubled, capped at `16`) so
@@ -51,7 +51,7 @@ the strength-ratio section below).  The model is SI
    record (`Sa(T1)` from a 5 %-damped Newmark SDOF at the elastic `T1`).  The
    median over the collapsed records is the benchmark collapse capacity.
 
-## Comparison target — Ibarra–Krawinkler (2005)
+## 4. Comparison target — Ibarra–Krawinkler (2005)
 
 Ibarra & Krawinkler (2005, PEER 2005/06) report collapse capacity as a
 **normalised spectrum** `(Sa,c/g)/η` vs period `T` for SDOF systems with the
@@ -75,7 +75,7 @@ point match:
 The ~40-record LMSR-N (Medina 2002) / 44-record FEMA P-695 far-field set is the
 documented follow-on for a statistically meaningful median.
 
-## Results
+## 5. Results
 
 `T1 = 0.994 s` (elastic).  `Sa(T1)` is the unscaled record's spectral
 acceleration at `T1`; `Sa,c(T1)` is the collapse capacity (collapse scale
@@ -93,7 +93,7 @@ The four-record dispersion (std of ln `Sa,c` ≈ 0.24) is dominated by the
 near-field Kobe record (highest) and the far-field Hachinohe record (lowest) —
 the expected pattern for a 4-record sample.
 
-## Strength ratio `γ` and normalised collapse capacity
+## 6. Strength ratio `γ` and normalised collapse capacity
 
 IK-2005 normalises the MDOF collapse capacity by the **strength ratio**
 `γ = Vy / W` (yield base shear / seismic weight), so the four-record median is
@@ -133,7 +133,7 @@ decision is to **adopt IK-2005's `1.4 × seismic mass` convention** verbatim
 (their exact method) so the comparison is direct — the SAC data specifies no
 gravity load of its own.
 
-### With P-Δ (IK-2005 `1.4 × seismic mass`, held)
+### 6.1 With P-Δ (IK-2005 `1.4 × seismic mass`, held)
 
 Re-running the pushover and IDA with `pdelta=True` + `pdelta_gravity=True`
 (`geom_transf_type="PDelta"`, gravity `P = 1.4 × W = 20.24 MN` held via
@@ -169,7 +169,7 @@ its P-Δ is small by comparison.  A like-for-like collapse match therefore needs
 either the SAC **9/20-storey** buildings (whose `T1`/`N` map onto IK-2005's tall
 frames) or a comparison at the SAC 3-storey's *own* period/strength.
 
-## Acceptance
+## 7. Acceptance
 
 The median collapse capacity `Sa,c(T1)/g ≈ 2.2` is in the expected order of
 magnitude for a ductile 3-story steel moment frame at `T1 ≈ 1 s` (a
@@ -180,14 +180,14 @@ strength).  A **point** comparison is not available — IK-2005 publishes an SDO
 statistically meaningful, quantitative comparison; the four-record value above
 is the benchmark-scale first step.
 
-## 9/20-story extension — approaches record
+## 8. 9/20-story extension — approaches record
 
 *Working record of the 9/20-story collapse runs, the strength-ratio (γ) yield
 definitions and the damping/criterion choices, so the approaches can be
 revisited and discussed.  Headline numbers below; curves are in
 `docs/assets/sac_pushover_curves.png` and `output/sac_pushover/*.json`.*
 
-### Collapse capacity — 4-record median (P-Δ + held 1.4×mass gravity, dt 0.01, non-convergence)
+### 8.1 Collapse capacity — 4-record median (P-Δ + held 1.4×mass gravity, dt 0.01, non-convergence)
 
 | building | T1 (s) | mass-proportional 5 % | Rayleigh 5 % on (T1, T95) | Δ |
 |---|---|---|---|---|
@@ -202,7 +202,7 @@ contrasts with IK-2005's single-bay generic frames, where the damping
 formulation was flagged as a suspect for the long-period undershoot — see
 `ik2005_generic_frame_benchmark.md` §"Known deviations".)
 
-### Strength ratio γ — two yield definitions
+### 8.2 Strength ratio γ — two yield definitions
 
 Both from a triangular-pattern displacement pushover of the *same* IMK model
 under P-Δ + held gravity (`sac_run.pushover_strength_ratio`).
@@ -220,7 +220,7 @@ under P-Δ + held gravity (`sac_run.pushover_strength_ratio`).
   hinge formation, matching IK-2005's first-yield `min(2·Myb1/h, 4·Myc/h)/W`.
   It is 4–16 % below the equal-energy value.
 
-### Normalised collapse `(Sa,c/g)/γ` vs IK-2005 Fig 5.16
+### 8.3 Normalised collapse `(Sa,c/g)/γ` vs IK-2005 Fig 5.16
 
 Using the first-yield γ (the conservative choice):
 
@@ -240,7 +240,7 @@ flexible-and-strong for their period, whereas IK-2005's single-bay γ = 1.0
 frames are not.  The 20-story, the most P-Δ-dominated (T1 = 3.83 s ≈ 0.19·N,
 near IK-2005's flexible 0.2·N frames), is the closest match.
 
-### Open questions (to revisit)
+### 8.4 Open questions (to revisit)
 
 1. **γ definition** — first-yield vs peak.  First-yield is IK-2005-faithful and
    conservative; the peak is the codebase's existing equal-energy default.

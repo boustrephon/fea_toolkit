@@ -36,7 +36,7 @@ Three export paths are available:
 | Direct | ``export_model_to_tcl()`` | Nonlinear — translates ``SAPModelData`` directly to Tcl |
 | MeshModel | ``export_mesh_model_to_tcl()`` | Nonlinear — translates a preprocessed ``MeshModel`` directly to Tcl |
 
-## MeshModel Tcl export (recommended — uses ``export_mesh_model_to_tcl()``)
+## 1. MeshModel Tcl export (recommended — uses ``export_mesh_model_to_tcl()``)
 
 ```python
 from fea_toolkit.opensees.builder import pushover_tcl
@@ -119,7 +119,7 @@ data = parse_pushover_results(
 )
 ```
 
-## Runtime architecture
+## 2. Runtime architecture
 
 The Tcl pathway is a self-contained subprocess chain:
 
@@ -155,7 +155,7 @@ This means the full nonlinear workflow — model → Tcl → OpenSeesRT →
 results — is driven entirely from Python; no manual ``tclsh`` invocation
 or external launcher script is needed.
 
-## What the Tcl export generates
+## 3. What the Tcl export generates
 
 With ``create_fiber_sections=True``, the Tcl output includes:
 
@@ -164,7 +164,7 @@ With ``create_fiber_sections=True``, the Tcl output includes:
 2. **Fiber sections** — ``section Fiber`` with ``patch``/``layer`` commands.
 3. **Config-driven ``geomTransf``** — ``Linear``, ``PDelta``, or ``Corotational``.
 
-## Pushover analysis Tcl
+## 4. Pushover analysis Tcl
 
 ``pushover_tcl()`` generates a ``DisplacementControl`` analysis with:
 
@@ -174,7 +174,7 @@ With ``create_fiber_sections=True``, the Tcl output includes:
 
 Full parameter details are in the ``pushover_tcl()`` docstring.
 
-### Base reaction recorders
+### 4.1 Base reaction recorders
 
 ``pushover_tcl()`` accepts a ``base_node_tags: list[int]`` parameter listing
 the nodes whose reactions should be recorded.  This replaces the former
@@ -222,7 +222,7 @@ The same derivation works for ``SAPModelData`` by replacing ``mm.restraints``
 with ``md.restraints`` and ``mm.nodes`` with ``md.nodes``.
 ``PushoverAnalysis._run_rc_tcl_path()`` applies this automatically.
 
-## Two-stage build integration
+## 5. Two-stage build integration
 
 With the Preprocessor active (default), it produces a ``MeshModel`` with
 fully prepared topology.  Use ``export_mesh_model_to_tcl()`` to export
@@ -232,12 +232,12 @@ The resulting ``.tcl`` file is executed by ``XaraTclRunner``, which
 shells out to ``tclsh8.6`` via ``subprocess.Popen`` (see the Runtime
 architecture section above).
 
-## Confinement data
+## 6. Confinement data
 
 See ``model/confinement.py`` and its docstring for Mander et al. (1988)
 confined concrete properties from stirrup data.
 
-## Preferred path — OpenSeesPy RC pushover
+## 7. Preferred path — OpenSeesPy RC pushover
 
 Since the two-stage pipeline (Preprocessor → MeshModel → AnalysisBuilder)
 matured, RC pushover no longer needs the Tcl round-trip:
@@ -267,7 +267,7 @@ To opt back into the legacy Tcl export, pass
 ``config={"use_tcl_fallback": True}`` — kept as an **alternate backend**
 (no ``DeprecationWarning`` is emitted).
 
-## Current limitations
+## 8. Current limitations
 
 - **Nonlinear shell sections** are not yet supported in the Tcl export —
   slabs/walls remain elastic (``ElasticMembranePlateSection``).

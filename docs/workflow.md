@@ -55,7 +55,7 @@ flowchart TD
 
 ---
 
-## Phase 0 — Parsing (`SAP2000Parser`)
+## 1. Phase 0 — Parsing (`SAP2000Parser`)
 
 File: `src/fea_toolkit/io/s2k_parser.py`
 
@@ -65,14 +65,14 @@ parser.parse()                         # raw table data → raw_tables
 md = parser.get_model_data()           # raw_tables → SAPModelData
 ```
 
-### What `parse()` does
+### 1.1 What `parse()` does
 
 1. Read file content (tries `utf-8`, `cp1252`, `latin-1` fallback)
 2. Split content into tab‑delimited tables (`TABLE: "..."` headers)
 3. Parse each table row into `{column_name: value}` dicts
 4. Store in `self._raw_tables[table_name] → List[Dict]`
 
-### What `get_model_data()` does
+### 1.2 What `get_model_data()` does
 
 Converts each raw table into dataclass instances:
 
@@ -103,7 +103,7 @@ The result is a single `SAPModelData` object containing all parsed data.
 
 ---
 
-## Phase 1 — Post‑processing (script level)
+## 2. Phase 1 — Post‑processing (script level)
 
 The user script (e.g. `local/project_b_linear.py`) applies model‑specific
 adjustments **before** handing the data to the builder.
@@ -132,7 +132,7 @@ sel = Selection(sections=["brick wall"], element_types=["Area"])
 
 ---
 
-## Phase 2a — Preprocessor (`Preprocessor.run()`)
+## 3. Phase 2a — Preprocessor (`Preprocessor.run()`)
 
 File: `src/fea_toolkit/opensees/preprocessor.py`
 
@@ -147,7 +147,7 @@ preprocessor = Preprocessor(config)
 mesh_model = preprocessor.run(md, selection=sel)
 ```
 
-### What the Preprocessor does
+### 3.1 What the Preprocessor does
 
 | Step | Method | Description |
 |------|--------|-------------|
@@ -169,7 +169,7 @@ All methods operate on the data model only.  No OpenSees domain objects
 are created.  The original ``SAPModelData`` is deep‑copied so it remains
 untouched.
 
-### MeshModel
+### 3.2 MeshModel
 
 File: `src/fea_toolkit/model/mesh_model.py`
 
@@ -210,7 +210,7 @@ sessions, eliminating the need to re-run the Preprocessor.
 
 ---
 
-## Phase 2b — Analysis Builder (`AnalysisBuilder`)
+## 4. Phase 2b — Analysis Builder (`AnalysisBuilder`)
 
 File: `src/fea_toolkit/opensees/analysis_builder.py`
 
@@ -226,7 +226,7 @@ builder.create_loads({"DEAD": 1.0})  # apply load patterns
 results = builder.run_static_analysis()
 ```
 
-### What the AnalysisBuilder does
+### 4.1 What the AnalysisBuilder does
 
 | Step | Method | Description |
 |------|--------|-------------|
@@ -246,7 +246,7 @@ results = builder.run_static_analysis()
 
 ---
 
-## Phase 2 — Domain Build (`AnalysisBuilder.build_domain()`)
+## 5. Phase 2 — Domain Build (`AnalysisBuilder.build_domain()`)
 
 File: `src/fea_toolkit/opensees/analysis_builder.py`
 
@@ -266,7 +266,7 @@ results = b.run_static_analysis()
 All builds use the two‑stage pipeline (Preprocessor → AnalysisBuilder).
 The legacy single‑stage ``OpenSeesBuilder`` has been removed.
 
-### Build order
+### 5.1 Build order
   2a  │ ops.wipe()               │ ops.wipe()                      │
       │                          │ ops.model('basic','-ndm',3,'-ndf',6)
   2b  │ _create_nodes()          │ ops.node(tag, x, y, z)          │ SAP2000 nodes only

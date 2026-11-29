@@ -14,7 +14,7 @@ The toolkit routes its narrative diagnostics through a single
 layer: what a log *is*, who emits to it, what each `step` tag means, and
 where plain `print()` is still the right tool.
 
-## The contract
+## 1. The contract
 
 A source **emits** a `(level, step, msg)` event *once*; sinks *render* it
 (stdout, a JSON file, a Qt signal, the report's "Analysis Log" table).  The
@@ -31,7 +31,7 @@ print(log.markdown())                     # all levels, as a table
 log.to_json("analysis.log.json")
 ```
 
-### Levels
+### 1.1 Levels
 
 | Level | Printed by default stdout sink? | Meaning |
 |---|---|---|
@@ -43,7 +43,7 @@ log.to_json("analysis.log.json")
 A quiet build (`verbose=False`) therefore still surfaces warnings — the
 design rule is *"a warning is never silently swallowed"*.
 
-### The `log` parameter
+### 1.2 The `log` parameter
 
 Public entry points accept `log: PipelineLog | bool | None` and normalise it
 through `coerce_log`:
@@ -56,7 +56,7 @@ Constructors (`AnalysisBuilder`, `Preprocessor`) default a *missing* `log` to
 `PipelineLog(verbose=config["verbose"], collect=False)`, so the legacy
 `verbose` config key still works and still gates `INFO`/`DEBUG`.
 
-## Step tags
+## 2. Step tags
 
 `step` scopes an event to the phase that emitted it, so the report table can
 group and filter.  Current tags:
@@ -75,7 +75,7 @@ group and filter.  Current tags:
 
 New code must use an existing tag or add one here deliberately.
 
-## Report-table carve-out
+## 3. Report-table carve-out
 
 Functions whose *product is* a table keep writing text (usually via `print`
 under a `print_results` flag); their *callers* log a one-line summary.  This
@@ -90,7 +90,7 @@ applies to:
 The rule: **a table is a report, not a diagnostic event.**  It must not be
 squashed into a single log line, and it must not emit one log event per row.
 
-## `print_progress` carve-out
+## 4. `print_progress` carve-out
 
 The pushover runner's `print_progress` flag ("print a line per pushover
 step") is a **streaming progress reporter**, not a diagnostic.  Its `print()`
@@ -105,7 +105,7 @@ If a *collected* progress stream is ever wanted, the right shape is a
 dedicated *progress sink* on `PipelineLog` (renders without retaining), not a
 rename of `print_progress` to `log`.
 
-## Performance guardrail
+## 5. Performance guardrail
 
 Events are O(phases + cases + warnings) — a 1:1 swap of the old boundary-level
 `print()` calls.  **Do not** emit log events inside loops over nodes,
@@ -113,7 +113,7 @@ elements, or solver iterations; a log call in a hot path turns a cheap
 format-string into millions of allocations.  Per-iteration detail belongs at
 `DEBUG` and even then only when it is not in the innermost loop.
 
-## stdlib `logging` bridge
+## 6. stdlib `logging` bridge
 
 A few modules still emit through the stdlib `logging` module
 (`logger = logging.getLogger(__name__)` — the builder's Tcl-export wall
@@ -131,7 +131,7 @@ Fully converting such a call means replacing the `logger.*` line with a
 `self._log.*` line (or threading a `log` through) — not leaving it to the
 bridge.
 
-## Future work
+## 7. Future work
 
 * **Diagnostic `print()` → `logger` sweep is done** across `plotting/`,
   `rhino/`, `io/` and `model/`: the diagnostic warnings (`"No <x> data found"`,

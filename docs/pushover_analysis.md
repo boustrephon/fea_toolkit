@@ -8,7 +8,7 @@ related: [modal_analysis.md, tcl_export.md, stiffness_factors.md, element_proper
 ---
 # Pushover (Non‑linear Static) Analysis
 
-## Status at a glance — RC frame modelling
+## 1. Status at a glance — RC frame modelling
 
 | Layer | Status | Notes |
 |---|---|---|
@@ -56,9 +56,9 @@ Stage 2:  Lock gravity (loadConst), apply lateral loads, push
 
 ---
 
-## How it works
+## 2. How it works
 
-### Stage 1 — Gravity
+### 2.1 Stage 1 — Gravity
 
 1. The model is (re-)built with the configured element type and sections.
    If all frame sections support fiber patches (`to_fiber_patches()` returns
@@ -106,7 +106,7 @@ Stage 2:  Lock gravity (loadConst), apply lateral loads, push
 
    The structure deforms under gravity alone.
 
-### Gravity convergence (LayeredShell RC models)
+### 2.2 Gravity convergence (LayeredShell RC models)
 
 RC models with LayeredShell walls (e.g. the cropped Project B model)
 can fail the gravity stage with `NormUnbalance` errors.  Two distinct
@@ -178,7 +178,7 @@ step).  Use the ``venv_opensees`` Python environment when running these
 models — the stock interpreter produced NaN results in the LayeredShell
 gravity stage.
 
-### Stage 2 — Lateral push
+### 2.3 Stage 2 — Lateral push
 
 4. **`ops.loadConst('-time', 0.0)`** is called.  This is the critical
    command that separates the two stages:
@@ -234,7 +234,7 @@ gravity stage.
 
 ---
 
-## Key commands explained
+## 3. Key commands explained
 
 | Command | Purpose |
 |---|---|
@@ -248,7 +248,7 @@ gravity stage.
 
 ---
 
-## Lateral load types — what they are and why to use them
+## 4. Lateral load types — what they are and why to use them
 
 Both **ASCE 41-17 §7.2** and **ATC-40 §2.2** require at least **two**
 distinct lateral load patterns to bracket the possible inertial force
@@ -262,7 +262,7 @@ distribution as the structure yields and degrades.  The four options in
 | 3 | `'mode1'` | $F_i \propto m_i \phi_{i1}$ | Masses + mode shapes | ✅ Allowed alternative |
 | 4 | `'pattern'` | From SAP2000 `eleLoad` | A named load pattern | ❌ Not code‑compliant |
 
-### 1. Uniform (mass‑proportional) — `'uniform'`
+### 4.1 Uniform (mass‑proportional) — `'uniform'`
 
 **Shape:** $F_i \propto m_i$
 
@@ -281,7 +281,7 @@ that a triangular pattern might underestimate.
 **Typical result:** Higher base shear, lower roof displacement compared
 to triangular for the same structure.
 
-### 2. Triangular (ELF / code pattern) — `'triangular''
+### 4.2 Triangular (ELF / code pattern) — `'triangular''
 
 **Shape:** $F_i \propto m_i h_i^k$
 
@@ -303,7 +303,7 @@ upper‑storey drift-sensitive components.
 **Typical result:** Lower base shear, larger roof displacement compared
 to uniform.
 
-### 3. Mode‑shape pattern — `'mode1'`
+### 4.3 Mode‑shape pattern — `'mode1'`
 
 **Shape:** $F_i \propto m_i \phi_{i1}$
 
@@ -323,7 +323,7 @@ ASCE 41.  Particularly useful when:
 **Requires:** A prior call to `run_modal_analysis()` followed by
 `extract_mode_shapes()`.
 
-### 4. Pattern-based (SAP2000) — `'pattern'`
+### 4.4 Pattern-based (SAP2000) — `'pattern'`
 
 **Shape:** Taken directly from an existing SAP2000 load pattern's frame
 distributed loads (`eleLoad` commands).
@@ -333,7 +333,7 @@ cases where the user wants complete control over the load distribution
 (e.g., a custom user‑defined pattern, or a pattern exported from another
 source).  Not recommended for code‑compliant seismic assessment.
 
-### Comparing the patterns
+### 4.5 Comparing the patterns
 
 ```
 Lateral force distribution (qualitative)
@@ -357,7 +357,7 @@ performance assessment, as required by ASCE 41-17.
 
 ---
 
-## Using the `k` exponent (triangular pattern)
+## 5. Using the `k` exponent (triangular pattern)
 
 The $k$ exponent in the triangular pattern follows ASCE 7-16 §12.8.3:
 
@@ -373,9 +373,9 @@ Where $T_1$ is the fundamental period from modal analysis.  If
 
 ---
 
-## Usage
+## 6. Usage
 
-### Basic — mass‑proportional (uniform) pattern
+### 6.1 Basic — mass‑proportional (uniform) pattern
 
 ```python
 from fea_toolkit.opensees.preprocessor import preprocess_model
@@ -400,7 +400,7 @@ fig = plot_pushover_curve(results)
 fig.savefig('pushover_curve.png')
 ```
 
-### Triangular (ELF) pattern
+### 6.2 Triangular (ELF) pattern
 
 Uses the ASCE 7 equivalent lateral force distribution $F_i \propto m_i h_i^k$:
 
@@ -415,7 +415,7 @@ results = builder.run_pushover_analysis(
 )
 ```
 
-### Mode‑shape pattern
+### 6.3 Mode‑shape pattern
 
 Uses the fundamental mode eigenvector: $F_i \propto m_i \phi_{i1}$:
 
@@ -433,7 +433,7 @@ results = builder.run_pushover_analysis(
 )
 ```
 
-### Pattern‑based (SAP2000 load pattern)
+### 6.4 Pattern‑based (SAP2000 load pattern)
 
 Uses an existing SAP2000 load pattern's distributed loads as the lateral
 load shape (kept for backward compatibility):
@@ -449,14 +449,14 @@ results = builder.run_pushover_analysis(
 )
 ```
 
-### With fiber sections (non‑linear)
+### 6.5 With fiber sections (non‑linear)
 
 If your model's frame sections support `to_fiber_patches()` (ISection,
 PipeSection, BoxSection, RectangularSection, CircularSection), the builder
 automatically uses `forceBeamColumn` with fiber sections.  No additional
 configuration is needed — the fallback to elastic is automatic.
 
-### Controlling the lateral load shape
+### 6.6 Controlling the lateral load shape
 
 For ``'uniform'``, ``'triangular'``, and ``'mode1'`` types, the lateral
 loads are generated from the model's mass distribution and applied as
@@ -467,7 +467,7 @@ pattern's frame distributed loads.
 
 ---
 
-## Beam integration: `Lobatto` vs `HingeRadau`
+## 7. Beam integration: `Lobatto` vs `HingeRadau`
 
 The builder's ``beam_integration`` config option controls how plasticity
 is distributed along `forceBeamColumn` elements:
@@ -499,7 +499,7 @@ builder.build_domain()
 
 ---
 
-## Brace modelling
+## 8. Brace modelling
 
 Standard fiber‑section pushover cannot capture **brace buckling** because:
 
@@ -509,7 +509,7 @@ Standard fiber‑section pushover cannot capture **brace buckling** because:
 
 Three approaches are available, in order of increasing fidelity:
 
-### Approach A — Subdivided element with imperfection (implemented)
+### 8.1 Approach A — Subdivided element with imperfection (implemented)
 
 Each brace is split into *N* sub‑elements (default 4) with a small
 sinusoidal lateral offset at internal nodes (default ``L/500`` per
@@ -558,7 +558,7 @@ builder.check_brace_buckling(K=1.0)
 | ``brace_n_segments`` | ``4`` | Number of sub‑elements per brace |
 | ``brace_imperfection_ratio`` | ``1/500`` | Lateral offset as fraction of length |
 
-### Approach B — Phenomenological truss (future)
+### 8.2 Approach B — Phenomenological truss (future)
 
 Replace `forceBeamColumn` with a `Truss` element using a custom
 uniaxial material that exhibits softening in compression while
@@ -575,7 +575,7 @@ ops.uniaxialMaterial('Hysteretic', matTag, ...
 ops.element('Truss', eleTag, *nodes, A, matTag)
 ```
 
-### Approach C — Hybrid (future)
+### 8.3 Approach C — Hybrid (future)
 
 Subdivided brace with fibre hinges at ends (``HingeRadau``) and an
 elastic ``Corotational`` interior with imperfection.  Highest fidelity:
@@ -584,7 +584,7 @@ elastic ``Corotational`` interior with imperfection.  Highest fidelity:
 [hinge]───[elastic subdivided with imperfection]───[hinge]
 ```
 
-### Gusset plates and joint offsets (implemented)
+### 8.4 Gusset plates and joint offsets (implemented)
 
 In steel braced frames, the brace physical end is offset from the
 beam‑column working point by the gusset plate.  This is handled by
@@ -634,7 +634,7 @@ This is a steel‑specific feature — concrete brace-to-frame connections
 (cast-in-place, embedded) use different detailing and are not addressed
 here.
 
-### Alternative approaches (not yet implemented)
+### 8.5 Alternative approaches (not yet implemented)
 
 ---
 
@@ -643,13 +643,13 @@ For shell edge constraints (connecting discontinuous slab meshes), see the
 
 ---
 
-## Validation: eigenvalue buckling benchmark
+## 9. Validation: eigenvalue buckling benchmark
 
 The subdivided brace method (Approach A) is validated by an **independent
 eigenvalue buckling analysis** using SciPy linear algebra — no OpenSees
 involvement.
 
-### How it works
+### 9.1 How it works
 
 The benchmark assembles the global stiffness matrix *K* and geometric
 stiffness matrix *K_g* for the subdivided column using standard
@@ -671,7 +671,7 @@ For a 10 m pin‑pin pipe column (100 × 5) subdivided into 6 segments:
 The 0.01 % difference is numerical round-off — the FEA discretisation
 converges to the exact Euler solution as the number of segments increases.
 
-### Why this matters
+### 9.2 Why this matters
 
 This benchmark independently proves that **the discretised subdivided
 column has the correct buckling load**.  Without it, we would only have:
@@ -694,7 +694,7 @@ linear algebra solver.
 - The interaction between multiple braces in a frame.
 - Cyclic / seismic buckling behaviour.
 
-### Running the benchmark
+### 9.3 Running the benchmark
 
 ```bash
 pytest tests/test_buckling.py -k "TestEulerBucklingBenchmark"
@@ -705,12 +705,12 @@ if missing).
 
 ---
 
-## Euler buckling check
+## 10. Euler buckling check
 
 :meth:`AnalysisBuilder.check_brace_buckling` computes the Euler buckling
 load :math:`P_{cr} = \\pi^2 E I_{22} / (K L)^2` for selected braces.
 
-### When to call it
+### 10.1 When to call it
 
 Call it **after ``build_domain()``**, before ``create_loads()`` or any
 analysis run.  The method reads section properties and materials from the
@@ -726,7 +726,7 @@ Example::
     builder.create_loads(...)
     results = builder.run_pushover_analysis(...)
 
-### Basic usage
+### 10.2 Basic usage
 
 ```python
 from fea_toolkit.model.selection import Selection
@@ -743,7 +743,7 @@ builder.build_domain()
 builder.check_brace_buckling(K=1.0)
 ```
 
-### Output interpretation
+### 10.3 Output interpretation
 
 ```
 ── Euler buckling check (K=1.0) ──
@@ -760,14 +760,14 @@ builder.check_brace_buckling(K=1.0)
 
 ---
 
-## Frame Member Types
+## 11. Frame Member Types
 
 The builder treats all frame elements uniformly through the configured
 section and material types.  The behaviour depends on the **element
 type**, **section type**, and **material properties**, not on any
 explicit "beam" / "column" / "brace" flag.
 
-### Steel Members
+### 11.1 Steel Members
 
 Steel members are the primary target and are fully supported.
 
@@ -794,9 +794,9 @@ Steel members are the primary target and are fully supported.
 **Buckling (braces):**
 - Steel braces can be modelled with Approach A (subdivided + imperfection)
   or Approach B (truss + Hysteretic material with compression degradation).
-- See the [Brace Modelling](#brace-modelling) section above.
+- See the [Brace Modelling](#13-brace-buckling-modelling) section above.
 
-### Concrete Members (Reinforced) — status
+### 11.2 Concrete Members (Reinforced) — status
 
 > **Historical status table.**  The canonical, up-to-date status summary
 > for RC frame modelling is the **"Status at a glance — RC frame
@@ -857,7 +857,7 @@ When `create_fiber_sections=True`, the builder creates:
 **Contributions welcome** — see the ``model/sap_data.py`` section
 hierarchy for the extension points.
 
-### With demand data — the full picture
+### 11.3 With demand data — the full picture
 
 Run a quick linear static analysis first to get axial forces, then
 re-run the check with demand:
@@ -894,7 +894,7 @@ This adds two columns to the output:
        84.7         12.3      0.145  ✅
 ```
 
-### Choosing *K* (effective length factor)
+### 11.4 Choosing *K* (effective length factor)
 
 | Connection type | *K* | Notes |
 |---|---|---|
@@ -903,7 +903,7 @@ This adds two columns to the output:
 | Fixed-fixed (ideal) | ``0.5`` | Rare in braced frames |
 | Per AISC 360 | ``1.0`` | Conservative pinned assumption |
 
-### When to worry
+### 11.5 When to worry
 
 - **Ratio > 1.0** — brace will buckle before reaching the design load.
   Reconsider the section or framing arrangement.
@@ -913,7 +913,7 @@ This adds two columns to the output:
 - **Ratio < 0.3** — brace is stocky; buckling is unlikely.  Yielding or
   connection failure will govern instead.
 
-### Common pitfalls
+### 11.6 Common pitfalls
 
 1. **No mass source** — does not matter; the check uses section geometry,
    not mass data.
@@ -928,7 +928,7 @@ This adds two columns to the output:
 
 ---
 
-## Capacity Spectrum Method (CSM)
+## 12. Capacity Spectrum Method (CSM)
 
 Once a pushover curve has been computed, the **Capacity Spectrum Method**
 (ATC‑40 / GB 50011) converts the force–displacement relationship into
@@ -937,7 +937,7 @@ intersects it with the demand response spectrum to find the
 **performance point** — the expected inelastic displacement demand under
 the design earthquake.
 
-### 1. ADRS conversion — `pushover_to_adrs()`
+### 12.1 ADRS conversion — `pushover_to_adrs()`
 
 ```python
 adrs = builder.pushover_to_adrs(
@@ -966,7 +966,7 @@ The method:
 Returns a dict with keys ``S_a``, ``S_d``, ``Gamma``, ``M_eff``,
 ``phi_control``, and ``best_mode``.
 
-### 2. Performance point — `compute_performance_point()`
+### 12.2 Performance point — `compute_performance_point()`
 
 ```python
 pp = builder.compute_performance_point(
@@ -1015,7 +1015,7 @@ Returns a dict with:
 | ``S_dy``, ``S_ay`` | Bilinear yield point (ADRS coordinates) |
 | ``capacity_adrs`` | Full ADRS curve as ``{'S_a': …, 'S_d': …}`` |
 
-### 3. Visualisation — `plot_capacity_spectrum()`
+### 12.3 Visualisation — `plot_capacity_spectrum()`
 
 ```python
 from fea_toolkit.plotting.viz import plot_capacity_spectrum
@@ -1039,7 +1039,7 @@ The plot shows:
   slopes.
 - The **performance point** (green diamond) with dashed projection lines.
 
-### 4. End‑to‑end example
+### 12.4 End‑to‑end example
 
 ```python
 from fea_toolkit.opensees.preprocessor import preprocess_model
@@ -1084,7 +1084,7 @@ fig = plot_capacity_spectrum(adrs, T, Sa, performance_point=pp)
 fig.savefig('capacity_spectrum.png', dpi=300)
 ```
 
-### 5. Limitations and caveats
+### 12.5 Limitations and caveats
 
 The CSM implementation in ``compute_performance_point()`` follows the
 ATC‑40 **secant‑period** procedure.  Users should be aware of the
@@ -1197,7 +1197,7 @@ or supplementing the CSM result with the ASCE 41 factors for comparison.
 
 ---
 
-## Brace buckling modelling
+## 13. Brace buckling modelling
 
 The builder supports two approaches for modelling brace buckling in
 pushover analysis, controlled by the ``brace_type`` parameter.
@@ -1210,7 +1210,7 @@ pushover analysis, controlled by the ``brace_type`` parameter.
 > gravity loads, which is a known OpenSees limitation.  See the
 > Approach A docstring and ``geometry.py`` for details.
 
-### Brace identification
+### 13.1 Brace identification
 
 Braces are identified automatically by their **section shape type**.
 Any frame element assigned a section of one of the following types is
@@ -1226,7 +1226,7 @@ This logic mirrors ``Selection.from_brace_sections()``.
 To override which sections are treated as braces, use the
 ``brace_sections`` config option (see below).
 
-### Approach A — Subdivided beam-column elements (experimental)
+### 13.2 Approach A — Subdivided beam-column elements (experimental)
 
 Set ``brace_type="beam"``.
 
@@ -1305,7 +1305,7 @@ alternative might be considered.
 > ``solver_system`` was not set explicitly — you should still set it
 > explicitly in your config for large models so the intent is documented.
 
-### Approach B — Truss elements with Hysteretic material
+### 13.3 Approach B — Truss elements with Hysteretic material
 
 Set ``brace_type="truss"``.
 
@@ -1374,7 +1374,7 @@ buckling that would otherwise emerge from fiber-section P-M interaction.
 
 The ``Fatigue`` material is available in OpenSeesPy (tested and verified).
 
-### Comparison and recommendation
+### 13.4 Comparison and recommendation
 
 | Criterion | Approach A (beam + subdivision) | Approach B (truss + Hysteretic) |
 |---|---|---|
@@ -1400,7 +1400,7 @@ local brace buckling.  A two-stage approach (``Linear`` gravity →
 which is not currently implemented.  See the test output at
 ``tests/test_buckling.py`` for the current status of Approach A.
 
-### Selecting specific brace sections
+### 13.5 Selecting specific brace sections
 
 By default, braces are identified automatically by their section shape
 (Pipe, Angle, Double Angle, Tee, or Channel).  To override this and
@@ -1425,7 +1425,7 @@ This is useful when a structure has CHS members that are not braces
 When ``brace_sections`` is ``None`` (the default), the auto-detection by
 shape type is used.
 
-### Config keys for the two-stage pipeline
+### 13.6 Config keys for the two-stage pipeline
 
 In the two-stage ``Preprocessor → AnalysisBuilder`` workflow (used by
 ``project_a_report_v2.py``), brace modelling is controlled by two config
@@ -1469,7 +1469,7 @@ keys passed to ``AnalysisBuilder`` via the builder config dict:
 Both keys are mutually exclusive — the ``brace_type`` parameter in
 ``run_pushover_4dir`` picks which one is set in the builder config.
 
-### Usage in the report module
+### 13.7 Usage in the report module
 
 The :func:`run_pushover_4dir` function in ``project_a_report.py`` accepts
 a ``brace_type`` parameter:
@@ -1500,13 +1500,13 @@ CONFIG = {
 
 ---
 
-## Creating a seismic evaluation report with Quarto
+## 14. Creating a seismic evaluation report with Quarto
 
 The ``project_a_report.qmd`` file in the ``local/`` directory is a complete
 working example of a pushover-based seismic evaluation report using Quarto
 with a Jupyter kernel.  Below is a guide to setting up your own report.
 
-### 1. Quarto document header
+### 14.1 Quarto document header
 
 Start with YAML front matter that declares the output formats and enables
 the Jupyter kernel:
@@ -1533,7 +1533,7 @@ jupyter: venv_opensees       # or your kernel name
 ``code-fold: true`` collapses code cells in the HTML output — the reader
 sees only tables and figures unless they expand the code.
 
-### 2. Setup cell
+### 14.2 Setup cell
 
 Import libraries and configure the analysis.  The ``run_all()`` function
 handles the full pipeline: parse the model, run modal analysis, linear
@@ -1593,7 +1593,7 @@ Key config options:
 | ``pushover.brace_sections`` | Optional list of section names to treat as braces (``None`` = auto-detect by shape) |
 | ``general.force_recompute`` | ``True`` to ignore cached results and re-run all analyses |
 
-### 3. Run the analysis
+### 14.3 Run the analysis
 
 ```python
 #| label: run-all
@@ -1608,7 +1608,7 @@ bb = bounding_box(md)
 The ``#| cache: true`` directive caches the notebook cell so subsequent
 renders skip re-computation (as long as the code hasn't changed).
 
-### 4. Display results
+### 14.4 Display results
 
 #### Model overview
 
@@ -1685,7 +1685,7 @@ df_compare = pushover_comparison_table(
 display(HTML(df_compare.to_html(index=False)))
 ```
 
-### 5. Caching and re-computation
+### 14.5 Caching and re-computation
 
 Results are cached in two places:
 
@@ -1700,7 +1700,7 @@ When switching between ``brace_type="beam"`` and ``brace_type="truss"``,
 always set ``"force_recompute": True`` (or clear both caches) to ensure
 fresh results.
 
-### 6. Rendering
+### 14.6 Rendering
 
 From the terminal (with the virtual environment activated):
 
@@ -1717,12 +1717,12 @@ quarto render project_a_report.qmd --to all
 
 ---
 
-## 3D Visualisation (PyVista)
+## 15. 3D Visualisation (PyVista)
 
 The toolkit provides interactive 3D plots of analysis results using
 **PyVista** (install with ``pip install pyvista``).
 
-### Moment diagrams
+### 15.1 Moment diagrams
 
 :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram` draws a 3D
 force/moment diagram on the structure, with two display modes:
@@ -1767,7 +1767,7 @@ if plotter is not None:
     plotter.screenshot("moment_diagram.png")
 ```
 
-### Reaction arrows
+### 15.2 Reaction arrows
 
 When ``show_reactions=True`` and the ``static_results`` dict from
 ``run_static_analysis(extract_reactions=True)`` is provided, reaction
@@ -1779,7 +1779,7 @@ forces at restrained nodes are drawn as arrows:
 Arrow length is auto‑scaled to 8 % of the model height for the largest
 force.
 
-### 2D force diagrams (Matplotlib)
+### 15.3 2D force diagrams (Matplotlib)
 
 :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram` produces a
 2D line plot of any end-force quantity against elevation:
@@ -1811,7 +1811,7 @@ Pass ``use_local=False`` to plot raw global forces instead.
 
 ---
 
-## See also
+## 16. See also
 
 - :class:`AnalysisBuilder` API documentation
 - :meth:`AnalysisBuilder.run_pushover_analysis`
@@ -1819,14 +1819,14 @@ Pass ``use_local=False`` to plot raw global forces instead.
 
 ---
 
-## Exporting Results to NPZ
+## 17. Exporting Results to NPZ
 
 After a static or pushover analysis, results can be exported to a
 compressed NumPy ``.npz`` file for visualisation in Rhino or other
 tools.  See [docs/rhino_export.md](rhino_export.md) for the Rhino
 visualisation workflow.
 
-### Basic usage
+### 17.1 Basic usage
 
 ```python
 # After run_static_analysis():
@@ -1838,7 +1838,7 @@ push_results = builder.run_pushover_analysis(...)
 builder.export_results_to_npz("pushover_results.npz", push_results)
 ```
 
-### Including section and fiber data
+### 17.2 Including section and fiber data
 
 For models using fiber sections, pass ``section_responses``:
 
@@ -1851,7 +1851,7 @@ builder.export_results_to_npz("results_fiber.npz", results,
     })
 ```
 
-### What gets saved
+### 17.3 What gets saved
 
 | Data | Arrays | Source |
 |---|---|---|
@@ -1861,7 +1861,7 @@ builder.export_results_to_npz("results_fiber.npz", results,
 | **Displacements** | ``node_dx``, ``node_dy``, ``node_dz`` | ``ops.nodeDisp(tag)`` |
 | **Split map** | ``sub_sap_ids``, ``sub_t_start``, ``sub_t_end`` | ``self.split_elements`` parent/child tracking |
 
-### Loading in Rhino
+### 17.4 Loading in Rhino
 
 ```python
 import numpy as np
@@ -1877,7 +1877,7 @@ idx = list(data["node_sap_ids"]).index("5")
 dx, dy, dz = data["node_dx"][idx], data["node_dy"][idx], data["node_dz"][idx]
 ```
 
-### Notes
+### 17.5 Notes
 
 - Forces are in **global coordinates** (end forces) or **local coordinates**
   (section forces — OpenSees order: N, Mz, My, Vz, Vy, T).

@@ -9,7 +9,7 @@ related: [benchmark_register.md, sac_benchmark.md, ground_motion_data.md, nonlin
 
 # SAC 3-Story Nonlinear Benchmark (T4)
 
-## Purpose
+## 1. Purpose
 
 The **T4** (published-FE-model) anchor for the nonlinear NLTHA path.  The same
 three-story SAC steel moment frame used for the elastic modal anchor
@@ -19,7 +19,7 @@ with an optional Krawinkler & Gupta panel zone at each beam-column joint — and
 driven through the native Newmark transient runner against the published peak
 roof displacement.
 
-## Model
+## 2. Model
 
 Geometry, members and masses follow the official benchmark model data
 (`struct3.m`): 4 bays × 9.144 m, 3 stories × 3.9624 m, fixed bases; W14×257 /
@@ -32,7 +32,7 @@ yield strengths.
 
 ![SAC 3-story frame](assets/sac3_model.png)
 
-### Evaluation-model variants
+### 2.1 Evaluation-model variants
 
 | Variant | Joint | Member nonlinearity |
 |---|---|---|
@@ -44,7 +44,7 @@ The two variants share the same enriched `SAPModelData` but differ in the
 separate `MeshModel` whose beam-column joints are split, and the builder then
 emits the panel-zone springs from the frozen `MeshModel.panel_zones` spec.
 
-## Member nonlinearity — bilinear steel hinge (D1)
+## 3. Member nonlinearity — bilinear steel hinge (D1)
 
 Each frame member is split into `node → hinge → elastic interior → hinge →
 node`; the zero-length hinges use a `Steel01` backbone with yield moment
@@ -65,7 +65,7 @@ data are not redistributable):
 
 The leaning column stays elastic (no plastic hinge).
 
-### Hinge translation tie — `zeroLength -mat/-dir` (no `equalDOF`)
+### 3.1 Hinge translation tie — `zeroLength -mat/-dir` (no `equalDOF`)
 
 Each zero-length hinge is a `zeroLength` element carrying **all six DOFs** via
 `-mat`/`-dir`: a rigid `Elastic` spring on the retained DOFs (P, Vy, Vz, T) and
@@ -97,7 +97,7 @@ route leaves that end alone, so the two no longer conflict
 lives in the element formulation.
 
 
-### Approximation vs the benchmark trilinear backbone
+### 3.2 Approximation vs the benchmark trilinear backbone
 
 The `Steel01` bilinear hinge is an **approximation**, not a bit-exact port.  The
 benchmark's own member hysteresis is **trilinear**: `struct3.m`'s `mat_tbl`
@@ -132,7 +132,7 @@ of the three reproduces the MEX exactly; this model favours `Zx·fy` because it
 is physical (AISC plastic modulus × yield strength) and needs no calibration
 constant.
 
-### Trilinear backbone — transcribed, and the member model identified
+### 3.3 Trilinear backbone — transcribed, and the member model identified
 
 The exact trilinear backbone is now transcribed in
 :mod:`fea_toolkit.benchmarks.sac_member_data` (`MAT_TBL_3/9/20` — `EI1/EI2/EI3`
@@ -174,7 +174,7 @@ unpublished `Nonlin12` interpolation is needed to match `F_max` (see
 
 ![Bilinear hinge backbone](assets/sac3_hinge_backbone.png)
 
-## Joint modelling — Krawinkler & Gupta panel zone (D2)
+## 4. Joint modelling — Krawinkler & Gupta panel zone (D2)
 
 `panel_zone_model='krawinkler_gupta'` (a **preprocessor** option) splits each
 beam-column joint into a column node and a coincident beam node, coupled by a
@@ -196,7 +196,7 @@ Panel-zone softening is verified independently by the elastic-model period
 shift (T1 0.99 → 1.13 s) and the subassemblage test
 `test_analysis_csm.py::TestPanelZone`.
 
-## NLTHA benchmark (T4)
+## 5. NLTHA benchmark (T4)
 
 Reference — Ohtori, Christenson, Spencer & Dyke (2004),
 [*ASCE J. Eng. Mech.* 130(4):366](https://doi.org/10.1061/(ASCE)0733-9399(2004)130:4(366)),
@@ -217,7 +217,7 @@ below shows how each modelling choice shifts the fundamental period.
 
 ![Fundamental periods by model](assets/sac3_periods.png)
 
-## Panel zone + hinge composition
+## 6. Panel zone + hinge composition
 
 Combining the Krawinkler & Gupta panel zone with the bilinear hinge produces the
 **M2** model: the panel-zone spring and the member-end hinge sit in series, and
@@ -238,7 +238,7 @@ plates, but the transcribed values are only consistent with a non-documented
 1/2 in doubler (1/4 in per face), so they are kept as-is
 (`sac.py` `_COLUMNS_BY_AREA`) rather than "corrected" to the bare web.
 
-## Loadable artifact
+## 7. Loadable artifact
 
 The benchmark is a **loadable artifact**, not a private test helper:
 
@@ -257,12 +257,12 @@ The benchmark is a **loadable artifact**, not a private test helper:
   > I-section dimensions (`depth`/`tw`), so the **M2** panel zone must be built
   > from the package builder rather than the JSON snapshot.
 
-## Figures
+## 8. Figures
 
 `docs/_generate_sac_figures.py` regenerates the five figures and the JSON
 artifact (each only when its file is absent), writing into `docs/assets/`.
 
-## Research links
+## 9. Research links
 
 - Ohtori et al. (2004) — https://doi.org/10.1061/(ASCE)0733-9399(2004)130:4(366)
 - Krawinkler (1978), "Shear in Beam-Column Joints in Seismic Design of Steel
@@ -278,7 +278,7 @@ artifact (each only when its file is absent), writing into `docs/assets/`.
   yield-moment calibration.
 - SAC ground motions (LA21) — see [Ground-Motion Data & Sources](ground_motion_data.md).
 
-## Tests
+## 10. Tests
 
 - `tests/test_benchmark_sac3_nltha.py` — elastic + nonlinear NLTHA (synthetic
   pulse always-on, M1 + M2; LA21 gated), M1 band assertion, and

@@ -25,7 +25,7 @@ landed 2026-10-30 — see `docs/sac_imk_collapse_benchmark.md`.
 2026-10-30; the residual-stiffness floor was **dropped 2026-10-30** — the
 benchmark's non-convergence criterion makes it unnecessary — see decision 7.)
 
-## Goals and the tension
+## 1. Goals and the tension
 
 Two goals govern this work, and they do not fully align:
 
@@ -43,7 +43,7 @@ the analytical rule needs refining, or the study made a genuinely idiosyncratic
 choice worth recording — so study-specific quirks are never silently baked into
 the universal rule, and a divergence from the study is never silently ignored.
 
-## Background
+## 2. Background
 
 * The benchmark's `element_tbl` carries a **member-type flag** in its fourth
   column — `1` = moment (concentrated plasticity), `3` = brace (axial-only),
@@ -65,7 +65,7 @@ the universal rule, and a divergence from the study is never silently ignored.
   (documented approximations).  Per-member length was landed in Step 3; this
   note covers the *role/type* layer on top of it.
 
-## (a) Role & type derivation
+## 3. (a) Role & type derivation
 
 **Proposal — analytical first, then a study override with a warning.**
 
@@ -95,7 +95,7 @@ study diverges from the analytical rule (see (d)).  A test asserts the **set** o
 mismatches per SAC model, so the warnings are a checked invariant rather than
 noise.
 
-## (b) Per-member axial ratio
+## 4. (b) Per-member axial ratio
 
 **Landed (2026-10-28) — `Pg/Pye` per column *segment*, not per base section.**
 
@@ -132,7 +132,7 @@ the deferred `derive_column_axial` verb is the solved-case route that re-stamps
 `frame_segments`.  The warning is the trigger: tributary for continuous stacks,
 solve for transfers.
 
-## (c) Where the per-member parameters live
+## 5. (c) Where the per-member parameters live
 
 **Current:** `elem.imk_params` rides on the `FrameElement`; it survives
 preprocessing only because the SAC model is one-element-per-member (no
@@ -192,7 +192,7 @@ that is exactly the collapse the benchmark's non-convergence criterion is meant
 to detect (Ibarra–Krawinkler 2005, PEER 2005/06), so **no residual-stiffness
 floor is added** (decision 7) — and the spurious mode is gone.
 
-## (d) Special members (brace / fixed-pin)
+## 6. (d) Special members (brace / fixed-pin)
 
 Three members are currently given flexural IMK hinges that the benchmark treats
 differently:
@@ -212,7 +212,7 @@ mismatch: "beam + pin release" already maps to `fixed-pin` analytically, and the
 lumped-hinge build now **honours the release** (a release `zeroLength` at the
 pinned end, no hinge spring there) — landed 2026-10-29 (see P44).
 
-## (e) Switchable rules, applied to a `Selection`
+## 7. (e) Switchable rules, applied to a `Selection`
 
 **Assessment — right direction, simplified form.**  `Selection`
 (`model/selection.py`) is already the scoping primitive the workflow layer hands
@@ -328,7 +328,7 @@ by the Preprocessor and stored as their own `MeshModel` fields (`panel_zones`,
 point engine would be a second spelling of existing logic, not a shared one.
 The reusable piece is the signature, not a universal rule vocabulary.
 
-## Decisions (proposed order)
+## 8. Decisions (proposed order)
 
 1. ✅ Run the analytical classifier first — geometry signal
    (`frame_element_types`) + section-type signal, as in

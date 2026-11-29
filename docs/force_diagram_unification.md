@@ -18,7 +18,7 @@ category: [planning]
 **Status:** ✅ Complete (2026-08-24) — milestones 1–4 landed; the four legacy
 wrappers were removed in the deprecation cleanup.
 
-## Goal
+## 1. Goal
 
 Replace the four overlapping force-diagram entry points with **one unified,
 unit-aware** function that covers every input the toolkit already supports
@@ -27,7 +27,7 @@ and NPZ paths) and dispatches 2D-vs-3D and static-vs-CQC-RS from the input
 shape — so callers never have to pick the "right" function or know the
 backend in advance.
 
-## Current state
+## 2. Current state
 
 | Function | Location | Backend | Input | Kind |
 |---|---|---|---|---|
@@ -46,7 +46,7 @@ Shared helpers already present:
   `z_i`/`z_j`) plus `force_unit` / `length_unit` from the file metadata.
   This is the unit-aware NPZ half of the input layer.
 
-## Duplication map
+## 3. Duplication map
 
 1. **Three separate input-resolution paths** (Builder, result dicts, NPZ
    path) with no shared normalisation — each function re-implements
@@ -61,9 +61,9 @@ Shared helpers already present:
 4. **2D vs 3D is a separate axis** (PyVista vs matplotlib) that callers
    must know about in advance.
 
-## Design
+## 4. Design
 
-### 1. Canonical intermediate — `ForceDiagramData`
+### 4.1 Canonical intermediate — `ForceDiagramData`
 
 A dataclass (in `plotting/force_diagram.py`) that any resolved input is
 reduced to:
@@ -80,7 +80,7 @@ class ForceDiagramData:
     kind: str             # 'static' | 'rs'
 ```
 
-### 2. Input resolution — `_resolve_source()`
+### 4.2 Input resolution — `_resolve_source()`
 
 `_resolve_source(source, force_data, combo)` normalises any accepted input:
 
@@ -126,7 +126,7 @@ Resolution order for units (first hit wins): explicit `force_unit` /
 `length_unit` args → builder/model units → in-memory dict `"units"` key →
 NPZ metadata.  **Never hardcode `kN`/`m`.**
 
-### 3. Unified entry point — `plot_force_diagram()`
+### 4.3 Unified entry point — `plot_force_diagram()`
 
 ```python
 def plot_force_diagram(
@@ -152,7 +152,7 @@ Dispatch rules:
   (flag/tube modes preserved via `**kwargs`).
 - `kind == "static"` + `"2d"` → today's `plot_npz_force_diagram` rendering.
 
-### 4. Backward compatibility (deprecation convention §4.5)
+### 4.4 Backward compatibility (deprecation convention §4.5)
 
 - `plot_force_diagram_3d`, `plot_rs_force_diagram`,
   `plot_npz_force_diagram`, `plot_npz_moment_3d` become **thin wrappers**
@@ -160,7 +160,7 @@ Dispatch rules:
 - After the release, the wrappers are removed in a single cleanup PR (same
   pattern as the deprecation-removal Phase 3 PR).
 
-## NPZ input — force-array orientation
+## 5. NPZ input — force-array orientation
 
 Unified NPZ files store static frame forces as **component-keyed** arrays —
 one array per force component, indexed in **frame-element order** — the
@@ -251,7 +251,7 @@ Unit metadata: files written after the unit-canonicalisation work carry
 top-level `force_unit` / `length_unit` arrays; older files without them still
 plot, falling back to the documented `"kN"` / `"m"` axis labels.
 
-## Rendering dimensions — 2D vs 3D
+## 6. Rendering dimensions — 2D vs 3D
 
 `dimension` and `kind` are independent axes.  `kind` says *where the numbers
 come from* (a static case vs a response-spectrum result) and how they are
@@ -275,7 +275,7 @@ answers "where in the structure is this quantity large" across the whole frame
 at once.  Neither substitutes for the other, which is why `dimension` is an
 explicit axis rather than something inferred from the data alone.
 
-### Storey profile (2D default)
+### 6.1 Storey profile (2D default)
 
 `plot_force_diagram(..., by_storey=True)` (the default) sums each case by
 elevation instead of drawing one segment per element.  The legacy per-element
@@ -377,7 +377,7 @@ distributed-load field along each member, which two end values per member cannot
 show.  See **P19** in [`_pending_work.md`](_pending_work.md) for the
 member-interior station sampling that would.
 
-### Two-sided / multi-fork results — 2D implemented, 3D design note
+### 6.2 Two-sided / multi-fork results — 2D implemented, 3D design note
 
 A response-spectrum result is a *magnitude*, and a combination that mixes one
 with signed gravity/wind is two-sided **and asymmetric** (its `[+RSX]` and
@@ -464,7 +464,7 @@ of a characteristic model length, so it scales with the model's length unit —
 and **never** from the force magnitude.  It separates the two ribbons; it does
 not encode data.
 
-## Test plan
+## 7. Test plan
 
 - **Table-driven input equivalence**: the same model plotted via Builder,
   in-memory result dict, and NPZ path must produce identical series data.
@@ -490,7 +490,7 @@ not encode data.
   draws one curve per member (legend texts asserted) with no legend for a
   single curve.
 
-## Milestones
+## 8. Milestones
 
 1. ✅ Add `plotting/force_diagram.py` with `ForceDiagramData` +
    `_resolve_source`; rewire `plot_npz_force_diagram` +
@@ -500,7 +500,7 @@ not encode data.
 3. ✅ Land `plot_force_diagram()`; convert the four legacy names to wrappers.
 4. ✅ (2026-08-24) wrappers removed in the deprecation cleanup PR.
 
-## Out of scope
+## 9. Out of scope
 
 - Splitting `plotting/viz.py` itself — do that *after* this lands, so the
   split operates on the smaller post-unification module (see
@@ -510,7 +510,7 @@ not encode data.
 - Changing the NPZ schema (`io/results_schema.py`) — the unification reads
   the existing schema only.
 
-## Risks
+## 10. Risks
 
 - `_resolve_mesh_data` assumes Builder or NPZ-dict input; in-memory
   *static* result dicts from `extract_static_element_forces()` carry no

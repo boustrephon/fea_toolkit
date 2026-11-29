@@ -223,33 +223,33 @@ flowchart LR
 
 The current codebase already maps quite well onto this layered structure.
 
-### SAP source representation
+### 9.1 SAP source representation
 
 - `SAPModelData`
   - holds the parsed SAP2000 source model data
   - this is the source-level representation of geometry, properties, loads, restraints, and metadata
 
-### Superelement-to-FEA preparation stage
+### 9.2 Superelement-to-FEA preparation stage
 
 - `Preprocessor`
   - performs topology mutations and prepares a connected, finite-element-ready model
   - this corresponds to the FEA-preparation / subdivision layer
 
-### Shared preprocessed model state
+### 9.3 Shared preprocessed model state
 
 - `MeshModel`
   - stores the shared frozen model state after preprocessing
   - it carries the relevant geometry, section/material catalogue, load definitions, and topology metadata
   - this is the integrated handoff object between preprocessing and analysis
 
-### Analysis-specific realization stage
+### 9.4 Analysis-specific realization stage
 
 - `AnalysisBuilder`
   - consumes the `MeshModel`
   - realizes the OpenSees domain for a chosen analysis case
   - this is the layer where element formulation, nonlinear properties, hinge choices, brace strategy, and analysis-specific material decisions are applied
 
-### Multi-analysis orchestration
+### 9.5 Multi-analysis orchestration
 
 - `AnalysisManager`
   - manages multiple analysis cases that share the same prepared model state
@@ -588,37 +588,37 @@ The following items remain as placeholders pending implementation:
 
 The work should be broken into the following tasks.
 
-### Task 1 — Define the runtime boundary
+### 15.1 Task 1 — Define the runtime boundary
 
 - keep `Preprocessor` and `AnalysisBuilder` as the only active runtime stages
 - keep helpers downstream only
 - remove legacy single-stage builder orchestration from the v3 path
 
-### Task 2 — Add the analysis-case contract
+### 15.2 Task 2 — Add the analysis-case contract
 
 - add a small `AnalysisCaseSpec`-style object or equivalent config contract
 - define how the case chooses geometry/property/load variants from the shared `MeshModel`
 
-### Task 3 — Make nonlinear OpenSeesPy cases explicit
+### 15.3 Task 3 — Make nonlinear OpenSeesPy cases explicit
 
 - define the nonlinear pushover / RC analysis use cases
 - add placeholder entry points for nonlinear case realization in the builder
 - wire those cases into the report or manager path
 
-### Task 4 — Tcl/Xara workflow
+### 15.4 Task 4 — Tcl/Xara workflow
 
 - ✅ Tcl export path implemented — `export_mesh_model_to_tcl()` in `opensees/recorder.py`
 - ⚠️ Result import path: analysis results are written to recorder output files (`.out`)
   and parsed by `XaraTclRunner` — a generic import bridge is pending
 - keep the contract separated from the direct OpenSeesPy path
 
-### Task 5 — Align the local v3 scripts
+### 15.5 Task 5 — Align the local v3 scripts
 
 - use `local/<private_project>/<driver>.py` as the canonical reference
 - align the Project A v3 path to that same architecture
 - keep the old v1/v2 report flows out of scope for the migration
 
-### Task 6 — Verify the helper-consumer boundary
+### 15.6 Task 6 — Verify the helper-consumer boundary
 
 - confirm that plotting, report formatting, and Rhino export code do not drive runtime lifecycle changes
 - keep them as consumers of already-prepared analysis results only

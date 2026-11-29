@@ -17,7 +17,7 @@ related: [modeling_guidance.md, stability_element_formulations.md, dam_steel_fra
 > the same status as `modeling_guidance.md`; revise it as benchmark evidence
 > accumulates.
 
-## Purpose — one platform, three jobs, one foundation
+## 1. Purpose — one platform, three jobs, one foundation
 
 The toolkit is a single platform with three jobs, resting on one foundation:
 
@@ -56,7 +56,7 @@ the benchmarks are *evidence of what has been considered to work*, and this
 philosophy (and the guidance beneath it) is revised as that evidence
 accumulates.
 
-## The one-line principle
+## 2. The one-line principle
 
 > **Build the simplest model that captures the governing phenomenon — with
 > codified (not free) inputs and enveloped (not ignored) sensitivity.**
@@ -64,7 +64,7 @@ accumulates.
 Every strand below is an elaboration of that sentence.  The full element-level
 comparison behind it is `stability_element_formulations.md`.
 
-## Fit-for-purpose fidelity — the two tiers
+## 3. Fit-for-purpose fidelity — the two tiers
 
 A model is not "more accurate" because it is more complex; it is accurate to
 the extent that it captures the *phenomenon the question is about*.  The
@@ -118,7 +118,7 @@ advantages of a simple model *and* the power of a faithful one.  θ and `B1`
 are the *steel* screening quantities; the same two-tier shape carries over to
 every material (see "One principle, several materials" below).
 
-## Simplicity is a real advantage — use it where it is adequate
+## 4. Simplicity is a real advantage — use it where it is adequate
 
 The pull towards simple (linear, approximated) models is legitimate, not lazy:
 
@@ -134,7 +134,7 @@ is not "slightly off" but *systematically wrong in one direction* (it
 understates moments by the `N·v` factor, which grows without bound toward the
 elastic critical load).
 
-## Accuracy is hostage to input — bound the sensitivity, don't abandon the model
+## 5. Accuracy is hostage to input — bound the sensitivity, don't abandon the model
 
 The objection that nonlinear accuracy depends on input accuracy (small input
 changes → large nonlinear swings) is true, but it cuts the other way from how
@@ -164,7 +164,7 @@ it first appears:
    sensitivity (run lower/upper-bound inputs, report the range), not to retreat
    to a model that cannot see the effect.
 
-## One principle, several materials
+## 6. One principle, several materials
 
 The two tiers are **not steel-specific** — they are the general shape of a
 code-faithful analysis for any material.  What changes from material to
@@ -192,7 +192,7 @@ plus the RC-wall work).  Masonry — including infill — and timber are
 **principle-covered but not yet implemented**: the per-material depth that a
 DAM-equivalent document would provide is open work.
 
-## The strands this philosophy draws together
+## 7. The strands this philosophy draws together
 
 The principle above is the modelling-and-analysis strand.  It sits beside the
 project's other, already-documented commitments, each owned by one place:

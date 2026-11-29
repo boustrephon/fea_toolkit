@@ -23,7 +23,7 @@ They are readable from Rhino's `Properties → Notes` panel, from Python
 
 ---
 
-## Stage namespacing
+## 1. Stage namespacing
 
 Importing the two pipeline stages produces two independent layer trees
 (`SAP2000/SAP/...` and `SAP2000/Mesh/...`).  The `FEA_Stage` attribute
@@ -39,9 +39,9 @@ The **ID namespaces** are also stage-aware:
 
 ---
 
-## `SAP_*` attributes
+## 2. `SAP_*` attributes
 
-### Joints
+### 2.1 Joints
 
 | Key | Example | Notes |
 |---|---|---|
@@ -52,7 +52,7 @@ The **ID namespaces** are also stage-aware:
 | `SAP_Restraint_{dof}` | `True` | one per DOF (`U1`…`U3`, `R1`…`R3`) |
 | `SAP_Constraint` | `BODY` | body constraint name, if constrained |
 
-### Frames
+### 2.2 Frames
 
 | Key | Example | Notes |
 |---|---|---|
@@ -65,7 +65,7 @@ The **ID namespaces** are also stage-aware:
 | `SAP_Area` | `0.008` | cross-section area |
 | `SAP_Angle` | `0.0` | local-axis roll angle |
 
-### Shells
+### 2.3 Shells
 
 | Key | Example | Notes |
 |---|---|---|
@@ -77,14 +77,14 @@ The **ID namespaces** are also stage-aware:
 | `SAP_Thickness` | `0.2` | shell thickness |
 | `SAP_Material` | `C30/37` | material name |
 
-### Groups
+### 2.4 Groups
 
 | Key | Example | Notes |
 |---|---|---|
 | `SAP_Groups` | `Moment Frame,Lateral` | comma-separated SAP2000 groups |
 | `SAP_Group` | `Moment Frame` | set on objects that own a group colour |
 
-### Springs and loads
+### 2.5 Springs and loads
 
 SAFE soil/foundation springs and authored loads are stamped on the owning
 object (joint, frame or shell) only when present:
@@ -105,7 +105,7 @@ object (joint, frame or shell) only when present:
 
 ---
 
-## `FEA_*` attributes
+## 3. `FEA_*` attributes
 
 Set on **every** geometry object (joints, frames, shells):
 
@@ -122,13 +122,13 @@ Set on **every** geometry object (joints, frames, shells):
 
 ---
 
-## `RES_*` attributes
+## 4. `RES_*` attributes
 
 Set by the results helpers in
-[`fea_toolkit.rhino.results`](rhino_export.md#results-visualisation-opensees-rhino)
+[`fea_toolkit.rhino.results`](rhino_export.md#11-results-visualisation-opensees-rhino)
 and `colour_from_npz`.
 
-### Deformed-shape overlays (`create_deformed_geometry`)
+### 4.1 Deformed-shape overlays (`create_deformed_geometry`)
 
 | Key | Example | Notes |
 |---|---|---|
@@ -139,7 +139,7 @@ and `colour_from_npz`.
 Source labels follow `static/{case}`, `modal/{n}` (1-based),
 `rs`, or `pushover/{direction}/step{n}`.
 
-### Result flags (`create_result_flags`)
+### 4.2 Result flags (`create_result_flags`)
 
 | Key | Example | Notes |
 |---|---|---|
@@ -163,7 +163,7 @@ create_result_flags(
 )  # step None -> last (peak)
 ```
 
-### Coloured objects
+### 4.3 Coloured objects
 
 Colouring (`colour_from_npz`, `colour_shells_from_results`) does **not**
 add new attributes — it sets `ObjectColor` + `ColorSource` on the
@@ -171,7 +171,7 @@ existing geometry, keyed off the `SAP_FrameID` / `SAP_AreaID` attributes.
 
 ---
 
-## Filtering examples
+## 5. Filtering examples
 
 ```python
 # Inside Rhino — select all meshed child frames

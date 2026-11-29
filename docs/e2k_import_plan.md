@@ -106,7 +106,7 @@ a sequential integer tag.
 | **M7** | v19+ load-case format split (`$ LOAD PATTERNS` + `$ LOAD CASES` + `$ MASS SOURCE`) | ✅ done |
 | **M2 hardening** | Parametric shape-type dispatch + `FILE`-scoped catalogue resolution | ✅ done |
 
-### M2 — sections, materials, restraints (implemented)
+### 4.1 M2 — sections, materials, restraints (implemented)
 
 * **Materials** (`$ MATERIAL PROPERTIES`): each material spans two lines — an
   isotropic property line (`M`, `W`, `TYPE`, `E`, `U`, `A`) and a design line
@@ -158,7 +158,7 @@ The catalogue is optional: `ETABSParser(..., section_db_path=…)` accepts an
 explicit path (defaulting to the repo's `data/section_dict.pkl`, probed
 automatically).  Without it, profile sections degrade to placeholders.
 
-### M2 hardening — parametric shape-type dispatch & FILE-scoped catalogue resolution (implemented)
+### 4.2 M2 hardening — parametric shape-type dispatch & FILE-scoped catalogue resolution (implemented)
 
 `_build_frame_section` had two defects (now fixed; summarised in §6): it routes every
 shape *type* name into a rectangle-only builder, and it resolves catalogue
@@ -263,7 +263,7 @@ resolution).
 * Keep `test_profile_section_resolved_with_catalogue` and
   `test_solid_rect_props_square_torsion` green.
 
-### M3 — loads & combinations (implemented)
+### 4.3 M3 — loads & combinations (implemented)
 
 * **Load cases & patterns** (`$ STATIC LOADS`): each `LOADCASE` line yields both
   a `LoadCase` (`Linear Static`, `design_type` from `TYPE`) and a `LoadPattern`
@@ -309,7 +309,7 @@ resolution).
   frame point loads) have no target dataclass yet; they are logged at debug
   level rather than dropped silently.
 
-### M5 — wiring (implemented)
+### 4.4 M5 — wiring (implemented)
 
 * **`load_model_data()`** routes `.e2k` / `.$et` to `ETABSParser` (alongside
   `.s2k` / `.$2k` → `SAP2000Parser`), so every existing consumer picks up
@@ -328,7 +328,7 @@ resolution).
   and `docs/gui_roadmap.md` flipped from "ETABS planned / not yet supported"
   to supported.
 
-### M4 — diaphragm constraints (implemented)
+### 4.5 M4 — diaphragm constraints (implemented)
 
 * **`$ DIAPHRAGM NAMES`** — each `DIAPHRAGM "D1" TYPE RIGID|SEMIRIGID` is a
   diaphragm *definition*.  `RIGID` is a rigid in-plane constraint (no flexural
@@ -352,7 +352,7 @@ resolution).
   rigid MPC (the zero-assignment constraint is skipped by
   `_detect_diaphragm_levels`).
 
-### M4b — cardinal point & frame angle (implemented)
+### 4.6 M4b — cardinal point & frame angle (implemented)
 
 * **`ANG`** and **`CARDINALPT`** on `$ LINE ASSIGNS` are read and stored on each
   `FrameElement` (`angle`, `cardinal_point`), matching the S2K path.

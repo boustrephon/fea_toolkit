@@ -17,7 +17,7 @@ related: [e2k_import_plan.md, shell_openings.md, llm_guide.md]
 This document records the CSi SAFE import support: the two parsers, the gmsh
 floor-meshing stage, and the soil-spring support model.
 
-## Formats and routing
+## 1. Formats and routing
 
 | Suffix | Format | Parser |
 |---|---|---|
@@ -31,7 +31,7 @@ re-exports `SAFEF2KParser` and `SAFEDBParser`.  Table-coverage triage for both
 formats lives in `io/safe_table_registry.py` (`safe_classify` for `.f2k`,
 `safe_db_classify` for `.$sf`).
 
-## What is imported
+## 2. What is imported
 
 Both parsers produce the same `SAPModelData` shape as a `.s2k` parse:
 
@@ -48,7 +48,7 @@ Both parsers produce the same `SAPModelData` shape as a `.s2k` parse:
 * **Loads / cases / combos / groups / mass source** — same additive fields as
   the other parsers; case types are normalised to the canonical `"LinStatic"`.
 
-## Floor meshing (gmsh)
+## 3. Floor meshing (gmsh)
 
 SAFE does not pre-mesh floors — it exports *objects* (arbitrary `n`-gon slab
 areas, openings, drop panels, stiff column zones) plus a global
@@ -90,7 +90,7 @@ The meshing inputs are surfaced in the GUI Inspector (`model/meshing.py`):
 per-area `Role`, `Mesh Option`, `Add Restraints`, `Mesh Size`, `Auto Edge
 Constraint`, frame `Auto Mesh …`, and node `Include In Mesh`.
 
-## Soil / foundation springs
+## 4. Soil / foundation springs
 
 Springs are resolved **in the Preprocessor** (declarative, §3.2) into
 `MeshModel.point_springs: list[NodalSpring]`, and **emitted** by the
@@ -114,7 +114,7 @@ springs).  The builder emits one `zeroLength` per node with a uniaxial
 * `soil_spring_compression_only` (default `False`) — model uplift-gauged soil
   with `ENT`, otherwise the domain stays linear.
 
-## Limitations
+## 5. Limitations
 
 * **`.$sf` point springs have no assignment table** — definitions are imported
   but no point is wired to them (line springs *do* carry assignments).
@@ -126,7 +126,7 @@ springs).  The builder emits one `zeroLength` per node with a uniaxial
   introspection/design but not yet analysis-modelled (they are slab-design
   objects, not FEA members).
 
-## Performance
+## 6. Performance
 
 Floor meshing itself is fast (~5 s on the real B3 `.$sf`, 324 areas / 75
 openings), but a **full** `Preprocessor.run()` on B3 (> 5000 nodes) takes
@@ -134,7 +134,7 @@ openings), but a **full** `Preprocessor.run()` on B3 (> 5000 nodes) takes
 wall-slab intersection detection, coincident-node merging, edge detection).
 A profiling pass is tracked as **P44** in `docs/_pending_work.md`.
 
-## Usage
+## 7. Usage
 
 ```python
 from fea_toolkit.io import load_model_data

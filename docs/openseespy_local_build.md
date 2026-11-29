@@ -7,7 +7,7 @@ category: [opensees]
 ---
 # Custom OpenSeesPy build — swap recipe (macOS arm64)
 
-## Why this document exists
+## 1. Why this document exists
 
 The shipped `openseespymac` wheel (OpenSeesPy 3.8.0.0, Darwin/arm64) has a
 couple of gaps that a local rebuild can fix:
@@ -28,7 +28,7 @@ The goal of this guide is to document how to produce a real, self-contained
 OpenSeesPy build on macOS arm64 and **swap it into the import chain** so
 `import openseespy.opensees as ops` picks it up.
 
-## Current import chain (Darwin/arm64)
+## 2. Current import chain (Darwin/arm64)
 
 ```
 openseespy.opensees/__init__.py
@@ -42,7 +42,7 @@ openseespy.opensees/__init__.py
 site-packages but are **never imported** — they are unmanaged artifacts of a
 manual build that nobody hooked up.
 
-## Two swap strategies
+## 3. Two swap strategies
 
 > **Notation used below:** `$SITE_PACKAGES` is the active virtualenv's
 > site-packages directory (typically
@@ -51,7 +51,7 @@ manual build that nobody hooked up.
 > Conan-cache path — an observation only, not proof the wheel was built
 > with conan).  Adjust both to your own machine.
 
-### Strategy A — redirect the dispatch (cleanest, no wheel surgery)
+### 3.1 Strategy A — redirect the dispatch (cleanest, no wheel surgery)
 
 Patch `openseespy/opensees/__init__.py` to prefer the local build over the
 platform wheel, so both the wheel and the local build coexist. macOS arm64:
@@ -86,7 +86,7 @@ This keeps the wheel intact for rollback (just revert the patch). The local
 build must be installed *next to* the wheel, i.e. its `.so` + bundled
 `.dylibs` must be findable from `openseespy/opensees/`.
 
-### Strategy B — replace the wheel binary (surgical)
+### 3.2 Strategy B — replace the wheel binary (surgical)
 
 1. Back up the wheel:
    ```bash
@@ -108,7 +108,7 @@ build must be installed *next to* the wheel, i.e. its `.so` + bundled
 > Generally prefer **Strategy A** — it is non-destructive, keeps the wheel,
 > and makes rollback trivial.
 
-## Building a real local OpenSeesPy wheel
+## 4. Building a real local OpenSeesPy wheel
 
 The cleanest path is to build from the OpenSeesPy source that fetches and
 compiles the upstream OpenSees:
@@ -134,7 +134,7 @@ repo under `SRC/element/` / `SRC/material/nD/` and are open-source, so a
 rebuild picks up the correct 2D parser. **PSUMAT** is the only excluded
 material — its `PlaneStressUserMaterial` source is deliberately empty.
 
-## Verifying the swap worked
+## 5. Verifying the swap worked
 
 ```python
 import openseespy.opensees as ops
@@ -150,7 +150,7 @@ Run `import openseespy.opensees as ops` in the same venv the toolkit uses and
 check the module file; if it points at `openseespymac` you are still on the
 wheel — remove the dispatch override or check `PYTHONPATH`.
 
-## Reverting
+## 6. Reverting
 
 - **Strategy A**: revert the `openseespy/opensees/__init__.py` patch.
 - **Strategy B**: `mv openseespymac/opensees.so.wheel-backup openseespymac/opensees.so`.

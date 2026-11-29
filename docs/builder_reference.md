@@ -22,7 +22,7 @@ SAPModelData ──→ Preprocessor ──→ MeshModel ──→ AnalysisBuilde
 | ``Preprocessor`` | ``opensees/preprocessor.py`` | Topology mutations — no ``ops.*`` calls |
 | ``AnalysisBuilder`` | ``opensees/analysis_builder.py`` | OpenSees domain creation + analysis — emits the domain; ``panel_zones`` read-only, other instrumentation mutate-and-restore |
 
-## Data-flow contract (one-way)
+## 1. Data-flow contract (one-way)
 
 ```
 SAPModelData ──▶ Preprocessor ──▶ MeshModel (frozen) ──▶ AnalysisBuilder ──▶ OpenSees
@@ -48,7 +48,7 @@ SAPModelData ──▶ Preprocessor ──▶ MeshModel (frozen) ──▶ Analy
    restored by the builder's ``_restore_*`` helpers (known debt; see
    ``docs/dev_notes.md``).  The builder otherwise selects and emits.
 
-### When two analyses share a `MeshModel`
+### 1.1 When two analyses share a `MeshModel`
 
 The sharing point is decided by one question: **does the variant change the
 connectivity graph** (which node an element connects to, or which
@@ -94,7 +94,7 @@ or as standalone functions.
 
 ---
 
-## Feature topics
+## 2. Feature topics
 
 | Topic | Document | Description |
 |-------|----------|-------------|

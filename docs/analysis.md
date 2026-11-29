@@ -14,12 +14,12 @@ run the toolkit's analyses and return a typed `AnalysisResult` container.
 There is no dependency-graph manager: the caller composes the steps in an
 explicit, readable order (see `generate_report()` for the reference pipeline).
 
-## Core containers (`base.py`)
+## 1. Core containers (`base.py`)
 
 - `AnalysisCaseSpec` — declarative case specification.
 - `AnalysisResult` — typed result container: `name`, `analysis_type`, `data`, `metadata`.
 
-## Analysis functions
+## 2. Analysis functions
 
 | Function | Module | Requires | Returns (`data`) |
 |---|---|---|---|
@@ -33,7 +33,7 @@ Only the response-spectrum, pushover, and nonlinear-dynamic functions depend
 on a preceding modal result — that dependency is expressed as a
 `modal_result` argument, not as an injected dependency graph.
 
-### Load–reaction summary (`analysis_load_reaction_summary`)
+### 2.1 Load–reaction summary (`analysis_load_reaction_summary`)
 
 A **pandas-free** summary of applied loads vs base reactions across every
 analysis, in one table.  Unlike the pandas-backed `static_load_verification()`
@@ -71,7 +71,7 @@ hardcodes a force unit — labels come from `md.units`, and the expected-shear
 inputs are supplied by the caller (who derives them from the model mass and
 spectrum via `g_from_units()`).
 
-### Spectrum units
+### 2.2 Spectrum units
 
 `T_spec` / `Sa_spec` are **in the model's own unit system** — the toolkit is
 unit-agnostic (see [Units](units_conversion.md)).  When a spectrum is built
@@ -103,7 +103,7 @@ omitting both `g` and `units` falls back to the shared SI gravity constant
 Precedence is explicit `g` → `units` → SI constant, and an explicit `g` is
 used verbatim (never re-derived).
 
-## Relationship to the pipeline
+## 3. Relationship to the pipeline
 
 ```
 SAP2000Parser → SAPModelData → Preprocessor → MeshModel → analysis functions → results
@@ -115,7 +115,7 @@ mutate topology.  Modal / static / RS / pushover run via `AnalysisBuilder`
 (or `fea_toolkit.analysis.linear.run_linear_cases` for the static linear table); the
 nonlinear-dynamic function uses the Tcl export + `XaraTclRunner` backend.
 
-## Example — explicit pipeline
+## 4. Example — explicit pipeline
 
 ```python
 from fea_toolkit.analysis import (

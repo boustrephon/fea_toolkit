@@ -23,13 +23,13 @@ and would use a separate config option.
 
 ---
 
-## ``AtJoints`` — split at existing nodes
+## 1. ``AtJoints`` — split at existing nodes
 
 Elements are split wherever an existing node lies on the element line
 segment.  A spatial grid finds intermediate nodes.  No new nodes are
 created — only existing joint nodes are used.
 
-## ``AtFrames`` — split at frame-frame intersections
+## 2. ``AtFrames`` — split at frame-frame intersections
 
 Elements with ``AtFrames=True`` are tested pairwise for 3D line-segment
 intersection.  A new ``Node`` (ID ``split_n_*``) is created at each
@@ -50,7 +50,7 @@ one does, the pair is skipped.
 - ``AtFrames`` does not trigger ``AtJoints``, and vice versa.
 - Near-identical ``t`` values from different sources are merged.
 
-## Builder integration
+## 3. Builder integration
 
 ``Preprocessor.run()`` calls ``geometry.split_elements()``
 and stores the resulting topology in ``self.split_elements`` /

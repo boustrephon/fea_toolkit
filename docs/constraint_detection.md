@@ -13,9 +13,9 @@ incompatible meshes along a shared geometric edge — one chain has intermediate
 mesh nodes that another chain doesn't share. These need line/edge constraints
 in OpenSees.
 
-## Algorithm: Sorted-Tuple Edge Registry + Sweep-Line Chain Following
+## 1. Algorithm: Sorted-Tuple Edge Registry + Sweep-Line Chain Following
 
-### Data Structure
+### 1.1 Data Structure
 
 The core data structure is a **sorted-tuple edge registry**:
 
@@ -33,7 +33,7 @@ Key properties:
 - Compatible edges (2+ elements sharing the exact same key) are identified
   automatically — the key is identical.
 
-### Why sorted by position?
+### 1.2 Why sorted by position?
 
 Using `frozenset` for edge keys gives unordered node pairs, which means:
 - Each time you iterate, the edge direction is non-deterministic.
@@ -43,7 +43,7 @@ Using `frozenset` for edge keys gives unordered node pairs, which means:
 A position-sorted tuple solves both problems: deterministic keys, implicit
 direction, and no separate data structures.
 
-### Preparation
+### 1.3 Preparation
 
 1. **Build sorted-tuple edge registry** — For every active area element,
    register each consecutive node pair as a position-sorted tuple:
@@ -55,7 +55,7 @@ direction, and no separate data structures.
    `node_keys[nA].append((nA, nB))` and same for nB. This is an index,
    not a separate data model — the registry keys are the source of truth.
 
-### Horizontal Pass (by Z-band) — Single Pass
+### 1.4 Horizontal Pass (by Z-band) — Single Pass
 
 All edges in typical building models are at constant Z (within the slab
 plane). A single Z-band sweep suffices — there are no true vertical
@@ -94,7 +94,7 @@ plane). A single Z-band sweep suffices — there are no true vertical
    position (retirement by X-range). Continue until all keys in the Z-band
    are processed.
 
-### Post-processing
+### 1.5 Post-processing
 
 9. **Merge overlapping tears** — Group tears that share ≥1 node and are
    colinear (absolute cosine of endpoint vectors > 0.9999). Merge all nodes
@@ -106,7 +106,7 @@ plane). A single Z-band sweep suffices — there are no true vertical
 
 10. **Output** — One constraint per merged tear: ``(node_ids, type_a, type_b)``.
 
-### Solver Compatibility
+### 1.6 Solver Compatibility
 
 Two methods are available, controlled by the ``constraint_method`` config:
 
@@ -171,7 +171,7 @@ enforced by the **Penalty** constraint handler
 Constraining all 6 DOFs along incompatible edges is correct for both
 translational and rotational continuity.
 
-### Key Properties
+### 1.7 Key Properties
 
 - **Sorted-tuple keys** make edges deterministic and direction implicit.
 - **Single data structure** — no separate edge dicts or frozenset registry.

@@ -28,7 +28,7 @@ the six canonical members and enforces a decompressed-size cap on each, so a
 member that expands past the cap — the signature of a zip bomb — is rejected
 while it is being extracted rather than written to disk.
 
-## Contents
+## 1. Contents
 
 The `.zip` archive holds these members at its root:
 
@@ -45,9 +45,9 @@ The implementation lives in `fea_toolkit/gui/project.py` (Qt-free and
 OpenSees-free), wired into the window through `MainWindow._on_save_project` /
 `open_project_path`.
 
-## JSON schemas
+## 2. JSON schemas
 
-### `project.json`
+### 2.1 `project.json`
 
 ```jsonc
 {
@@ -86,7 +86,7 @@ On load the **initial view is a geometry view** — `meshed`/`processed` first,
 then `unprocessed` — even when `active_view` names a results view: reopening
 straight into a mode shape would hide the model's supports, groups and loads.
 
-### `figures.json`
+### 2.2 `figures.json`
 
 ```jsonc
 {
@@ -108,7 +108,7 @@ direction reopens under the same key it was registered with.  On load the
 figure is **regenerated** from `adrs` / `pp` / `spectrum` via
 `plot_capacity_spectrum` (interactive, not a PNG snapshot).
 
-### `tables.json`
+### 2.3 `tables.json`
 
 ```jsonc
 {
@@ -119,7 +119,7 @@ figure is **regenerated** from `adrs` / `pp` / `spectrum` via
 }
 ```
 
-## What a save collects
+## 3. What a save collects
 
 `collect_project_results(run.results)` maps the recipe run's `StepResult`s to
 serializable payloads:
@@ -139,7 +139,7 @@ cases** (`static/RS-<direction>/node_*`, `static/Mode-<i>/node_*`), so each
 direction's / mode's deformed-shape view round-trips through the bundle exactly
 like a static load case (Option C).
 
-## Related fixes
+## 4. Related fixes
 
 - `RecipeController._finished` now dispatches the `RS` kind
   (`ResultsPresenter.show_rs_result` registers a
@@ -153,7 +153,7 @@ like a static load case (Option C).
   tree only when it draws geometry, so `_show_view` rebuilds it explicitly for
   table/figure views via `_rebuild_tree`.
 
-## What a load restores
+## 5. What a load restores
 
 `open_project_path` rebuilds the whole session from the manifest without
 re-running anything:

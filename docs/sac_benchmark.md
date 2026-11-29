@@ -9,13 +9,13 @@ related: [benchmark_register.md, tcl_import.md, shear_building_benchmark.md, sac
 
 # SAC 3-Story Frame Benchmark (T2)
 
-## Purpose
+## 1. Purpose
 
 The three-story SAC steel moment frame (LA3) anchors the elastic modal path
 against a published, independently-computed result, and exercises the Tcl →
 `SAPModelData` importer end-to-end.
 
-## Model
+## 2. Model
 
 Transcribed from Ohtori et al. (2004), Figure 1 / benchmark data:
 
@@ -29,19 +29,19 @@ Transcribed from Ohtori et al. (2004), Figure 1 / benchmark data:
   L1 = L2 = 4.7835e5 kg, L3 (roof) = 5.1779e5 kg, lumped at the floor nodes by
   tributary bay width.
 
-## Reference
+## 3. Reference
 
 Ohtori, Christenson, Spencer & Dyke (2004), *ASCE J. Eng. Mech.* 130(4):366,
 DOI 10.1061/(ASCE)0733-9399(2004)130:4(366).  First three natural frequencies of
 the 3-story evaluation model: **0.99 Hz, 3.06 Hz and 5.83 Hz** (periods
 **1.01 s, 0.327 s and 0.172 s**).
 
-## Acceptance
+## 4. Acceptance
 
 T2 — published code verification.  The test asserts the first three periods
 against the reference within **±3 %**.
 
-### Member schedule
+### 4.1 Member schedule
 
 Transcribed from the official benchmark model data (`struct3.m`): the beams are
 per-level (W33×118 / W30×116 / W24×68) with a lighter W21×44 fourth bay, the
@@ -51,7 +51,7 @@ gravity-only effect).  This lands the first two periods on the published values
 (1.01 s / 0.327 s) to within ±3 %.  The underlying SAC frame design is Gupta &
 Krawinkler (1999), Stanford Blume Report TR-132.
 
-## Modal anchor — full frequency set
+## 5. Modal anchor — full frequency set
 
 The SAC benchmark publishes complete natural-frequency sets for all three
 buildings, and the toolkit now asserts the full set for each (B1):
@@ -72,7 +72,7 @@ pairs (2.40/2.44, 2.92/3.01, 3.63/3.68 Hz) are **not** torsional 3D modes —
 the planar N-S frame reproduces them all, so they arise within the 2D frame
 itself (the benchmark evaluation models are 2D, `Num_DOF = 3 × Num_node`).
 
-### The 3-story generator gap (fema355c vs the faithful transcription)
+### 5.1 The 3-story generator gap (fema355c vs the faithful transcription)
 
 The unified :mod:`fea_toolkit.benchmarks.fema355c` generator also builds a
 3-story model, but its third mode is ≈ 5.44 Hz — 6.8 % below Ohtori's
@@ -91,17 +91,17 @@ because its total lateral stiffness is well calibrated; only the higher-mode
 stiffness *distribution* differs.  Closing this is a follow-up to the `fema355c`
 3-story generator, not a physics gap.
 
-## SAC widening roadmap
+## 6. SAC widening roadmap
 
 See [benchmark_roadmap.md](benchmark_roadmap.md) §2 — the canonical A0–A4
 sequence: A1 (trilinear backbone), A2 (9/20-story models), A3 (NLTHA + peak
 extraction), A4 (comparison); B4 (Phase-I base isolation) is deferred.
 
-## Implementation
+## 7. Implementation
 
 `fea_toolkit/benchmarks/sac_3story.tcl` (Tcl source) + `tests/test_benchmark_sac3.py`.
 
-## NLTHA (smoke anchor)
+## 8. NLTHA (smoke anchor)
 
 `tests/test_benchmark_sac3_nltha.py` runs the elastic frame through the native
 Newmark transient runner.  An always-on synthetic-pulse case validates the full

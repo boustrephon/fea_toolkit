@@ -15,7 +15,7 @@ Xara/OpenSeesRT** path. It requires the result of a preceding
 :func:`~fea_toolkit.analysis.modal.run_modal_analysis` to supply periods for
 Rayleigh damping.
 
-## Usage
+## 1. Usage
 
 ```python
 from fea_toolkit.analysis import run_modal_analysis, run_nonlinear_dynamic_analysis
@@ -32,7 +32,7 @@ result = run_nonlinear_dynamic_analysis(
 )
 ```
 
-## Parameters
+## 2. Parameters
 
 | Parameter | Default | Description |
 |---|---|---|
@@ -43,7 +43,7 @@ result = run_nonlinear_dynamic_analysis(
 | `damping_ratio` | `0.05` | Rayleigh damping ratio |
 | `modal_result` | required | Result of a preceding `run_modal_analysis()` (supplies periods for Rayleigh damping) |
 
-## Result keys
+## 3. Result keys
 
 All result keys below live under `result.data` (the `AnalysisResult`
 contract; see `docs/analysis.md` for the typed container):
@@ -68,7 +68,7 @@ sentinel** — it is **not** a measured value.  Consumers must check
 successful run `peak_displacement` represents the **maximum absolute nodal
 displacement**, not inter-storey drift.
 
-## How it works
+## 4. How it works
 
 1. Gravity loads are derived from sections/materials via `mesh_model_to_gravity_loads()`.
 2. Rayleigh damping periods come from the preceding modal analysis (first and last mode; single-mode and fallback cases are handled).
@@ -76,7 +76,7 @@ displacement**, not inter-storey drift.
 4. Execution uses `XaraTclRunner`.
 5. Output files (`dyn_disp.out`, `dyn_env_disp.out`) are parsed; `peak_displacement` is derived from the displacement recorder.
 
-## Notes
+## 5. Notes
 
 - Requires **Xara/OpenSeesRT** for Tcl execution - see [Xara/OpenSeesRT Tcl Runtime Guide](xara_tcl_runtime_guide.md).
 - Composed via `AnalysisManager` for dependency injection; can also run standalone with an explicit `modal_result`.

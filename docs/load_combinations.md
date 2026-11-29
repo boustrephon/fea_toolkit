@@ -23,7 +23,7 @@ A combination never drives an analysis itself: it reduces the results of the
 combined results, only one of which survives nonlinearity — is the subject of
 [Load Cases and Combinations](load_cases_and_combinations.md).
 
-## Pipeline
+## 1. Pipeline
 
 | Stage | API |
 |---|---|
@@ -39,7 +39,7 @@ Only numeric result fields are combined (force series, nodal-displacement
 vectors, numeric scalars); non-numeric leaves such as `converged` flags are
 skipped.
 
-## Combination operators
+## 2. Combination operators
 
 CSI defines five combination types. The toolkit's support status:
 
@@ -58,7 +58,7 @@ Combination types that are recognised but not yet implemented raise a clear
 `ValueError` from `generate_combination_results()` rather than being silently
 treated as Linear Add.
 
-### Linear Add
+### 2.1 Linear Add
 
 > All load case results are multiplied by their scale factor and added
 > together. — *CSI SAP2000 help*
@@ -67,7 +67,7 @@ treated as Linear Add.
 term is mixed in (see *Sign forking* below), in which case one composite is
 produced per sign permutation.
 
-### Envelope
+### 2.2 Envelope
 
 > A max/min Envelope of the defined load cases is evaluated for each frame
 > output segment and object joint. The load cases that give the maximum and
@@ -87,7 +87,7 @@ Two composites are emitted. The strategy is chosen by `envelope_mode`:
   branch has only one, so a shared name can never collapse two variants in the
   name-keyed per-case metadata.
 
-### Absolute Add
+### 2.3 Absolute Add
 
 > The absolute of the individual load case results are summed and positive and
 > negative values are automatically produced for each output segment and
@@ -105,7 +105,7 @@ alternatives first collapsed to one element-wise maximum absolute value (an
 contributes once, not once per alternative.  A Linear-Add parent that
 references it forks `±` exactly like an SRSS term.
 
-### SRSS
+### 2.4 SRSS
 
 > The Square Root Sum of the Squares calculation is performed on the load cases
 > and positive and negative values are automatically produced for each output
@@ -114,7 +114,7 @@ references it forks `±` exactly like an SRSS term.
 `max = √(Σxᵢ²)`, `min = −max` — a magnitude, so it forks `±` when mixed with
 signed loads. It is used to combine independent modal results.
 
-### Range Add
+### 2.5 Range Add
 
 > The combined maximum is the sum of the positive maximum values from each of
 > the contributing cases (a case with a negative maximum does not contribute),
@@ -144,7 +144,7 @@ concept; the degenerate single-valued form (`max(0, xᵢ)` / `min(0, xᵢ)`) is 
 option but would not deliver the pattern-loading behaviour that motivates the
 combination type.
 
-## Sign forking (magnitude vs signed)
+## 3. Sign forking (magnitude vs signed)
 
 A response-spectrum result is a **magnitude** — a peak whose sign is not
 physically meaningful — so when it is superposed with a signed field (gravity)
@@ -174,7 +174,7 @@ a fixed `+`: a term written `−1.4·QE` forks with `−QE` first (the sense it
 actually carries) and `+QE` as its scaled opposite, so the name derived from the
 coordinate always matches the sign applied.
 
-## External definition sets
+## 4. External definition sets
 
 Combinations do not have to come from the `.s2k` table. A **combination set**
 is the same flat `{name: definition}` mapping the parser produces, but authored
@@ -206,7 +206,7 @@ onto a model's own combinations:
 reference exactly as in `LoadCombination`. A set may therefore extend the model's
 combinations, override one by re-using its name, or stand alone.
 
-### `"magnitude": true`
+### 4.1 `"magnitude": true`
 
 A definition cannot tell whether a referenced case is a response spectrum — the
 parser learns that from the load case's `CASE - RESPONSE SPECTRUM` definition,
@@ -224,7 +224,7 @@ Without the hint, supply the model's `load_cases` (`definitions=` +
 rendering) and a spectrum case is recognised by its type instead. With neither,
 the reference counts as signed and no fork is produced.
 
-### API
+### 4.2 API
 
 | API | Purpose |
 |---|---|
@@ -250,7 +250,7 @@ builder.export_results("out.npz", static_results=cases, combinations=combos,
 plot_force_diagram("out.npz", combo="SEISM", dimension="2d", combinations=combos)
 ```
 
-### Variant metadata
+### 4.3 Variant metadata
 
 Every generated composite carries a `family` and a `coords` tuple — the **stable
 identity** of a variant.  The display **name is derived from that identity**

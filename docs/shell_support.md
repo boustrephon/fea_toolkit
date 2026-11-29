@@ -18,13 +18,13 @@ Shell elements (``ShellMITC4``) are created with
 
 ---
 
-## Shell edge constraints
+## 1. Shell edge constraints
 
 When two shell meshes of different densities meet along a common edge,
 the finer mesh introduces unconnected nodes causing a singular stiffness
 matrix.  See ``docs/constraint_detection.md`` for the detection algorithm.
 
-### Detecting unconnected edges
+### 1.1 Detecting unconnected edges
 
 Call after ``builder.build()``:
 
@@ -36,7 +36,7 @@ Each report contains the slave node, master edge endpoints, interpolation
 weights N₁/N₂, edge length, and perpendicular distance.  Full field
 descriptions are in the ``detect_unconnected_edges()`` docstring.
 
-### Applying edge constraints
+### 1.2 Applying edge constraints
 
 Call **after** ``build()`` and **before** analysis:
 
@@ -51,14 +51,14 @@ Three input modes are supported — see the ``apply_edge_constraints()``
 docstring for ``coarse_edges``, ``coarse_elements``, and
 ``detect_unconnected_edges`` output variants.
 
-## Wall‑slab intersection handling
+## 2. Wall‑slab intersection handling
 
 When a wall (vertical area — Z‑span > 0.5) and a slab (horizontal area —
 all Z within 0.5) intersect at the same storey level, the wall's edge
 nodes land *inside* the slab's area but are not connected to the slab's
 mesh.  This is a common source of singular stiffness matrices.
 
-### Detection
+### 2.1 Detection
 
 ``find_wall_nodes_inside_slabs()`` identifies wall nodes that lie within each
 slab's XY bounding box and at the slab's Z level:
@@ -74,7 +74,7 @@ findings = find_wall_nodes_inside_slabs(
 Returns a list of findings, each containing the slab ID, wall ID, the
 offending nodes and their coordinates, and the slab bounding box.
 
-### Splitting
+### 2.2 Splitting
 
 ``split_slabs_at_wall_intersections()`` subdivides each affected slab along
 the wall's intersection lines, creating new sub-areas that share nodes
@@ -97,7 +97,7 @@ The algorithm:
 4. Marks the original slab area as ``inactive`` and adds child sub-areas.
 5. Propagates section assignments and group memberships to children.
 
-### Controlling in the builder
+### 2.3 Controlling in the builder
 
 Both detection and automatic splitting are controlled by builder config
 flags:
@@ -110,13 +110,13 @@ b = AnalysisBuilder(mm, {
 })
 ```
 
-### Visualising discontinuities in Rhino
+### 2.4 Visualising discontinuities in Rhino
 
 Save detection results to JSON outside Rhino, then load and render inside
 Rhino using ``fea_toolkit.rhino.mark_unconnected_edges()``.
 See ``docs/rhino_export.md`` for the full workflow.
 
-### How MPC constraints work
+### 2.5 How MPC constraints work
 
 For each slave node on a coarse master edge, a multi‑point constraint ties
 all 6 DOFs:
@@ -130,13 +130,13 @@ the constraint handler to Penalty automatically.
 
 ---
 
-## Rigid diaphragms
+## 3. Rigid diaphragms
 
 Rigid diaphragms tie the in‑plane (X‑Y) translations of a storey's nodes to
 a common plane motion via a master node.  The builder emits one
 ``ops.rigidDiaphragm(3, master, *slaves)`` constraint per diaphragm group.
 
-### Sources
+### 3.1 Sources
 
 The Preprocessor populates ``mesh_model.diaphragm_levels`` and
 ``mesh_model.diaphragm_components`` from several sources, selected by the
@@ -150,7 +150,7 @@ The Preprocessor populates ``mesh_model.diaphragm_levels`` and
 | ``[z1, z2, ...]`` | Legacy override — use the explicit elevations and merge all nodes within the configurable ``diaphragm_z_tolerance`` (default ``0.01``) of each level into one diaphragm |
 | ``[{name, nodes\|selection}, ...]`` | **Explicit named groups** — bypass all detection; each dict is one independent diaphragm |
 
-### Explicit named groups
+### 3.2 Explicit named groups
 
 Each group dict must contain either a ``nodes`` or a ``selection`` key
 (omitting both raises ``ValueError``):
@@ -193,7 +193,7 @@ same elevation are **not** merged — this preserves separate wings or cores
 separated by a seismic gap.  A group's elevation is taken as the mean Z of
 its resolved nodes.
 
-### Grouping behaviour
+### 3.3 Grouping behaviour
 
 - **S2K joint constraints** — each Z‑axis ``DIAPHRAGM`` constraint in
   ``CONSTRAINT DEFINITIONS - DIAPHRAGM`` + ``JOINT CONSTRAINT ASSIGNMENTS``

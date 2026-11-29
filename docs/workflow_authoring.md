@@ -11,10 +11,10 @@ related: [gui.md, gui_roadmap.md, analysis.md, workflow.md, report_generation.md
 > **Status: ⚠️ Partial.** For the current per-phase status, see the
 > [Done Log](history/_done_log.md) (P29, P30, P32 — completed) and the
 > [Pending Work Log](_pending_work.md) (P31 — pending).  This document is the
-> *design / spec* — the phase → item → content map is in [Roadmap](#roadmap);
+> *design / spec* — the phase → item → content map is in [Roadmap](#8-roadmap);
 > statuses themselves are not tracked here.
 
-## Why this layer exists
+## 1. Why this layer exists
 
 The toolkit's analysis primitives — `Preprocessor`, `run_case_set`,
 `build_combination_results`, `capacity.*`, `plotting.report.*` — are composed
@@ -52,7 +52,7 @@ That is the deliberate trade (configuration-as-data, not configuration-as-code):
 in exchange for giving up control flow, the workflow becomes inspectable,
 editable and reproducible.
 
-## The two concepts
+## 2. The two concepts
 
 | Concept | What it is | Lives in |
 |---|---|---|
@@ -61,7 +61,7 @@ editable and reproducible.
 | **Verb** | The operation itself: an implementation plus the parameters it declares | `workflow/verbs/` |
 | **Spec** | The declarative description of a verb — name, parameters, help, prerequisites, documentation pages and paper DOIs | `workflow/registry.py` |
 
-## Package layout, and why it is split this way
+## 3. Package layout, and why it is split this way
 
 ```
 src/fea_toolkit/workflow/
@@ -90,7 +90,7 @@ Three properties of this shape are load-bearing:
    the manifest does **not** load OpenSees, and a parameter form can be rendered
    before a model is open. `tests/test_recipe.py` asserts this in a subprocess.
 
-## The verbs
+## 4. The verbs
 
 Registration order in `registry.py` is the order a menu should offer them, and
 the order they make sense in: prepare properties, prepare topology, solve,
@@ -136,7 +136,7 @@ undeclared key is rejected rather than ignored, so a typo cannot silently change
 a model. Defaults are filled at run time, not written into the recipe file, so a
 saved recipe stays readable and round-trips faithfully.
 
-### What each step sees
+### 4.1 What each step sees
 
 `run_recipe` threads one `StepContext` through the steps, so each sees what the
 previous produced:
@@ -147,7 +147,7 @@ previous produced:
   `run_static` solves *that*;
 * `run_static` fills `case_results`, which `combine` reduces.
 
-### Selections, and the id-stability contract
+### 4.2 Selections, and the id-stability contract
 
 A `select` step stores a **named selection** on the context — the workflow
 layer's scoping primitive — and a later step references it through its
@@ -169,7 +169,7 @@ re-tag or renumber elements without also refreshing
 `context.named_selections`** — a future verb that does must clear or re-resolve
 the store the way `build_model` / `open` do.
 
-### Precursors — what a step needs, and what it produces
+### 4.3 Precursors — what a step needs, and what it produces
 
 A step's output and its inputs are declared, not implicit.  `StepSpec.kind`
 names what the step **produces** (`geometry`, `model`, `cases`, `table`,
@@ -199,7 +199,7 @@ The `modal` kind is the next addition the mechanism needs: P32's `modal` verb
 produces it, and `response_spectrum` / `pushover` declare
 `needs=("model", "modal")`.
 
-### Provenance — a verb's docs and DOIs
+### 4.4 Provenance — a verb's docs and DOIs
 
 `StepSpec.docs` lists the `docs/*.md` pages that describe or validate a verb,
 and `StepSpec.citations` the paper DOIs its method is sourced from — e.g.
@@ -211,7 +211,7 @@ Standards (ASCE 41-17, GB 50010-2010, FEMA 355C) have no DOI and stay named in
 the verb's `help`.  `tests/test_recipe.py` asserts every referenced doc exists
 and every citation is a well-formed DOI.
 
-### Failure, and cancellation
+### 4.5 Failure, and cancellation
 
 * A **non-optional** step that raises stops the run with a `StepError` carrying
   the step's index, its verb and the original exception. The default is strict
@@ -225,7 +225,7 @@ and every citation is a well-formed DOI.
 * `cancel()` is polled **between** steps, never mid-step — matching the GUI
   worker's cooperative cancellation.
 
-## Recipes as data
+## 5. Recipes as data
 
 | Method | Purpose |
 |---|---|
@@ -237,7 +237,7 @@ An **absent** selection (`None`, "act on everything") and an **empty** selection
 (`""`, "matches everything") stay distinct through a round-trip, because a verb
 reports them differently even though both select all.
 
-## The two ways to make an element non-structural
+## 6. The two ways to make an element non-structural
 
 Masonry walls are the case that motivates both, and they are **independent** — a
 recipe may use either, or both:
@@ -269,7 +269,7 @@ its stiffness, so scaling it lightens the wall too. A wall whose weight must be
 preserved exactly is better served by strategy 2, with the mass supplied
 explicitly.
 
-## The GUI surface
+## 7. The GUI surface
 
 The Recipe panel (`gui/views/recipe_panel.py`) is a **view over a `Recipe`** — it
 keeps no second copy of the workflow state, and it builds every parameter field
@@ -289,7 +289,7 @@ verb appears in its Add menu without touching the panel.
 Steps are frozen dataclasses, so an edit **replaces** the step in the recipe
 rather than mutating it; the recipe object stays the single source of truth.
 
-## Roadmap
+## 8. Roadmap
 
 | Phase | Register item | Content |
 |---|---|---|
@@ -325,7 +325,7 @@ stages, which are not model operations at all and should not become verbs.  That
 is three new verbs plus a change to a stable public entry point: a different
 scope and a different risk from "draw a result", so it is its own item.
 
-### Resolving the `generate_report` duality — its own item (P32)
+### 8.1 Resolving the `generate_report` duality — its own item (P32)
 
 > **Resolved 2026-10-02 — this section and its alternatives are historical.**
 > P32 landed the **verb route (blended)**: the `modal`, `response_spectrum` and
@@ -377,7 +377,7 @@ other: its `figure` result is drawn on an embedded Matplotlib canvas, beside the
 `table` result's read-only grid, with the same central stacked area that hosts
 the 3-D viewport.
 
-## Boundaries
+## 9. Boundaries
 
 * **No analysis logic, no topology logic** in this layer — every verb delegates
   to the two-stage pipeline (see *Package layout*, above).

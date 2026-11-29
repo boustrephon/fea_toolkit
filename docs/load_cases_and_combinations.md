@@ -25,7 +25,7 @@ input, and how a combination's results end up beside a case's.
 For CSI's own definitions of these terms see the links under *References*;
 nothing from CSI's documentation is reproduced here.
 
-## A load case is what drives a solve
+## 1. A load case is what drives a solve
 
 `AnalysisBuilder.run_static_analysis()` accepts an optional **pattern → scale**
 map:
@@ -62,7 +62,7 @@ an entry that is a **dict** defines one, keyed `{case_name: {pattern: factor}}`.
 Cases whose patterns all turn out to carry no load (no self-weight factor and no
 load records of any family) are dropped rather than run.
 
-## Two routes to combined results
+## 2. Two routes to combined results
 
 | Route | Mechanism | Valid when |
 |---|---|---|
@@ -87,7 +87,7 @@ OpenSees `pattern` + constant time series.
 The toolkit mirrors the split exactly: routes A and B are both available and
 neither replaces the other.
 
-## Running many cases — the build-once optimisation
+## 3. Running many cases — the build-once optimisation
 
 `analysis.linear.run_static_cases()` solves a set of cases.  Historically each
 case rebuilt the OpenSees domain from scratch — `run_static_analysis(
@@ -115,7 +115,7 @@ makes the decision visible: **`Build-once: reusing one OpenSees domain … —
 per-case rebuild skipped`** when the gate engages, or **`Rebuilding the
 OpenSees domain per case`** otherwise.
 
-### What `rebuild=False` does — the `wipeAnalysis` contract
+### 3.1 What `rebuild=False` does — the `wipeAnalysis` contract
 
 `run_static_analysis(..., rebuild=False)` is the per-case half.  It does **not**
 call `build_domain()`; when `pattern_scales` is given it (1)
@@ -157,7 +157,7 @@ pins this for a plain frame and for a model whose tops are tied by a `rigidLink`
 MP constraint (the constraint survives `wipeAnalysis` and the re-solved case
 matches the rebuild).
 
-## API summary
+## 4. API summary
 
 | Call | Purpose |
 |---|---|
@@ -188,7 +188,7 @@ Two behaviours worth knowing before you rely on them:
   variants and their names are documented in
   [Load Combinations](load_combinations.md) → *Variant metadata*.
 
-## Results: in memory first
+## 5. Results: in memory first
 
 A case's **payload** is a plain dict — `{"nodal_displacements": {node_id: [dx…rz]},
 "element_forces": {tag: {fx_i … mz_j}}}` — and a composite produced by route B has
@@ -248,7 +248,7 @@ system throughout ([Units](units_conversion.md)).  Nothing in this layer convert
 units: a case's factors multiply loads that are already in model units, and the
 results come back in the same system.
 
-## Worked example — an ultimate case, both routes
+## 6. Worked example — an ultimate case, both routes
 
 ```python
 from fea_toolkit.analysis.combinations import build_combination_results
@@ -284,7 +284,7 @@ patterns, which is what makes it valid for a nonlinear analysis.  The model's ow
 combinations come back from `build_combination_results` instead, because they
 reduce case results.
 
-## The GUI is the consumer
+## 7. The GUI is the consumer
 
 **Analysis ▸ Run…** (milestone 5 in the [GUI Roadmap](gui_roadmap.md)) is where
 this becomes clickable: it lists the model's static cases and combinations — each

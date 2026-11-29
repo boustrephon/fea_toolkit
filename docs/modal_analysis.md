@@ -19,7 +19,7 @@ supports the following ``eigen_solver`` modes:
 | ``"fullGenLapack"`` | LAPACK full eigenvalue solve | Very slow (~minutes–hours) | Computes **all** eigenvalues via LAPACK's dense solver. Robust but impractical for models with > 10 000 DOFs. Used as a fallback when ARPACK fails. |
 | ``"ritz"`` | Gravity pre‑step + ARPACK | Fast (~seconds) | Runs a static gravity step under self‑weight **before** the eigen solve. This changes the current tangent stiffness (P‑delta effect from gravity) before the eigen analysis. Not true load‑dependent Ritz vectors — see note below. |
 
-#### OpenSees Ritz vector support
+## 1. OpenSees Ritz vector support
 
 OpenSees does **not** have a native ``ritz`` command in the standard distribution (it was never added to the Tcl interpreter). The ``"ritz"`` mode above applies a static gravity pre‑step that changes the current tangent stiffness (P‑delta effect from gravity) before the eigen solve via ARPACK. This is **not** a load‑dependent Ritz vector method — it simply runs the eigen analysis on the gravity‑loaded stiffness matrix rather than the unloaded one.
 
@@ -31,7 +31,7 @@ True Load-Dependent Ritz vectors (Krylov subspace: K⁻¹M applied repeatedly to
 
 This requires extracting system matrices (not directly available in OpenSeesPy) or running a sequence of static analyses with computed load vectors.
 
-#### Built-in eigen solver options
+## 2. Built-in eigen solver options
 
 OpenSees' ``eigen`` command accepts the following solver flags (per the official documentation at `<https://opensees.berkeley.edu/wiki/index.php?title=Eigen_Command>`_):
 
@@ -41,7 +41,7 @@ OpenSees' ``eigen`` command accepts the following solver flags (per the official
 
 No ``-load`` or Ritz-specific option exists in the standard distribution.
 
-#### Usage
+## 3. Usage
 
 ```python
 # Standard ARPACK (default)
@@ -60,7 +60,7 @@ modal = builder.run_modal_analysis(num_modes=6, eigen_solver="ritz")
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="symmBandLapack")
 ```
 
-#### Gravitational acceleration
+## 4. Gravitational acceleration
 
 The ``g`` parameter controls the value used for mass computation. Set it
 explicitly, or leave as ``None`` to auto‑detect from the model's length unit:
@@ -75,7 +75,7 @@ modal = builder.run_modal_analysis(num_modes=6, g=9806.65)
 
 See :func:`~fea_toolkit.utils.g_from_units` for supported units.
 
-#### Over‑requesting modes
+## 5. Over‑requesting modes
 
 Asking for more modes than the model has free DOFs is safe.  ``ops.eigen(N)``
 pads the result with an uninitialised sentinel (``DBL_MAX``, and OpenSees
@@ -97,7 +97,7 @@ the CQC correlation denominator, so passing them into a response‑spectrum
 combination raises ``OverflowError: (34, 'Result too large')``.
 
 
-### Mode shape visualisation
+## 6. Mode shape visualisation
 
 Mode shapes can be viewed interactively or saved as GIFs using the
 ``project_b_linear.py`` workflow script:
@@ -122,7 +122,7 @@ Requirements:
 - ``pyvista`` — ``pip install pyvista`` (for interactive viewing)
 - ``imageio`` — ``pip install imageio`` (for GIF export)
 
-#### Usage from code
+### 6.1 Usage from code
 
 ```python
 # After running modal analysis with extract_shapes=True

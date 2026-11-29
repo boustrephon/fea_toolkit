@@ -54,7 +54,7 @@ and report layout.  It is a Python dict (``_DEFAULT_CONFIG`` in each
 report script) that can be overridden at the call site — no YAML parser
 needed.
 
-### Auto-Configuration by Analysis Mode
+### 1.1 Auto-Configuration by Analysis Mode
 
 Instead of manually specifying element types and solver settings, the
 config selects an **analysis mode** at the top level.  The system maps
@@ -105,7 +105,7 @@ these defaults.
 >                                           (standalone OpenSees)
 > ```
 
-### Full Config Schema
+### 1.2 Full Config Schema
 
 ```yaml
 # ── Model ───────────────────────────────────────────────────────────
@@ -355,7 +355,7 @@ and Pandas DataFrames needed for post-processing and plotting.
 
 See [results_schema.md](results_schema.md) for the full unified results schema.
 
-### Python class for HDF5 storage — implemented (simplified)
+### 2.1 Python class for HDF5 storage — implemented (simplified)
 
 The proposed ``HDF5Store`` class was not implemented.  Instead, the
 toolkit uses a **flat dict-of-arrays** approach that is format-agnostic:
@@ -389,7 +389,7 @@ opstool's format.  If future interop is needed, a converter from our
 schema to ``xarray.Dataset → Zarr`` could be added, but there is no
 current demand.
 
-### HDF5 ↔ Visualisation Tools — NPZ/dict path now unified
+### 2.2 HDF5 ↔ Visualisation Tools — NPZ/dict path now unified
 
 The HDF5 archive is **not a direct input to visualisation tools**.
 Instead, visualisation tools consume dicts (from either NPZ or HDF5):
@@ -752,7 +752,7 @@ equation numbering order can significantly impact solver performance.
 The builder uses ``numberer RCM`` (Reverse Cuthill-McKee) throughout —
 no ``numberer Plain`` usage remains in the codebase.
 
-## 3.8 Storey Force Reconstruction (Implemented)
+### 3.8 Storey Force Reconstruction (Implemented)
 
 A general section-cut approach was designed but the toolkit currently implements
 two complementary methods for storey-level force and moment profiles:
@@ -777,13 +777,13 @@ specific elevation is required, use `extract_static_element_forces()` +
 
 ---
 
-## 3.9 Two-Stage Pipeline (Preprocessor + AnalysisBuilder)
+### 3.9 Two-Stage Pipeline (Preprocessor + AnalysisBuilder)
 
 This is the single most significant architectural decision **not captured
 in the original proposal**.  It was implemented in Phase C of the toolkit
 development.
 
-### Motivation
+#### Motivation
 
 The original ``OpenSeesBuilder`` (legacy single-stage path) did all
 topology work (frame splitting, area meshing, node merging, edge
@@ -813,7 +813,7 @@ Stage 2 — AnalysisBuilder (runs per analysis case):
                           └── run_response_spectrum_analysis()
 ```
 
-### Key design points
+#### Key design points
 
 - **``MeshModel``** is a frozen, serialisable dataclass holding all
   topology, materials, sections, loads, and results metadata.  It is
@@ -829,7 +829,7 @@ Stage 2 — AnalysisBuilder (runs per analysis case):
 - **The former single-stage build path** (``OpenSeesBuilder``) has been
   removed.  The two-stage pipeline is the only path.
 
-### Current status
+#### Current status
 
 | Component | Location | Status |
 |---|---|---|
@@ -871,7 +871,7 @@ dependency on other items.
 | **P1-dyn** | Nonlinear dynamic analysis | — | Large | Ground-motion input, Newmark/HHT integrator, time-history output. Requires P0-dyn. | ❌ Pending |
 | **P2-dyn** | Validation suite | 3.6 | Ongoing | Collect PEER 2017/03, PEER 2015/01, Scott & Fenves (2006), SAC Steel benchmarks as regression tests. | ❌ Pending |
 
-### Damping-specific note
+### 4.1 Damping-specific note
 
 Damping is deliberately **not a priority** until nonlinear dynamic
 analysis (P0-dyn or P1-dyn) is started, because:
@@ -918,7 +918,7 @@ def generate_report(config_path: str):
     """
 ```
 
-### Pseudocode
+### 5.1 Pseudocode
 
 ```python
 def generate_report(config_path: str):
@@ -998,7 +998,7 @@ def generate_report(config_path: str):
 The rendering step takes the HDF5 archive and a Quarto template and
 produces the final output.
 
-### Option A: Quarto Parameterised Report (Recommended for now)
+### 6.1 Option A: Quarto Parameterised Report (Recommended for now)
 
 A single `report_template.qmd` with YAML parameters that point to the
 HDF5 file and select which sections to include:
@@ -1028,7 +1028,7 @@ df_storeys = store.read_dataframe("storeys", "summary")
 Python cells read directly from HDF5 and produce figures/tables using the
 existing `plotting/report.py` and `io/report.py` functions.
 
-### Option B: Programmatic HTML Generation (Future)
+### 6.2 Option B: Programmatic HTML Generation (Future)
 
 For a fully automated pipeline, use `quarto render` programmatically:
 
@@ -1071,7 +1071,7 @@ which contain the actual curve data for response spectra and ground motions.
 These need to be added before the config-driven pipeline can fully use
 spectrum/ground-motion data from the .s2k file.
 
-### Tables to parse
+### 8.1 Tables to parse
 
 | SAP2000 table | Content | Purpose |
 |---|---|---|
@@ -1079,7 +1079,7 @@ spectrum/ground-motion data from the .s2k file.
 | `FUNCTION - TIME HISTORY` | Time-acceleration pairs for ground-motion records | Input for nonlinear dynamic analysis |
 | `FUNCTION - RESPONSE SPECTRUM - USER DEFINED` | Alternative format for custom spectra | Same as above, different table structure |
 
-### Data model (proposed additions to `sap_data.py`)
+### 8.2 Data model (proposed additions to `sap_data.py`)
 
 ```python
 @dataclass
@@ -1104,7 +1104,7 @@ class TimeHistoryFunction:
     npts: int = 0
 ```
 
-### Parser integration
+### 8.3 Parser integration
 
 Add extraction calls in `get_model_data()`:
 
@@ -1119,7 +1119,7 @@ def _get_time_history_functions(self) -> Dict[str, TimeHistoryFunction]:
 Store results as `SAPModelData.response_spectrum_functions` and
 `SAPModelData.time_history_functions` (both defaulting to empty dicts).
 
-### Config → parser flow
+### 8.4 Config → parser flow
 
 ```
 .s2k file

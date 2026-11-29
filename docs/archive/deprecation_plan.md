@@ -11,7 +11,7 @@ category: [archive]
 **Status:** ✅ **Complete — implemented 2026-08-21; Phase B legacy-wrapper
 removal completed 2026-08-24.**
 
-## Summary of removal
+## 1. Summary of removal
 
 All items in the inventory below have been actioned:
 
@@ -44,7 +44,7 @@ All items in the inventory below have been actioned:
 - **CI** — `mkdocs build --strict` is restored as the gate in
   `.github/workflows/docs.yml`.
 
-## Phase B — force-diagram unification (implemented 2026-08-24)
+## 2. Phase B — force-diagram unification (implemented 2026-08-24)
 
 > Design and status → `docs/force_diagram_unification.md`; tracked in
 > `docs/_pending_work.md` (P1, DONE).
@@ -83,7 +83,7 @@ clarifications above):**
   `docs/force_diagram_unification.md`: arrays are indexed in frame-element
   order (`n_frame_elements` = active `mesh_model.frame_elements`).
 
-## Trigger
+## 3. Trigger
 
 The **next release** ships with RC nonlinear static analysis working
 comfortably (fiber sections on RC frames, validated pushover).  The
@@ -97,9 +97,9 @@ documentation CI.
 
 ---
 
-## Inventory
+## 4. Inventory
 
-### 1. Plotting — `src/fea_toolkit/plotting/viz.py`
+### 4.1 Plotting — `src/fea_toolkit/plotting/viz.py`
 
 | Remove | Replacement | Est. lines |
 |---|---|---|
@@ -116,7 +116,7 @@ documentation CI.
 
 **Total removed: ~820 lines**
 
-### 2. Plotting — `src/fea_toolkit/plotting/__init__.py`
+### 4.2 Plotting — `src/fea_toolkit/plotting/__init__.py`
 
 Remove 9 deprecated names from imports and `__all__`.  The replacements
 (`plot_mesh`, `plot_deformed_displacement_3d`, `plot_mode_animation`,
@@ -127,14 +127,14 @@ the Phase B unified `plot_force_diagram` dispatcher and removed
 Also remove `_build_deformed_mesh` from the public re-export list — it is
 an internal helper, not part of the public API.
 
-### 3. Utils — `src/fea_toolkit/utils.py`
+### 4.3 Utils — `src/fea_toolkit/utils.py`
 
 Remove legacy underscore-prefixed aliases (e.g. `_deep_merge` → `deep_merge`).
 Audit internal callers first; if any remain, update them to use the
 non-underscore names.  **(Status: ✅ Done — removed 2026-08; all four
 alias wrappers deleted, `local/` callers updated to use the plain names.)**
 
-### 4. Opensees — `src/fea_toolkit/opensees/builder.py`
+### 4.4 Opensees — `src/fea_toolkit/opensees/builder.py`
 
 **(Status: ✅ Done — removed 2026-07.)**  The legacy `OpenSeesBuilder`
 class no longer exists anywhere in `src/`.  The builder split is
@@ -143,12 +143,12 @@ OpenSees domain construction + analysis execution live in
 `opensees/analysis_builder.py`, and `opensees/builder.py` now only
 exports standalone Tcl-export functions (no analysis logic).
 
-### 5. IO / Report — `src/fea_toolkit/io/report.py`
+### 4.5 IO / Report — `src/fea_toolkit/io/report.py`
 
 Several functions reference the legacy `OpenSeesBuilder`.  Audit for
 remaining call paths; remove or migrate to `AnalysisBuilder`.
 
-### 6. Model — `src/fea_toolkit/model/geometry.py`
+### 4.6 Model — `src/fea_toolkit/model/geometry.py`
 
 The `split_elements` deprecation is informational — no code removal
 needed here unless the underlying legacy split path is also being
@@ -156,7 +156,7 @@ retired.
 
 ---
 
-## Implementation Steps
+## 5. Implementation Steps
 
 1. **Audit callers** — scan `local/`, `examples/`, and downstream
    scripts for remaining uses of deprecated names.  Update or notify
@@ -177,7 +177,7 @@ retired.
 
 ---
 
-## What the Post-Cleanup Release Looks Like
+## 6. What the Post-Cleanup Release Looks Like
 
 - All public plotting functions accept `AnalysisBuilder` **or** NPZ data dicts
 - No `DeprecationWarning` noise at import or runtime
@@ -186,12 +186,12 @@ retired.
 
 ---
 
-## Prerequisites: RC Nonlinear Static Analysis
+## 7. Prerequisites: RC Nonlinear Static Analysis
 
 The deprecation cleanup ships **after** RC nonlinear pushover works
 comfortably.  Below is a realistic assessment of what remains.
 
-### Current Status
+### 7.1 Current Status
 
 | Capability | Detail | Status |
 |---|---|---|
@@ -205,7 +205,7 @@ comfortably.  Below is a realistic assessment of what remains.
 | Shear-governed behaviour | Not available in standard OpenSees beam-column elements | ❌ Not planned |
 | Layered-shell RC walls | Working via `LayeredShell` + `ShellMITC4` (validated in `test_layered_shell.py`) | ✅ Validated |
 
-### Gaps to Close (assessed 2026-08)
+### 7.2 Gaps to Close (assessed 2026-08)
 
 1. **Mander confinement wiring** — **✅ Closed.** `_create_single_section()`
    already calls `sec.fiber_confinement(fc, tie_fy)` (with `tie_fy` resolved
@@ -461,7 +461,7 @@ comfortably.  Below is a realistic assessment of what remains.
       and the calibration results~~ ✅ **Done (2026-08-16)** — §4 documents the
       method, config keys, references, and the comparison table row.
 
-### Recommended Validation Sequence
+### 7.3 Recommended Validation Sequence
 
 1. **2D RC cantilever** — single column, 1-element, `forceBeamColumn`
    + `Lobatto` with `Concrete01`/`Steel01` fibers.  Push to 5 %
@@ -483,7 +483,7 @@ comfortably.  Below is a realistic assessment of what remains.
 
 ---
 
-## Scheduled: per-element RS alias keys (added 2026-09)
+## 8. Scheduled: per-element RS alias keys (added 2026-09)
 
 **What:** the deprecated per-element response-spectrum key aliases
 
@@ -518,7 +518,7 @@ the canonical keys and no supported archive predates the change.
 
 ---
 
-## Risk Assessment
+## 9. Risk Assessment
 
 | Risk | Mitigation |
 |---|---|

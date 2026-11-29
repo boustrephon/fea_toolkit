@@ -81,7 +81,7 @@ beams/sub-beams run N-S; gravity frame columns are oriented strong-axis N-S.
 
 ## 5. Table B-1 — LA beam/column sections + doubler plates
 
-### PRE-NORTHRIDGE
+### 5.1 PRE-NORTHRIDGE
 
 **3-story**
 
@@ -137,7 +137,7 @@ Note: Column line A strong axis; line F weak axis; lines B-E interior.
 
 Note: basement floor (-1 level) has simple connections.
 
-### POST-NORTHRIDGE
+### 5.2 POST-NORTHRIDGE
 
 **3-story**
 
@@ -231,7 +231,7 @@ Bottom plate: W2 x T2 (width x thickness), rectangular.
 
 ## 7. Table B-7 — Boston beam/column sections + doubler plates
 
-### PRE-NORTHRIDGE
+### 7.1 PRE-NORTHRIDGE
 
 **3-story**
 
@@ -291,7 +291,7 @@ Gravity column splices (below penthouse): note 3: 4-W14X145→4-W14X120, 2-W14X1
 
 Note: basement floor (-1 level) has simple connections.
 
-### POST-NORTHRIDGE
+### 7.2 POST-NORTHRIDGE
 
 **3-story**
 
@@ -386,7 +386,7 @@ Bottom plate: T x W x L (thickness x width x length).
 
 ## 9. Table B-3 — Seattle beam/column sections + doubler plates
 
-### PRE-NORTHRIDGE
+### 9.1 PRE-NORTHRIDGE
 
 **3-story**
 
@@ -442,7 +442,7 @@ Note: Column lines A-E strong axis; line F weak axis.
 
 Note: basement floor (-1 level) has simple connections.
 
-### POST-NORTHRIDGE
+### 9.2 POST-NORTHRIDGE
 
 **3-story**
 
@@ -498,7 +498,7 @@ Note: Column lines A-E strong axis; line F weak axis.
 
 Note: basement floor (-1 level) has simple connections.
 
-### REDUCED BEAM SECTION (RBS) — POST-NORTHRIDGE
+### 9.3 REDUCED BEAM SECTION (RBS) — POST-NORTHRIDGE
 
 **9-story**
 

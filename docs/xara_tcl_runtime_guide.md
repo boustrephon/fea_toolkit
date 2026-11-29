@@ -13,7 +13,7 @@ related: [tcl_export.md, xara_pushover_workflow.md, xara_gravity_and_solver.md]
 
 ## 1. Solver Selection
 
-### Do NOT use `system UmfPack`
+### 1.1 Do NOT use `system UmfPack`
 
 Xara's build of `libOpenSeesRT.dylib` (verified on arm64, July 2026 build)
 **does not contain UmfPack symbols** in its exported symbol table.
@@ -37,7 +37,7 @@ fails fast if unavailable.  For models under ~2000 DOF (≈300–400 nodes,
 | `SuperLU` | ❓ | Untested |
 | `Mumps` | ❓ | Untested |
 
-### Sparse solver workaround
+### 1.2 Sparse solver workaround
 
 For larger models, the best approach is to **reduce model size** (crop
 the SAP2000 data before preprocessing) rather than rely on a sparse
@@ -45,7 +45,7 @@ solver.  The cropped model technique is described in §5.
 
 ## 2. Constraint Handler
 
-### Do NOT switch constraint handlers mid-analysis
+### 2.1 Do NOT switch constraint handlers mid-analysis
 
 `constraints Transformation` is the default in OpenSees.  If gravity
 analysis runs with `constraints Transformation`, you **cannot** issue
@@ -64,7 +64,7 @@ gravity and leave it alone for the pushover phase.
 | `Penalty` | Needed for edge-constrained shell MPCs | ⚠️ Set **before** gravity |
 | `Lagrange` | Specialised | ❓ Untested |
 
-### When would you need Penalty?
+### 2.2 When would you need Penalty?
 
 `Penalty` is required when shell edges are connected to beam-column
 elements and you need correct moment transfer at the shell edge.
@@ -74,7 +74,7 @@ sufficient.
 
 ## 3. Convergence Settings for Fiber-Section Models
 
-### Gravity analysis
+### 3.1 Gravity analysis
 
 ```
 constraints Transformation
@@ -94,7 +94,7 @@ Key points:
 - `LoadControl 0.05` with 20 substeps = gentle ramp-up.
 - 20 iterations max per substep is enough for gravity.
 
-### Pushover analysis
+### 3.2 Pushover analysis
 
 ```
 system BandGeneral
@@ -175,7 +175,7 @@ Key points:
 
 ## 4. Subprocess Execution
 
-### Use `stderr=subprocess.STDOUT`
+### 4.1 Use `stderr=subprocess.STDOUT`
 
 When running Tcl via `subprocess.Popen`, **always merge stderr into
 stdout**:
@@ -196,7 +196,7 @@ If you use separate pipes for stdout/stderr:
 - The `load` command for `libOpenSeesRT.dylib` often emits warnings
   about missing dependent symbols — these go to stderr.
 
-### Use line-by-line reading with `bufsize=1`
+### 4.2 Use line-by-line reading with `bufsize=1`
 
 ```python
 for line in proc.stdout:
@@ -213,7 +213,7 @@ is insufficient because Python buffers the pipe at the OS level.
 The most effective way to reduce solve time is to **crop the SAP2000
 model before preprocessing**, not after Tcl generation.
 
-### Procedure (used in `project_b_pushover_v2.py`)
+### 5.1 Procedure (used in `project_b_pushover_v2.py`)
 
 ```python
 # 1. Parse full model
@@ -241,7 +241,7 @@ for aid in list(md.area_elements.keys()):
 mm = preprocess_model(md, cfg)
 ```
 
-### Results from Project B crop (X ≤ 18, Z ≤ 13.275)
+### 5.2 Results from Project B crop (X ≤ 18, Z ≤ 13.275)
 
 | Metric | Full (v1) | Cropped (v2) | Reduction |
 |--------|-----------|---------------|-----------|
@@ -260,7 +260,7 @@ with 95.5% X-direction mass participation.
 
 ## 6. The v1 vs v2 Comparison
 
-### Why v1 (full model) never converged
+### 6.1 Why v1 (full model) never converged
 
 The v1 Tcl had two settings that differed from what actually made v2 work:
 
@@ -283,7 +283,7 @@ The v1 Tcl had two settings that differed from what actually made v2 work:
    gravity, causing an immediate crash.  Changing to `constraints
    Transformation` fixed this.
 
-### Why v2 succeeded
+### 6.2 Why v2 succeeded
 
 | Setting | v1 (failed) | v2 (succeeded) |
 |---------|-------------|----------------|

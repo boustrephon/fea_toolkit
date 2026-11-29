@@ -47,7 +47,7 @@ tries five strategies in priority order:
 | 4 | `area_elements` | Nearly-horizontal floor/roof slabs | medium |
 | 5 | `node_clustering` | Fallback Z-clustering for bare frame models | low |
 
-### Story table strategy reads from `SAPModelData`
+### 2.1 Story table strategy reads from `SAPModelData`
 
 The ETABS `.e2k` / `.$et` `$ STORIES - IN SEQUENCE FROM TOP` table is parsed
 by `ETABSParser.get_model_data()` into `SAPModelData.stories`, a list of
@@ -69,7 +69,7 @@ SAP2000 `.s2k` / `.$2k` and SAFE exports carry no story table, so
 `SAPModelData.stories` is empty for them and the detection strategies below
 apply.
 
-### Diaphragm strategy reads from `SAPModelData`
+### 2.2 Diaphragm strategy reads from `SAPModelData`
 
 `_try_diaphragms(md)` filters `md.constraints` for
 `constraint_type == "DIAPHRAGM"` **and** `constraint_data["Axis"] == "Z"`.
@@ -230,7 +230,7 @@ builder = AnalysisBuilder(mm, config)
 builder.build_domain()
 ```
 
-## 9. Related
+## Related
 
 * `docs/storey_response.md` — storey displacement/drift/shear post-processing
 * `docs/constraint_detection.md` — edge constraint tears and spring/penalty MPCs

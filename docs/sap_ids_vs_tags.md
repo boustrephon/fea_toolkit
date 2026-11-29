@@ -14,7 +14,7 @@ the difference is essential for writing correct code and debugging visualisation
 issues such as "shells not appearing" — which was caused by conflating the two
 systems in the NPZ visualisation path.
 
-## The Two Systems
+## 1. The Two Systems
 
 | Aspect | SAP ID (string) | Node Tag / OpenSees Tag (int) |
 |--------|-----------------|-------------------------------|
@@ -26,7 +26,7 @@ systems in the NPZ visualisation path.
 | **Analysis results** | Mapped via node_tag arrays in NPZ output. | Key for displacement/force dicts. |
 | **NPZ storage** | `node_sap_id`, `frame_sap_id`, `shell_sap_id` | `node_tag`, `frame_node_i`, `shell_node_1..4` |
 
-## Who Creates Each
+## 2. Who Creates Each
 
 ```
 SAP2000 .s2k file
@@ -56,7 +56,7 @@ SAP2000 .s2k file
                                                                 - shell_node_1..4 = 999 (tags!)
 ```
 
-## How the NPZ Uses Each
+## 3. How the NPZ Uses Each
 
 The NPZ file stores **both** identifiers for every node:
 
@@ -99,7 +99,7 @@ to avoid rendering the same physical node twice (once via its SAP-ID
 key and once via its integer-tag key).  Functions like ``_render_scene``
 and ``plot_deformed_displacement_3d`` now perform this deduplication.
 
-## The Naming Convention
+## 4. The Naming Convention
 
 | Context | Suffix | Example |
 |---------|--------|---------|
@@ -108,7 +108,7 @@ and ``plot_deformed_displacement_3d`` now perform this deduplication.
 | NPZ array | `*_sap_id` means SAP ID | `frame_sap_id`, `shell_sap_id` |
 | NPZ array | `*_tag` or bare `tag` means tag | `node_tag`, `frame_node_i` |
 
-## Integer-key Access Rule
+## 5. Integer-key Access Rule
 
 > **Never use SAP IDs directly in OpenSees commands — always map through tags.**
 

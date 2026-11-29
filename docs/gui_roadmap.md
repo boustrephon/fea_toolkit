@@ -479,13 +479,13 @@ The GUI must respect the existing architectural contracts:
     and the Model-menu items re-cast as **presets over the recipe**.  Per-phase
     status lives in the [Done Log](history/_done_log.md) and the [Pending Work
     Log](_pending_work.md) (P29–P36); the phase → item → content map is in
-    [`workflow_authoring.md`](workflow_authoring.md#roadmap).
+    [`workflow_authoring.md`](workflow_authoring.md#8-roadmap).
 
 ---
 
 ## 8. Open decisions
 
-### Resolved (2026-09-23)
+### 8.1 Resolved (2026-09-23)
 
 - **Native desktop (Qt) vs web (trame/Panel)** — **native Qt**.  The requested
   chrome (menubar, dockable trees, inspector, status bar) is a native-desktop
@@ -509,7 +509,7 @@ The GUI must respect the existing architectural contracts:
 - **Python floor** — the `[gui]` extra requires **3.10+** (driven by
   `pyvistaqt`); the core stays at 3.9.
 
-### Resolved (implementation-plan follow-up, 2026-09-23)
+### 8.2 Resolved (implementation-plan follow-up, 2026-09-23)
 
 1. **Version pinning** — verified against PyPI: `PySide6 6.10.1` ×
    `pyvistaqt 0.13.1` × `qtpy` (§3.3).  Smoke-test the pair in milestone 1.

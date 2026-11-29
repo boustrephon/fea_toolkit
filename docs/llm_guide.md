@@ -16,14 +16,14 @@ engineer understand a model, its analyses and its results (§3).
 
 ## 1. Canonical Import Patterns
 
-### One-liner: discover the full API
+### 1.1 One-liner: discover the full API
 
 ```python
 import fea_toolkit
 # Then inspect: fea_toolkit.__all__, fea_toolkit.io.__all__, etc.
 ```
 
-### Quick start (4 lines — minimal pipeline)
+### 1.2 Quick start (4 lines — minimal pipeline)
 
 ```python
 from fea_toolkit import SAP2000Parser, preprocess_model, AnalysisBuilder
@@ -32,7 +32,7 @@ mesh = preprocess_model(md, {"element_type": "elasticBeamColumn"})
 builder = AnalysisBuilder(mesh, {}).build_domain()
 ```
 
-### Subpackage imports (by domain)
+### 1.3 Subpackage imports (by domain)
 
 | Domain | Import | What you get |
 |--------|--------|-------------|
@@ -50,7 +50,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 
 ## 2. Task → Function Reference
 
-### Data Ingestion
+### 2.1 Data Ingestion
 
 ```
 "Parse a SAP2000 model"              → SAP2000Parser(path).parse().get_model_data()
@@ -63,7 +63,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 "Enrich sections from catalogue"     → SectionLibrary(path).enrich_section(sec)
 ```
 
-### Model Topology
+### 2.2 Model Topology
 
 ```
 "Split frames at intersecting nodes" → Preprocessor with config split_elements=True
@@ -75,7 +75,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 "Remove floating orphan nodes"       → from fea_toolkit.model import remove_floating_nodes
 ```
 
-### Element Selection (for targeted display / export)
+### 2.3 Element Selection (for targeted display / export)
 
 ```
 "Select all braces"                  → Selection.from_brace_sections(model)
@@ -84,7 +84,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 "Get a self-contained subset model"  → selection.filter_model(md)
 ```
 
-### Analysis
+### 2.4 Analysis
 
 ```
 "Run linear static"                  → run_static_analysis(mesh_model, md)
@@ -120,7 +120,7 @@ with out-of-plane restraints.  **2D OpenSees analyses are used only in
 tests** (standalone hand-check benchmarks), never in the toolkit pipeline —
 see `.clinerules` §3.11.
 
-### Post-Processing
+### 2.5 Post-Processing
 
 ```
 "Compute storey displacements"       → from fea_toolkit.model import storey_displacements
@@ -131,7 +131,7 @@ see `.clinerules` §3.11.
 "Mander confined concrete"           → from fea_toolkit.model import mander_confined
 ```
 
-### Checks & Diagnostics
+### 2.6 Checks & Diagnostics
 
 ```
 "Check model connectivity"          → from fea_toolkit.model import check_model_connectivity
@@ -147,7 +147,7 @@ see `.clinerules` §3.11.
 "Singularity diagnosis"             → builder.diagnose_singularity()
 ```
 
-### Visualisation
+### 2.7 Visualisation
 
 ```
 "Plot 3D model (undisplaced)"       → plot_mesh(builder)
@@ -170,7 +170,7 @@ see `.clinerules` §3.11.
 "Highlight a constraint group (red)"  → plot_mesh(builder, node_colors={jid: '#ff2d2d'})  # jids ← md.constraint_assignments
 ```
 
-### Export
+### 2.8 Export
 
 ```
 "Export results to NPZ"             → from fea_toolkit.io import write_results_npz
@@ -183,7 +183,7 @@ see `.clinerules` §3.11.
 "Clip result colour outliers"       → apply_results(..., clip_pct=10)
 ```
 
-### Reporting
+### 2.9 Reporting
 
 ```
 "Generate a full report"            → from fea_toolkit import generate_report
@@ -202,7 +202,7 @@ to a *reading*.  The workflow is always **review → analyse → interpret**, an
 every limit you quote must come from a named code/clause or from a
 `governing_clause` the toolkit computed — never from memory.
 
-### Step 1 — Review the model (solver-free, before any analysis)
+### 3.1 Step 1 — Review the model (solver-free, before any analysis)
 
 Start every consultation with the standalone review.  It answers *"is this
 model sensible, complete and fully connected?"* and surfaces the modelling
@@ -218,7 +218,7 @@ python -m fea_toolkit.model.review model.s2k --response-spectrum               #
 
 Full reference and every flag: `docs/model_review.md`.
 
-### Step 2 — Analyse the case the question needs
+### 3.2 Step 2 — Analyse the case the question needs
 
 Run in increasing sophistication — linear static → modal → response spectrum →
 pushover — using the exact calls in §2.  Only run what the question asks for.
@@ -230,7 +230,7 @@ redistribution) is triggered independently by strength demand/capacity,
 deformation demands and the analysis objective — a case can need nonlinearity
 even when θ and `B1` are low.  See `docs/philosophy.md`.
 
-### Step 3 — Translate the numbers (evidence-based cheat-sheet)
+### 3.3 Step 3 — Translate the numbers (evidence-based cheat-sheet)
 
 | Result | How to read it |
 |---|---|
@@ -244,14 +244,14 @@ even when θ and `B1` are low.  See `docs/philosophy.md`.
 | **Connectivity** — `check_model_connectivity` (`orphan_nodes`, `shell_only_base_nodes`, `duplicate_coords`, `zero_area_sections`) | These are the defects that make the stiffness matrix singular — fix them before analysing. |
 | **Load/reaction equilibrium** — `run_static_analysis(extract_reactions=True)` → `load_reaction_check` (`applied_fz`, `reaction_fz`, `delta`) | `delta ≈ 0` checks **vertical** force balance only (applied vs. reacted `Fz`) — it does **not** check horizontal force or moment balance.  A large `delta` means a vertical load was missed or double-counted. |
 
-### Where the results live
+### 3.4 Where the results live
 
 - **In-process**: the result dicts returned by each `run_*` (keys in §2).
 - **On disk**: `write_results_npz()` / `builder.export_results()` → the unified
   NPZ schema (`nid`/`eid`/`mid`/`dof`/`end`/`step`), read back with
   `read_results_npz()` for standalone plotting — `docs/results_schema.md`.
 
-### Guardrails for the consultative role
+### 3.5 Guardrails for the consultative role
 
 - **Cite, don't invent.**  Quote limits with the code and clause, or the
   `governing_clause` the capacity module already attached.  Do not assert a
@@ -276,7 +276,7 @@ even when θ and `B1` are low.  See `docs/philosophy.md`.
 
 All plot functions gracefully degrade to a warning if PyVista is not installed.
 
-### PyVista animation timer — verified contract
+### 4.1 PyVista animation timer — verified contract
 
 `plotter.add_timer_event(max_steps, duration, callback)` — the keyword is
 **`duration`**, never `interval`, and the callback always receives exactly one
@@ -292,7 +292,7 @@ already caused one frozen-animation bug by a guessed keyword.
 
 ## 5. Known OpenSeesPy Constraints
 
-### Nonlinear element choice (steel frames) — `docs/modeling_guidance.md` (guidance, not rules)
+### 5.1 Nonlinear element choice (steel frames) — `docs/modeling_guidance.md` (guidance, not rules)
 
 The single most important modeling heuristic, distilled from the benchmark
 verification: **force-based elements (`beamWithHinges`, `forceBeamColumn`,
@@ -311,7 +311,7 @@ a non-convergence debugging table.
 - Too stiff (large `I`, base/foundation members) → the same message at a **load
   step** (an element that builds is not guaranteed to run).
 
-### Broken features
+### 5.2 Broken features
 - **8-argument trapezoidal `eleLoad`**: broken in OpenSeesPy 3.8.0.0.
   Toolkit decomposes non-uniform loads into 4 partial-span uniform segments.
 - **`Corotational` geomTransf + `eleLoad`**: does not work in 3D. Warning emitted.
@@ -325,12 +325,12 @@ a non-convergence debugging table.
   ``K_pc = −Fcap/dpc``, so map the calibrated ``θpc → dpc = mc_my·θpc/(mc_my−res)``.
   See `docs/imk_deterioration_model.md` §4.
 
-### Recommended brace modelling
+### 5.3 Recommended brace modelling
 - **Static pushover**: `Truss` + `Hysteretic` (Approach B) — robust, asymmetric.
 - **Dynamic**: `Truss` + `Hysteretic` + `Fatigue` — wrap with `brace_fatigue=True`.
 - **Do NOT use** Approach A (subdivided beam-column) — gravity convergence fails.
 
-### Element type → load support
+### 5.4 Element type → load support
 
 | Element | Uniform load | Partial uniform | Trapezoidal |
 |---------|-------------|----------------|-------------|
@@ -339,13 +339,13 @@ a non-convergence debugging table.
 | `dispBeamColumn` ✅ | ✅ | ✅ | ❌ (decomposed) |
 | `nonlinearBeamColumn` ✅ | ✅ | ✅ | ❌ (decomposed) |
 
-### Other constraints
+### 5.5 Other constraints
 - Always derive `g` from units via `fea_toolkit.utils.g_from_units(units)`.
   Never hardcode `9.81`.
 - Type stubs for OpenSeesPy live in `typings/openseespy/opensees/__init__.pyi`.
   Pylance must have `python.analysis.stubPath` pointed there.
 
-### Solver convergence (RC models with LayeredShell walls)
+### 5.6 Solver convergence (RC models with LayeredShell walls)
 
 RC models with LayeredShell walls (resolved via the Preprocessor's
 ``shell_layers`` config) can fail the **gravity stage** with two distinct
@@ -421,7 +421,7 @@ accuracy, not from this round-off near-miss.
 Full theory and worked example: `docs/pushover_analysis.md`
 → *Gravity convergence (LayeredShell RC models)*.
 
-### Convergence error codes (`-2` vs `-3`) and √N tolerance scaling
+### 5.7 Convergence error codes (`-2` vs `-3`) and √N tolerance scaling
 
 The integer returned by ``analyze`` is a *hint*, not a diagnosis — read the
 failure **stage** (build, gravity, or a lateral/transient step) and the
@@ -447,7 +447,7 @@ from the desired accuracy.  Use ``NormDispIncr`` instead of ``NormUnbalance`` fo
 or the ``Penalty`` constraint handler, whose penalty forces enter the residual
 norm.
 
-### Solver selection: avoid `BandSPD` on fully-constrained patch tests
+### 5.8 Solver selection: avoid `BandSPD` on fully-constrained patch tests
 
 **Rule (LLMs: follow this)**: when a test or script builds a *single
 element* (or a rigid-body-singular patch) where **every node DOF is
@@ -480,7 +480,7 @@ element therefore requires `UmfPack`.
 
 ## 6. Selection Patterns (for targeted visualisation)
 
-### Basic filtering
+### 6.1 Basic filtering
 ```python
 from fea_toolkit import Selection
 
@@ -493,7 +493,7 @@ sel = Selection(
 frame_ids = sel.get_frame_ids(model)
 ```
 
-### Excluding elements
+### 6.2 Excluding elements
 Prefix any `KEY=VALUE` clause with `NOT` to remove the matching elements.  The
 dataclass form is the mirror `exclude_*` field — `NOT section=COL` is exactly
 `Selection(exclude_sections=["COL"])`.  The string form is for **text entry**
@@ -522,14 +522,14 @@ Selection.from_string("material=C30 NOT section=DUMMY")
 A value named `NOT` is written after `=` (`section=NOT`) and is never confused
 with the keyword.
 
-### Create a standalone subset model for plotting
+### 6.3 Create a standalone subset model for plotting
 ```python
 subset = sel.filter_model(model)
 # subset now contains only selected elements + their dependencies
 # Can be parsed into a new AnalysisBuilder or exported
 ```
 
-### Typical use cases
+### 6.4 Typical use cases
 - Show only lateral system: `Selection(groups=['Lateral'])`
 - Show only braces: `Selection.from_brace_sections(model)`
 - Show only areas: `Selection(element_types=['Area'])`
@@ -560,14 +560,14 @@ subset = sel.filter_model(model)
 
 ## 8. Quick Debugging
 
-### ImportError
+### 8.1 ImportError
 ```python
 # If fea_toolkit is not installed via pip:
 import sys; sys.path.insert(0, "src")
 from fea_toolkit import SAP2000Parser  # now works from repo root
 ```
 
-### Document missing
+### 8.2 Document missing
 ```
 # docs/llm_guide.md  ← you are here
 # docs/documentation_index.md ← full documentation index with tags
@@ -579,20 +579,20 @@ from fea_toolkit import SAP2000Parser  # now works from repo root
 #   history/_done_log.md  = completed work (archive)
 ```
 
-### OpenSeesPy not found
+### 8.3 OpenSeesPy not found
 ```python
 from fea_toolkit import ops_version
 print(ops_version())
 # Returns e.g. "3.8.0.0"
 ```
 
-### Plotting fails silently
+### 8.4 Plotting fails silently
 ```python
 # Install optional deps:
 pip install pyvista matplotlib
 ```
 
-### `ModuleNotFoundError: No module named 'pandas'`
+### 8.5 `ModuleNotFoundError: No module named 'pandas'`
 
 pandas is an **optional** extra (`[report]`), so the library never imports it
 eagerly: `import fea_toolkit` works in a pandas-free interpreter and only a
@@ -613,7 +613,7 @@ pip install -e ".[report]"
 Full policy: `docs/dev_notes.md` → *Optional dependencies in tests — the pandas
 policy*.
 
-### Animation runs but the window only redraws on click
+### 8.6 Animation runs but the window only redraws on click
 
 The timer fell back to the raw VTK observer, which never repaints.  Check
 `_add_animation_timer` in `plotting/viz_common.py`: the PyVista call must pass
@@ -622,7 +622,7 @@ A `True` return means PyVista's timer took it (and renders each frame); `False`
 means the caller must call `plotter.render()` itself.  See
 `docs/dev_notes.md` → *PyVista animation timer*.
 
-### Wrong interpreter / environment (LLM tool shells)
+### 8.7 Wrong interpreter / environment (LLM tool shells)
 
 Tool shells do **not** inherit an activated venv — ``python3`` may resolve to a
 base/miniforge interpreter rather than the project environment.  For any
@@ -649,7 +649,7 @@ results; differing versions → re-validate):
 "$VENV/bin/python" -c "import sys, fea_toolkit; print(sys.executable); print(fea_toolkit.ops_version())"
 ```
 
-### Why a plain `pytest` run skips ~237 tests
+### 8.8 Why a plain `pytest` run skips ~237 tests
 
 A Qt-less interpreter (no `[gui]` extra — `pyvistaqt`/`PySide6`/`qtpy` absent)
 skips every `needs_gui` test (~235 of them) plus the `rhino3dm` and `tabulate`
@@ -661,7 +661,7 @@ an optional Rhino-8-only dependency).  CI encodes this split deliberately — th
 `gui` job runs `tests/test_gui_*.py`.  See `.clinerules` §5.5 and
 `tests/conftest.py`.
 
-### `run_static_analysis()` raises `RuntimeError` on non-convergence
+### 8.9 `run_static_analysis()` raises `RuntimeError` on non-convergence
 
 Since commit ``ba891f50``, ``AnalysisBuilder.run_static_analysis()`` **raises
 ``RuntimeError``** when the solve does not converge (it used to return an empty
@@ -679,7 +679,7 @@ except RuntimeError as exc:
 Reference pattern: ``src/fea_toolkit/opensees/pushover.py`` and
 ``examples/wall_pushover_fsam_layered.py``.
 
-### Stale installed `fea_toolkit`
+### 8.10 Stale installed `fea_toolkit`
 
 Examples import the package from source via a ``sys.path`` shim, which can mask
 an outdated pip-installed copy.  If behaviour looks stale, verify which copy is
@@ -741,7 +741,7 @@ imports it, and `import fea_toolkit.workflow` must not load OpenSees or Qt.  It
 is a **thin shell** over the two-stage pipeline: it imports, displays and runs,
 but never reimplements analysis or topology.
 
-### Where the code lives
+### 10.1 Where the code lives
 
 | Concern | Module | Notes |
 |---|---|---|
@@ -752,7 +752,7 @@ but never reimplements analysis or topology.
 | Project bundle | `gui/project.py` | Qt-free / OpenSees-free save & load of a `.zip` session |
 | Doc / DOI URLs | `gui/doc_links.py` | `DOCS_URL`, `doc_url()`, `doi_url()` — the single spelling of a link |
 
-### Goal → code
+### 10.2 Goal → code
 
 - **Add a menu action** → register it in `MainWindow._make_actions()`
   (`self._actions`), then wire it in `_build_menubar()`.
@@ -769,7 +769,7 @@ but never reimplements analysis or topology.
   `open_path` (model files); the drop handlers are thin wrappers over plain
   testable helpers.
 
-### Constraints
+### 10.3 Constraints
 
 - **Lazy heavy imports**: `gui/project.py` and the `workflow` verbs import
   nothing heavy at module scope — OpenSees / PyVista / matplotlib load inside

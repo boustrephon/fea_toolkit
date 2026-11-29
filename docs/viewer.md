@@ -55,7 +55,7 @@ It is designed for both interactive exploration and **LLM-assisted
 discussions** — you (or an AI assistant) can call it to display a model,
 overlay results, highlight problem areas, and annotate specific elements.
 
-### Source types and the ``collapse_to_parents`` option
+### 1.1 Source types and the ``collapse_to_parents`` option
 
 ``ModelViewer`` and all unified plot functions (``plot_mesh``, ``compare_meshes``,
 ``plot_deformed_displacement_3d``, ``plot_mode_animation``, ``plot_force_diagram``)
@@ -93,7 +93,7 @@ This works for all three source types:
 - **SAPModelData**: the data is inherently unsplit — ``collapse_to_parents``
   is a no‑op (no splitting has occurred).
 
-### Quick start
+### 1.2 Quick start
 
 ```python
 from fea_toolkit.plotting import ModelViewer
@@ -114,7 +114,7 @@ viewer.show_model()
 viewer.show()
 ```
 
-### Constructor
+### 1.3 Constructor
 
 ```python
 ModelViewer(builder=None, model_data=None, mesh_model=None, backend="pyvista", **kwargs)
@@ -128,7 +128,7 @@ ModelViewer(builder=None, model_data=None, mesh_model=None, backend="pyvista", *
 | `backend` | `"pyvista"` | Render backend name. Currently supports ``"pyvista"``. |
 | `**kwargs` | — | Passed to the backend constructor (e.g. ``off_screen=True``). |
 
-### Model display
+### 1.4 Model display
 
 ```python
 viewer.show_model(show_nodes=True, show_shells=True,
@@ -191,7 +191,7 @@ Change the opacity live, without re-drawing:
 viewer.set_shell_opacity(0.7)   # in place — an actor property, not geometry
 ```
 
-### Results overlay
+### 1.5 Results overlay
 
 ```python
 viewer.overlay_deformed(displacements=None, scale=1.0,
@@ -237,7 +237,7 @@ plane is local, global components are only geometrically consistent when
 the global and local axes coincide (e.g. planar frames), and a
 ``UserWarning`` is emitted.
 
-### Highlighting
+### 1.6 Highlighting
 
 ```python
 viewer.highlight_elements(
@@ -255,7 +255,7 @@ viewer.highlight_nodes(
 )
 ```
 
-### Annotation
+### 1.7 Annotation
 
 ```python
 viewer.annotate(
@@ -268,7 +268,7 @@ viewer.annotate(
 )
 ```
 
-### Output
+### 1.8 Output
 
 ```python
 viewer.show()                          # open interactive window
@@ -295,7 +295,7 @@ Methods that open, export, or clear the plot (``show()``, ``screenshot()``,
 ``export_html()``, ``clear()``) do **not** return ``self`` and terminate
 the chain.
 
-### Backend architecture
+### 1.9 Backend architecture
 
 ```
 ModelViewer (backend-agnostic)
@@ -323,7 +323,7 @@ result type.  All accept a ``notebook=True`` keyword for Jupyter.
 the elements drawn; ``plot_mesh`` accepts ``highlight_selection=``, which
 **overdraws** what a ``Selection`` matches without hiding anything.
 
-### 2a. 3D model view
+### 2.1 3D model view
 
 ```python
 from fea_toolkit.plotting import plot_mesh
@@ -357,7 +357,7 @@ constraint group (BODY / DIAPHRAGM / EQUAL / WELD alike); it needs a
 ``Selection.from_string("NOT section=2xR3")`` highlights everything *except*
 the ``2xR3`` members.
 
-### 2b. Deformed shape (unified)
+### 2.2 Deformed shape (unified)
 
 The unified function accepts a **builder**, **AnalysisBuilder**, or **NPZ data dict**
 and supports node colouring by displacement magnitude, value labels, and screenshot
@@ -416,7 +416,7 @@ plot_deformed_displacement_3d(
 )
 ```
 
-### 2c. RS deformed shape (CQC‑combined)
+### 2.3 RS deformed shape (CQC‑combined)
 
 ```python
 from fea_toolkit.plotting import plot_deformed_displacement_3d
@@ -427,7 +427,7 @@ plot_deformed_displacement_3d(builder, disp, scale=10.0)
 
 Coloured by displacement magnitude (blue–white–red scale).
 
-### 2d. Mode shape
+### 2.4 Mode shape
 
 ```python
 from fea_toolkit.plotting import mass_participation_ratios, plot_mode_animation
@@ -445,7 +445,7 @@ pl = plot_mode_animation(
 )
 ```
 
-### 2e. 3D force / moment diagram
+### 2.5 3D force / moment diagram
 
 ```python
 from fea_toolkit.plotting import plot_force_diagram
@@ -474,7 +474,7 @@ These produce publication‑quality 2D figures and return the
 ``matplotlib.figure.Figure`` so the caller can ``.savefig()`` or
 ``.show()``.
 
-### 3a. Force / moment vs elevation
+### 3.1 Force / moment vs elevation
 
 Standalone 2D force-vs-elevation plots are produced from an NPZ results
 file via ``plot_force_diagram``:
@@ -505,7 +505,7 @@ fig = plot_force_diagram(
 )
 ```
 
-### 3b. Pushover capacity curve
+### 3.2 Pushover capacity curve
 
 ```python
 from fea_toolkit.plotting import plot_pushover_curve
@@ -524,7 +524,7 @@ fig = plot_pushover_curve_enhanced(
 )
 ```
 
-### 3c. Capacity spectrum (ADRS)
+### 3.3 Capacity spectrum (ADRS)
 
 ```python
 from fea_toolkit.plotting import plot_capacity_spectrum
@@ -566,7 +566,7 @@ plot_interactive_viewer(
 )
 ```
 
-### Controls
+### 4.1 Controls
 
 | Widget | Location | Purpose |
 |---|---|---|
@@ -578,7 +578,7 @@ plot_interactive_viewer(
 | **Click on element** | — | Floating overlay: element tag, SAP ID, section, material |
 | **Click on flag** | — | Floating overlay: numeric force/moment value with unit |
 
-### Data flow
+### 4.2 Data flow
 
 ```python
 # 1. Run static analyses
@@ -642,7 +642,7 @@ These are particularly useful for:
 When you are an AI assistant and the user asks about visualising the
 structural model or results, use this guide to choose the right tool.
 
-### General principles
+### 6.1 General principles
 
 **Use `selection` to focus discussion.** All unified 3D functions
 that accept a builder source also accept a
@@ -705,20 +705,20 @@ cases = _get_static_cases(data)
 
 ---
 
-### "Show me the model"
+### 6.2 "Show me the model"
 → ``plot_mesh(source)`` (or ``ModelViewer(builder).show_model().show()``)
 Best for general inspection, getting a feel for the structure.
 *Unified:* pass a builder, AnalysisBuilder, or a data dict (NPZ/HDF5).
 Use ``selection=Selection(...)`` to view only specific frame elements
 (builder source only).  Use ``shrink=0.05`` to create gaps at joints.
 
-### "Show me the model with section colours"
+### 6.3 "Show me the model with section colours"
 → ``plot_mesh(source, color_by_section=True)``
 Elements are coloured by their section name by default.
 Use ``selection=Selection(sections=['COL', 'BEAM'])`` to isolate
 specific section types.
 
-### "Show me the deformed shape"
+### 6.4 "Show me the deformed shape"
 - **Unified (builder, AnalysisBuilder, or NPZ/HDF5 dict):**
   ``plot_deformed_displacement_3d(source, disp, ...)``
   — displaced frame + node colouring + value labels + screenshot export.
@@ -735,7 +735,7 @@ When loading from a results file, nodal displacements live at
 dict as ``{tag: (dx, dy, dz)}`` by iterating over nodes and their
 displacement arrays.
 
-### "Show me the forces / moments"
+### 6.5 "Show me the forces / moments"
 - **Unified (builder, AnalysisBuilder, or NPZ/HDF5 dict):**
   ``plot_force_diagram(source, force_data, quantity="Mz")``
   — 3D flag or tube diagram on the structure.
@@ -750,7 +750,7 @@ static case: ``data["static/{case}/fx_i"]``, ``data["static/{case}/my_j"]``,
 etc.  Pass the loaded dict directly as *source* and set
 ``force_data=None`` — forces are read automatically.
 
-### "Show me the mode shapes"
+### 6.6 "Show me the mode shapes"
 - **Unified (builder, AnalysisBuilder, or NPZ/HDF5 dict):**
   ``plot_mode_animation(source, shapes, mode=0, ...)``
   — animated or static mode shape.
@@ -761,21 +761,21 @@ When loading from a results file, pass ``mode_shapes=None`` — the
 shapes are extracted automatically from the ``modal/mode_dx``,
 ``modal/mode_dy``, ``modal/mode_dz`` arrays.
 
-### "Show me the pushover curve"
+### 6.7 "Show me the pushover curve"
 - **Basic:** ``plot_pushover_curve(pushover_results)``
 - **Enhanced (stiffness, drift):**
   ``plot_pushover_curve_enhanced(pushover_results, design_disp=0.15)``
 
-### "Show me the capacity spectrum"
+### 6.8 "Show me the capacity spectrum"
 → ``plot_capacity_spectrum(adrs, periods, accels, performance_point=pp)``
 
-### "I want to explore interactively"
+### 6.9 "I want to explore interactively"
 → ``plot_interactive_viewer(builder, combo_forces={...}, combo_results={...})``
 Best for demos, exploration, and when the user wants to switch between
 quantities / combos themselves — widget‑driven: radio buttons for
 quantity, slider for load case.
 
-### "I have a results file from an earlier run"
+### 6.10 "I have a results file from an earlier run"
 Uses the unified ``read_results()`` dispatcher (auto-detects NPZ or HDF5):
 
 ```python
@@ -791,13 +791,13 @@ data = read_results("results.npz")   # or "results.h5"
 - **2D force (matplotlib):** ``plot_force_diagram("path.npz", quantity="Mz", dimension="2d")``
 - **3D force:** ``plot_force_diagram("path.npz", quantity="Mz", dimension="3d")``
 
-### "Compare two models"
+### 6.11 "Compare two models"
 → ``compare_meshes(source_a, source_b)``
 Shows a side‑by‑side view of two meshes.  Each source can be a builder,
 AnalysisBuilder, or NPZ/HDF5 data dict.  Useful for comparing original
 vs. subdivided meshes, or two design iterations.
 
-### "Highlight specific elements"
+### 6.12 "Highlight specific elements"
 → ``ModelViewer(builder).show_model().highlight_elements(
     frame_ids=["1","5"], label="Braces"
 ).show()``
@@ -805,44 +805,44 @@ vs. subdivided meshes, or two design iterations.
 The ``ModelViewer`` also supports ``highlight_nodes()`` and
 ``annotate()`` for marking discussion points directly on the model.
 
-### "Show me reactions"
+### 6.13 "Show me reactions"
 → ``builder.run_static_analysis()["reactions"]``
 (``{node_id: {fx, fy, fz, mx, my, mz}}``), or
 ``plot_force_diagram(source, force_data, quantity="Mz")`` for internal
 force diagrams.
 
-### "Check element connectivity / mesh quality"
+### 6.14 "Check element connectivity / mesh quality"
 → ``plot_mesh(source, show_nodes=True, shrink=0.05)``
 To see mesh subdivisions, add ``show_mesh_nodes=True`` (highlights
 mesh‑created nodes in green).  Use ``selection=Selection(element_ids=['1'])``
 to zoom in on a specific element and its neighbours.
 
-### "What elements are connected to this one?"
+### 6.15 "What elements are connected to this one?"
 → Use the ``npz_build_child_map()`` / ``npz_build_parent_map()`` helpers
 from ``fea_toolkit.io.npz_reader`` to explore parent-child relationships
 (subdivided elements).  Then feed the resulting element IDs into
 ``selection=Selection(element_ids=[...])`` for visual inspection.
 
-### "Show me the building views"
+### 6.16 "Show me the building views"
 → ``plot_building_views(md)`` (or ``plot_building_views(md, mesh_model=mm)``)
 Opens a PyVista window with a four-panel layout: plan view (top-left),
 elevation (top-right), 3D (bottom-left), and section-coloured 3D (bottom-right).
 Best for getting a quick overview of the model geometry in a report-friendly format.
 
-### "Compare two model variants"
+### 6.17 "Compare two model variants"
 → ``compare_meshes(a, b)`` — side‑by‑side 3D view of two meshes.
 Each source can be a builder, AnalysisBuilder, or NPZ/HDF5 data dict.
 Useful for comparing original vs. subdivided meshes, or two design iterations.
 Alternatively, ``plot_model_comparison(md, labels)`` for a top-down 2D overlay.
 
-### "Export a view for sharing"
+### 6.18 "Export a view for sharing"
 → ``ModelViewer(builder).show_model().export_html("view.html")``
 Saves a self‑contained interactive HTML file — viewable in any browser
 without Python or PyVista.
 
 ---
 
-## Import summary
+## 7. Import summary
 
 ```python
 # Backend‑agnostic viewer

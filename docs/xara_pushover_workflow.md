@@ -21,7 +21,7 @@ executed via Xara's standalone `tclsh8.6` interpreter.  The pipeline:
 5. **Run via `XaraTclRunner`** (subprocess → `tclsh8.6`)
 6. **Read results** (displacement + base shear)
 
-## Prerequisites
+## 1. Prerequisites
 
 | Component | Path |
 |---|---|
@@ -33,13 +33,13 @@ executed via Xara's standalone `tclsh8.6` interpreter.  The pipeline:
 | Standalone pushover Tcl | `fea_toolkit.opensees.builder.pushover_tcl` |
 | Nonlinear fiber Tcl | `fea_toolkit.opensees.builder.tcl_materials_and_sections` |
 
-## Precursor Analyses
+## 2. Precursor Analyses
 
 Before running the pushover, the static analysis pipeline must be completed.
 This establishes the baseline model state, computes seismic masses (used for
 mass-proportional lateral loads), and provides modal/spectral context.
 
-### A. Load and prepare the model
+### 2.1 Load and prepare the model
 
 ```python
 from fea_toolkit.io.s2k_parser import SAP2000Parser
@@ -86,7 +86,7 @@ masonry_ids = {aid for aid in md.area_elements
    Brick wall self-weight must be manually added to seismic mass (they are
    loads-only so no shell elements contribute their mass).
 
-### B. Seismic mass computation
+### 2.2 Seismic mass computation
 
 Before modal or pushover analysis, compute the seismic mass distribution
 from the SAP2000 mass source (`MassSource`).  This is needed for both
@@ -104,7 +104,7 @@ masses = builder.compute_seismic_masses()
 total_mass = sum(masses.values())
 ```
 
-### C. Linear static analysis (DEAD load)
+### 2.3 Linear static analysis (DEAD load)
 
 Establishes baseline displacements, reactions, and self-weight consistency:
 
@@ -137,7 +137,7 @@ res = builder.run_static_analysis(
 | Max DEAD displacement | ~0.002 m | Elastic range |
 | Base reactions | Equilibrium with applied loads | Sum Fz matches weight |
 
-### D. Modal analysis
+### 2.4 Modal analysis
 
 Extracts natural periods and mode shapes for spectral analysis and
 pushover load distribution:
@@ -159,7 +159,7 @@ df = modal_table_enhanced(builder, n_modes=12)
 
 The fundamental mode (~0.8 s) is used for the pushover load pattern.
 
-### E. Response-spectrum analysis
+### 2.5 Response-spectrum analysis
 
 Combines modal results via CQC to estimate seismic demands:
 
@@ -179,7 +179,7 @@ rs = builder.run_response_spectrum_analysis(
 )
 ```
 
-### F. Self-weight consistency verification
+### 2.6 Self-weight consistency verification
 
 After every build, verify that the total self-weight matches SAP2000:
 
@@ -194,7 +194,11 @@ This catches issues like:
 - Split-element self-weight not being assigned to child elements (fixed in builder)
 - Area self-weight on orphan nodes being lost (see Limitations)
 
-## Pushover Step-by-Step
+## 3. Pushover Step-by-Step
+
+### 3.1 Fix base restraints and mark areas loads-only
+
+```python
 from fea_toolkit.model.selection import Selection
 
 parser = SAP2000Parser("project_b.s2k")
@@ -219,7 +223,7 @@ for nid in sorted(base_ids - frame_conn):
 sel = Selection(element_types=["Area"])
 ```
 
-### 2. Build with recording — compute masses first
+### 3.2 Build with recording — compute masses first
 
 ```python
 import openseespy.opensees as _real_ops
@@ -261,7 +265,7 @@ b.build_domain()
 ab_mod.ops = _real_ops
 ```
 
-### 3. Post-process recorded commands
+### 3.3 Post-process recorded commands
 
 Key transformations applied to the raw recording:
 
@@ -275,7 +279,7 @@ Key transformations applied to the raw recording:
 | **`model BasicBuilder`** | Required by Xara's OpenSeesRT (equiv. to `model Basic`) |
 | **`system ProfileSPD`** | `BandGeneral` and `UmfPack` segfault on large fiber-section models |
 
-### 4. Generate lateral loads and pushover suffix
+### 3.4 Generate lateral loads and pushover suffix
 
 ```python
 # Mass-proportional lateral loads at 100% g
@@ -307,7 +311,7 @@ exit
 """
 ```
 
-### 5. Write and execute Tcl
+### 3.5 Write and execute Tcl
 
 ```python
 # Write complete Tcl file
@@ -320,7 +324,7 @@ runner = XaraTclRunner()
 ret, stdout = runner.run("/tmp/project_b_po.tcl", timeout=600.0)
 ```
 
-### 6. Read results
+### 3.6 Read results
 
 ```python
 disps, shears = [], []
@@ -331,7 +335,7 @@ for line in Path(OUT_PATH).read_text().splitlines():
         shears.append(abs(float(parts[1])) / 1000)  # N → kN
 ```
 
-## Key Differences from OpenSeesPy
+## 4. Key Differences from OpenSeesPy
 
 | Aspect | OpenSeesPy | Xara Tcl |
 |---|---|---|
@@ -342,7 +346,7 @@ for line in Path(OUT_PATH).read_text().splitlines():
 | Reactions | `ops.nodeReaction(...)` | `reactions` → `nodeReaction` |
 | Units | Any (kN+m) | **Newtons** for `nodeReaction` output |
 
-## Supported Features
+## 5. Supported Features
 
 | Feature | Status |
 |---|---|
@@ -358,7 +362,7 @@ for line in Path(OUT_PATH).read_text().splitlines():
 | Shear walls (shell elements) | ❌ not supported in Xara |
 | `geomTransf PDelta` | ⚠️ currently using `Linear` |
 
-## Sample: Project B Pushover
+## 6. Sample: Project B Pushover
 
 Generated Tcl file: `/tmp/project_b_po_xara.tcl` (147 KB, 4850 lines)
 
@@ -378,7 +382,7 @@ Lines 4501–4850: Pushover analysis (adaptive while-loop)
 
 Performance: **500 steps, ~60 seconds**, all Newton-converged, 50% stiffness loss.
 
-## Pushover Curve
+## 7. Pushover Curve
 
 | Metric | Value |
 |---|---|
@@ -389,7 +393,7 @@ Performance: **500 steps, ~60 seconds**, all Newton-converged, 50% stiffness los
 | Steps | 500 |
 | Convergence | Newton (no KrylovNewton fallback needed) |
 
-## Limitations
+## 8. Limitations
 
 1. **No shell elements** — Xara's OpenSeesRT doesn't support `ElasticMembranePlateSection`
    or any shell element type. Shear walls and slabs must be modeled via equivalent

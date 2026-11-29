@@ -12,7 +12,7 @@ The ``stiffness_factors`` config option applies different Young's modulus
 reduction factors to structural element types, simulating cracked-section
 stiffness per **ACI 318-19 Table 6.6.3.1.1(a)**.
 
-## Usage
+## 1. Usage
 
 ```python
 config = {
@@ -28,7 +28,7 @@ config = {
 
 Set to ``None`` (default) or ``{}`` for gross (uncracked) stiffness.
 
-## How it works
+## 2. How it works
 
 1. **Classifies** every frame element as ``beam``, ``column``, or ``brace``
    by geometry (vertical span vs horizontal span).
@@ -38,7 +38,7 @@ Set to ``None`` (default) or ``{}`` for gross (uncracked) stiffness.
    factor.  Classification details are in the
    ``Preprocessor._classify_element_type()`` docstring.
 
-## Typical ACI 318-19 factors
+## 3. Typical ACI 318-19 factors
 
 | Type | Factor | Notes |
 |------|--------|-------|
@@ -48,7 +48,7 @@ Set to ``None`` (default) or ``{}`` for gross (uncracked) stiffness.
 | Walls (uncracked) | 0.70 | Table 6.6.3.1.1(a) |
 | Slabs (two-way) | 0.25 | Table 6.6.3.1.1(a) |
 
-## Interaction with SAP2000 stiffness modifiers
+## 4. Interaction with SAP2000 stiffness modifiers
 
 SAP2000 section modifiers (I3Mod, I2Mod, AMod, JMod) stack
 multiplicatively with the ACI factor:

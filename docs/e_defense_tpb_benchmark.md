@@ -16,7 +16,7 @@ but the NLTHA response is validated only against a JMA-Kobe stand-in (the
 100 % Iwanuma record is still pending K-NET download), so the combined
 modal/NLTHA entry is not fully closed.
 
-## Reference
+## 1. Reference
 
 - Dao, N.D., Ryan, K.L. (2015). *Seismic Response of a Full-scale 5-story Steel
   Frame Building Isolated by Triple Pendulum Bearings under 3D Excitations.*
@@ -26,7 +26,7 @@ modal/NLTHA entry is not fully closed.
   using a three-dimensional element.* Earthquake Engng Struct. Dyn. 42(11).
   DOI 10.1002/eqe.2293.
 
-## Bearing design parameters (CCEER 15-01 Table 3-8)
+## 2. Bearing design parameters (CCEER 15-01 Table 3-8)
 
 Nine identical EPS triple friction pendulum bearings under the 3×3 column grid
 (`config="tpb"`); length in m.
@@ -41,7 +41,7 @@ Nine identical EPS triple friction pendulum bearings under the 3×3 column grid
   **0.275** (F/W).
 - First-slope (inner-slider) period **1.84 s** (`Leff1 = 2·L1 = 0.838 m`).
 
-## Element
+## 3. Element
 
 OpenSees' `TripleFrictionPendulum` element (Dao et al. 2013) — **not**
 `tripleFPBearing`, which is an unknown element type in OpenSeesPy (verified
@@ -52,7 +52,7 @@ coordinate system requires global axis 3 (global Z) to be vertical — the axial
 direction is along global Z and sliding is in global X/Y — and it ignores
 `-orient`.
 
-## Validation targets
+## 4. Validation targets
 
 | Quantity | Published | Test |
 |---|---|---|

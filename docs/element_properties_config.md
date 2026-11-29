@@ -28,9 +28,9 @@ flowchart LR
     D --> E
 ```
 
-## Dataclasses
+## 1. Dataclasses
 
-### `FrameElementProperties`
+### 1.1 `FrameElementProperties`
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -64,7 +64,7 @@ Any other key (plastic rotations, ratios, modifiers, …) is treated as
 unit-independent (dimensionless) and passes through unit conversion
 unchanged.
 
-### `AreaElementProperties`
+### 1.2 `AreaElementProperties`
 
 | Field | Type | Default | Description |
 |---|---|---|---|
@@ -74,9 +74,9 @@ unchanged.
 | `nd_material_names` | `List[str]` | `[]` | References to nD materials for layered sections |
 | `layer_stack` | `List[ShellFiberLayer]` | `[]` | Direct layer definitions (overrides `nd_material_names`) |
 
-## Config Schema
+## 2. Config Schema
 
-### Frame and area element strategies
+### 2.1 Frame and area element strategies
 
 ```python
 config = {
@@ -110,7 +110,7 @@ config = {
 }
 ```
 
-### Area elements (shells)
+### 2.2 Area elements (shells)
 
 ```python
 config = {
@@ -143,7 +143,7 @@ config = {
 }
 ```
 
-## Resolution Order
+## 3. Resolution Order
 
 For each frame element:
 1. Check `frame_overrides` for a direct element ID match → use that
@@ -157,7 +157,7 @@ For each area element:
 3. Check `element_strategies` for the element's role (`WALL`, `SLAB`)
 4. Fall back to `"auto"` (resolve the thin/thick family from the section's `shell_type`) + `elastic`
 
-## OpenSees nD Material Types
+## 4. OpenSees nD Material Types
 
 | Type | Description |
 |---|---|
@@ -166,7 +166,7 @@ For each area element:
 | `ConcreteS` | Concrete with compressive/tensile strength (fixed crack) |
 | `PlateFromPlaneStress` | Wraps a plane-stress material into a plate element |
 
-## Integration Rules
+## 5. Integration Rules
 
 | Integration | Description | Typical use |
 |---|---|---|

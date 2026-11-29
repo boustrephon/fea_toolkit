@@ -8,7 +8,7 @@ category: [planning]
 
 # Second-order element formulations
 
-## The two approaches
+## 1. The two approaches
 
 Any beam-column element that must carry axial force through bending has two
 jobs: represent the **load/moment diagram**, and represent the **P-δ
@@ -42,7 +42,7 @@ with integration points.  (The transformation-based `Linear`/`PDelta`/
 transformation adds the geometric stiffness; `PDelta` captures only the chord
 P-Δ, not P-δ.)
 
-## Lineage — a common root, two branches
+## 2. Lineage — a common root, two branches
 
 Neither PEFE nor MASTAN2 derives from the other; both descend from the
 **classical beam-column stability-function theory**:
@@ -70,7 +70,7 @@ Later work has cross-pollinated (e.g. Liew et al. combine "stability functions,
 Hermitian functions and PEP functions"; MASTAN2's current author list includes
 Siwei Liu of HK PolyU), but the origins are independent.
 
-## Efficiency and accuracy
+## 3. Efficiency and accuracy
 
 | | Stability functions (MASTAN2 / Livesley) — exact; PEP — improved | OpenSees in-basic-system (fibre) |
 |---|---|---|
@@ -87,7 +87,7 @@ constant axial force.  OpenSees' fibre elements become the better choice for
 **distributed material nonlinearity** (HK method (5), pushover/seismic), where
 fibre sections are more physically faithful than lumped hinges.
 
-## Parallelisation
+## 4. Parallelisation
 
 - **Element assembly is embarrassingly parallel in both** — each element's
   stiffness is independent.  The difference is *how much work and how much
@@ -120,7 +120,7 @@ same global equation count — fibre integration adds internal computation and
 state, not global nodal equations — while the fibre approach parallelises the
 per-element computation better but pays for it with distributed state.
 
-## Modelling simplicity vs accuracy
+## 5. Modelling simplicity vs accuracy
 
 The pull towards simple (linear, approximated) models is real and legitimate:
 **speed** (linear systems are small and solve once), **comprehensibility**

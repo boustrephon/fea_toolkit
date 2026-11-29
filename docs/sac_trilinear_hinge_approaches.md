@@ -9,7 +9,7 @@ related: [benchmark_roadmap.md, sac_benchmark.md, sac_nonlinear_benchmark.md, gr
 
 # SAC Trilinear Hinge — Four Modelling Approaches
 
-## Purpose
+## 1. Purpose
 
 The Ohtori et al. (2004) SAC models use a **concentrated-plasticity** member
 with a **trilinear** moment–curvature (`M-φ`) backbone at each end.  OpenSees
@@ -34,7 +34,7 @@ All four consume the same transcribed `mat_tbl` backbone
 (`benchmarks/sac_member_data.py`), stamped onto the sections by
 `sac.enrich_trilinear()`.
 
-## The trilinear backbone
+## 2. The trilinear backbone
 
 Each `mat_tbl` row gives three flexural slopes and two break curvatures —
 elastic `EI1` (0 → `d1`), post-yield `EI2` (`d1` → `d2`), hardening `EI3`
@@ -50,7 +50,7 @@ branch is nearly perfectly plastic.  For the W14×257 column (mat 1):
 | `d1` | 9.2366e-3 m⁻¹ |
 | `d2` | 9.7244e-3 m⁻¹ |
 
-## Approach A — lumped `Hysteretic` hinge
+## 3. Approach A — lumped `Hysteretic` hinge
 
 Each member is split `node → hinge → elastic interior → hinge → node`, with a
 zero-length rotational spring (`zeroLength`, `-mat`/`-dir`) carrying the
@@ -62,7 +62,7 @@ the hinge's elastic stiffness is a configurable "nearly rigid" multiple of
 Consequence: the "nearly rigid" series spring softens the elastic response —
 **T1 ≈ 1.041 s** against the elastic anchor's 0.994 s (~5 % softer).
 
-## Approach B — `beamWithHinges` + `Hysteretic`
+## 4. Approach B — `beamWithHinges` + `Hysteretic`
 
 The benchmark's own one-component mapping: a single `beamWithHinges` element
 per member — an **elastic interior** (`E, A, Iz, Iy, G, J`) with a trilinear
@@ -72,7 +72,7 @@ rigid" spring, so the elastic stiffness is the exact `6EI1/L` — **T1 ≈
 curvature to member-end rotation via the benchmark's θ = φ·L/6, so
 `Lp = L/6` (`hinge_length_fraction`).
 
-## Approach C — `beamWithHinges` + two `Steel02` in parallel
+## 5. Approach C — `beamWithHinges` + two `Steel02` in parallel
 
 Identical element to B, but the end `M-φ` section is two bilinear `Steel02`
 springs summed at the shared curvature through a `Parallel` material.  The
@@ -96,7 +96,7 @@ toward the previous maximum — the closest OpenSees analogue to the benchmark
 sharp-break `Hysteretic` of A/B lacks.  The elastic stiffness is unchanged
 (T1 ≈ 0.993 s).
 
-## Approach D — `beamWithHinges` + Clough (degrading `Hysteretic`)
+## 6. Approach D — `beamWithHinges` + Clough (degrading `Hysteretic`)
 
 Identical element and backbone to B, but the end `Hysteretic` adds
 **unloading-stiffness degradation** (`beta = 0.5`, the `Hysteretic` β) — the
@@ -106,7 +106,7 @@ only the cyclic unloading path softens with ductility.  This isolates the
 *cyclic* contribution: if the base-shear gap were a cyclic-law effect, D would
 close it.
 
-## El Centro 1.0 comparison (3-story, dt = 0.005 s)
+## 7. El Centro 1.0 comparison (3-story, dt = 0.005 s)
 
 `F_max` is the whole-building base shear, so the planar frame's base shear is
 doubled (`Num_MRF = 2`); see `benchmark_roadmap.md` §2 A4.
@@ -127,7 +127,7 @@ proved unreproducible.
 The elastic anchor, for reference: roof 0.206 m, base shear ×2 20.81 MN,
 drift 0.0207, roof accel 10.03 m/s², `Nd = 0`.
 
-## Reading the comparison
+## 8. Reading the comparison
 
 The four formulations split the five quantities cleanly by mechanism:
 
@@ -154,7 +154,7 @@ the published base shear — the two `beamWithHinges` forms (B/C, both T1 ≈
 0.993 s) cluster at 10.27 / 10.23 MN and the softer lumped hinge (T1 ≈ 1.041 s)
 at 10.14 MN.
 
-## The base shear is reproduced
+## 9. The base shear is reproduced
 
 The earlier pass of this comparison reported the base shear 6–19 % high and
 attributed the residual to the unpublished `Nonlin12` yield-index α
@@ -168,7 +168,7 @@ needed.  The hypotheses ruled out along the way (cyclic law D, hinge length
 `Lp`, floor diaphragm, integration step, mass/damping) all still hold; they were
 simply not the cause, because there is no remaining gap to explain.
 
-## What this tells us about the Ohtori model
+## 10. What this tells us about the Ohtori model
 
 1. **The backbone is public and sufficient for the peaks.**  Reproducing the
    `mat_tbl` anchors exactly yields the displacement to ±4 % (A/B/C) **and** the
@@ -198,7 +198,7 @@ simply not the cause, because there is no remaining gap to explain.
    distributed-plasticity fibre section) approximates better than a sharp
    `Hysteretic`.
 
-## Guidance
+## 11. Guidance
 
 * **Reproduce the elastic stiffness and roof/drift** (best for drift-based
   design checks): B — `beam_with_hinges` + `trilinear`.
@@ -211,7 +211,7 @@ simply not the cause, because there is no remaining gap to explain.
   yielding without improving the force.
 * **Cheapest, most robust** for scoping studies: A — `lumped` + `trilinear`.
 
-## API
+## 12. API
 
 ```python
 from fea_toolkit.benchmarks.sac import build_builder
@@ -225,7 +225,7 @@ b_d = build_builder(nonlinear=True, backbone="trilinear_clough",   hinge_model="
 The decomposition helper is
 `fea_toolkit.opensees._elements._parallel_steel02_trilinear`.
 
-## Tests
+## 13. Tests
 
 - `tests/test_benchmark_sac_trilinear.py` — the trilinear backbone stamp,
   the four formulations' build/period/NLTHA smoke tests, and the two-`Steel02`

@@ -9,7 +9,7 @@ related: [benchmark_register.md, modal_analysis.md]
 
 # Three-Storey Shear-Building Benchmark (T1)
 
-## Purpose
+## 1. Purpose
 
 The canonical three-DOF system for modal and response-spectrum validation
 (Przemieniecki 1968 stiffness; Paz 1985 modal; Wilson et al. 1981 CQC).  A
@@ -22,7 +22,7 @@ K = k · [[ 2, -1,  0], [-1,  2, -1], [ 0, -1,  1]],   M = m·I
 
 whose eigenvalues are `λᵢ = 2 − 2 cos((2i−1)π/7)`.
 
-## Model
+## 2. Model
 
 - Four nodes at `z = 0, 3, 6, 9 m`; base fixed; each floor restrained to a
   single lateral (`UX`) DOF — a planar 3D model per the project's 3D-only
@@ -32,7 +32,7 @@ whose eigenvalues are `λᵢ = 2 − 2 cos((2i−1)π/7)`.
 - Floor mass `m = 2e4 kg` each, assigned through a load-based MASS SOURCE
   (`DEAD` joint loads), so the mass matrix is exactly `m·I`.
 
-## Reference
+## 3. Reference
 
 - **Periods**: the three generalised eigenvalues `T = 2π/ω` of `(K, M)`,
   solved in the test with `numpy.linalg.eigh` (no hardcoded digits).
@@ -43,11 +43,11 @@ whose eigenvalues are `λᵢ = 2 − 2 cos((2i−1)π/7)`.
   CQC combination `√(Σᵢⱼ ρᵢⱼ Vᵢ Vⱼ)` uses Der Kiureghian's `ρᵢⱼ`, evaluated
   in the test.
 
-## Acceptance
+## 4. Acceptance
 
 - Periods: **±0.1 %** (`rel=1e-3`).
 - CQC base shear: **±2 %** (`rel=2e-2`).
 
-## Implementation
+## 5. Implementation
 
 `tests/test_benchmark_shear_building.py`.

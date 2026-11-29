@@ -14,7 +14,7 @@ complete and reproduce the published periods, but the NLTHA response is
 validated only against a JMA-Kobe stand-in (the 100 % Iwanuma record is still
 pending K-NET download), so the combined modal/NLTHA entry is not fully closed.
 
-## Reference
+## 1. Reference
 
 - Sato, E., Furukawa, S., Kakehi, A., Nakashima, M. (2011). *Full-scale shaking
   table test for the examination of safety and functionality of base-isolated
@@ -40,7 +40,7 @@ pending K-NET download), so the combined modal/NLTHA entry is not fully closed.
   frame building isolated by triple pendulum bearings under 3D excitations.*
   Report No. CCEER 15-01, University of Nevada, Reno.
 
-## Test building
+## 2. Test building
 
 A full-scale, **2×2-bay, 5-storey steel moment frame**, 10 m (X) × 12 m (Y) in
 plan, 15.8 m tall.  Fixed-base fundamental period **0.68–0.70 s** (measured
@@ -63,7 +63,7 @@ Seismic weight: the measured total is **W = 5420 kN** (Qin Dong 2013; Lignos
 at the floor levels (the base-grillage mass is not separated out — see the
 notes).
 
-## Isolation system (LRB-CLB configuration)
+## 3. Isolation system (LRB-CLB configuration)
 
 | Bearing | Count | Model |
 |---|---|---|
@@ -77,7 +77,7 @@ source's low-friction coefficient under a 485 kN vertical compression, Ryan
 et al. 2012 WCEE paper 2054; two orders below the LRB yield, so omitted).
 Horizontal restoring force comes from the four LRBs only.
 
-## Published targets vs. this model
+## 4. Published targets vs. this model
 
 | Quantity | Published (measured) | This model |
 |---|---|---|
@@ -93,7 +93,7 @@ peak is from Higashino et al. (DOI 10.1002/eqe.3065).  The JMA-Kobe stand-in
 is less intense than Iwanuma, so its 0.26 m is a lower-bound sanity check, not
 an exact match to the 347 mm target.
 
-## Ground motion
+## 5. Ground motion
 
 The two isolation systems were driven by **different** motion sets (Ryan et al.
 2012, paper 2054; CCEER 15-01 §4):
@@ -115,7 +115,7 @@ the modal targets (fixed-base 0.70 s, isolated 2.9 s) are motion-independent;
 the NLTHA peak displacement is a sanity check against the published
 ~0.55 m / 0.224 W, not an exact match.
 
-## Notes / approximations
+## 6. Notes / approximations
 
 - The superstructure is linear-elastic (as in Qin Dong et al. 2013).
 - The CLB is modelled as a vertical roller, not a friction slider — its

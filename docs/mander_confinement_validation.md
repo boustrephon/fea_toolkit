@@ -165,7 +165,7 @@ NZSEE C5 uses **0.05**; the value is configurable (see §5).
 | **OpenSees Concrete07** | Stress-strain curve fitted to Mander for cyclic loading | Degradation beyond peak; no explicit spalling cap | Mander | Material model for fiber sections; εcu is implicitly bounded by the user-provided curve endpoints |
 | **TSC2018 Annex 5-A** | Based on Turkish code provisions | Code-prescribed ultimate strain limits | Code formula | Conservative; ductility limits from TSC 2018 |
 
-### Key differences
+### 4.1 Key differences
 
 * **NZSEE C5** reduces the ultimate transverse steel strain (`0.6 εsu`) and,
   in some provisions, applies a `0.75` factor to the volumetric ratio `ρst`

@@ -18,7 +18,7 @@ category: [planning]
 > nonlinear reporting.  Second-order (P-Δ/P-δ) effects are a screening concern,
 > not a reconstruction one — see *Second-order effects* below.
 
-## The question
+## 1. The question
 
 An archive stores two force samples per member — the I- and J-end local
 forces.  Reporting a member's **interior** force diagram, or the storey cut at
@@ -31,7 +31,7 @@ a level with no node, needs more than the two ends.  Three strategies exist:
 * **C — split at the wanted stations.**  Subdivide the member so the archive's
   existing per-element end-force arrays *become* the interior stations.
 
-## The complementarity
+## 2. The complementarity
 
 The interior **force** resultants (`N, Vy, Vz, T, My, Mz`) are set by **statics**
 — `dV/dx = −w`, `dM/dx = V` — so, given the true end force (`localForces`) and
@@ -47,7 +47,7 @@ end force right and sampling the interior, not about elasticity:
   (C) matters for *demand* correctness (so the fiber actually receives the span
   load) and denser stations, not because the reconstruction is wrong.
 
-## Recommendation — a per-element-type strategy
+## 3. Recommendation — a per-element-type strategy
 
 1. **Fiber → split at load boundaries (C).**  Auto-gate it on
    `element_type == "dispBeamColumn"` at the **caller** level (§3.2).
@@ -59,7 +59,7 @@ end force right and sampling the interior, not about elasticity:
    order (`[N, Mz, My, T]`) for cross-checking the element's discretised state or
    capturing P-Δ.
 
-## Follow-ups — landed 2026-11-28
+## 4. Follow-ups — landed 2026-11-28
 
 1. ✅ **Auto-gate the subdivision** — `span_load_subdivision_needed` +
    `subdivide_for_span_loads` default in the Preprocessor (P50).
@@ -76,7 +76,7 @@ end force right and sampling the interior, not about elasticity:
    `storey_stability_coefficients` in `model/storey_response.py` screen the
    P-Δ sensitivity of the system (a first-order flag, not a solver change).
 
-## Second-order effects (P-Δ and P-δ)
+## 5. Second-order effects (P-Δ and P-δ)
 
 `member_force_at_t` is **first-order** — statics on the undeformed member.  The
 second-order moment `N·v` (P-Δ sway, P-δ member bowing) is omitted, and this is
@@ -117,7 +117,7 @@ screening flag, not a truth.  The strategy:
    the reconstruction **stays first-order even under a P-Δ run** — it will not
    auto-switch; see `docs/dam_steel_frames.md` → *The missing N·v term*.
 
-## Open
+## 6. Open
 
 The two original open items are resolved: point loads landed (schema v8), and
 P-Δ is now a documented screening concern rather than a reconstruction gap (see

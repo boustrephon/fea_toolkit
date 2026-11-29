@@ -22,7 +22,7 @@ A single unified NPZ schema would let any visualiser consume any result type
 without format conversion, while remaining aligned with opstool's ODB structure
 so NPZ ↔ ODB conversion is straightforward.
 
-## Alignment with opstool ODB
+## 1. Alignment with opstool ODB
 
 opstool's ODB uses `xarray` Datasets with named dimensions.  Our NPZ schema
 mirrors the same dimension names and array layout:
@@ -38,7 +38,7 @@ mirrors the same dimension names and array layout:
 
 This means every NPZ array can be mapped 1:1 to an xarray DataArray.
 
-## Canonical runtime contract
+## 2. Canonical runtime contract
 
 The repository-owned general analysis/report engine is the
 `generate_report()` entry point in `src/fea_toolkit/report.py`.
@@ -63,9 +63,9 @@ In other words:
 - the NPZ schema is the serialised output representation of that shared
   result dictionary
 
-## NPZ Schema
+## 3. NPZ Schema
 
-### Geometry (always present)
+### 3.1 Geometry (always present)
 
 These arrays describe the meshed model topology — stored once per `.npz` file.
 
@@ -127,7 +127,7 @@ supported.
 | `shell_node_3` | `(N_shell,)` | `int` | Corner node 3 **tag** |
 | `shell_node_4` | `(N_shell,)` | `int` | Corner node 4 **tag** |
 
-### Static analysis results (per load case)
+### 3.2 Static analysis results (per load case)
 
 Each static case gets a group of arrays keyed by case name.
 
@@ -305,7 +305,7 @@ part of the schema.  Consumers that need the recorded pushover step at
 ``pushover/{direction}/{load_type}/base_shear``.  Because ``D_roof`` is a magnitude,
 always compare against ``abs(control_disp)``.
 
-### Modal analysis results
+### 3.3 Modal analysis results
 
 | Array | Shape | dtype | Description |
 |---|---|---|---|
@@ -362,7 +362,7 @@ pair against ``modal/node_tag``.  This layout is compatible with PyVista::
         deformed = nodes + data["modal/mode_dx"][:, 0:1] * np.sin(phase) * scale
         mesh.points = deformed
 
-### Response-spectrum results
+### 3.4 Response-spectrum results
 
 | Array | Shape | dtype | Description |
 |---|---|---|---|
@@ -498,7 +498,7 @@ declared array against the **correct** dimension: nodal arrays (`node_*`,
 `rs/elem_*`) against `N_frame`.  A *missing* required array is reported as
 `Missing … array`; optional arrays are only shape‑checked when present.
 
-### Transient (time-history) results
+### 3.5 Transient (time-history) results
 
 The `transient/<case>/...` block gives an in-process Newmark time-history
 result a first-class home (schema **v4**, P43).  Each ground-motion run is
@@ -548,7 +548,7 @@ a reader can tell "not recorded" from a zero).  `transient_case_names()`
 returns the sorted case labels, and `describe_results_npz()` reports them under
 `transient_cases`.
 
-### IDA (incremental dynamic analysis) results
+### 3.6 IDA (incremental dynamic analysis) results
 
 The `ida/<record>/...` block gives the IK-2005 generic-frame collapse IDA a
 first-class home (schema **v5**).  Each ground-motion run is keyed by its
@@ -619,7 +619,7 @@ and `"transient"`.  That lets a standalone plotter render the response at the
 extreme intensity through the same `transient/<case>/…` arrays as a direct NLD
 run, rather than only the scalar drift ladder.
 
-### Metadata
+### 3.7 Metadata
 
 | Array | Shape | dtype | Description |
 |---|---|---|---|
@@ -656,7 +656,7 @@ run, rather than only the scalar drift ladder.
 > `ida_record_names()` returns `[]`.  The stage-file array layout is unchanged
 > (a stage file holds geometry, not collapse results).
 
-## Data contract and storage seam
+## 4. Data contract and storage seam
 
 Results cross every boundary as a **`dict[str, numpy.ndarray]`**, and this file
 defines what may appear in it.  Two properties matter for readers:
@@ -692,7 +692,7 @@ The rationale, the four enforced rules and the one recorded exception are in
 [docs/dev_notes.md](dev_notes.md) → *Results repository and the NumPy-typed
 seam*.
 
-## File naming
+## 5. File naming
 
 ```
 {model_stem}_results.npz
@@ -700,7 +700,7 @@ seam*.
 
 For the Project B building: `project_b_results.npz`
 
-## Immediate implementation checklist
+## 6. Immediate implementation checklist
 
 1. Lock the shared per-case runtime contract in `src/fea_toolkit/analysis/base.py` with a minimal `AnalysisCaseSpec` dataclass.
 2. Re-export that contract from `src/fea_toolkit/analysis/__init__.py` so all callers use the same package-level API.
@@ -710,7 +710,7 @@ For the Project B building: `project_b_results.npz`
 6. Treat `src/fea_toolkit/opensees/builder.py` as a Tcl-export helper only; do not route the active v3 runtime through it.
 7. Keep private Project A files under `local/<private_project>/` as thin wrappers that call the shared report engine.
 
-## Mapping to opstool ODB
+## 7. Mapping to opstool ODB
 
 Every NPZ array maps directly to an xarray DataArray:
 
@@ -743,7 +743,7 @@ ds_modal = xr.Dataset(
 )
 ```
 
-## Repository implementation mapping
+## 8. Repository implementation mapping
 
 The schema should therefore be implemented with this ownership split:
 
@@ -760,7 +760,7 @@ The schema should therefore be implemented with this ownership split:
    * supply private paths and presentation-specific wrappers
    * do not contain the general analytical heart
 
-## Implementation plan
+## 9. Implementation plan
 
 1. **`io/results_schema.py`** — TypedDict or dataclass defining the schema,
     plus validation helpers (``validate_npz()`` that checks required arrays

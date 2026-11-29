@@ -8,7 +8,7 @@ related: [workflow.md, model_review.md, _pending_work.md]
 ---
 # SAP2000 Parser — Table & Keyword Coverage
 
-## Purpose
+## 1. Purpose
 
 This document answers a specific question: **which `.s2k` / `.json` tables
 and keywords does the parser read and store, but which no downstream
@@ -22,10 +22,10 @@ gap in one explicit place stops it being an implied, invisible one.
 
 The complementary mapping — *what the parser reads* and which dataclass each
 raw table populates — lives in
-[`workflow.md`](workflow.md#what-get_model_data-does).  **This page
+[`workflow.md`](workflow.md#12-what-get_model_data-does).  **This page
 covers the other half: whether the parsed value is consumed.**
 
-## Method (reproducible)
+## 2. Method (reproducible)
 
 "Consumed" here means **referenced by name outside the two files that define
 the data**: `model/sap_data.py` (declares the fields) and
@@ -46,7 +46,7 @@ it.  Conversely, consumption via a string key or `getattr(obj, "name")` will
 be missed by this scan — the register below was spot-checked against the
 code rather than trusted blindly.
 
-## Table coverage — which tables are handled
+## 3. Table coverage — which tables are handled
 
 The *table*-level counterpart of the keyword register below is machine-readable.
 :mod:`fea_toolkit.io.table_registry` classifies every table in a parsed model
@@ -59,7 +59,7 @@ into one of four buckets:
 | **ignored** | deliberately skipped (design preferences, output stations, display options, bookkeeping) — not a hole |
 | **unhandled** | **unrecognised** — SAP2000 added a table, or the toolkit has never seen it |
 
-### Runtime detection
+### 3.1 Runtime detection
 
 Three surfaces, all backed by the same registry:
 
@@ -88,7 +88,7 @@ python -m fea_toolkit.io.table_registry model.s2k          # or: fea-tables mode
 python -m fea_toolkit.io.table_registry model.s2k --json   # machine-readable
 ```
 
-### Drift guards
+### 3.2 Drift guards
 
 `tests/test_table_registry.py` enforces both directions:
 
@@ -98,7 +98,7 @@ python -m fea_toolkit.io.table_registry model.s2k --json   # machine-readable
 * every table present in the committed fixtures must be known — so a table the
   toolkit has never seen cannot creep into a fixture unnoticed.
 
-### The `* LOADS - *` family
+### 3.3 The `* LOADS - *` family
 
 Load application lives in a family of tables named `<entity> LOADS - <type>`
 (`JOINT LOADS - FORCE`, `FRAME LOADS - DISTRIBUTED`, `AREA LOADS - UNIFORM`, …).
@@ -120,13 +120,13 @@ registry below.  Three things about how they are matched:
   type the toolkit has not seen, run the standalone command above on a model that
   uses it — the report names the table.
 
-### Registry
+### 3.4 Registry
 
 <!-- BEGIN GENERATED: registry -->
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### Handled (62 exact names)
+### 3.5 Handled (62 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -191,7 +191,7 @@ registry below.  Three things about how they are matched:
 - `STORY`
 - `STORY DATA`
 
-### Handled prefix families
+### 3.6 Handled prefix families
 
 - `MATERIAL PROPERTIES*`
 - `CONSTRAINT DEFINITIONS - *`
@@ -200,17 +200,17 @@ registry below.  Three things about how they are matched:
 - `AUTO SEISMIC - *`
 - `AUTO WIND - *`
 
-### Known gaps (2 exact names)
+### 3.7 Known gaps (2 exact names)
 
 - `JOINT PATTERN DEFINITIONS` — joint patterns (thickness / offset overwrites) not consumed
 - `SOLID PROPERTY DEFINITIONS` — solid (brick) elements not supported
 
-### Known-gap prefix families
+### 3.8 Known-gap prefix families
 
 - `SECTION DESIGNER PROPERTIES*` — SD section geometry not parsed
 - `LINK PROPERTY DEFINITIONS*` — remaining nonlinear link tables (03/11/12/14, bridge flags) not yet parsed
 
-### Ignored (14 exact names)
+### 3.9 Ignored (14 exact names)
 
 - `ACTIVE DEGREES OF FREEDOM` — analysis DOF configuration
 - `ANALYSIS OPTIONS` — solver options
@@ -227,7 +227,7 @@ registry below.  Three things about how they are matched:
 - `METADATA` — parser-generated for JSON round-trip; never read back
 - `PROJECT INFORMATION` — project metadata
 
-### Ignored prefix families
+### 3.10 Ignored prefix families
 
 - `PREFERENCES - *` — design-code preference values
 - `OVERWRITES - *` — design-code overwrite values
@@ -237,7 +237,7 @@ registry below.  Three things about how they are matched:
 
 <!-- END GENERATED: registry -->
 
-## Register — parsed but not yet consumed
+## 4. Register — parsed but not yet consumed
 
 | Item | Source table / column | Populated field(s) | Why it matters |
 |---|---|---|---|
@@ -255,7 +255,7 @@ registry below.  Three things about how they are matched:
 | Load-case design metadata | `LOAD CASE DEFINITIONS` | `LoadCase.design_type_option`, `.design_action_option`, `.initial_condition`, `.modal_case`, `.run_case` | Parsed; only the case name/type drive the analysis runners. |
 | Frame point loads | `FRAME LOADS - POINT` | `SAPModelData.frame_point_loads` (→ `FramePointLoad`) | Parsed, carried through the Preprocessor, visualised by `extract_load_glyphs`, and applied to OpenSees — transverse + axial forces via `eleLoad -beamPoint` (``Py Pz xL Px``), moments as consistent nodal loads (bending via the cubic-Hermite shape-function derivatives, torsion via a linear `rdist` split), with a `Corotational` nodal fallback (`_pending_work.md` P14). |
 
-## Consumed only *inside* the parser
+## 5. Consumed only *inside* the parser
 
 These are flagged by the audit as "no external consumer" but are in fact
 used — the consumer is `io/s2k_parser.py` itself, which is excluded from the
@@ -266,7 +266,7 @@ scan.  They are listed so the register is not misread.
 | Section centroid offset | `FRAME SECTION PROPERTIES 01 - GENERAL` — `CGOffset2`, `CGOffset3` | `SAP2000Parser._merge_cardinal_into_offsets()` → lateral `FrameEndOffset.off_y_i/z_i/j/z_j` for cardinal point 10 (centroid).  The resulting lateral offsets are consumed by the analysis builder (native `-jntOffset`), the GUI viewer and the Rhino export — all through the shared `frame_end_offsets_global()`. |
 | Shear-centre eccentricity | `FRAME SECTION PROPERTIES 01 - GENERAL` — `EccV2`, `EccV3` | Same path, for cardinal point 11 (shear centre).  **Effectively dormant in practice** because CP 11 is rare — every model inspected so far uses CP 2, 8 or 10. |
 
-## Frame end offsets — consumers
+## 6. Frame end offsets — consumers
 
 Frame end offsets (longitudinal `end_i`/`end_j` and lateral
 `off_y_*`/`off_z_*` from the cardinal point) reach the analysis builder, the
@@ -280,7 +280,7 @@ and the exported geometry agree (see `docs/member_offsets.md`):
 | `FrameEndOffset.off_y_i`, `off_z_i`, `off_y_j`, `off_z_j` | builder (`-jntOffset` in `opensees/_elements.py`), `plotting/viewer.py`, `rhino/geometry.py` |
 | `FrameEndOffset.end_i`, `end_j` | builder (`-jntOffset`, or `opensees/preprocessor.py` stiff-link / MPC fallback), `plotting/viewer.py`, `rhino/geometry.py` |
 
-## Keeping this current
+## 7. Keeping this current
 
 This register is a snapshot, not a generated artifact.  Re-run the audit
 whenever a parser field is added or a consumer is wired up:

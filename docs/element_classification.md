@@ -14,7 +14,7 @@ determines how the element is modelled (elastic, fibre-section, or truss),
 which analysis settings apply (P-Delta, solver tolerances), and how
 results are post-processed.
 
-## Principles
+## 1. Principles
 
 1. **Classification happens once**, during preprocessing, and is stored as
    first-class data on the `MeshModel` (`frame_element_types` /
@@ -38,7 +38,7 @@ results are post-processed.
 4. **The same classification feeds both v1 and v2 paths** — no config
    drift between legacy and two-stage workflows.
 
-## Data flow
+## 2. Data flow
 
 ```mermaid
 flowchart LR
@@ -58,9 +58,9 @@ flowchart LR
     AB --> Fiber["DispBeamColumn3d<br/>fiber sections<br/>Steel01 / Concrete01"]
 ```
 
-## Classification logic
+## 3. Classification logic
 
-### Section-based detection
+### 3.1 Section-based detection
 
 A section is classified as a "brace section" if its Python type is one
 of the recognised brace-section dataclasses:
@@ -76,7 +76,7 @@ of the recognised brace-section dataclasses:
 This list is defined in `Selection.from_brace_sections()` in
 `src/fea_toolkit/model/selection.py`.
 
-### Geometry-based detection
+### 3.2 Geometry-based detection
 
 A frame element is classified geometrically by comparing its vertical span
 `dz = |Δz|` with its horizontal span `dh = √(dx² + dy²)`:
@@ -108,7 +108,7 @@ non-inactive element at preprocess time (not only when
 consumes these for stiffness-factor section variants and element-property
 role defaults.
 
-### The brace decision (section-type signal, geometry gate + overrides)
+### 3.3 The brace decision (section-type signal, geometry gate + overrides)
 
 For the steel pushover, whether a frame element is modelled as a **brace**
 (`Truss` + `Hysteretic`) is decided from the section-type signal, the
@@ -135,7 +135,7 @@ always-on geometric role, and the explicit overrides:
    it enables `subdivide_braces` (Approach A subdivision with an initial
    imperfection, so buckling develops under compression).
 
-### Manual override by element ID
+### 3.4 Manual override by element ID
 
 Some elements are structural braces but fall outside the section-type
 detection.  Examples:
@@ -171,7 +171,7 @@ the `SAPModelData`/`MeshModel` carry the always-on geometric roles
 (`frame_element_types`), and `Selection.from_brace_sections()` remains
 available anywhere for the section-type signal.
 
-### Section-name override
+### 3.5 Section-name override
 
 If all elements using a particular section name should be braces
 (e.g. a custom "BRB-100" section), name it in the builder config:
@@ -191,7 +191,7 @@ becomes a brace.  Because it is an explicit override, it is **not** gated
 by the geometric role (unlike the type-based default signal) — an explicit
 `"GUSSET-PLATE"` selection applies even if that element is horizontal.
 
-## Verification & diagnostics
+## 4. Verification & diagnostics
 
 Classification is stored on the `MeshModel`, so the roles are always
 inspectable without a separate `classify_elements()` pass or printed
@@ -215,9 +215,9 @@ section variants and element-property role defaults; the pushover
 brace→Truss decision is driven by `brace_truss` + `brace_sections` /
 `brace_selection` (see above).
 
-## How the classification flows through the build
+## 5. How the classification flows through the build
 
-### SAPModelData → Preprocessor → MeshModel
+### 5.1 SAPModelData → Preprocessor → MeshModel
 
 The Preprocessor assigns the geometric role for every non-inactive element
 during `run()` and stores it on the `MeshModel`:
@@ -228,7 +228,7 @@ frame_element_types: dict[str, str]   # eid -> 'beam' / 'column' / 'brace'
 area_element_types: dict[str, str]    # aid -> 'slab' / 'wall'
 ```
 
-### MeshModel → AnalysisBuilder
+### 5.2 MeshModel → AnalysisBuilder
 
 The `AnalysisBuilder` consumes the roles for per-type section variants
 (stiffness factors) and element-property role defaults
@@ -265,7 +265,7 @@ if self.config.get("brace_truss"):
 types; sections used by explicitly-selected brace elements are registered
 too, so custom BRBs / diagonal I-section braces resolve.
 
-### Analysis types and their treatment of braces
+### 5.3 Analysis types and their treatment of braces
 
 | Analysis type | Brace treatment | Beam/column treatment |
 |---|---|---|
@@ -279,7 +279,7 @@ In elastic analyses (modal, static, RS), braces use `elasticBeamColumn`
 like everything else — they contribute stiffness but don't yield.
 Nonlinearity is reserved for the pushover rebuild.
 
-## Standard workflow for steel models
+## 6. Standard workflow for steel models
 
 ```
 1.  Parse .s2k → SAPModelData
@@ -300,7 +300,7 @@ Nonlinearity is reserved for the pushover rebuild.
       → Truss + Hysteretic for brace-role elements
 ```
 
-## Standard workflow for RC models
+## 7. Standard workflow for RC models
 
 The OpenSeesPy build (`AnalysisBuilder`) is used only for **elastic**
 analyses (modal, static, RS).  For nonlinear pushover, the model is
@@ -328,7 +328,7 @@ This separation exists because Concrete01/02 fibre sections are
 unreliable in OpenSeesPy but work correctly in the Xara/OpenSeesRT
 environment.
 
-## Phase 2 — Design roles (planned)
+## 8. Phase 2 — Design roles (planned)
 
 The geometric role answers "where does the member point?".  The **design
 role** answers "how is the member designed / modelled?" — and the two are
@@ -338,7 +338,7 @@ axially.  This matches the industry pattern (ETABS "Frame Design
 Procedure", GSA member type, Robot "Type & Structure Object"): a
 geometry-derived **default** that the user can **override**.
 
-### Proposal
+### 8.1 Proposal
 
 * New `MeshModel.frame_design_roles: dict[eid, str]` — values `beam`,
   `column`, `brace`, `tie` (and `none`), populated by the Preprocessor.
@@ -350,7 +350,7 @@ geometry-derived **default** that the user can **override**.
 * The **design role**, not the geometric role, drives modelling/design
   consumers.
 
-### First consumer: brace buckling in the steel pushover
+### 8.2 First consumer: brace buckling in the steel pushover
 
 Buckling is the defining characteristic of a brace: it fails in
 compression by Euler buckling rather than flexural yielding, and that
@@ -371,16 +371,16 @@ derive it from a first-class `frame_design_roles['brace']`, keeping the
 The Approach A/B mechanics (subdivision + imperfection, or truss +
 Hysteretic) stay unchanged — only *how the brace set is decided* changes.
 
-### Not started (deliberately)
+### 8.3 Not started (deliberately)
 
 `frame_design_roles` is intentionally **not implemented yet**.  The steel
 pushover is the first genuine consumer; adding the field before wiring a
 consumer would be speculative API surface.  Implement it together with the
 first consumer.
 
-## Future enhancements
+## 9. Future enhancements
 
-### Stiffness factor per element type
+### 9.1 Stiffness factor per element type
 
 Implemented — with the always-on geometric classification, `stiffness_factors`
 applies per-role E-mod modifiers (`beam` / `column` / `brace` / `slab` /
@@ -397,7 +397,7 @@ config = {
 }
 ```
 
-### P-Delta per element type
+### 9.2 P-Delta per element type
 
 The same classification can control which elements use `PDelta` vs
 `Linear` geometric transformations:
@@ -412,7 +412,7 @@ config = {
 }
 ```
 
-### Pushover algorithm per element type
+### 9.3 Pushover algorithm per element type
 
 Braces often need different solver settings (tighter tolerances,
 ModifiedNewton, smaller sub-steps) than beams/columns.  The

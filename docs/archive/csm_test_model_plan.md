@@ -21,7 +21,7 @@ now complete.
 
 ---
 
-## Current Status (2026-08-01)
+## 1. Current Status (2026-08-01)
 
 | Item | File | Status |
 |---|---|---|
@@ -33,7 +33,7 @@ now complete.
 | Plan-specified test assertions (units, S_dp/S_ap, mu>1, converged, M_eff range, base-shear range) | `tests/test_workflows.py` | ✅ Complete |
 | Capacity curve plot (Operation 3) | `local/plot_rc_capacity_curve.py` | ✅ Complete (saves `local/output/rc_capacity_curve.png`) |
 
-### Additional fixes landed during implementation
+### 1.1 Additional fixes landed during implementation
 
 | Fix | File | Rationale |
 |---|---|---|
@@ -44,7 +44,7 @@ now complete.
 
 ---
 
-## Unit Handling Decision
+## 2. Unit Handling Decision
 
 The model is authored directly in `SAPModelData` (not via .s2k), so values set on `Material`
 objects bypass the framework's SI→model scaling path — `apply_material_defaults()` only
@@ -64,7 +64,7 @@ the `project_b.s2k` reference).  The plan calls `md.apply_material_defaults()`
 after construction to auto-derive `G_mod` where missing (e.g. `G_mod` for Rebar is computed
 from `E_mod` via Poisson's ratio).
 
-### Section hierarchy & fiber dispatch
+### 2.1 Section hierarchy & fiber dispatch
 
 - **Columns** (`ConcreteRectangularSection`): `to_fiber_patches()` emits three tags —
   `mat_tag` (unconfined cover, `Concrete01`), `mat_tag+1` (confined core, `Concrete01`),
@@ -80,9 +80,9 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 
 ---
 
-## Operation 1: Rewrite `make_rc_frame_model()` in `examples/sample_model.py`
+## 3. Operation 1: Rewrite `make_rc_frame_model()` in `examples/sample_model.py`
 
-### Changes from the current implementation
+### 3.1 Changes from the current implementation
 
 1. **Set units** — `SAPModelData.units = {"F": "KN", "L": "m", "T": "C"}`.
 2. **Replace the single material** with 3 materials using the exact values from the
@@ -93,7 +93,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
    to auto-derive `G_mod`, `nu` and any other missing properties from the framework
    defaults.
 
-### What stays the same
+### 3.2 What stays the same
 
 - Geometry: 4 nodes (1-storey, 1-bay, 4 m bay, 3 m storey)
   - Nodes: 1:(0,0,0), 2:(4,0,0), 3:(0,0,3), 4:(4,0,3)
@@ -108,9 +108,9 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 - Pushover control node: `control_node_tag=4` (roof node, top-right)
 - No lateral `frame_dist_loads` on WIND — lateral loads generated at pushover time by `lateral_load_type='uniform'`
 
-## Operation 2: Strengthen `test_compute_performance_point` in `tests/test_workflows.py`
+## 4. Operation 2: Strengthen `test_compute_performance_point` in `tests/test_workflows.py`
 
-### Changes
+### 4.1 Changes
 
 - **Fixture**: `make_rc_frame_model()` → `preprocess_model()` → `AnalysisBuilder` (already correct)
 - **Uniform lateral pushover** (not modal-based): `lateral_load_type='uniform'` (already correct)
@@ -118,7 +118,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 - **Pushover params**: `max_disp=0.3`, `num_steps=50` (was 40), `control_node_tag=4`
 - **CSM params**: use defaults (`max_iter=50`, `tol=0.01`) — don't override to looser values
 
-### Assertions
+### 4.2 Assertions
 
 | Assertion | Rationale |
 |---|---|
@@ -129,7 +129,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 | First non-zero base shear < 1000 (kN range) | Sanity check on base shear magnitude |
 | Total seismic mass ~5–10 tonnes | Verified via `M_eff` (effective modal mass must be a plausible fraction of the physical frame mass, not 4917 t) |
 
-## Operation 3: Generate capacity-curve plot for visual review
+## 5. Operation 3: Generate capacity-curve plot for visual review
 
 - Script: `local/plot_rc_capacity_curve.py` (new, under gitignored `local/`)
 - Pipeline: `make_rc_frame_model()` → `preprocess_model()` → `AnalysisBuilder`
@@ -138,7 +138,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 
 ---
 
-## Files Changed
+## 6. Files Changed
 
 | File | What | Operation |
 |---|---|---|
@@ -148,7 +148,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 
 ---
 
-## Relationship to the Deprecation Plan
+## 7. Relationship to the Deprecation Plan
 
 `docs/archive/deprecation_plan.md` lists "RC nonlinear static analysis working comfortably" as
 the trigger for the cleanup PR.  Its prerequisites identify 6 gaps; **gap #6 (CSM
@@ -159,7 +159,7 @@ dispatch, pushover solver tuning, validation benchmarks) are separate work items
 
 ---
 
-## Design note: rebar-material support — ✅ RESOLVED (2026-07-31)
+## 8. Design note: rebar-material support — ✅ RESOLVED (2026-07-31)
 
 The framework now resolves the rebar `Steel02` material independently of the
 concrete material.  `ConcreteRectangularSection`, `ConcreteCircularSection` and

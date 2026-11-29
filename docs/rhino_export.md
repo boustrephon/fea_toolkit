@@ -14,7 +14,7 @@ Rhinoceros 3-D document as organised, metadata-rich geometry.
 
 ---
 
-## Python version in Rhino 8
+## 1. Python version in Rhino 8
 
 **You must use CPython 3.9+.**  The ``fea_toolkit`` module uses Python 3
 features throughout (f-strings, ``dataclasses``, type hints) and will
@@ -29,7 +29,7 @@ To switch Rhino to CPython:
 
 All examples in this guide assume CPython 3.9+.
 
-### Required packages
+### 1.1 Required packages
 
 Rhino 8 ships NumPy with its bundled CPython, but the unified results
 loader additionally uses **h5py** to read HDF5 (``.h5``) stage and
@@ -54,9 +54,9 @@ sys.path.insert(0, r"/path/to/fea_toolkit/src")
 
 ---
 
-## Quick Start
+## 2. Quick Start
 
-### Inside Rhino 8 (Mac or Windows) — file picker (recommended)
+### 2.1 Inside Rhino 8 (Mac or Windows) — file picker (recommended)
 
 This script opens a native file dialog to pick a `.s2k` / `.$2k` (SAP2000),
 `.e2k` / `.$et` (ETABS), `.f2k` / `.$sf` (SAFE) or `.json` file, then imports
@@ -128,7 +128,7 @@ The dialog filters for `.s2k` / `.$2k` (SAP2000), `.e2k` / `.$et` (ETABS),
 `.f2k` / `.$sf` (SAFE) and `.json` files.  Pick a file and the model is imported
 with full layer structure, metadata, and groups.
 
-### Direct path (alternative)
+### 2.2 Direct path (alternative)
 
 If you already know the file path, replace the file-picker section with:
 
@@ -149,7 +149,7 @@ report = importer.run()
 print(report)
 ```
 
-### Save as a persistent script
+### 2.3 Save as a persistent script
 
 Save the script to your Rhino scripts folder to run it anytime via
 `RunPythonScript`:
@@ -159,7 +159,7 @@ Save the script to your Rhino scripts folder to run it anytime via
     └── fea_toolkit_import.py
 ```
 
-### Without a file — use the sample model
+### 2.4 Without a file — use the sample model
 
 To test without a real SAP2000 file, build a ``SAPModelData`` programmatically:
 
@@ -216,7 +216,7 @@ report = importer.run()
 
 ---
 
-## Layer Structure
+## 3. Layer Structure
 
 The importer derives a **stage-namespaced** root from the model's pipeline
 stage (pass ``root_layer=...`` to :meth:`RhinoImporter.run` to override),
@@ -256,7 +256,7 @@ reference.
 The centreline and extrusion layers let you toggle between a schematic
 view and a detailed solid model by turning layer groups on/off.
 
-## Geometry Representations
+## 4. Geometry Representations
 
 | Element | Centreline | Extrusion |
 |---|---|---|
@@ -264,7 +264,7 @@ view and a detailed solid model by turning layer groups on/off.
 | **Frames** | `Line` | Brep solid (swept section profile) |
 | **Shells** | Planar `Brep` (tri/quad/N-gon) | Brep solid (face offset by thickness) |
 
-### Frame Section Profiles Supported
+### 4.1 Frame Section Profiles Supported
 
 | Section type | Extrusion profile |
 |---|---|
@@ -278,7 +278,7 @@ view and a detailed solid model by turning layer groups on/off.
 
 ---
 
-## Metadata (Rhino UserStrings)
+## 5. Metadata (Rhino UserStrings)
 
 Every object carries `SAP_*` (model) / `FEA_*` (stage) / `RES_*`
 (results) attributes accessible via Rhino's `Properties → Notes` panel,
@@ -286,7 +286,7 @@ Grasshopper's `Hops` component, or Python.  The tables below summarise
 the `SAP_*` set; the complete cross-stage reference (including `FEA_*`
 and `RES_*`) lives in [Rhino Attributes](rhino_attributes.md).
 
-### Joints
+### 5.1 Joints
 
 | Key | Example |
 |---|---|
@@ -297,7 +297,7 @@ and `RES_*`) lives in [Rhino Attributes](rhino_attributes.md).
 | `SAP_Restraint_U1` | `True` |
 | `SAP_Constraint` | `BODY` *(if constrained)* |
 
-### Frames
+### 5.2 Frames
 
 | Key | Example |
 |---|---|
@@ -310,7 +310,7 @@ and `RES_*`) lives in [Rhino Attributes](rhino_attributes.md).
 | `SAP_Area` | `0.008` |
 | `SAP_Angle` | `0.0` |
 
-### Shells
+### 5.3 Shells
 
 | Key | Example |
 |---|---|
@@ -322,7 +322,7 @@ and `RES_*`) lives in [Rhino Attributes](rhino_attributes.md).
 | `SAP_Thickness` | `0.2` |
 | `SAP_Material` | `C30/37` |
 
-### Springs and loads
+### 5.4 Springs and loads
 
 SAFE soil springs and authored loads add further `SAP_*` keys on the owning
 object: `SAP_Spring` / `SAP_Spring_Nonlinear` (joints),
@@ -334,9 +334,9 @@ full reference.
 
 ---
 
-## Groups
+## 6. Groups
 
-### SAP2000 Groups
+### 6.1 SAP2000 Groups
 
 SAP2000 group definitions and assignments are recreated as Rhino groups.
 Objects are coloured with the group colour from SAP2000.
@@ -352,7 +352,7 @@ objects = [o for o in rs.AllObjects()
            if group_filter in (rs.GetUserText(o, "SAP_Groups") or "")]
 ```
 
-### Selection Groups
+### 6.2 Selection Groups
 
 A set of type-based, section-based, and shape-based groups is created
 automatically by scanning the document for SAP metadata:
@@ -370,13 +370,13 @@ Grasshopper's ``Group`` component for quick filtering.
 
 ---
 
-## Selecting by UserString
+## 7. Selecting by UserString
 
 Every object stores FEA metadata as Rhino UserStrings (see the
-[Metadata](#metadata-rhino-userstrings) section above).  You can select
+[Metadata](#5-metadata-rhino-userstrings) section above).  You can select
 objects by their UserString values:
 
-### In Rhino (command line)
+### 7.1 In Rhino (command line)
 
 ```
 SelUserText
@@ -384,7 +384,7 @@ Key: SAP_Section
 Value: UB300
 ```
 
-### In Grasshopper Python
+### 7.2 In Grasshopper Python
 
 ```python
 import rhinoscriptsyntax as rs
@@ -401,7 +401,7 @@ result = [o for o in rs.AllObjects()
              & groups_filter]
 ```
 
-### In the Rhino Properties panel
+### 7.3 In the Rhino Properties panel
 
 1. Select an object
 2. Open ``Properties → Notes``
@@ -409,7 +409,7 @@ result = [o for o in rs.AllObjects()
 
 ---
 
-## Joint Colour Coding
+## 8. Joint Colour Coding
 
 When `color_code_joints=True`, joint points are coloured by their
 restraint type:
@@ -427,7 +427,7 @@ precedence).
 
 ---
 
-## Configuring the Import
+## 9. Configuring the Import
 
 The `RhinoImporter.run()` method accepts these keyword arguments:
 
@@ -443,7 +443,7 @@ The `RhinoImporter.run()` method accepts these keyword arguments:
 
 ---
 
-## Tip: Preserving Extrusions as Lightweight Objects
+## 10. Tip: Preserving Extrusions as Lightweight Objects
 
 Rhino's `UseExtrusions` system setting controls whether extrusion
 operations create lightweight objects or convert to polysurfaces:
@@ -458,14 +458,14 @@ The `RhinoImporter` creates Brep polysurfaces (not lightweight
 
 ---
 
-## Results Visualisation (OpenSees → Rhino)
+## 11. Results Visualisation (OpenSees → Rhino)
 
 Analysis results (frame end forces, shell membrane forces, nodal
 displacements) are written to a unified results file (``.npz`` **or**
 ``.h5`` — optionally a **stage file** that also stores the model) and
 applied inside Rhino with a single call.
 
-### Workflow
+### 11.1 Workflow
 
 ```
 1. PARSING             SAP2000Parser → SAPModelData
@@ -476,7 +476,7 @@ applied inside Rhino with a single call.
 6. RHINO VISUALISE     apply_results("model.h5", stage="mesh") → colour + deform
 ```
 
-### Step-by-step
+### 11.2 Step-by-step
 
 **Outside Rhino** (CPython with OpenSees):
 
@@ -545,7 +545,7 @@ file** — format and stage are auto-detected.  ``aggregate_parents=True``
 maps child-element results back to parent SAP IDs, so SAP-stage geometry
 can be coloured from meshed-stage results.
 
-### Controlling result colouring
+### 11.3 Controlling result colouring
 
 The imported Mesh geometry is recoloured *in place* by default.  Because
 the diverging scale is auto-normalised to the data's own min/max, only
@@ -594,7 +594,7 @@ by the individual helpers — ``colour_from_npz()``,
 The moment-diagram flags (``create_result_flags()``) always use the
 symmetric ``±max|value|`` diverging scale and are unaffected.
 
-### Unified file contents
+### 11.4 Unified file contents
 
 The full unified schema is documented in
 [Results Schema](results_schema.md).  Key arrays for Rhino colouring:
@@ -610,7 +610,7 @@ The full unified schema is documented in
 | ``pushover/{dir}/shell_Nx`` … ``shell_Mxy`` | Pushover shell membrane forces (N_step × N_shell) |
 | ``pushover/{dir}/node_disp_x`` … ``node_disp_z`` | Pushover nodal displacements |
 
-### Displaced shape
+### 11.5 Displaced shape
 
 ``create_deformed_geometry()`` builds a displaced copy of the frame
 lines and shell quads on a dedicated
@@ -631,10 +631,10 @@ n = create_deformed_geometry(
 )
 ```
 
-### Notes
+### 11.6 Notes
 
 - NumPy ships with Rhino 8 CPython; **h5py** is required only for
-  ``.h5`` files (see [Required packages](#required-packages)).
+  ``.h5`` files (see [Required packages](#11-required-packages)).
 - Section responses (``sec_*`` arrays) are only present when the analysis
   runner is asked to collect them.
 - **End forces are stored in global coordinates**.  For local forces
@@ -644,7 +644,7 @@ n = create_deformed_geometry(
 - The deformed overlay is **file-driven**: it works whether or not the
   original geometry was imported into the document.
 
-## Gmsh `.msh` import
+## 12. Gmsh `.msh` import
 
 A Gmsh ASCII mesh (format 4.1) can be imported directly into Rhino without a
 parsed structural model — the round-trip path for Gmsh-based constrained
@@ -681,9 +681,9 @@ report = import_msh(
 * Imported objects carry `FEA_Stage=msh` plus `MSH_Group`,
   `MSH_ElemCount` and `MSH_PointTag` UserStrings for filtering.
 
-## Technical Notes
+## 13. Technical Notes
 
-### Profile Winding Convention
+### 13.1 Profile Winding Convention
 
 All section profiles in the ``geometry_v2`` module (**Rectangular**, **I**,
 **Box**, **Channel**) use a **clockwise (CW)** winding order when viewed

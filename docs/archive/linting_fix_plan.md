@@ -68,7 +68,7 @@ category: [archive]
 > `pd.Series.to_numpy()` convention (§11.2).  Treat this as the renewed
 > baseline — re-run and diff against it, don't re-derive.
 
-## Baseline (for future re-runs)
+## 1. Baseline (for future re-runs)
 
 > **Phases 1–2 are complete and Phase 3 is accepted as known-benign
 > (2026-10-11).**  This document is now a *baseline*, not an active plan: the
@@ -83,7 +83,7 @@ category: [archive]
 
 ---
 
-## Historical Baseline (as of 2026-01-08)
+## 2. Historical Baseline (as of 2026-01-08)
 
 > Superseded by the 2026-10-11 rerun (`308 errors / 890 warnings / 157 files`)
 > — see the status updates at the top of this document.  The phase counts below
@@ -97,7 +97,7 @@ category: [archive]
 
 ---
 
-## Phase 1: Real Bugs (Must Fix — Actual Runtime Errors)
+## 3. Phase 1: Real Bugs (Must Fix — Actual Runtime Errors)
 
 > **Historical (fixed as of 2026-08-21)** - all findings below are already
 > fixed in the current code and retained for reference only; see the status
@@ -105,27 +105,27 @@ category: [archive]
 
 These are errors that pyright is **correct** about and will cause runtime failures.
 
-### 1.1 Missing `import re` in `src/fea_toolkit/io/log.py`
+### 3.1 Missing `import re` in `src/fea_toolkit/io/log.py`
 
 - **Line 130**: `"re" is not defined`
 - **Line 160**: `"re" is not defined`
 - **Fix**: Add `import re` at the top of the file.
 - **File**: `src/fea_toolkit/io/log.py`
 
-### 1.2 Undefined `args` and `label` in `src/fea_toolkit/io/log.py`
+### 3.2 Undefined `args` and `label` in `src/fea_toolkit/io/log.py`
 
 - **Line 306**: `"args" is not defined`
 - **Line 307**: `"label" is not defined`
 - **Fix**: Investigate — these may be refactored-out references. Check surrounding code.
 - **File**: `src/fea_toolkit/io/log.py`
 
-### 1.3 Missing `import pandas as pd` in `src/fea_toolkit/model/stories.py`
+### 3.3 Missing `import pandas as pd` in `src/fea_toolkit/model/stories.py`
 
 - **Line 491**: `"pd" is not defined`
 - **Fix**: Add `import pandas as pd` at the top of the file.
 - **File**: `src/fea_toolkit/model/stories.py`
 
-### 1.4 `Dict` annotation in `src/fea_toolkit/rhino/colour_from_npz.py`
+### 3.4 `Dict` annotation in `src/fea_toolkit/rhino/colour_from_npz.py`
 
 - **Line 390** (baseline): `"Dict" is not defined`
 - **Fix (as applied)**: the annotation now uses the PEP 585 built-in `dict`
@@ -136,26 +136,26 @@ These are errors that pyright is **correct** about and will cause runtime failur
   (`.clinerules` §2.1).
 - **File**: `src/fea_toolkit/rhino/colour_from_npz.py`
 
-### 1.5 Broken relative import in `src/fea_toolkit/plotting/renderers/pyvista.py`
+### 3.5 Broken relative import in `src/fea_toolkit/plotting/renderers/pyvista.py`
 
 - **Line 346**: `Import "..utils" could not be resolved`
 - **Fix**: Check if `..utils` exists or should be `.utils` or an absolute import.
 - **File**: `src/fea_toolkit/plotting/renderers/pyvista.py`
 
-### 1.6 Unknown import in `src/fea_toolkit/analysis/nonlinear_dynamic.py`
+### 3.6 Unknown import in `src/fea_toolkit/analysis/nonlinear_dynamic.py`
 
 - **Line 100**: `"dynamic_time_history_tcl" is unknown import symbol`
 - **Fix**: Check what's actually exported from the imported module. May need to update the import path or fix the exported name.
 - **File**: `src/fea_toolkit/analysis/nonlinear_dynamic.py`
 
-### 1.7 Unbound `get_SAP_vecxz` in `src/fea_toolkit/opensees/analysis_builder.py`
+### 3.7 Unbound `get_SAP_vecxz` in `src/fea_toolkit/opensees/analysis_builder.py`
 
 - **Line 1748**: `"get_SAP_vecxz" is unbound`
 - **Fix**: This is likely a missing import from `..model.geometry`. Add the import.
 - **File (baseline)**: `src/fea_toolkit/opensees/analysis_builder.py` — the
   symbol now lives in `model/geometry_core.py`; the bug was fixed.
 
-### 1.8 Possibly-unbound `np` in `src/fea_toolkit/model/storey_response.py`
+### 3.8 Possibly-unbound `np` in `src/fea_toolkit/model/storey_response.py`
 
 - **Line 646**: `"np" is possibly unbound`
 - **Line 653**: `"np" is possibly unbound`
@@ -163,7 +163,7 @@ These are errors that pyright is **correct** about and will cause runtime failur
 - **Fix**: The `import numpy as np` appears to be conditional. Make it unconditional or add `else: import numpy as np`.
 - **File**: `src/fea_toolkit/model/storey_response.py`
 
-### 1.9 Undefined `MeshModel` forward references in analysis package
+### 3.9 Undefined `MeshModel` forward references in analysis package
 
 Pyright doesn't resolve string annotations (`"MeshModel"`). These are in:
 
@@ -180,7 +180,7 @@ Pyright doesn't resolve string annotations (`"MeshModel"`). These are in:
 
 ---
 
-## Phase 2: pyrightconfig.json (One-Time Config)
+## 4. Phase 2: pyrightconfig.json (One-Time Config)
 
 > **Status (2026-09-17): committed.**  The config below is in the repo — added
 > 2026-08-02 in `2a0063d` and refined the same day in `8754551` — so this phase
@@ -228,11 +228,11 @@ not user-specific, so it belongs in the repo; verify with
 
 ---
 
-## Phase 3: Optional Type Improvements (Lower Priority)
+## 5. Phase 3: Optional Type Improvements (Lower Priority)
 
 These remain after Phase 1 & 2. They are not runtime bugs but would improve type safety.
 
-### 3.1 `reportArgumentType` (144 errors)
+### 5.1 `reportArgumentType` (144 errors)
 
 Mostly `tuple[float, float]` vs `list[float]` mismatches in geometry code and numpy interop. The code coerces at runtime. Fixing would require either:
 - Changing function signatures to accept `Sequence[float]` or `Union[list, tuple]`
@@ -240,23 +240,23 @@ Mostly `tuple[float, float]` vs `list[float]` mismatches in geometry code and nu
 
 **Files affected**: `model/geometry.py` (97), `plotting/viz.py` (73), `io/report.py`, `plotting/report.py`, `opensees/analysis_builder.py`
 
-### 3.2 `reportReturnType` (12 errors)
+### 5.2 `reportReturnType` (12 errors)
 
 Mostly in `plotting/viz.py` — inferred returns don't match declared types because numpy/PyVista types aren't fully resolved.
 
 **Fix**: Add explicit type casts or `# type: ignore[return-type]` at return statements.
 
-### 3.3 `reportCallIssue` (57 errors)
+### 5.3 `reportCallIssue` (57 errors)
 
 Wrong arg counts, missing kwargs — mostly in `model/geometry.py` and `mesh/remesh.py`. Many are false positives from numpy/pyvista overloads.
 
-### 3.4 `reportIndexIssue` (21 errors)
+### 5.4 `reportIndexIssue` (21 errors)
 
 Using int/float as dict keys — runtime duck-typing, but the type checker can't verify.
 
 ---
 
-## Files Sorted by Error Count (for prioritization)
+## 6. Files Sorted by Error Count (for prioritization)
 
 | File | Errors |
 |---|---|
@@ -279,7 +279,7 @@ Using int/float as dict keys — runtime duck-typing, but the type checker can't
 
 ---
 
-## Execution Order
+## 7. Execution Order
 
 ```
 1. Phase 1 bugs are fixed (9 findings → 13 diagnostics)  ←  run pyright, verify ~13 drop
@@ -290,7 +290,7 @@ Using int/float as dict keys — runtime duck-typing, but the type checker can't
 
 ---
 
-## Renewing the Diagnostic Baseline
+## 8. Renewing the Diagnostic Baseline
 
 To re-run pyright and save the output:
 ```bash

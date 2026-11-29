@@ -36,7 +36,7 @@ called for, what was implemented, and what remains as a known limitation.
 
 ---
 
-## Summary of ported features
+## 1. Summary of ported features
 
 | Area | Methods / features | Location |
 |------|-------------------|----------|
@@ -54,9 +54,9 @@ called for, what was implemented, and what remains as a known limitation.
 
 ---
 
-## Plan vs. implementation reconciliation
+## 2. Plan vs. implementation reconciliation
 
-### Architecture (from `layered_analysis_workflow.md` §11.5 / Task 2)
+### 2.1 Architecture (from `layered_analysis_workflow.md` §11.5 / Task 2)
 
 | Planned | Status | Location |
 |---------|--------|----------|
@@ -66,7 +66,7 @@ called for, what was implemented, and what remains as a known limitation.
 | Add `Analysis` ABC with `defaults()`, `run()`, `requires`, `provides` | ✅ **Done** | `analysis/base.py` |
 | Add `analysis_variant_map` / `analysis_property_overrides` / `analysis_load_overrides` metadata to `MeshModel` | ⚠️ **Superseded** | Replaced by the simpler `AnalysisCaseSpec.config` dict — case-specific overrides live on the case spec, not on the shared model |
 
-### Typed analysis classes
+### 2.2 Typed analysis classes
 
 | Planned | Status | Location |
 |---------|--------|----------|
@@ -79,7 +79,7 @@ called for, what was implemented, and what remains as a known limitation.
 All five classes are re-exported from `analysis/__init__.py` and registered on
 the old `AnalysisDefaults` deprecation path.
 
-### Per-type config defaults
+### 2.3 Per-type config defaults
 
 | Planned | Status | Location |
 |---------|--------|----------|
@@ -90,7 +90,7 @@ the old `AnalysisDefaults` deprecation path.
 | `_PUSHOVER_RC_DEFAULTS` | ✅ **Done** | `analysis/base.py` — `forceBeamColumn`, `Concrete01`/`Steel02` fibers |
 | `_NONLINEAR_DYNAMIC_DEFAULTS` | ✅ **Done** | `analysis/base.py` — `forceBeamColumn`, Rayleigh damping, Newmark |
 
-### RC nonlinear workflow (was §14.1 — "requires a pinned OpenSeesPy build")
+### 2.4 RC nonlinear workflow (was §14.1 — "requires a pinned OpenSeesPy build")
 
 > **Update (2026-08-01):** RC fiber sections are now available in the direct
 > OpenSeesPy path. The claim in the original plan that the stock ``pip``
@@ -107,7 +107,7 @@ the old `AnalysisDefaults` deprecation path.
 | End-to-end RC validation benchmark | ✅ **Done** | `examples/sample_model.py` `make_rc_frame_model()` (single-storey RC frame, kN-m units, 3 materials) + `tests/test_workflows.py` `test_compute_performance_point` (strengthened assertions: `mu > 1`, converged, plausible `M_eff`) — see `docs/archive/csm_test_model_plan.md` |
 | Pushover solver tuning for RC | ✅ **Done** | `_PUSHOVER_RC_DEFAULTS` uses the validated RC contract: `NormDispIncr 1e-4` / 20 iter / `Newton` primary + per-step `NormUnbalance`/`ModifiedNewton`(1000 iter) fallback, 10 gravity substeps (updated 2026-08-16 per `docs/_pending_work.md` — the strict 1e-6/10/NewtonLineSearch settings stalled RC fibre pushovers) |
 
-### Tcl / Xara nonlinear workflow (was §14.2)
+### 2.5 Tcl / Xara nonlinear workflow (was §14.2)
 
 | Planned | Status | Location |
 |---------|--------|----------|
@@ -116,7 +116,7 @@ the old `AnalysisDefaults` deprecation path.
 | `XaraTclRunner` — Tcl runtime execution | ✅ **Done** | `opensees/recorder.py` |
 | `recorder.parse_pushover_results()` — output records → Python dicts | ✅ **Done** | `opensees/recorder.py` |
 
-### What remains
+### 2.6 What remains
 
 | Item | Status | Notes |
 |------|--------|-------|
@@ -127,11 +127,11 @@ superseded by a simpler design.
 
 ---
 
-## Nonlinear analysis roadmap (updated)
+## 3. Nonlinear analysis roadmap (updated)
 
 The project now supports both nonlinear workflows:
 
-### 14.1 OpenSeesPy nonlinear workflow (implemented)
+### 3.1 OpenSeesPy nonlinear workflow (implemented)
 
 Nonlinear analyses in OpenSeesPy directly are supported for:
 
@@ -142,7 +142,7 @@ Nonlinear analyses in OpenSeesPy directly are supported for:
 - **Nonlinear dynamic** — `NonlinearDynamicAnalysis` with `forceBeamColumn`,
   Rayleigh damping, Newmark integration
 
-### 14.2 Tcl / Xara nonlinear workflow (implemented)
+### 3.2 Tcl / Xara nonlinear workflow (implemented)
 
 RC and nonlinear dynamic workflows can also be executed via the Tcl export +
 Xara runtime path:
@@ -161,7 +161,7 @@ Entry points: ``AnalysisBuilder.run_pushover_analysis()`` and the
 
 ---
 
-## Task list — migration status
+## 4. Task list — migration status
 
 | Task | Status |
 |------|--------|
@@ -174,7 +174,7 @@ Entry points: ``AnalysisBuilder.run_pushover_analysis()`` and the
 
 ---
 
-## Answer to the incidental question: does `MeshModel` still contain the original SAP elements?
+## 5. Answer to the incidental question: does `MeshModel` still contain the original SAP elements?
 
 Yes — in the current implementation, the original super-elements are preserved in the element dictionaries and are marked inactive once the mesh/subdivision process creates children.
 

@@ -157,7 +157,7 @@ mass-proportional lateral load, control node 5, pushed to 155 mm in
 
 ## 5. Validation history — three passes
 
-### Pass 1 — flexure-only, ``dispBeamColumn`` (centreline)
+### 5.1 Pass 1 — flexure-only, ``dispBeamColumn`` (centreline)
 
 Peak ≈ **495 kN (1.50 ×)**, secant ≈ **8.6 kN/mm (1.41 ×)**.  The
 flexure-only fibre model has no bond-slip, no shear deformation (~20 %
@@ -172,7 +172,7 @@ bias is systematic and documented, not ±10 %.  This pass also caught a
 the Preprocessor but never emitted to the domain (fixed;
 ``test_gravity_joint_loads_applied`` guards it).
 
-### Pass 2 — ``forceBeamColumn`` (flexibility-based) + shear aggregation
+### 5.2 Pass 2 — ``forceBeamColumn`` (flexibility-based) + shear aggregation
 
 Re-running the same pipeline with the fibre rebuild on ``forceBeamColumn``
 instead of ``dispBeamColumn`` drops the peak to ≈ **291 kN (0.88 ×)** and
@@ -185,7 +185,7 @@ engages them.  The elastic ``GAᵥ`` shear term itself contributes only
 *cracked*-shear phenomenon, deferred.  New tests:
 ``TestVecchioEmaraShearFlexibleVariant``.
 
-### Pass 3 — rigid joint end zones (this document's focus)
+### 5.3 Pass 3 — rigid joint end zones (this document's focus)
 
 Adding auto-generated rigid joint end zones (Level 1) with MPC links
 shortens the flexible members to the joint faces and lifts the peak to
@@ -374,7 +374,7 @@ ratio [0.95, 1.15], secant [0.9, 1.15] × experimental).
 
 ---
 
-## 8a. Companion benchmark — Duong et al. (2007) shear-critical frame
+## 9. Companion benchmark — Duong et al. (2007) shear-critical frame
 
 The two-layer shear-failure modelling driven by the **Duong, Sheikh &
 Vecchio (2007)** shear-critical frame is documented in
@@ -394,7 +394,7 @@ Vecchio (2007)** shear-critical frame is documented in
 
 ---
 
-## 9. References
+## References
 
 1. Vecchio, F.J. & Emara, M.B. (1992). “Shear Deformations in
    Reinforced Concrete Frames.” *ACI Structural Journal* 89(1) 46–56.

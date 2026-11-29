@@ -32,7 +32,7 @@ Both layers share one physics module:
 
 ---
 
-## The Duong et al. (2007) frame — why this benchmark
+## 1. The Duong et al. (2007) frame — why this benchmark
 
 > The canonical provenance/acceptance card is
 > [`duong_benchmark.md`](duong_benchmark.md); this section is the modelling
@@ -61,9 +61,9 @@ policy).
 
 ---
 
-## Phase 1 — simplified-MCFT capacity and the reporter
+## 2. Phase 1 — simplified-MCFT capacity and the reporter
 
-### The capacity model
+### 2.1 The capacity model
 
 `member_shear_capacity(section, concrete, rebar, tie, units, axial, shear, moment, ...)`
 implements the **simplified MCFT** (Bentz, Vecchio & Collins 2006; the CSA
@@ -83,7 +83,7 @@ in **model force units** — the empirical √f′꜀·b·d term is rescaled fro
 MPa/mm convention via `stress_scale_factor` / `length_scale_factor` /
 `force_scale_factor`.
 
-### The reporter
+### 2.2 The reporter
 
 `report_shear_failure(builder, results)` consumes a pushover result recorded
 with `record_element_forces=True` and, for every concrete member and step,
@@ -107,7 +107,7 @@ report = report_shear_failure(builder, results)
 print(report.governing_elem, report.entries)
 ```
 
-### Phase-1 validation
+### 2.3 Phase-1 validation
 
 - **Duong frame** — the reporter flags the **first-storey beam as the
   shear-governing member** (DCR ≥ 1.0), columns stay < 1.0, and the failure
@@ -116,7 +116,7 @@ print(report.governing_elem, report.entries)
 - **Vecchio & Emara frame** — flexure-governed: **no** member reaches
   DCR = 1.0 (max ≈ 0.96 on a column).
 
-### ASCE 41 relationship
+### 2.4 ASCE 41 relationship
 
 Shear is a **force-controlled** action in ASCE 41: it is checked as a force
 against a lower-bound strength (knowledge factor κ) rather than given a
@@ -125,9 +125,9 @@ each pushover step; the DCR is the ASCE 41 demand-to-capacity ratio.
 
 ---
 
-## Phase 2 — nonlinear shear backbone in the element
+## 3. Phase 2 — nonlinear shear backbone in the element
 
-### Configuration
+### 3.1 Configuration
 
 `aggregate_shear` (AnalysisBuilder config) now accepts:
 
@@ -150,7 +150,7 @@ The `Hysteretic` material is emitted by
 by flexibility-based elements — set `fiber_element_type = "forceBeamColumn"`
 (the builder warns otherwise).
 
-### The auto-derived backbone
+### 3.2 The auto-derived backbone
 
 `shear_backbone()` evaluates the capacity at a **cracked-state strain**
 (default εₓ = f_y/Eₛ, the longitudinal steel at first yield — the
@@ -168,7 +168,7 @@ A global `shear_backbone` dict overrides the auto values — this is the
 "user-supplied backbone" path (Guner 2008 §2.3.7 describes the equivalent
 expert pre-calculation with MCFT/Response-2000).
 
-### Phase-2 validation (Duong frame)
+### 3.3 Phase-2 validation (Duong frame)
 
 Three pushovers (single point load at the top beam, `forceBeamColumn`,
 rigid end zones, PΔ):
@@ -185,7 +185,7 @@ classic **two-step shear-failure descent** (≈ 148 kN after the first beam
 fails, ≈ 98 kN after the second) — the same beam-1S-then-2S sequence Guner
 predicted.  All steps converge.
 
-### Known limitation — MCFT vs Kotsovos capacity
+### 3.4 Known limitation — MCFT vs Kotsovos capacity
 
 The simplified-MCFT capacity of the Duong first-storey beam (≈ 295 kN at
 the cracked state) is **~1.5 × the effective capacity implied by the
@@ -204,7 +204,7 @@ peak).  Consequences:
 Post-peak *shape* also depends on the degrading branch slope — a future
 nonlinear cracked-shear (DSFM-style) constitutive would close the gap.
 
-### Scope note — validated on shear-critical frames only (2026-08-25)
+### 3.5 Scope note — validated on shear-critical frames only (2026-08-25)
 
 The nonlinear backbone layer is validated on the deliberately
 **shear-critical** Duong frame.  On **flexure-critical / shear-strong**
@@ -224,7 +224,7 @@ degrading shear) that a forceBeamColumn fibre section cannot represent.
 
 ---
 
-## Phase 3 — Elwood & Moehle column limit states (✅ Complete)
+## 4. Phase 3 — Elwood & Moehle column limit states (✅ Complete)
 
 Targets the **shear-failure → axial-failure collapse sequence** of
 high-axial-load RC columns (e.g. core / outrigger columns of 500 m towers,
@@ -233,7 +233,7 @@ precipitate progressive collapse).  Phase 0 (prototype) validated the
 physics; the builder integration (centre-spring emission driven by the
 `limit_state_columns` config list) is now complete and tested.
 
-### Physics (PEER 2003/01)
+### 4.1 Physics (PEER 2003/01)
 
 Two empirical drift-capacity models bound the column response.  The
 **drift at shear failure** is a function of the current shear `V` and axial
@@ -257,7 +257,7 @@ so the shear capacity reaches zero exactly at the axial-failure drift —
 this is the shear→axial coupling.  After axial failure the axial spring
 degrades along `K_deg = −0.02·E_c·A_g/L` to the residual `F_res`.
 
-### Implementation status
+### 4.2 Implementation status
 
 | Piece | Status |
 |---|---|
@@ -267,7 +267,7 @@ degrades along `K_deg = −0.02·E_c·A_g/L` to the residual `F_res`.
 | Column selection | 🚧 Planned — the caller supplies the column list explicitly (`limit_state_columns`); automatic "8 RC outrigger columns" selection is future work |
 | Dynamic (transient) driver | 🚧 Planned (after the material model) |
 
-### Builder configuration (`AnalysisBuilder`)
+### 4.3 Builder configuration (`AnalysisBuilder`)
 
 Columns are instrumented by listing their **SAP frame-element IDs**:
 
@@ -298,7 +298,7 @@ cfg = {
   as "columns above"); supply `column_gravity_loads` to override (Elwood's
   example uses `P_g = 0.25·A_g·f'c`).
 
-### Solver & convergence (the `LimitState` material is known-fragile)
+### 4.4 Solver & convergence (the `LimitState` material is known-fragile)
 
 The `LimitState` material (and the `9.9e9` rigid-tie zero-length springs)
 is convergence-sensitive.  Elwood's own `CenterCol` example runs it with
@@ -332,7 +332,7 @@ hold for the gravity stage to solve:
    }
    ```
 
-### OpenSeesPy 3.8.0 binding constraints (validated in Phase 0)
+### 4.5 OpenSeesPy 3.8.0 binding constraints (validated in Phase 0)
 
 1. **`ops.limitCurve("Axial", ...)` is broken** — silent `OpenSeesError` for
    every arg layout (the binding can never produce the C++ handler's
@@ -347,7 +347,7 @@ hold for the gravity stage to solve:
    (so `x1` must be 0), and the ordinate must be the **column axial force**
    (forType=2), not the spring force.
 
-### Validation (Phase-0 prototype, `local/elwood_prototype.py`)
+### 4.6 Validation (Phase-0 prototype, `local/elwood_prototype.py`)
 
 Single-column pushover in kip-in reproducing Elwood's `CenterCol` example
 (Specimen-2 configuration: 9×9 in, L=58 in, f′c=3.52 ksi, P=70 kip):
@@ -363,7 +363,7 @@ P ≈ 69 kip) triggers at 4.64%, matching the constant-P shear-friction value
 (4.58%).  Cyclic response shows the same shear-failure trigger and
 post-failure degradation to the shear residual.
 
-### Units
+### 4.7 Units
 
 The toolkit's unit-agnostic layer rescales to the OpenSees **kip-in-ksi**
 basis internally for the drift equations (the drift ratios returned are
@@ -375,7 +375,7 @@ For SI models the domain is built in kip-in-ksi via
 kip·in workflow (conversion factors, step-by-step, results back-conversion,
 round-trip guarantee) is documented in ``docs/units_conversion.md``.
 
-### References (additional)
+### 4.8 References (additional)
 
 7. Elwood, K.J. & Moehle, J.P. (2003). *Shake Table Tests and Analytical
    Studies on the Gravity Load Collapse of Reinforced Concrete Frames*,

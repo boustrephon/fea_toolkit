@@ -9,7 +9,7 @@ related: [ground_motion_data.md, ik2005_generic_frame_benchmark.md, _pending_wor
 
 # NGA-West2 waveform download — guidance
 
-## 0. Next session — runbook (registration & sign-in: Mon–Fri, 8 AM–8 PM PST)
+## 1. Next session — runbook (registration & sign-in: Mon–Fri, 8 AM–8 PM PST)
 
 NGA-West2 **registration and sign-in** are only open **Mon–Fri, 8 AM–8 PM PST**:
 the same window applies to signing in as to registering, so existing members
@@ -46,7 +46,7 @@ The download lands in `data/ground_motion/downloads/`; the selected horizontals
 are copied to `data/ground_motion/local/<record_id>.AT2` (gitignored).  If the
 `--no-headless` login shows a CAPTCHA, complete it manually in that browser.
 
-## 1. Purpose
+## 2. Purpose
 
 The 40-record LMSR-N set (IK-2005 Table 4.2, Medina 2002) drives the IK-2005
 generic-frame collapse benchmark and its MK-2003 modal anchors.  **S1 is
@@ -61,7 +61,7 @@ actually needs — the records are *left as raw `.AT2`* and read by the existing
 `read_peer_record` reader (no ObsPy), and the horizontal component is chosen by
 matching the paper's PGA (no guess).
 
-## 2. The 7 records (search by event + station, not RSN)
+## 3. The 7 records (search by event + station, not RSN)
 
 | record_id | event | station | Table 4.2 PGA (g) |
 |---|---|---|---|
@@ -79,7 +79,7 @@ CSMIP station).  Look the correct RSN up on the site by **event + station**
 (which are unambiguous), one per record.  `scripts/fetch_peer_records.py --list`
 prints this table in the order its `--rsns` argument expects.
 
-## 3. What already exists (do not reinvent)
+## 4. What already exists (do not reinvent)
 
 - `fea_toolkit.io.ground_motion.read_peer_record` reads `.AT2` natively,
   returning `(times, accel)` in **m/s²** (g → m/s² at read).  No ObsPy.
@@ -93,7 +93,7 @@ prints this table in the order its `--rsns` argument expects.
   the 7 files land as `<record_id>.AT2`, `fetched_ids()` returns 40 with no code
   change.
 
-## 4. Running it
+## 5. Running it
 
 ```bash
 # install the optional Selenium extra once
@@ -115,7 +115,7 @@ confirmation dialogs, waits for the ZIP (`PEERNGARecords_Unscaled*.zip`) to stop
 growing, extracts it, and copies the PGA-matching horizontal of each record to
 `data/ground_motion/local/<record_id>.AT2`.
 
-## 5. The Selenium flow (verified against the reference tools)
+## 6. The Selenium flow (verified against the reference tools)
 
 The login/download flow follows `NGA_W2_RSNs2TH` (the reference the original
 guidance named) and `PyPeerNGA`:
@@ -137,7 +137,7 @@ against the live site before first use** — the site may have changed, and head
 mode can fail silently on human verification.  On any element-not-found error the
 script tells you to retry with `--no-headless` and complete verification manually.
 
-## 6. Component selection + rename
+## 7. Component selection + rename
 
 Each RSN downloads **both horizontals** (and sometimes a vertical, which the
 script skips).  The script loads each horizontal with `read_peer_record`, computes
@@ -145,7 +145,7 @@ its PGA in g, and keeps the one closest to Table 4.2's value.  That file is copi
 to `data/ground_motion/local/<record_id>.AT2`.  Matching PGA (not "any horizontal")
 is essential: the two horizontals can differ by ~70 % in `Sa(T1)`.
 
-## 7. Quota, credentials, non-redistribution
+## 8. Quota, credentials, non-redistribution
 
 - PEER caps downloads at ~**200 records / 2 weeks, 400 / month**.  The 7 records
   (≈ 14 files) are well inside; the script still refuses a single run over 50
@@ -154,7 +154,7 @@ is essential: the two horizontals can differ by ~70 % in `Sa(T1)`.
 - `data/ground_motion/local/` is gitignored — NGA-West2 records are
   non-redistributable and must **never** be committed (`ground_motion_data.md` §3).
 
-## 8. Fallbacks
+## 9. Fallbacks
 
 - **Human verification** — if headless fails, run `--no-headless` and complete any
   CAPTCHA/verification manually; the script still does the rest.
@@ -162,7 +162,7 @@ is essential: the two horizontals can differ by ~70 % in `Sa(T1)`.
   `--select <unzipped-dir> --rsns …` to do the component selection and rename
   (fully functional with no Selenium).
 
-## 9. Staged follow-up (S2 — full 40-record provenance)
+## 10. Staged follow-up (S2 — full 40-record provenance)
 
 After the 7 land, a provenance upgrade to NGA-West2 originals for **all 40**
 records is optional but removes the CESMD-vs-PEER processing caveat.  It needs:

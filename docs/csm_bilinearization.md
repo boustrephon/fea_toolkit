@@ -28,9 +28,9 @@ The choice of bilinearisation method significantly affects the computed
 yield point, which cascades into the ductility demand and ultimately
 the performance point.
 
-## Methods
+## 1. Methods
 
-### 1. Stiffness-Change Detection
+### 1.1 Stiffness-Change Detection
 
 **`bilinearize_stiffness_change()`**
 
@@ -53,7 +53,7 @@ stiffness drop is detected, and the method falls back to the peak
 
 ---
 
-### 2. Equal-Energy (ATC-40 / EC8)
+### 1.2 Equal-Energy (ATC-40 / EC8)
 
 **`bilinearize_equal_energy()`**
 
@@ -83,7 +83,7 @@ plastification, structures with no single stiffness-change event.
 
 ---
 
-### 3. Composite (Default)
+### 1.3 Composite (Default)
 
 **`bilinearize_composite()`**
 
@@ -119,7 +119,7 @@ types, batch processing.
 
 ---
 
-### 4. De Luca 10 %-Secant (RC / Curved Backbones)
+### 1.4 De Luca 10 %-Secant (RC / Curved Backbones)
 
 **`bilinearize_rc()`** — registered under the method names **`'rc'`** and
 **`'de_luca_10pct'`** in `compute_performance_point(..., bilinearize_method=...)`.
@@ -173,7 +173,7 @@ descent gives the curve a real peak.
 *Earthquake Engineering & Structural Dynamics*, 42(4), 523–543.
 doi:10.1002/eqe.2225
 
-## Comparison of Methods
+## 2. Comparison of Methods
 
 | Aspect | stiffness_change | equal_energy | composite | de_luca_10pct (`rc`) |
 |---|---|---|---|---|
@@ -184,7 +184,7 @@ doi:10.1002/eqe.2225
 | **Curved RC backbones?** | Snaps to cracking | Snap-prone without 10 % secant | Fallback helps, still 60 %-biased | ✅ Designed for these |
 | **Config keys** | threshold, min_relative_drop, peak_idx | initial_guess, tolerance, max_iter, peak_idx | All of the above | elastic_fraction, peak_idx |
 
-## Edge Cases
+## 3. Edge Cases
 
 | Case | Behaviour |
 |---|---|
@@ -220,7 +220,7 @@ doi:10.1002/eqe.2225
    Suitable Bilinear Pushover Curves in Nonlinear Static Analyses."
    *13th World Conference on Earthquake Engineering*, Paper 1626.
 
-## Performance Point (CSM)
+## 4. Performance Point (CSM)
 
 The `compute_performance_point()` function in `csm.py` implements the
 full ATC‑40 Capacity Spectrum Method with secant iteration:
@@ -245,7 +245,7 @@ full ATC‑40 Capacity Spectrum Method with secant iteration:
 5. **Returns** — S_dp, S_ap, V_base, D_roof, T_eq, μ, converged flag,
    iteration count, bilinear yield point (S_dy, S_ay).
 
-### API
+### 4.1 API
 
 ```python
 from fea_toolkit.model.csm import compute_performance_point
@@ -268,7 +268,7 @@ print(f"S_dp = {pp['S_dp']:.3f} (model length units), converged = {pp['converged
 
 ---
 
-## Mode Selection for the ADRS Transformation
+## 5. Mode Selection for the ADRS Transformation
 
 The ADRS (Acceleration-Displacement Response Spectrum) transformation in
 :func:`~fea_toolkit.model.csm.pushover_to_adrs` converts the physical
@@ -302,7 +302,7 @@ the ``"-X"`` key of a per-direction results dict) and in the signed
 coordinates.  Directional stack entries therefore carry the sign;
 ADRS coordinates are always nonnegative magnitudes.
 
-### Which mode is selected?
+### 5.1 Which mode is selected?
 
 For a push in direction *d*, the function picks the mode with the
 **highest modal participation ratio in that direction** (`L² / M*`).
@@ -310,7 +310,7 @@ This is the standard ASCE 41 approach: the pushover lateral-load
 pattern and the equivalent-SDOF scaling use the mode that most strongly
 participates in the push direction.
 
-### The ill-conditioned-mode trap (torsional fundamental modes)
+### 5.2 The ill-conditioned-mode trap (torsional fundamental modes)
 
 A naive ``max(L² / M*)`` selection can fail on 3D buildings whose
 fundamental mode is **torsional** (or otherwise barely participates in
@@ -348,7 +348,7 @@ non-mass-normalised mode shapes** (e.g. hand-scaled shapes from an
 external source) where a mode with `M* ≈ 0` could otherwise produce a
 spuriously large `L² / M*` and out-rank the true sway mode.
 
-### Lateral-torsional coupling: known limitations
+### 5.3 Lateral-torsional coupling: known limitations
 
 CSM assumes the response is controlled by a **single translational
 mode in the push direction** (the fundamental mode).  For
@@ -411,7 +411,7 @@ A unit-value fallback (`Γ = 1.0`, `M_eff = 1.0`) is **not** used, since
 `M_eff` would be dimensionless (1.0) rather than a mass and the
 resulting ADRS coordinates would be invalid CSM quantities.
 
-### Why this matters for the CSM results
+### 5.4 Why this matters for the CSM results
 
 The yield point (`S_ay`, `S_dy`) and performance point (`S_ap`, `S_dp`)
 computed by :func:`~fea_toolkit.model.csm.compute_performance_point`
@@ -439,7 +439,7 @@ capacity curve remains the caller's responsibility.
 
 ---
 
-## ADRS Unit Convention and Damping Reduction
+## 6. ADRS Unit Convention and Damping Reduction
 
 This section documents the exact ADRS (Acceleration-Displacement Response
 Spectrum) unit convention used by :func:`~fea_toolkit.model.csm.pushover_to_adrs`
@@ -447,7 +447,7 @@ and :func:`~fea_toolkit.model.csm.compute_performance_point`, together
 with the equivalent-damping and damping-reduction machinery introduced
 for the CSM workflow.
 
-### 1. Spectral acceleration — Newton's second law, no `g`
+### 6.1 Spectral acceleration — Newton's second law, no `g`
 
 The capacity curve is converted from base-shear vs. roof-displacement
 (`V`–`δ`) to ADRS coordinates via:
@@ -470,14 +470,14 @@ S_d = δ / (|Γ| · |φ_control|)
   stalled on a phantom high-ductility point far from the true elastic
   intersection.  This is now fixed.
 
-### 2. Origin anchoring
+### 6.2 Origin anchoring
 
 The capacity curve is anchored at the origin `(S_d = 0, S_a = 0)`.
 Earlier code dropped the first data point with a `S_d > 1e-12` mask,
 so the capacity curve did not start at `(0, 0)` and the initial-elastic
 stiffness `K_init` was underestimated.
 
-### 3. Equivalent viscous damping (ATC-40 Eqn 5-19)
+### 6.3 Equivalent viscous damping (ATC-40 Eqn 5-19)
 
 ```text
 β_eq = β_0 + κ · (2/π) · (μ − 1) / (μ · (1 + αμ − α))
@@ -491,7 +491,7 @@ Implemented in :func:`~fea_toolkit.model.csm.compute_equivalent_damping`:
 - `α` — post-yield stiffness ratio `(S_a_peak − S_ay) / (S_d_peak − S_dy)`
   normalized by initial stiffness.
 
-### 4. Damping reduction factor `B` (ATC-40 / GB 50011 compatible)
+### 6.4 Damping reduction factor `B` (ATC-40 / GB 50011 compatible)
 
 ```text
 B = √[(1 + 10·Δβ) / (1 + 5·Δβ)]        with  Δβ = β_eq − β_0
@@ -508,7 +508,7 @@ Sa_demand(T_eq) = Sa_elastic(T_eq) / B
 Sd_demand       = Sa_demand(T_eq) · (T_eq / 2π)²
 ```
 
-### 5. New result keys
+### 6.5 New result keys
 
 :func:`~fea_toolkit.model.csm.compute_performance_point` now returns two
 additional keys alongside the existing ``S_dp``, ``S_ap``, ``V_base``,
@@ -525,7 +525,7 @@ spectrum, the converged point is `μ = 3.00`, `T_eq = 0.574 s`,
 
 ---
 
-## Pluggable methods (registry)
+## 7. Pluggable methods (registry)
 
 The built-in methods above are held in the module-level
 ``BILINEARIZE_METHODS`` registry in `model/csm.py`.  Third-party code can
@@ -533,7 +533,7 @@ plug in its own yield-point rule **without editing the package** via
 :func:`~fea_toolkit.model.csm.register_bilinearize_method`, then select it
 with `compute_performance_point(..., bilinearize_method=name)`.
 
-### Contract
+### 7.1 Contract
 
 A registered callable must satisfy::
 
@@ -545,7 +545,7 @@ A registered callable must satisfy::
 - `method_name` — string echoed back into the result's
   `'bilinearize_method'` field.
 
-### Example
+### 7.2 Example
 
 ```python
 from fea_toolkit.model.csm import (
@@ -567,7 +567,7 @@ pp = compute_performance_point(
 )
 ```
 
-### Semantics
+### 7.3 Semantics
 
 - Registering a name that already exists (including built-ins) raises
   `ValueError` unless `overwrite=True` is passed.
@@ -581,7 +581,7 @@ pp = compute_performance_point(
 
 ---
 
-## See Also
+## 8. See Also
 
 - [Pushover (Non-linear Static) Analysis](pushover_analysis.md)
 - [Builder Reference — Two-stage Pipeline](builder_reference.md)

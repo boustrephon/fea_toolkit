@@ -117,7 +117,7 @@ multipliers, parametric positions, restraint flags — are left untouched.
 - The round-trip guarantee holds for the supported surface; any future
   extension to the conversion must add a matching round-trip case.
 
-## 5. References
+## References
 
 - ``fea_toolkit/model/units.py`` — implementation.
 - ``fea_toolkit/utils.py`` — ``length_scale_factor`` / ``force_scale_factor`` /

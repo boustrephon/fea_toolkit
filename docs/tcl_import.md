@@ -9,7 +9,7 @@ related: [benchmark_register.md, ground_motion_data.md]
 
 # Tcl Model Import
 
-## Purpose
+## 1. Purpose
 
 `parse_tcl_model()` imports an OpenSees Tcl model script (the SAC benchmark
 frames and similar elastic plane frames) into `SAPModelData`, so a SAC model
@@ -23,7 +23,7 @@ commands are skipped silently; any *model* command that is not understood
 (`eleLoad`, non-elastic elements, non-Elastic materials) emits a
 `UserWarning` rather than being dropped silently.
 
-## 2-D → planar 3-D lift
+## 2. 2-D → planar 3-D lift
 
 The SAC frames are `-ndm 2 -ndf 3`.  The importer lifts them to the toolkit's
 planar-3-D convention (`.clinerules` §3.11):
@@ -40,11 +40,11 @@ planar-3-D convention (`.clinerules` §3.11):
 - section bending is isotropic (`I33 = I22 = I`), so the in-plane stiffness is
   exact and independent of the element's local-axis orientation.
 
-## Units
+## 3. Units
 
 The Tcl script does not declare units; pass them explicitly (SAC models are
 `{"F": "kip", "L": "in", "T": "C"}`).
 
-## Implementation
+## 4. Implementation
 
 `src/fea_toolkit/io/tcl_importer.py`; tests in `tests/test_tcl_importer.py`.

@@ -18,7 +18,7 @@ GUI's recipe panel uses — assembled into a **recipe** (an ordered list of
 steps).  `python -m fea_toolkit run` runs a recipe against a model file with no
 GUI, so the same solve that a user clicks through can be scripted and batched.
 
-## Two artifacts, two purposes
+## 1. Two artifacts, two purposes
 
 A run can emit two different files, and they are **not interchangeable**:
 
@@ -35,7 +35,7 @@ you want the GUI to be able to *re-open and re-run* the model, also emit the
 **JSON** — which is exactly what the `save` verb does, so a text input
 (`.e2k` etc.) can be converted to the toolkit's own JSON snapshot as one step.
 
-## Quick start
+## 2. Quick start
 
 ```bash
 # 1. Author a model (a bespoke builder, or a parsed CSi file)
@@ -65,13 +65,13 @@ Cases: 1
 
 while writing `results.npz` beside it.
 
-## The CLI
+## 3. The CLI
 
 ```
 python -m fea_toolkit run RECIPE [--model PATH] [--output PATH] [--verbose]
 ```
 
-* `RECIPE` — a recipe JSON file (see [Authoring a recipe](#authoring-a-recipe)).
+* `RECIPE` — a recipe JSON file (see [Authoring a recipe](#5-authoring-a-recipe)).
 * `--model PATH` — the model file to load as the working document.  Any
   `load_model_data` format: `.s2k` / `.e2k` / `.f2k` / `.$sf`, a raw-table
   `.json`, or a model-codec `.json`.
@@ -99,7 +99,7 @@ The default `python -m fea_toolkit` (no subcommand) is unchanged: it is the
 *lazy* public-API listing, and it still loads no OpenSees/PyVista.  The heavy
 imports live inside the `run` handler, so listing stays cheap.
 
-## Stopping at any stage
+## 4. Stopping at any stage
 
 A recipe is just an ordered list — "stop here" means "don't add the next
 step".  Three shipped presets in `examples/recipes/` show the common stops:
@@ -110,7 +110,7 @@ step".  Three shipped presets in `examples/recipes/` show the common stops:
 | `solve.json` | `mesh → run_static → save_results` | write the NPZ |
 | `solve_report.json` | `mesh → run_static → save_results → report` | also print the text report |
 
-## Authoring a recipe
+## 5. Authoring a recipe
 
 A recipe JSON is `{"name": …, "steps": [{verb, params?}, …]}` — the editable
 form `Recipe.to_dict` / `Recipe.to_json` round-trips losslessly (see
@@ -146,7 +146,7 @@ exist — so a recipe can already run the full analysis chain.  Only the `report
 *renderer* is static-only today; extending it is adding renderers, not adding
 analysis plumbing.
 
-### Cases: auto-detected unless explicit
+### 5.1 Cases: auto-detected unless explicit
 
 `run_static` with no `cases` parameter solves every static case the model
 defines; pass `cases` to restrict or name them explicitly:
@@ -155,7 +155,7 @@ defines; pass `cases` to restrict or name them explicitly:
 {"verb": "run_static", "params": {"cases": {"DEAD": {"DEAD": 1.0}}}}
 ```
 
-### Meshing: split frames and mesh areas by default
+### 5.2 Meshing: split frames and mesh areas by default
 
 The `mesh` verb's defaults split frames at their joints and mesh area elements
 into shells; only the heavier options (`split_slabs_at_walls`,
@@ -172,7 +172,7 @@ areas) while enabling slab splitting at wall lines.  `create_shells` itself is
 frame-only model; `split_slabs_at_walls`, `panel_zone_model` and `detect_stories`
 are off unless set.  See `workflow/verbs/mesh.py` for the full parameter surface.
 
-## Why not a new "solver" command?
+## 6. Why not a new "solver" command?
 
 This is deliberately **not** a bespoke `solve` command with its own code path.
 The recipe runner is a thin wrapper over

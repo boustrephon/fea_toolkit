@@ -8,7 +8,7 @@ category: [planning]
 
 # Direct Analysis Method (DAM) — steel frames
 
-## The code requirement
+## 1. The code requirement
 
 AISC 360-16 **Chapter C** (the Direct Analysis Method, DAM) is the modern way
 to do second-order stability analysis and design of steel frames.  It replaces
@@ -37,7 +37,7 @@ omitted from combinations that already include seismic or wind lateral loads
 only when the specified second-order-to-first-order drift ratio is at most 1.7
 in every story — otherwise include notional loads in those combinations too.
 
-## What the toolkit already has
+## 2. What the toolkit already has
 
 | DAM ingredient | fea_toolkit | Status |
 |---|---|---|
@@ -49,7 +49,7 @@ in every story — otherwise include notional loads in those combinations too.
 | Reduced stiffness `0.8 τ_b EI`, `0.8 EA` | `scale_material_dict` / `stress_scale_factor` (author-in-SI, scale-once) | 🚧 gap — no `τ_b` helper |
 | Member design `K = 1` + H1 interaction | `member_stability` (L3) gives `P_e`/amplification; `capacity/` has GB 50010 / ASCE 41 but no AISC 360 | 🚧 gap — no `capacity/aisc360.py` |
 
-## The one thing to get right — P-δ is not P-Δ
+## 3. The one thing to get right — P-δ is not P-Δ
 
 OpenSees' `PDelta` transformation applies the geometric-stiffness effect of the
 axial force to the **nodal (chord)** displacements — that is **P-Δ** (storey
@@ -79,7 +79,7 @@ notional loads + reduced stiffness), and **amplified** = first-order analysis +
 "report the rigorous second-order forces faithfully" half of the rigorous
 route.
 
-## What remains (the gap list)
+## 4. What remains (the gap list)
 
 1. **`capacity/aisc360.py`** — a new code module holding `tau_b(alpha_pr_py)`,
    the `0.8` stiffness factor, `B1`/`B2`, the notional-load magnitude
@@ -102,7 +102,7 @@ route.
    and the H1 check; surface a per-member DCR like the other `capacity/`
    checks.
 
-## Verdict
+## 5. Verdict
 
 **Yes — the toolkit can get there.**  The two hard parts (second-order analysis
 via `PDelta`, and the member/story second-order screening via L3/D) are already
@@ -112,7 +112,7 @@ in place; DAM adds a *loads* step (notional loads), a *stiffness* step
 they slot into the existing `capacity/` / `_loads_infer.py` / workflow-verb
 architecture.
 
-## Relationship to the second-order work
+## 6. Relationship to the second-order work
 
 - **A** (first-order reconstruction, default) is the base the amplified route
   starts from.
@@ -126,7 +126,7 @@ architecture.
   first-order, so it understates the interior moment by the `N·v` term (see
   *The missing N·v term* below).
 
-## The missing N·v term (B/C)
+## 7. The missing N·v term (B/C)
 
 **Finding (verified against the OpenSees formulation).**  A member under
 `PDelta` carries the **same six force resultants** (`N, Vy, Vz, T, My, Mz`) as
@@ -164,7 +164,7 @@ are right; the mid-span moment is first-order.
    `-geomNonlinear` / `NL` / `CBDI` family), so the *analysis* itself carries
    P-δ and the reconstruction has a true second-order end state to work from.
 
-## OpenSees second-order / warping element options
+## 8. OpenSees second-order / warping element options
 
 Beyond `PDelta` (chord P-Δ only), OpenSees offers member-level capabilities
 the DAM/HK route should use:
@@ -213,7 +213,7 @@ Full lineage, efficiency/accuracy, parallelisation, and the
 modelling-simplicity-vs-accuracy discussion: see
 `docs/stability_element_formulations.md`.
 
-## Hong Kong CoP 2011 (§6.1) — analysis methods
+## 9. Hong Kong CoP 2011 (§6.1) — analysis methods
 
 The HK Code of Practice for the Structural Use of Steel 2011 (2023 ed.) §6.1
 names five analysis methods; P-Δ **and** P-δ must be allowed for "either in

@@ -22,11 +22,11 @@ results…** writes one out.  **Modal analysis** / **Response spectrum** /
 **Pushover** / **Nonlinear time-history** / **IDA** are wired up as recipe
 presets;
 modal analysis still fails to complete (see
-[What is still missing](#what-is-still-missing)).  Element labels, the
+[What is still missing](#13-what-is-still-missing)).  Element labels, the
 Property Tree and window-layout persistence are still ahead;
-see [What is still missing](#what-is-still-missing).
+see [What is still missing](#13-what-is-still-missing).
 
-## Installing and launching
+## 1. Installing and launching
 
 The GUI is an **opt-in extra** and needs **Python 3.10 or newer** (the core
 toolkit stays on 3.9 for Rhino 8's embedded interpreter):
@@ -41,14 +41,14 @@ python -m fea_toolkit.gui    # same entry point, for launchers and scripts
 `File ▸ Open` (`Ctrl+O`) parses a `.s2k` or JSON file and displays it.  What you
 see first is the **parsed** model, as drawn in SAP2000; `Model ▸ Mesh…` then
 runs the Preprocessor and replaces the display with the prepared topology (see
-[Preprocessing](#preprocessing-split-and-mesh)).
+[Preprocessing](#9-preprocessing-split-and-mesh)).
 
 The same open runs by **drag-and-drop** — a CSi text export (`.s2k`, `.e2k`,
 `.f2k`, `.$sf`), a saved `.json` document, or a `.zip` project bundle dropped
 onto the window replaces the displayed model (a project also restores its
 results, figures and views).
 
-## The window
+## 2. The window
 
 | Area | What it is |
 |---|---|
@@ -63,7 +63,7 @@ The Model Tree is **lazy**: groups (Nodes, Frame Elements, Materials, …) list
 their entities only when expanded, so a model with hundreds of thousands of
 elements stays responsive.
 
-## Views
+## 3. Views
 
 The Model Tree opens with a **Views** group: named lenses over the model, one
 row per view, added as you work.
@@ -97,7 +97,7 @@ n_frames         96
 n_frames_active  90
 ```
 
-### Derived views
+### 3.1 Derived views
 
 **Edit ▸ Duplicate view** copies the active view and asks for a **selection
 expression** — the same language the command line and scripts use:
@@ -125,7 +125,7 @@ elements shows those elements and their joints.  Those two readings are
 deliberately different — the reasoning is in
 [Development Notes](dev_notes.md) → *Selection: two resolutions*.
 
-### Results views
+### 3.2 Results views
 
 **File ▸ Open results…** reads an `.npz` / `.h5` results archive and adds a
 **view per load case**, labelled with the case name (qualified by its
@@ -187,7 +187,7 @@ whole-building flag diagram no longer overwhelms the scene.  Switching views and
 **Results ▸ Clear results** drop it.  The two overlays are independent, so
 turning off the shape leaves the diagram drawn and vice versa.
 
-### Reporting an object's results
+### 3.3 Reporting an object's results
 
 **Right-clicking an object in a results view** opens the context menu with a
 report action when the object under the cursor has a result the active case
@@ -220,7 +220,7 @@ corner forces are the recorded OpenSees local-force vectors, so — like the
 force-diagram flags — they keep the local-axis convention rather than SAP2000's
 output sign convention.
 
-### Running an analysis
+### 3.4 Running an analysis
 
 **Analysis ▸ Static** solves the model's own load cases inside the application.
 
@@ -268,23 +268,23 @@ verbs need its result.  **Nonlinear time-history** and **IDA** require
 OpenSeesPy to be available **in-process**: configuring an external OpenSees
 interpreter in the settings file does not enable them, and the out-of-process
 runner does not support these verbs yet (see
-[OpenSees runtime](#opensees-runtime-the-separate-build)).  Modal / spectrum /
+[OpenSees runtime](#72-opensees-runtime-the-separate-build)).  Modal / spectrum /
 pushover are **still in process**: the presets run,
 but the underlying analyses are not yet reliable — modal analysis starts and
 then fails to complete.  Because a spectrum / pushover / nonlinear-dynamic /
 IDA preset prepends a **required** `modal` step, a modal failure stops the
 recipe run at that step, so those dependent analyses cannot complete through
 the preset flow until the modal analysis is reliable (see
-[What is still missing](#what-is-still-missing)).
+[What is still missing](#13-what-is-still-missing)).
 
-### A view is a lens
+### 3.5 A view is a lens
 
 A view is a **lens, not a copy**: every view shares the one model in memory, and
 re-running `Split` refreshes the `Processed` view rather than piling up
 duplicates.  That holds for results views too — a dozen cases cost one model
 between them.
 
-## Camera controls
+## 4. Camera controls
 
 The viewport uses VTK's *terrain* interaction style, so the model's **Z axis
 stays vertical** while you orbit:
@@ -298,7 +298,7 @@ stays vertical** while you orbit:
 | View cube (top right) | Click a face, edge or corner to snap to that view |
 | **View ▸ Camera** | Isometric / Top (XY) / Front (XZ) / Side (YZ) |
 
-## Quad view
+## 5. Quad view
 
 The central area is a **2×2 grid of viewports** — **Isometric**, **Front (XZ)**,
 **Top (XY)** and **Side (YZ)** — that all show the **same scene**.  The scene is
@@ -331,7 +331,7 @@ central area and the other three are hidden — and **View ▸ Single view**
 * **View ▸ Zoom to fit** / **Reset view** reorient every viewport — **Reset
   view** also puts iso / front / top / side back.
 
-## Selecting
+## 6. Selecting
 
 Selection works in **both directions**, and both sides share one Qt-free
 identity index (`gui/controllers/selection.py`), so they cannot drift apart:
@@ -359,7 +359,7 @@ The slab carries volume rather than lying on the element, for the same reason th
 frame cue is a tube: a highlight drawn coincident with a translucent slab can wash
 out or z-fight, and a selection cue has to read.
 
-## Mouse interaction is configurable
+## 7. Mouse interaction is configurable
 
 People arrive with different expectations, so the mouse behaviour is not
 hard-coded — a **preset** or any individual knob can be set in a settings file.
@@ -423,7 +423,7 @@ The file is read at start-up; the Message Log states which policy is in force
 did not understand** — an unknown key, an out-of-range value or unreadable JSON
 leaves the defaults in place and says so, rather than failing silently.
 
-### Theme
+### 7.1 Theme
 
 A `theme` section sets the dock panels' title-bar colour — one style-sheet
 string applied once at start-up:
@@ -438,7 +438,7 @@ string applied once at start-up:
 |---|---|---|
 | `panel_colour` | `""` (platform default) | Any Qt-recognised colour name or `#rrggbb` string, used to tint the dock panels' title bars.  An invalid colour is reported in the Message Log and ignored |
 
-### OpenSees runtime (the "separate" build)
+### 7.2 OpenSees runtime (the "separate" build)
 
 The packaged "separate" app does **not** embed OpenSeesPy.  To run an analysis
 it shells out to a Python environment that *does* have OpenSeesPy installed.
@@ -492,7 +492,7 @@ weight of selection…** reports the selected elements' self-weight, **Hide
 selected** / **Isolate selected** / **Show all** dig into a crowded model, and —
 on a results view, with a member or node under the cursor — **Report end
 forces…** / **Report displacements…** open that object's results table
-([Reporting an object's results](#reporting-an-objects-results)).  The
+([Reporting an object's results](#33-reporting-an-objects-results)).  The
 menu appears only when the right button is *not* the selecting button — under the
 `right_click` preset the right button still selects, and the menu is not shown.
 
@@ -512,7 +512,7 @@ top level).  **Colour by Nearest Story** instead assigns the storey nearest the
 element's mid-height Z.  An element whose field cannot be resolved is drawn
 grey.
 
-## Display toggles
+## 8. Display toggles
 
 | Control | State |
 |---|---|
@@ -527,7 +527,7 @@ grey.
 | **View ▸ Display ▸ Colour area loads** | Live — recolours the area elements themselves by their shell-face pressure (diverging scale with a colour bar), tied to **Show shells**; the exact value is in the Inspector when the element is selected |
 | **View ▸ Display ▸ Show force diagrams** | Live — the same toggle as **Results ▸ Force diagrams**, kept in lockstep |
 
-### Display quality
+### 8.1 Display quality
 
 The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit on the **View toolbar**:
 
@@ -540,7 +540,7 @@ Both are *display* transforms: the model, the selection and any results are
 unaffected, and a value set here is kept while you switch views.  Shrink
 re-draws the model in place, keeping the camera and the tree selection.
 
-### Supports
+### 8.2 Supports
 
 **View ▸ Display ▸ Show restraints** draws a support symbol at every restrained
 node; the **Support** selector on the View toolbar picks the style:
@@ -589,14 +589,14 @@ for why this is a scan, not a pre-built index).
 The toggles are re-checked whenever a model is displayed, so what the menu says
 always matches what is on screen.
 
-## Preprocessing (split and mesh)
+## 9. Preprocessing (split and mesh)
 
 Opening a file shows the model as it was drawn.  One Model-menu action —
 **Mesh…** — runs the package's Preprocessor over it and swaps the display for the
 prepared topology.  It is a **preset over a recipe**: the dialog writes the step
 it stands for into the Recipe dock and then runs the recipe, so one click still
 prepares the model while the work it performed becomes visible and editable —
-see [Workflows (recipes)](#workflows-recipes).
+see [Workflows (recipes)](#10-workflows-recipes).
 
 | Action | What it does |
 |---|---|
@@ -618,7 +618,7 @@ Whenever a member is split, the original is kept (flagged `inactive`, carrying
 its `child_ids`) and each sub-element records its `parent_id`, so the whole
 hierarchy is browsable: the sub-elements are rows of their own in the Model Tree
 and the Inspector shows the parent/child fields.  Each run also registers its
-result as a **view** ([Views](#views)), so the members as drawn and the
+result as a **view** ([Views](#3-views)), so the members as drawn and the
 analysis-ready sub-elements are one click apart.  Preprocessing does not move the
 camera.
 
@@ -626,7 +626,7 @@ The actions are enabled only while a **parsed** model is loaded.  The
 Preprocessor consumes a `SAPModelData` and returns a `MeshModel`, so every run
 starts again from the file's own model rather than from an already-split one.
 
-## Workflows (recipes)
+## 10. Workflows (recipes)
 
 A **recipe** is the sequence of operations a model is put through — mesh it,
 soften a section, solve the cases, reduce the combinations — held as data rather
@@ -719,7 +719,7 @@ conversation or a bug report.
 Design notes and the full verb reference:
 [`workflow_authoring.md`](workflow_authoring.md).
 
-## Menus at a glance
+## 11. Menus at a glance
 
 Live items work today; the rest are present but greyed, each naming the
 milestone or backlog item that will wire it — a menu that appears later is more
@@ -738,7 +738,7 @@ jarring than a greyed-out one.
 | Toolbars | Open; Save results; Static / Stop; Mesh | Save results (until a result is shown), Export Tcl |
 | View toolbar | Zoom/camera; display toggles (nodes, beams, shells, restraints, force diagrams); **Show loads** + the **Load** source selector + **Loads %** + the **Area** style selector + **Colour area loads**; Deformed shape + Deform %; Force diagrams + Force selector + Flags %; **Shells** opacity and **Shrink** | Show labels |
 
-## Application identity
+## 12. Application identity
 
 The window title, the About box and Qt's own naming read **FEA Toolkit**
 (`gui/app.py` → `APP_NAME`), and on macOS the Application menu's *About* /
@@ -770,13 +770,13 @@ drives a *separately installed* OpenSees is the recorded route
 ([P22](_pending_work.md)); the probe evidence is in
 [Development Notes](dev_notes.md).
 
-## What is still missing
+## 13. What is still missing
 
 *(Verified against commit `8083ce10`, 2026-11-15: the rows that listed load
 glyphs, shell (area) results and the `check` / `chart` verbs as missing have
 been removed — those features are documented above under [Display
-toggles](#display-toggles), [Menus at a glance](#menus-at-a-glance) and
-[Workflows (recipes)](#workflows-recipes).)*
+toggles](#8-display-toggles), [Menus at a glance](#11-menus-at-a-glance) and
+[Workflows (recipes)](#10-workflows-recipes).)*
 
 | Missing | Effect today |
 |---|---|
@@ -786,7 +786,7 @@ toggles](#display-toggles), [Menus at a glance](#menus-at-a-glance) and
 | Window-layout persistence (milestone 8) | The mouse policy and the display-quality knobs **are** remembered (see the settings file above); dock positions and window geometry are not |
 | Element labels ([P23](_pending_work.md)), the Property Tree tab | Element labels and the Property Tree are still greyed; the explicit interaction modes (Select / Orbit + marquee) landed with milestone 4 |
 
-## Troubleshooting
+## 14. Troubleshooting
 
 **Clicking in the viewport does nothing.**  The click has to land *on*
 geometry: a left-*drag* (further than `drag_threshold_px`) belongs to the
@@ -814,7 +814,7 @@ for it — the SAP2000 auto-mesh flags (`AtJoints`, `AtFrames`) — and meshing 
 area elements.  The Message Log says *"no element requested splitting"* when the
 model asks for none.
 
-## For contributors
+## 15. For contributors
 
 * The `gui` subpackage is imported lazily and must not import Qt at package
   import time: `gui/views/__init__.py` and `gui/models/__init__.py` re-export

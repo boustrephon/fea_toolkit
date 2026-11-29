@@ -17,7 +17,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
 > refused access** during the survey.  Each entry lists the site and the
 > specific pages that were actually used.
 
-## English
+## 1. English
 
 - **`openseesdigital.com`** — Michael H. Scott's blog (Portwood Digital).
   The richest single source (material / element / analysis-settings convergence
@@ -51,7 +51,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
   London, Ontario — panel-zone modelling.
 - **`peer.berkeley.edu`** — Kolozvari (2019), RC shear-wall models.
 
-## Chinese
+## 2. Chinese
 
 - **`hanlindong.com/2019/opensees-converge/`** — 董翰林's blog, *如何使OpenSees模型收敛？
   SmartAnalyze帮助您*: the `-2` vs `-3` error-code diagnosis and the SmartAnalyze
@@ -60,7 +60,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
   hinge calibration, series/parallel materials, UmfPack `LVALUE too small`,
   non-convergence diagnosis, damping inconsistencies.
 
-## Turkish
+## 3. Turkish
 
 - **`dergipark.org.tr/en/download/article-file/2136610`** — Caglar & Tatar,
   *Fiber Based Modeling Strategies of RC Columns*: Concrete04-confined core +
@@ -76,7 +76,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
     semi-rigid-connection beam integration.
 - **`web.itu.edu.tr`** — ITU OpenSees-vs-SeismoStruct comparison presentation.
 
-## Portuguese
+## 4. Portuguese
 
 - **`hdl.handle.net/10362/11484`** — *Modelação tridimensional de estruturas
   sujeitas a sismos utilizando o OpenSees* (NOVA Lisboa, steel).
@@ -88,7 +88,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
 - **UNICAMP** (`doi.org/10.47749/t/unicamp.2006.377861`) — Fontana, physical
   nonlinearity in RC buildings.
 
-## Spanish
+## 5. Spanish
 
 - **`jpi-ingenieria.com/osp_notes.html`** — OpenSeesPy course notebooks (RC
   frames + walls, static and dynamic).
@@ -99,7 +99,7 @@ related: [modeling_guidance.md, imk_deterioration_model.md, llm_guide.md]
 - **UniAndes** (`redcol.minciencias.gov.co`) — *Guía para la modelación y
   análisis no lineal de muros de concreto reforzado con OpenSees*.
 
-## Thai
+## 6. Thai
 
 - **`digital.car.chula.ac.th`** — Chulalongkorn University theses (Khin Khin Moe
   2023, `chulaetd/11964`; Thin Zar Win, `chulaetd/11984`): fibre-based

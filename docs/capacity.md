@@ -15,7 +15,7 @@ functions under a single namespace: `fea_toolkit.capacity`.  One module per
 code keeps the formulas traceable to their clauses and lets codes coexist
 without name clashes.
 
-## Naming convention
+## 1. Naming convention
 
 * **Module name = the code identifier** (lowercase, no punctuation):
   `gb50010.py`, `gb50011.py`, `asce41.py`, `en1992.py`, `en1998.py`,
@@ -35,7 +35,7 @@ Shared plumbing lives in `fea_toolkit.capacity._common`:
 `CapacityResult` (dataclass), `capacity_dcr()` (demand/capacity ratio),
 `safe_float()` and unit-label helpers.
 
-## Unit convention
+## 2. Unit convention
 
 Material strengths are authored in **SI (Pa)** and converted to the model's
 unit system with `fea_toolkit.utils.stress_scale_factor`; section dimensions
@@ -52,7 +52,7 @@ print(result.governing_clause)            # e.g. "GB 50010 §6.2.10"
 dcr = capacity_dcr(demand_moment, result.value)
 ```
 
-## GB 50010-2010 (`fea_toolkit.capacity.gb50010`)
+## 3. GB 50010-2010 (`fea_toolkit.capacity.gb50010`)
 
 | Function | Clause | Returns |
 |---|---|---|
@@ -66,7 +66,7 @@ unit-aware; the concrete tensile strength `f_t` defaults to the §4.1.3-style
 estimate `0.26·f_c^(2/3)` and can be overridden with `ft_pa=` for a specific
 grade.
 
-## ASCE 41-17 (`fea_toolkit.capacity.asce41`)
+## 4. ASCE 41-17 (`fea_toolkit.capacity.asce41`)
 
 | Function | Clause | Returns |
 |---|---|---|
@@ -80,7 +80,7 @@ converts model strengths → Pa.  The formula converts section dimensions
 in model length units, capped at `0.33·L`; material strengths are authored
 in SI (Pa) per the capacity convention.
 
-## Adding a new code
+## 5. Adding a new code
 
 1. Create `src/fea_toolkit/capacity/<code>.py` (e.g. `asce41.py`).
 2. Import `CapacityResult` / `capacity_dcr` / `safe_float` from `._common`.
@@ -91,7 +91,7 @@ in SI (Pa) per the capacity convention.
    add `docs/capacity.md` + `docs/api/capacity.md` and a nav entry in
    `mkdocs.yml`.
 
-## Relationship to other modules
+## 6. Relationship to other modules
 
 * `capacity/shear_capacity.py` — simplified-**MCFT** shear model (CSA/ACI,
   not code-specific); complementary to the code-specified formulas here.

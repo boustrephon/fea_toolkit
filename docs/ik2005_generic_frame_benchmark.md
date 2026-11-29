@@ -23,12 +23,12 @@ related: [sac_imk_collapse_benchmark.md, imk_deterioration_model.md, benchmark_r
 > OpenSees) discrepancy — a faithful, internally-verified implementation
 > collapses far *later* than the paper reports — not a fixable error here.
 
-## Study summary and conclusions
+## 1. Study summary and conclusions
 
 *Close-out of the 40-record × 12-frame re-run (2026-11-26).  This section is the
 readable overview; the detailed root-cause log follows in the sections below.*
 
-### 1. The two papers
+### 1.1 The two papers
 
 | | Medina & Krawinkler (2003) — **MK-2003** | Ibarra & Krawinkler (2005) — **IK-2005** |
 |---|---|---|
@@ -44,7 +44,7 @@ keeps the IMK deterioration hinge, and predicts **collapse** (dynamic instabilit
 The hinge itself is the journal paper **Ibarra, Medina & Krawinkler (2005)**,
 *Earthq. Eng. Struct. Dyn.* 34(1), DOI `10.1002/eqe.495`.
 
-### 2. The models and the ground motions
+### 1.2 The models and the ground motions
 
 **The 12 frames** — generic single-bay steel moment frames, N = 3/6/9/12/15/18
 storeys × stiff (`T1 = 0.1N`) / flexible (`T1 = 0.2N`), four-digit codes
@@ -125,7 +125,7 @@ corrected during this study.
 | SH87pls | Superstition Hills | 1987 | 6.7 | Plaster City | 21.0 | 0.186 |
 | SH87wsm | Superstition Hills | 1987 | 6.7 | Westmorland Fire Station | 13.3 | 0.172 |
 
-### 3. Paper results (verbal)
+### 1.3 Paper results (verbal)
 
 **MK-2003 (drift demand).**  Over the LMSR-N set the generic frames follow
 **equal-displacement** behaviour: the normalised roof drift `θr,max/[Sd/H] ≈ PF1`
@@ -141,7 +141,7 @@ flexible curve: `0918` (1.8 s) ≈ **5.2**, `1224` (2.4 s) ≈ **3.0**; dispersi
 `σ_ln ≈ 0.42` at 0.9 s (Fig 5.18c).  Collapse is **dynamic instability**
 (non-convergence of the IDA), not a drift threshold.
 
-### 4. Our modelling approach and the changes we made
+### 1.4 Our modelling approach and the changes we made
 
 We reproduce the pipeline (idealized frame + IMK hinge + LMSR-N records → median
 collapse capacity) as a **cross-code** check — OpenSees replacing DRAIN-2DX.  The
@@ -164,7 +164,7 @@ paper's `(T1, T95)` moved `IV79cal` 62.25 → 72.75 (+17 %) and flipped one surv
 back to collapsing — and (ii) the **record set**, completing the 7 PEER-only
 records and correcting two wrong-component records (`NR94far`, `NR94stn`).
 
-### 5. Comparison tables — MK and IK, paper vs ours
+### 1.5 Comparison tables — MK and IK, paper vs ours
 
 **MK-2003 drift demand** (`θr,max/[Sd/H]`, elastic anchor R = 1; paper ≈ `PF1`):
 
@@ -198,7 +198,7 @@ not by how much — so when those untested capacities straddle the middle rank(s
 the 20th/21st-order-statistic median cannot be pinned (the code reports `None`
 rather than guess).
 
-### 6. Similarities and differences
+### 1.6 Similarities and differences
 
 **What matches.**  The frames, materials, backbone, ground motions and collapse
 criterion are all reproduced faithfully: modal `T1` to ≤ 0.5 %, `γ = Vy/W = 1.0`
@@ -222,7 +222,7 @@ collapse curve therefore requires the *modified* DRAIN-2DX source, which is not
 available.  The benchmark stands as: modal / pushover / drift-demand checks ✅;
 the collapse-curve reproduction ❌ (a documented cross-code gap).
 
-## Purpose
+## 2. Purpose
 
 Reproduce Ibarra & Krawinkler (2005), *Global Collapse of Frame Structures
 under Seismic Excitations* (PEER 2005/06) — the median MDOF collapse capacity
@@ -244,7 +244,7 @@ benchmark therefore reproduces a prediction pipeline (idealized frame + IMK
 backbone + record set → median collapse capacity), i.e. a cross-code (OpenSees
 vs DRAIN-2DX) T4 equivalence check, not an experimental match.
 
-## Key facts established
+## 3. Key facts established
 
 1. **Analysis package.**  IK-2005 (and Medina 2002) used a **modified DRAIN-2DX
    (1993)** with the IMK component-deterioration models; OpenSees appears only
@@ -260,7 +260,7 @@ vs DRAIN-2DX) T4 equivalence check, not an experimental match.
    P-Δ `P = 1.4 × seismic mass`, 5 % Rayleigh damping on `T1` + the
    95 %-participation mode.
 
-## Table 5.1 — 14 cases, 12 collapse onto one material
+## 4. Table 5.1 — 14 cases, 12 collapse onto one material
 
 IK-2005's collapse-evaluation matrix (PDF p179) is **one model + four knobs**,
 not 14 independent studies; every row is exercised in §5.5.1–5.5.6:
@@ -277,7 +277,7 @@ not 14 independent studies; every row is exercised in §5.5.1–5.5.6:
 Cases **1–11 and 14 are all peak-oriented IMK**; only 12 (pinching) and
 13 (bilinear) use a different material.
 
-## Decisions
+## 5. Decisions
 
 1. **Peak-oriented material.**  Implement `IMKPeakOriented` (the peak-oriented
    IMK; `ModIMKPeakOriented` is the deprecated spelling) on the existing lumped
@@ -297,7 +297,7 @@ Cases **1–11 and 14 are all peak-oriented IMK**; only 12 (pinching) and
    2002, IK-2005 Table 4.2) — PEER NGA, non-redistributable, fetched locally
    (`ground_motion_data.md`).  Modal and pushover matching are record-free.
 
-## Units
+## 6. Units
 
 The Medina tables are in **US customary units** (kips, inches, kip-in, ksi).
 The generator builds every frame in **SI (N, m, kg)** — the same system as the
@@ -327,7 +327,7 @@ Rules applied (`.clinerules` §4.6):
 - The modal check reproduces all 12 periods to **≤ 0.5 %**, so the conversion
   is validated end-to-end (geometry, E, I, Kc and masses all consistent).
 
-## Validation ladder
+## 7. Validation ladder
 
 1. ✅ Modal `T1` against the table — all 12 frames within **0.5 %**, through the
    full pipeline (`tests/test_generic_frame_modal.py`).
@@ -345,7 +345,7 @@ Rules applied (`.clinerules` §4.6):
 First target: **`0909`** (N = 9, T1 = 0.9 s) — closest to the SAC 3-story's
 period.
 
-## Results — superseded by the 40-record re-run
+## 8. Results — superseded by the 40-record re-run
 
 > The 7.94 median below is the **pre-T95** value (the Rayleigh anchor was still
 > `T1 × 0.5`, not the paper's 95 %-participation mode).  The final 40-record
@@ -374,7 +374,7 @@ CESMD Vol2 vs PEER NGA processing); the current Rayleigh/no-proxy run
 overshoots it by ~2.3×.  The pre-fix dispersion was higher, most plausibly from
 the **collapse definition** below.
 
-### Collapse definition — drift proxy vs dynamic instability
+### 8.1 Collapse definition — drift proxy vs dynamic instability
 
 `collapse_intensity` (`benchmarks/sac_run.py`) flags collapse at the **first**
 of two tripwires per intensity:
@@ -393,7 +393,7 @@ relative-intensity–EDP curve becoming flat).  The 10 % proxy is how the
 record (`collapse_criterion`, exposed as the `"collapse_criterion"` field of
 the `_ida_run` result).
 
-### Per-record criterion split (33 records, pre-fix configuration)
+### 8.2 Per-record criterion split (33 records, pre-fix configuration)
 
 The instrumented detector was re-run over the 33 records under the **pre-fix
 configuration** (10 % drift proxy enabled; no bisection — the criterion is read
@@ -417,7 +417,7 @@ its five clipped capacities sit mostly *above* the median (4 of 5 > 3.41), so
 the instability-only median would be ≥ 3.41 — i.e. the recorded 3.41 is a lower
 bound and already matches IK-2005's 3.3 within +3 %.
 
-### Results archive (NPZ, schema v5)
+### 8.3 Results archive (NPZ, schema v5)
 
 The IDA is serialised into the unified NPZ as a first-class `ida` block
 (schema v5 — see `docs/results_schema.md`).  `scripts/run_ik2005_npz.py` runs
@@ -436,7 +436,7 @@ and pick *IK-2005 generic-frame collapse (IDA)* — it presets a
 Appendix-A frames — then *File ▸ Open results…* on the archive registers an
 "IDA collapse" figure view (the two-panel summary).
 
-### IDA plot markers — how to read the `plot_ida_curves` figure
+### 8.4 IDA plot markers — how to read the `plot_ida_curves` figure
 
 `plot_ida_curves()` draws each record through its **converged** rungs only and
 **stops the curve at its collapse intensity** — no rung at or past collapse is
@@ -458,7 +458,7 @@ not be pushed higher — the frame became dynamically unstable"*, while the
 (see the split table above: 28 non-convergence / 5 drift for `0909`), and the
 choice of `×` vs flatline is the `flatline=` flag (default `False` = `×`).
 
-## Results — all 12 frames (33 LMSR-N records)
+## 9. Results — all 12 frames (33 LMSR-N records)
 
 > ⚠️ Superseded — the "ours" column below is the **33-record, pre-fix** result
 > (mass-proportional damping + the 10 % drift proxy).  The final 40-record
@@ -494,7 +494,7 @@ and the shortfall grows with period.  The split is *by period, not by the
 0.1N/0.2N stiffness label*: `1212` (0.1N) and `0612` (0.2N) both have
 `T1 = 1.2 s`, yet `1212` undershoots 57 % while `0612` is within 13 %.
 
-### Known deviations (why the long-period frames undershoot)
+### 9.1 Known deviations (why the long-period frames undershoot)
 
 Two modelling deviations are now identified, both biting long-period frames
 harder than short-period ones.  **These numbers record the pre-fix state, not a
@@ -520,7 +520,7 @@ drift proxy dropped) — see "Next steps".
    tall **stiff** frames (`1212`, `1515`, `1818`), which collapse via
    non-convergence (the *correct* criterion) yet still undershoot 57–79 %.
 
-### Next steps
+### 9.2 Next steps
 
 1. **IK-2003 first** — ✅ done (subset `0909`/`0918`/`1224`): the elastic anchor
    holds and the flexible frames no longer collapse prematurely.  See
@@ -533,7 +533,7 @@ drift proxy dropped) — see "Next steps".
    (σ_ln 0.45) vs the paper's ≈ 3.4 — the `0909` overshoot that motivated the
    "Collapse criterion" analysis below.
 
-### 40-record re-run (done)
+### 9.3 40-record re-run (done)
 
 The medians above are 33-record numbers (7 PEER-only records absent, and the
 Rayleigh anchor was ``T1 × 0.5``).  The full 12-frame × 40-record re-run under
@@ -557,7 +557,7 @@ No code change is needed — the full 40-record set is present once
 channel suffix included).  The 40-record `(Sa,c/g)/γ` results are tabulated in
 the "Study summary and conclusions" section above.
 
-## IK-2003 validation (subset)
+## 10. IK-2003 validation (subset)
 
 `scripts/run_ik2003_validation.py` (via `generic_frame_run.drift_demands`)
 reproduces IK-2003 (PEER 2003/15) §4.3 on three frames — 33 LMSR-N records,
@@ -578,7 +578,7 @@ and 3.0, previously 1.19 and 0.64).  The normalised roof drift is roughly
 constant, drifting modestly downward with intensity (the IK-2003
 equal-displacement behaviour; dispersion, not the median, grows).
 
-## Cross-checks (landed)
+## 11. Cross-checks (landed)
 
 * **First-mode shape linearity** — the table's `Ii/I1` ratios are tuned for a
   straight-line first mode; `extract_mode_shapes` confirms `φ_i/φ_r = i/N` to
@@ -606,7 +606,7 @@ equal-displacement behaviour; dispersion, not the median, grows).
   land βK₀ on the elastic members only).  `damping_type="mass_proportional"`
   (`a1 = 0`, `a0 = 4πξ/T1`) remains available for sensitivity runs.
 
-## Collapse criterion — root-cause analysis
+## 12. Collapse criterion — root-cause analysis
 
 The `0909` rerun (Rayleigh + no drift proxy) gives median 7.94 (σ_ln 0.45) —
 2.3× the paper's ≈ 3.4.  The NPZ archive (`output/ik2005_rerun/ik2005_0909.npz`)
@@ -869,7 +869,7 @@ remaining explanation is a DRAIN-2DX-internal detail (the one-component model
 formulation or the event-to-event solver), not reproducible without the
 modified DRAIN-2DX source.
 
-## Record-processing check and component fixes
+## 13. Record-processing check and component fixes
 
 **CESMD Vol2 vs PEER NGA-West2 `Sa(T1)` (done — exonerated).**
 `scripts/ik2005_record_processing_check.py` compares the 5 %-damped
@@ -897,7 +897,7 @@ records, both previously over-stated so the fix lowers the median slightly), so
 it does **not** close the gap — but it removes the last known record-side error.
 All 40 LMSR-N records are now fetched and the mirror is complete.
 
-## Geometric-response probe (hinge stiffness)
+## 14. Geometric-response probe (hinge stiffness)
 
 **Hinge-stiffness factor (done — refuted).**  `scripts/ik2005_hinge_stiffness_probe.py`
 swept the spring-stiffness multiplier ``Ks = factor × 6EI/L`` on the two
@@ -916,7 +916,7 @@ post-capping response, and hence the collapse timing, is unchanged.  The
 "near-rigid spring delays the post-yield softening" reading of the gap is
 therefore **refuted**.
 
-## LMSR-N record set (IK-2005 Table 4.2)
+## 15. LMSR-N record set (IK-2005 Table 4.2)
 
 The collapse comparison needs the 40-record **LMSR-N** set ("Large Magnitude
 Small Distance – New", Medina 2002) — ordinary California records, Mw 6.5–6.9,
@@ -973,7 +973,7 @@ printed in IK-2005 Table 4.2, verified against the report's PDF text layer
 the table: "Agnes" → **Agnews** State Hospital, ``NR94cmp`` → **``NR94cnp``**,
 ``NR94flc`` → **``NR94fle``**.
 
-### Acquisition status — 40/40 fetched
+### 15.1 Acquisition status — 40/40 fetched
 
 All 40 records are in the local mirror (`data/ground_motion/local/`), fetched
 from two open archives plus the 7 PEER NGA-West2 records (now ``.AT2``).  The
@@ -1016,7 +1016,7 @@ lists the 33 open-archive records and only probes the mirror for the 7 PEER-only
 ones).  The runners then pick them up with no code change.  See "40-record
 re-run" under "Results".
 
-### Downloading them (you, not the repo)
+### 15.2 Downloading them (you, not the repo)
 
 The waveforms are **PEER NGA-West2** data, non-redistributable, so they are
 fetched into the local-only mirror by whoever runs the benchmark — never
@@ -1142,7 +1142,7 @@ truncation would.  **The record set is therefore essentially correct, and is
 not the explanation for the 4.67-vs-3.4 gap** — correcting the length would push
 the median the wrong way, and the two wrong-component records are only 2/33.
 
-### Other IK-2005 record sets (Tables 4.3–4.4)
+### 15.3 Other IK-2005 record sets (Tables 4.3–4.4)
 
 IK-2005 defines **three** record sets (List of Tables), but only **LMSR-N**
 feeds the generic-frame collapse comparison (§5).  The other two are SDOF
@@ -1186,7 +1186,7 @@ Seattle, Boston) are the separate steel-moment-frame record sets, of which this
 repo commits only the four Ohtori signals + `LA21` (see `ground_motion_data.md`
 §6).
 
-## Spring placement (landed)
+## 16. Spring placement (landed)
 
 The IK-2005 Appendix B splits each member-end spring's elastic stiffness
 between the spring and the elastic beam-column, *arbitrarily* — the member-end
@@ -1218,9 +1218,9 @@ backbone (Appendix B.3, Eq B.4–B.7).
 - Medina & Krawinkler (2003), PEER 2003/15 (frame data, Appendix A).
 - Ibarra, Medina & Krawinkler (2005), EESD 34(12). `10.1002/eqe.495`.
 
-## Summary and Conclusions
+## 17. Summary and Conclusions
 
-### Why we ran this benchmark
+### 17.1 Why we ran this benchmark
 
 The point of reproducing MK-2003 / IK-2005 was never to match one paper's
 numbers for their own sake.  It was to **validate the modelling toolchain**
@@ -1228,7 +1228,7 @@ numbers for their own sake.  It was to **validate the modelling toolchain**
 can be trusted for the studies that follow — both **linear** (modal, pushover,
 drift demand) and **nonlinear** (collapse / IDA).
 
-### What the study validated
+### 17.2 What the study validated
 
 The record-free, closed-form checks each pin a different layer of the toolchain,
 and all pass:
@@ -1243,7 +1243,7 @@ and all pass:
 | Ground motions | 40 LMSR-N records, `Sa(T1)`, processing | PGA vs Table 4.2; CESMD-vs-NGA ≤ 1.3 % |
 | IDA driver | ladder + bisection + non-convergence + censored median | runs correctly; censoring is principled |
 
-### What it did *not* validate
+### 17.3 What it did *not* validate
 
 The one thing the benchmark set out to reproduce and could not is the
 **system-level collapse capacity** (`(Sa,c/g)/γ` vs period).  Our faithful model
@@ -1253,7 +1253,7 @@ investigation exonerated every fixable lever on our side; the residual is a
 cross-code (DRAIN-2DX vs OpenSees) discrepancy that cannot be resolved without the
 modified DRAIN-2DX source.
 
-### How well has the purpose been achieved?
+### 17.4 How well has the purpose been achieved?
 
 **For linear and moderate-nonlinear use — well achieved.**  Modal analysis,
 pushover strength, drift demand and the IMK hinge are each independently verified

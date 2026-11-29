@@ -27,7 +27,7 @@ The rest of this page is organised around the three questions a learner asks
 about a structure — **where does the force go, does it pass, and on whose
 authority** — and the features that answer each.
 
-## What you can show
+## 1. What you can show
 
 Each item is an existing public function, given exactly as it appears.
 
@@ -42,7 +42,7 @@ Each item is an existing public function, given exactly as it appears.
 | A still image | `ModelViewer(builder).show_model().screenshot("view.png")` |
 | A shareable 3-D scene | `ModelViewer(builder).show_model().export_html("view.html")` |
 
-## The load path — where does the force go?
+## 2. The load path — where does the force go?
 
 - Force diagrams (`plot_force_diagram`) trace axial / shear / moment along each
   member; the deformed shape shows which members move.
@@ -52,21 +52,21 @@ Each item is an existing public function, given exactly as it appears.
   is *visible* rather than buried in a solve — the pedagogical point of
   `philosophy.md`'s two tiers.
 
-## The governing check — does it pass?
+## 3. The governing check — does it pass?
 
 - `capacity_dcr(demand, capacity)` gives the demand/capacity ratio:
   **DCR ≤ 1 satisfied; DCR > 1 overstressed.**
 - The specific checks — `member_shear_capacity`, `wall_shear_check`,
   `hinge_length`, `check_brace_buckling` — each name *which* check governs.
 
-## The clause — on whose authority?
+## 4. The clause — on whose authority?
 
 - Every capacity result carries `.value`, `.units` and a `.governing_clause`
   (e.g. GB 50010-2010, ASCE 41-17 §10.8).
 - The rule is **cite, don't invent** (`llm_guide.md` §3): a limit is quoted
   with its code and clause, or not quoted at all.
 
-## The recipe is the outline
+## 5. The recipe is the outline
 
 A *recipe* is an ordered list of steps; its steps are the chapters of a
 lesson.  Each step has a one-line `help`, linked `docs/*.md` and (for analysis
@@ -79,13 +79,13 @@ verbs) paper DOIs, from the verb manifest (`registry.py` → `STEP_SPECS`).
   echoes each step's command, so a GUI session *reads back* as a sequence of
   named operations.
 
-## The script is the transcript
+## 6. The script is the transcript
 
 - `Recipe.to_python()` turns a recipe into a runnable Python script; a
   workflow assembled by clicking becomes code a student can keep, re-run and
   version.  `Recipe.from_python()` imports it back.
 
-## Worked chains
+## 7. Worked chains
 
 Each chain is a "do this, then this" path; the footnote on each records what is
 *not* provided, so a reader is never pointed at a feature that does not exist.
@@ -115,7 +115,7 @@ Each chain is a "do this, then this" path; the footnote on each records what is
 ⁵ There is no bundled lesson library; this route is "provide your own model +
    recipe", documented so a course can build one.
 
-## Where videos fit
+## 8. Where videos fit
 
 Video is one *output*, not an aim.  The same ingredients that teach on screen
 can be captured: record the GUI while exploring (Route 1), or render offline

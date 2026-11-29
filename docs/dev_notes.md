@@ -10,7 +10,7 @@ related: [archive/analysis_builder_migration_plan.md]
 
 
 
-## Documentation build environment
+## 1. Documentation build environment
 
 The docs build (`mkdocs build --strict`) requires **Python 3.11+**: the pinned
 `mkdocstrings 1.0.7` + `pymdown-extensions 12.2` pair (see `docs/requirements.txt`
@@ -32,7 +32,7 @@ cosmetic differences vs the old 3.10 build: mkdocstrings 1.0.7 logs an INFO
 notice that signature formatting wants Black/Ruff (non-strict-failing), and the
 build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 
-## CSM (Capacity Spectrum Method)
+## 2. CSM (Capacity Spectrum Method)
 - `pushover_to_adrs()`: Converts pushover curve to ADRS format.
   - Uses best_mode (max participation in push direction) from modal_props.
   - Gamma = sqrt(M_eff) because extract_mode_shapes returns mass-normalized eigenvectors.
@@ -51,39 +51,39 @@ build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
   `tests/test_csm.py::TestBilinearization::test_noisy_curve_with_negative_sa`.
 - `plot_capacity_spectrum()` in viz.py for ADRS visualisation.
 
-## Key patterns
+## 3. Key patterns
 - MassSource uses `elements`, `masses`, `loads` kwargs (not `from_element` etc).
 - `modalProperties -unorm` returns partiFactorMX as 1.0 for single-DOF, but eigenvectors from nodeEigenvector are mass-normalized.
 - Gamma computation: Γ = √M_eff for mass-normalized eigenvectors.
 
-## Brace modelling
-### Approach A (subdivided braces) — convergence failure
+## 4. Brace modelling
+### 4.1 Approach A (subdivided braces) — convergence failure
 - Subdivided dispBeamColumn + PDelta/Corotational fails at gravity even with no imperfection
 - 100 sub-steps, NormUnbalance, KrylovNewton — still fails
 - Root cause: shared-node connectivity with subdivided elements creates ill-conditioned system matrix
 - Bugs fixed: E/A swap in rigid link section, node creation on rebuild (_created_node_tags tracking), split_elements conflict
 
-### Approach B (truss + Hysteretic) — recommended for static
+### 4.2 Approach B (truss + Hysteretic) — recommended for static
 - Working for static pushover with directional asymmetry
 - For dynamic: upgrade material (Steel02 + Fatigue or BraceMaterial)
 
-### OpenSees CBF brace modelling (from Workshops/OpenSeesDays/Steel2dModels)
+### 4.3 OpenSees CBF brace modelling (from Workshops/OpenSeesDays/Steel2dModels)
 - HSSbrace proc: subdivided forceBeamColumn/dispBeamColumn, fiber sections, Corotational, L/1000 imperfection
 - Steel02 + Fatigue wrapper for cyclic analysis
 - CBF1.tcl..CBF4.tcl: diagonal, X-brace, V-brace, inverted-V configurations
 
-## Key bugs found & fixed in builder.py
+## 5. Key bugs found & fixed in builder.py
 1. E/A swapped in rigid link `ops.section('Elastic', ...)` — fixed
 2. Node creation on rebuild: `ops.nodeCoord` doesn't raise in OpenSeesPy — fixed with `_created_node_tags`
 3. Frame self-weight: `_create_loads` used `self.model.frame_assignments.get(eid)` when iterating `self.split_elements`. Child elements from splitting are tracked in `self.split_assignments`, not the original dict. Fixed by using `self.split_assignments.get(eid)` when `self.split_elements` is active. Symptom: 189 child elements (3510 kN) silently excluded from self-weight.
 
-## Area import from JSON
+## 6. Area import from JSON
 - `SAP2000Parser.from_json()` loads SAP2000 JSON exports (same table structure as .S2K)
 - `_get_area_elements()` now consolidates multi-row area connectivity (old SAP2000 format where one area's joints span multiple rows). Duplicate joint IDs are avoided.
 - `_create_shell_elements()` in builder creates ShellMITC4 elements for areas not in the loads-only selection. Uses `ElasticMembranePlate` section with material properties.
 - Config `create_shells=True` enables shell creation. Areas matching `selection` remain loads-only; all others become shells.
 
-## Rhino module (`src/fea_toolkit/rhino/`)
+## 7. Rhino module (`src/fea_toolkit/rhino/`)
 - 6 files: `__init__.py`, `colors.py`, `layers.py`, `geometry.py`, `groups.py`, `importer.py`
 - All Rhino API calls are lazy-imported — raises `RuntimeError` outside Rhino
 - **Layer hierarchy**: `SAP2000/Joints`, `SAP2000/Frames/{Centreline,Extrusion}/{Section}`, `SAP2000/Shells/{Centreline,Extrusion}/{Section}`
@@ -96,7 +96,7 @@ build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 - **Usage**: `RhinoImporter(md).run(create_centreline=True, create_extrusions=True)`
 - **Tests**: 23 tests in `tests/test_rhino.py` — colour conversion, layer name sanitisation, RuntimeError without Rhino API
 
-## Xara OpenSeesRT (tclsh8.6) Compatibility
+## 8. Xara OpenSeesRT (tclsh8.6) Compatibility
 - **`nodalLoad`** exists OUTSIDE `pattern` blocks, but not inside — use `load` inside pattern blocks.
 - **`pattern`** requires braced body: `pattern Plain $tag $tsTag { load ... }` — RecordingOpenSees flat output doesn't group.
 - **`beamIntegration Lobatto`** needs explicit section tags per integration point: `beamIntegration Lobatto $tag 5 $s $s $s $s $s` (not the abbreviated `$tag 5 $s` form).
@@ -109,27 +109,27 @@ build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 - **Docs**: `docs/rhino_export.md` — quick start, layer structure, geometry types, metadata reference, joint colour coding
 - **Frame member docs**: Added steel + planned RC section documentation to `docs/pushover_analysis.md`
 
-## NPZ export (export_results_to_npz in builder.py)
+## 9. NPZ export (export_results_to_npz in builder.py)
 - Stores metadata_json (JSON string with created timestamp, model stats, config, has_local_forces flag)
 - Stores local force arrays: sub_fx_i_local, sub_fy_i_local, ..., sub_mx_j_local, etc.
 - Stores element connectivity: sub_node_i_tag, sub_node_j_tag (OpenSees node tags)
 - metadata_json key in NPZ arrays
 
-## Standalone NPZ plotting (plotting/force_diagram.py)
+## 10. Standalone NPZ plotting (plotting/force_diagram.py)
 - plot_force_diagram() — unified 2D/3D force/moment diagram from Builder, dict, or NPZ
 - _load_npz_for_plotting() helper — loads NPZ, builds element-centric dict with coordinates and forces
 
-## NPZ → Rhino colouring (rhino/colour_from_npz.py)
+## 11. NPZ → Rhino colouring (rhino/colour_from_npz.py)
 - colour_from_npz() matches SAP_FrameID UserStrings to NPZ sap_ids, colours by force quantity
 - colour_frame_by_npz_ratio() colours by ratio of two quantities
 - Runs inside Rhino CPython environment
 
-## Force diagrams (plotting/force_diagram.py)
+## 12. Force diagrams (plotting/force_diagram.py)
 - plot_force_diagram renders flags or tubes for any M* or F* quantity
   (builder, AnalysisBuilder, or NPZ sources)
 - Force flags use world-perpendicular direction (not local axes)
 
-## PyVista widgets available (viz.py)
+## 13. PyVista widgets available (viz.py)
 - Radio buttons (`add_radio_button_widget`) — mutually exclusive selection, good for switching result quantities (Mz/My/Fx etc.)
 - Checkboxes (`add_checkbox_button_widget`) — toggle independent layers (undeformed, force diagram, labels, reactions)
 - Sliders (`add_slider_widget`) — continuous params (disp scale, threshold)
@@ -146,7 +146,7 @@ build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 - Labels: `add_point_labels(..., always_visible=True)` — permanent overlay labels
 - Export to interactive HTML: `export_html()`
 
-## OpenSees RS element-force extraction — two strategies, measured
+## 14. OpenSees RS element-force extraction — two strategies, measured
 
 `responseSpectrumAnalysis` processes **all modes** unless `-mode n` restricts it
 to one, and it calls every previously-defined recorder after each mode step
@@ -166,7 +166,7 @@ cost ~0.09 s (~7 µs each), while the recorder's 6.9 MB of 17-digit ASCII costs
 0.57 s to *write*.  The recorder's advantage is call count, not wall time — it
 only pays off if per-call overhead grows (e.g. a Python-free / remote API).
 
-### Verified recorder contract (OpenSeesPy 3.8.0.0)
+### 14.1 Verified recorder contract (OpenSeesPy 3.8.0.0)
 
 Do not re-derive these from the docs; they were pinned empirically.
 
@@ -187,7 +187,7 @@ Do not re-derive these from the docs; they were pinned empirically.
 * With `-time` the leading column is domain time, which
   `responseSpectrumAnalysis` never advances — always `0.0`, no mode info.
 
-### Binary recorder: DO NOT USE for RS
+### 14.2 Binary recorder: DO NOT USE for RS
 
 `-binary` is tempting — 2.4 MB and **0.029 s** to write (20× faster than
 ASCII) — but it is **broken under `responseSpectrumAnalysis`**.  Verified on
@@ -229,7 +229,7 @@ General lesson: when a "missing field" bug appears, grep for **every** writer of
 that field before concluding the data is unavailable.  Here
 `grep -rn 'partiMassRatiosMX' src/` would have found both copies immediately.
 
-## Reading results out of OpenSees — the query API, and the recorder escape hatch
+## 15. Reading results out of OpenSees — the query API, and the recorder escape hatch
 
 Results are pulled into Python through OpenSees' **query API** — `ops.nodeDisp`,
 `ops.nodeReaction`, `ops.eleResponse`, `ops.nodeEigenvector` — and the toolkit
@@ -255,7 +255,7 @@ for Tcl/Python replay.  The Xara/Tcl export path reads results from the
 subprocess's own output files (`XaraTclRunner.read_recorder`) because a
 subprocess has no in-memory API to query.
 
-### Why the door stays open
+### 15.1 Why the door stays open
 
 The query API is the right default: numpy-ready values, no parsing, and exactly
 what the results seam expects.  Its cost is **per-element, per-step Python↔C
@@ -270,7 +270,7 @@ extraction), and it is the wrong shape for two cases:
   list are O(steps × elements) resident, while an OpenSees recorder writes each
   step *incrementally during* the analysis and keeps nothing resident.
 
-### The constraint on any file-recorder ingest (decided 2026-09-28)
+### 15.2 The constraint on any file-recorder ingest (decided 2026-09-28)
 
 A recorder-based path may be added later, but it must be a **second producer for
 the existing seam — never a second seam**:
@@ -290,7 +290,7 @@ change** when the ingest path is added: the escape hatch stays an implementation
 detail behind the seam.  Tracked as **P26** in `docs/_pending_work.md`, with the
 trigger for actually doing it.
 
-## PyVista animation timer — verified contract (`_add_animation_timer`)
+## 16. PyVista animation timer — verified contract (`_add_animation_timer`)
 
 The toolkit has twice shipped a wrong assumption about `add_timer_event`.
 The facts below were read off the upstream source, not inferred:
@@ -336,7 +336,7 @@ the window only repainted when the user clicked or dragged.  Two lessons:
    `test_pyvista_signature_mismatch_falls_back_to_vtk`) is what catches
    this class of bug.
 
-## Interactive viewer (plotting/interactive_viewer.py)
+## 17. Interactive viewer (plotting/interactive_viewer.py)
 - `plot_interactive_viewer(builder, combo_forces, combo_results, ...)` — PyVista widget-driven viewer
 - Radio buttons for quantity (Mz/My/Mx/Fz/Fy/Fx)
 - Text slider for load combo selection
@@ -350,7 +350,7 @@ the window only repainted when the user clicked or dragged.  Two lessons:
 - Strategy: use radio buttons to switch result quantity, checkboxes for overlay toggles, sliders for continuous params
 - Callbacks can swap mesh by name (`add_mesh(new, name='actor')`), toggle visibility, or update coords in-place
 
-## view_project_b_model.py — standalone model viewer (local/view_project_b_model.py)
+## 18. view_project_b_model.py — standalone model viewer (local/view_project_b_model.py)
 - Created for visualising project_b.s2k model with Original/Meshed toggle
 - **View toggle** (checkbox bottom-left): switches between unsplit wireframe and split+shell views
 - **Label toggles** (3 checkboxes above view toggle): show/hide numeric tags for Nodes/Frames/Areas
@@ -363,7 +363,7 @@ the window only repainted when the user clicked or dragged.  Two lessons:
 - **Materials coloured**: concrete (blue), brick (red)
 - Text positioning with `add_text(..., position=tuple)` uses top-left origin on macOS (not bottom-left as documented)
 
-## CLI — `python -m fea_toolkit` API listing (`src/fea_toolkit/__main__.py`)
+## 19. CLI — `python -m fea_toolkit` API listing (`src/fea_toolkit/__main__.py`)
 - **Lazy by default.** Names come from `fea_toolkit.__all__`; lazy names
   (declared in `_LAZY_IMPORTS`) are classified by parsing module source with
   `ast`, so the default listing never imports `openseespy` or `pyvista`.
@@ -383,7 +383,7 @@ the window only repainted when the user clicked or dragged.  Two lessons:
 - `NAME` filtering (exact / substring / glob) is case-insensitive and applies
   to every mode; `--source` requires a `NAME`.
 
-## Optional dependencies in tests — the pandas policy
+## 20. Optional dependencies in tests — the pandas policy
 
 `pandas` is **not** a core dependency: it is the optional ``[report]`` extra
 in `pyproject.toml` and is absent from Rhino 8's bundled CPython.  The policy
@@ -446,7 +446,7 @@ collection is ever needed, switch the module to `pytest.importorskip("pandas")`
 (the second sanctioned form) — do not reinstate `__import__`.
 
 
-## Results repository and the NumPy-typed seam
+## 21. Results repository and the NumPy-typed seam
 
 The GUI, the plotting layer and the Rhino export all consume results as a
 **`dict[str, numpy.ndarray]`**.  That habit is now a contract, because it is the
@@ -469,7 +469,7 @@ without extras:
 | `ModelHeader`, `model_header()`, `ModelStore`, `InMemoryModelStore` | `io/model_store.py` | model topology plus a counts-only header, so a view never walks (or copies) a graph |
 | `ResultsRepository`, `NpzResultsRepository` | `io/results_repository.py` | cases, per-case metadata and per-case arrays, whatever the backing format |
 
-### The four rules
+### 21.1 The four rules
 
 1. **Results are read through the seam** — `io/npz_reader.py` or
    `io/results_repository.py`, never `np.load` in a consumer.
@@ -497,7 +497,7 @@ archive before delegating.  That decision now lives in
 list and never an array — so the allow-list above is down to the two readers and
 nothing else.
 
-### What this buys — and what it does not
+### 21.2 What this buys — and what it does not
 
 - It buys, as drop-ins with no consumer edits: an HDF5-backed `ModelStore` (lazy
   materialisation, header counts from array shapes, eviction on view switch), and
@@ -507,7 +507,7 @@ nothing else.
   million Python dataclasses; that is a *materialisation* problem, fixed by the
   store plus lazy loading, not by a different array format.
 
-### The concrete accessors, and the invariants they encode
+### 21.3 The concrete accessors, and the invariants they encode
 
 A backend answers `cases()` / `arrays_for()` / `display_geometry()` /
 `metadata()`; two accessors every backend then **inherits** turn that into the
@@ -539,7 +539,7 @@ of rotated a second time.  That metadata is the reason the interface grew a
 in two places of its own; those predate the accessor and can now be migrated onto
 it rather than extended.
 
-## Selection: two resolutions, deliberately different
+## 22. Selection: two resolutions, deliberately different
 
 `Selection` answers two different questions, and conflating them would be a bug:
 
@@ -568,7 +568,7 @@ the growing set would silently walk the whole structure, order-dependently.
 lets the Edit-view dialog pre-fill an expression and re-parse it losslessly (the
 `story=` key was added so the expression grammar covers every field).
 
-## The macOS GUI segfault — pyvistaqt threads every render
+## 23. The macOS GUI segfault — pyvistaqt threads every render
 
 `MainWindow` embeds a `pyvistaqt.QtInteractor`, and **on macOS only** pyvistaqt
 wraps `QtInteractor.render` in a `threading.Thread`
@@ -610,7 +610,7 @@ subclass can then be deleted rather than kept on faith).
 **CI cannot catch this**: every job, the GUI one included, runs
 `ubuntu-latest`, where the decorator is never applied.
 
-### Validated on the real backend (2026-09-24)
+### 23.1 Validated on the real backend (2026-09-24)
 
 The offscreen suite cannot make this claim: under `QT_QPA_PLATFORM=offscreen`
 there is **no GL context**, so `ViewportInteraction.install()` degrades to
@@ -653,7 +653,7 @@ The coordinate conversion is sound on Retina, which is worth stating because it
 is the one thing a headless run cannot check: `to_device` maps the widget centre
 (306, 215) to (613, 430) inside a 1226×860 render window — exactly its centre.
 
-### The mechanism, finally fixed (2026-09-24)
+### 23.2 The mechanism, finally fixed (2026-09-24)
 
 Adding the Milestone 7 results overlay made this crash reproducible again, and
 the attribution came out cleanly — same eleven-file GUI set, three states:
@@ -702,19 +702,19 @@ hit the same race.  `recipe_controller._freeze_gc_once()` (a `gc.freeze()` befor
 handoff) is the stop-gap there; the deepcopy itself has since been replaced by
 copy-on-write — see the next section.
 
-## Benign console noise in the GUI
+## 24. Benign console noise in the GUI
 
 Two lines that appear on the console when the GUI runs are **noise, not
 defects**; neither is actionable in our code, and both are safe to ignore.
 
-### `TSMSendMessageToUIServer` (macOS only)
+### 24.1 `TSMSendMessageToUIServer` (macOS only)
 
 macOS's Text Services Manager logs a `TSMSendMessageToUIServer` message from
 the UI-server process when an app's text services are probed.  It is emitted by
 the **operating system**, not by the toolkit, appears once per session, and has
 no bearing on the viewport or the analysis.  Do not chase it.
 
-### VTK "Camera view up vector … and view direction … are parallel"
+### 24.2 VTK "Camera view up vector … and view direction … are parallel"
 
 `vtkCamera::SetViewUp` warns when the up vector is (anti-)parallel to the view
 direction.  **Our own camera presets never trigger it** — verified against
@@ -737,7 +737,7 @@ installed PyVista — a *perpendicular* up vector is already the rule, so any
 "fix" that re-specifies one is a no-op (`.clinerules` §12 — verify, do not
 guess).
 
-## Copy-on-write replaces the model deepcopy (Preprocessor)
+## 25. Copy-on-write replaces the model deepcopy (Preprocessor)
 
 `Preprocessor.run()` has always promised not to mutate the caller's
 `SAPModelData`.  It delivered that promise with `copy.deepcopy(model_data)`,
@@ -751,7 +751,7 @@ The fence is now `_copy_for_preprocessing()`, which copies the **containers**
 site being copy-on-write.  Untouched nodes and elements are shared with the
 source model rather than duplicated.
 
-### The contract
+### 25.1 The contract
 
 *   **Helpers may extend the dicts they are handed** — `split_elements()` adds
     split nodes to `nodes`, the mesh helpers add children to `area_elements` —
@@ -787,7 +787,7 @@ source model rather than duplicated.
     `_restore_brace_canonical_state`, `_restore_limit_state_canonical_state`)
     and are known debt that should follow the same extraction.
 
-### Builder must not mutate the MeshModel
+### 25.2 Builder must not mutate the MeshModel
 
 The `AnalysisBuilder` is the OpenSees projector: it writes to the OpenSees
 domain, never to the `MeshModel`.  Split the Preprocessor's topology
@@ -815,7 +815,7 @@ preparation from the builder's domain emission:
         Preprocessor, or in builder-local state (like the hinge / release
         nodes).
 
-### What it buys — and what it does not
+### 25.3 What it buys — and what it does not
 
 *   Peak memory drops by roughly one whole model graph.  Most real models split
     little or not at all, so the deepcopy was near-100 % waste.
@@ -825,14 +825,14 @@ preparation from the builder's domain emission:
     the largest allocation burst, not the whole class of race.  Do not retire
     the freeze on the strength of this change.
 
-### Verified by
+### 25.4 Verified by
 
 `tests/test_preprocessor.py`: snapshot-equality of the source model after
 `run()` (frame splitting + end offsets, area meshing, group membership),
 object-identity checks proving untouched nodes/elements are *shared*, and a
 `copy.deepcopy` spy proving the model itself is never deep-copied.
 
-### Remaining `deepcopy` call sites — the inventory (2026-09-30)
+### 25.5 Remaining `deepcopy` call sites — the inventory (2026-09-30)
 
 The copy-on-write change retired **one** deepcopy: the Preprocessor's full-model
 `copy.deepcopy(model_data)`.  It was never a blanket ban — the pinning test
@@ -863,7 +863,7 @@ the target:
 | `workflow/recipe.py` / `workflow/steps.py` | step params and declared defaults |
 | `gui/views/config_editor.py` | unlisted config keys (must be deep — the test mutates a nested value) |
 
-### Copy-on-write for the three convertible sites
+### 25.6 Copy-on-write for the three convertible sites
 
 Three of the five full-graph sites are worth converting; two are not.
 `scale_sections` is converted; `viz_model` and `rhino/importer` remain.
@@ -899,7 +899,7 @@ Three of the five full-graph sites are worth converting; two are not.
     copy-on-write would first require making `subdivide_elements` itself
     copy-on-write, for no per-build saving.
 
-## PySide6 item models - never call `internalPointer()`
+## 26. PySide6 item models - never call `internalPointer()`
 
 Verified against PySide6 / Qt 6.11 on 2026-09-23, while building the GUI's
 Model Tree:
@@ -917,7 +917,7 @@ Consequence for this codebase: custom `QAbstractItemModel`s pass an **int id**
 to `createIndex` and resolve it through a registry, reading it back with
 `internalId()`.  See `src/fea_toolkit/gui/models/tree_model.py`.
 
-## macOS application-menu label — not settable at runtime
+## 27. macOS application-menu label — not settable at runtime
 
 **Verified 2026-09-23 on macOS 15 / PySide6 6.11.2 / PyObjC present** — five
 Qt-name variants, `NSProcessInfo.processName`, and a symlinked interpreter
@@ -979,7 +979,7 @@ platform-owned string that *looks* settable through a Qt API which is not on
 the path that actually produces it.  Probe the whole chain before writing the
 fix into a docstring.
 
-## PyVista picking contract (`enable_mesh_picking`) — verified
+## 28. PyVista picking contract (`enable_mesh_picking`) — verified
 
 **Verified 2026-09-23 against pyvista 0.48.1**, by reading the installed source
 (`pyvista/plotting/picking.py`) *and* by picking a real off-screen render
@@ -1039,7 +1039,7 @@ from "the value PyVista's `enable_mesh_picking` callback supplies".  There is no
 such value; the map is built from the scene picker plus the actor, and the rule
 now says so.
 
-## Mouse interaction: one policy, many mouse habits
+## 29. Mouse interaction: one policy, many mouse habits
 
 **Added 2026-09-23.**  Whether a click means "select" and a drag means "orbit"
 depends on the program someone came from (SAP2000 and ETABS use explicit modes,
@@ -1109,7 +1109,7 @@ switching the VTK interactor style, so it is a larger change than a knob.  The
 preset table and the adapter are the places for it — recorded in
 `docs/_pending_work.md` P23.
 
-## Quads stay quads — area elements are not fan-triangulated
+## 30. Quads stay quads — area elements are not fan-triangulated
 
 Two shell-mesh builders disagreed.  The standalone viewers emitted true
 `[4, i, j, k, l]` quad faces (`npz_to_pyvista_shell_mesh`, `_build_deformed_mesh`,
@@ -1125,7 +1125,7 @@ triangle, four become **one** quad face, and only 5+ sided polygons are fanned
 arrays are built from the returned face counts, so a quad contributes one colour
 entry rather than two.
 
-### Why it matters beyond cosmetics — the deformed case
+### 30.1 Why it matters beyond cosmetics — the deformed case
 
 - A quad whose corners are displaced by *different* vectors is generally
   **non-planar**.  A non-planar quad has no unique surface (its bilinear patch is
@@ -1153,7 +1153,7 @@ deterministic triangles, a mixed mesh keeps each cell's own shape, the colour
 array matches the cell count, a highlighted quad is a single face, and an
 end-to-end `ModelViewer` run over archive-shaped geometry agrees.
 
-## Display transforms — shrink and shell opacity
+## 31. Display transforms — shrink and shell opacity
 
 Two display-only knobs (`render_*`'s `shrink`, and `shell_opacity` /
 `set_category_opacity`), surfaced as the View toolbar's **Shells** and **Shrink**
@@ -1193,7 +1193,7 @@ the view).
 
 
 
-## Support symbols — per-DOF glyphs, with an opt-in textbook style
+## 32. Support symbols — per-DOF glyphs, with an opt-in textbook style
 
 `render_restraints` draws a support at every restrained node.  **One glyph per
 restrained DOF** (`style="block"`, the default) was chosen over a pattern table
@@ -1248,7 +1248,7 @@ same DOFs:
   populate them), so supports appear on an open model only.  Adding them to the
   archive schema is a separate decision, not a bug in this one.
 
-## Selection feedback — a selected shell needs *volume*
+## 33. Selection feedback — a selected shell needs *volume*
 
 Frames and nodes always showed selection; area elements did not, and it took two
 fixes — the second one the real one.
@@ -1303,9 +1303,9 @@ instead); and VTK stores colours at **8-bit** precision, so a colour assertion n
 `abs=0.01`, not the default tolerance.
 
 
-## Pre-commit hook and agent commits
+## 34. Pre-commit hook and agent commits
 
-### What happened (2026-10-04)
+### 34.1 What happened (2026-10-04)
 
 An agent-driven commit pass chained eight `git commit`s in a single tool call.
 The installed pre-commit hook (`.pre-commit-config.yaml` → `ruff check --fix`
@@ -1316,7 +1316,7 @@ stash→restore window, and four still-unstaged files silently reverted.  They
 were recovered from the Cline checkpoint `refs/cline/checkpoints/*` — the only
 reason the loss was not permanent.
 
-### Why it is slow *and* dangerous — not ruff
+### 34.2 Why it is slow *and* dangerous — not ruff
 
 Measured on a warm cache:
 
@@ -1334,7 +1334,7 @@ mid-cycle and the stash is never restored.  The mechanism leaves `patch*` files
 behind in `~/.cache/pre-commit/` on every interrupted run (422 orphans were
 present after the incident).
 
-### The rule
+### 34.3 The rule
 
 - **Agent / tool-driven commits** run the hook's exact equivalent by hand,
   re-stage the intended files after Ruff runs, validate the staged content with
@@ -1355,7 +1355,7 @@ present after the incident).
   unstaged changes remain — that is the exact stash→restore window that loses
   work when the 30 s timeout fires.
 
-### Open items (not yet actioned)
+### 34.4 Open items (not yet actioned)
 
 - The orphaned `patch*` files in `~/.cache/pre-commit/` can be deleted (they are
   temporary artifacts), but that is a cache-dir cleanup outside the repo.
@@ -1363,7 +1363,7 @@ present after the incident).
   the stash/restore less fragile) is a separate tooling decision — see
   `.pre-commit-config.yaml`.
 
-## Pushover profiling — where the per-step time actually goes
+## 35. Pushover profiling — where the per-step time actually goes
 
 Measured 2026-10-12 for the nine-item GUI/workflow follow-up (Item 5a), under
 the OpenSeesPy venv, with `cProfile` plus a wall-clock A/B.  The goal was to
@@ -1372,7 +1372,7 @@ confirm or refute the hypothesis that the per-step *recording* path
 `opensees/_runner_pushover.py`) is the pushover hotspot worth optimising
 (Item 5b).  **It is not.**
 
-### The model
+### 35.1 The model
 
 A representative mid-size model built in the profiling script (not committed):
 2-bay × 2-bay × 4-storey steel moment frame — **84 frames** (36 columns +
@@ -1381,7 +1381,7 @@ A representative mid-size model built in the profiling script (not committed):
 isolate the recording cost, and recording is identical for elastic and fiber
 elements.  (`/tmp/profile_pushover.py` builds it; `/tmp/profile_ab.py` runs the A/B.)
 
-### cProfile, cumulative (30 steps, everything recorded)
+### 35.2 cProfile, cumulative (30 steps, everything recorded)
 
 | Function | ncalls | tottime | share |
 |---|---|---|---|
@@ -1392,7 +1392,7 @@ elements.  (`/tmp/profile_pushover.py` builds it; `/tmp/profile_ab.py` runs the 
 | `ops.nodeDisp` | 1426 | 0.001 s | ~0.7 % |
 | `_normalise_frame_response` | 2520 | 0.002 s | ~1.4 % |
 
-### Wall-clock A/B (30 steps, solver excluded from the delta)
+### 35.3 Wall-clock A/B (30 steps, solver excluded from the delta)
 
 | Recording config | time |
 |---|---|
@@ -1400,7 +1400,7 @@ elements.  (`/tmp/profile_pushover.py` builds it; `/tmp/profile_ab.py` runs the 
 | node-disp only (the verb default) | 76.8 ms |
 | everything on (frame + shell forces) | 99.2 ms |
 
-### Reading
+### 35.4 Reading
 
 1. **The solver is the hotspot** — `ops.analyze` is ~54 % of the whole profile,
    and that is for an *elastic* model.  A realistic fibre/nonlinear pushover has
@@ -1419,7 +1419,7 @@ elements.  (`/tmp/profile_pushover.py` builds it; `/tmp/profile_ab.py` runs the 
    retained history by N divides the recording cost by N, and it is already a
    first-class `pushover` verb parameter.
 
-### Conclusion (Item 5b)
+### 35.5 Conclusion (Item 5b)
 
 Parallelising or otherwise optimising `_record_step` is **not warranted** — the
 recording path is ~10 % of a pushover (and less on a real fibre model), it is
