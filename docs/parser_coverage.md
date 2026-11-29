@@ -126,7 +126,7 @@ registry below.  Three things about how they are matched:
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### 3.5 Handled (62 exact names)
+### Handled (62 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -191,7 +191,7 @@ registry below.  Three things about how they are matched:
 - `STORY`
 - `STORY DATA`
 
-### 3.6 Handled prefix families
+### Handled prefix families
 
 - `MATERIAL PROPERTIES*`
 - `CONSTRAINT DEFINITIONS - *`
@@ -200,17 +200,17 @@ registry below.  Three things about how they are matched:
 - `AUTO SEISMIC - *`
 - `AUTO WIND - *`
 
-### 3.7 Known gaps (2 exact names)
+### Known gaps (2 exact names)
 
 - `JOINT PATTERN DEFINITIONS` — joint patterns (thickness / offset overwrites) not consumed
 - `SOLID PROPERTY DEFINITIONS` — solid (brick) elements not supported
 
-### 3.8 Known-gap prefix families
+### Known-gap prefix families
 
 - `SECTION DESIGNER PROPERTIES*` — SD section geometry not parsed
 - `LINK PROPERTY DEFINITIONS*` — remaining nonlinear link tables (03/11/12/14, bridge flags) not yet parsed
 
-### 3.9 Ignored (14 exact names)
+### Ignored (14 exact names)
 
 - `ACTIVE DEGREES OF FREEDOM` — analysis DOF configuration
 - `ANALYSIS OPTIONS` — solver options
@@ -227,7 +227,7 @@ registry below.  Three things about how they are matched:
 - `METADATA` — parser-generated for JSON round-trip; never read back
 - `PROJECT INFORMATION` — project metadata
 
-### 3.10 Ignored prefix families
+### Ignored prefix families
 
 - `PREFERENCES - *` — design-code preference values
 - `OVERWRITES - *` — design-code overwrite values
