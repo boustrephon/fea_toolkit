@@ -1009,9 +1009,14 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                 "  span_load_frame_sap_id must be a 1-D array; "
                                 f"got a scalar {np.shape(anchor)}"
                             )
+                        elif anchor.dtype.kind not in ("U", "S"):
+                            messages.append(
+                                "  Dtype mismatch for span_load_frame_sap_id: "
+                                f"expected str, got {anchor.dtype}"
+                            )
                         else:
                             n_span = len(anchor)
-                            for arr_name in STATIC_SPAN_LOAD_ARRAYS:
+                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[1:]:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
@@ -1020,6 +1025,11 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                     messages.append(
                                         f"  Length mismatch for {key}: expected {n_span}, "
                                         f"got {np.shape(arr)}"
+                                    )
+                                elif arr.dtype.kind != "f":
+                                    messages.append(
+                                        f"  Dtype mismatch for {key}: expected float, "
+                                        f"got {arr.dtype}"
                                     )
                     # Optional: per-case section-force block — self-indexed by
                     # ``section_force_frame_sap_id`` and sparse, so it is checked
@@ -1061,9 +1071,14 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                 "  point_load_frame_sap_id must be a 1-D array; "
                                 f"got a scalar {np.shape(pl_anchor)}"
                             )
+                        elif pl_anchor.dtype.kind not in ("U", "S"):
+                            messages.append(
+                                "  Dtype mismatch for point_load_frame_sap_id: "
+                                f"expected str, got {pl_anchor.dtype}"
+                            )
                         else:
                             n_pl = len(pl_anchor)
-                            for arr_name in STATIC_POINT_LOAD_ARRAYS:
+                            for arr_name in STATIC_POINT_LOAD_ARRAYS[1:]:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
@@ -1073,6 +1088,41 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                         f"  Length mismatch for {key}: expected {n_pl}, "
                                         f"got {np.shape(arr)}"
                                     )
+                                elif arr.dtype.kind != "f":
+                                    messages.append(
+                                        f"  Dtype mismatch for {key}: expected float, "
+                                        f"got {arr.dtype}"
+                                    )
+                    # Optional: per-case shell-corner block — the raw 24-entry
+                    # local nodal-force vector per shell, self-indexed by
+                    # ``shell_corner_sap_id``.  Validated only when either member
+                    # is present, so archives with neither are still accepted;
+                    # when present, both arrays are required (string IDs + a
+                    # float ``(len(ids), 24)`` force matrix).
+                    sc_id = data.get(make_static_key(str(case), "shell_corner_sap_id"))
+                    sc_forces = data.get(make_static_key(str(case), "shell_corner_forces"))
+                    if sc_id is not None or sc_forces is not None:
+                        if sc_id is None or sc_forces is None:
+                            missing = (
+                                "shell_corner_sap_id" if sc_id is None else "shell_corner_forces"
+                            )
+                            messages.append(
+                                f"Missing static array: {make_static_key(str(case), missing)}"
+                            )
+                        elif np.ndim(sc_id) != 1 or sc_id.dtype.kind not in ("U", "S"):
+                            messages.append(
+                                "  shell_corner_sap_id must be a 1-D string array; "
+                                f"got {np.shape(sc_id)} / {sc_id.dtype}"
+                            )
+                        elif (
+                            np.ndim(sc_forces) != 2
+                            or sc_forces.dtype.kind != "f"
+                            or sc_forces.shape != (len(sc_id), 24)
+                        ):
+                            messages.append(
+                                "  shell_corner_forces must be a float (n, 24) array; "
+                                f"got {np.shape(sc_forces)} / {sc_forces.dtype}"
+                            )
         if "modal" in types:
             # modal/node_tag is an optional row-alignment convenience
             # (added 2026-08 for the NPZ mode-plotting path), and the
