@@ -94,7 +94,7 @@ screening flag, not a truth.  The strategy:
    height) screens the *system*: `θ ≤ 0.10` negligible, `0.10 < θ ≤ 0.25`
    amplify, `0.25 < θ ≤ 0.33` rigorous second-order required (the `0.25`
    threshold is **project policy**, not a FEMA 356 requirement), `θ > 0.33`
-   potentially unstable (FEMA 356 / ASCE 41 `θ_max`).  FEMA 356 §3.2.5.1.1
+   potentially unstable (FEMA 356's linear-procedure `θ_max`).  FEMA 356 §3.2.5.1.1
    requires the P-Δ amplification across the `0.1–0.33` range.  Implemented as
    `storey_stability_coefficient` / `storey_stability_coefficients` in
    `model/storey_response.py` — a first-order screening flag, not a solver

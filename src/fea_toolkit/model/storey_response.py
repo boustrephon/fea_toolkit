@@ -79,7 +79,7 @@ gravity load above the storey, ``Δ`` the storey drift displacement, ``V``
 the storey shear and ``h`` the storey height.  ``θ`` is a **first-order
 estimate** of the P-Δ effect (a screening flag, not a substitute for a P-Δ
 analysis): below 0.10 it is negligible, above 0.25 a rigorous second-order
-analysis is required, and above 0.33 (the FEMA 356 / ASCE 41 ``θ_max``) the
+analysis is required, and above 0.33 (FEMA 356's linear-procedure ``θ_max``) the
 structure is potentially unstable.  See
 :func:`storey_stability_coefficient`.
 
@@ -1460,9 +1460,9 @@ def sum_storey_forces(
 #: cumulative gravity load at and above the storey, ``Δ`` the storey drift
 #: displacement, ``V`` the storey shear and ``h`` the storey height.  Below
 #: the first threshold the second-order (P-Δ) effect is negligible; above the
-#: second a rigorous second-order analysis is required; above the third (the
-#: FEMA 356 / ASCE 41 ``θ_max``) the structure is potentially unstable.
-#: These match the ETABS/SAP checklists in ``docs/``.
+#: second a rigorous second-order analysis is required; above the third
+#: (FEMA 356's linear-procedure ``θ_max``) the structure is potentially
+#: unstable.  These match the ETABS/SAP checklists in ``docs/``.
 STABILITY_COEFF_NEGLIGIBLE = 0.10
 STABILITY_COEFF_AMPLIFY = 0.25
 STABILITY_COEFF_UNSTABLE = 0.33

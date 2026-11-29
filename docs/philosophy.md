@@ -82,14 +82,25 @@ toolkit therefore runs a two-tier, screening-gated workflow:
    analysis objective — a case can need it even when θ and `B1` are low.
 
 This mirrors the codes themselves — the seismic P-Δ provisions key on the
-stability coefficient θ = P·Δ/(V·h).  FEMA 356 / ASCE 41 require the
-second-order effects to be amplified through θ = 0.33 (θ ≤ 0.10 negligible),
-while ASCE 7 §12.8.7 treats θ ≤ 0.10 as negligible, requires P-Δ effects to be
-considered for θ > 0.10, and caps θ at θ_max = 0.5/(β·C_d) ≤ 0.25, above which
-the structure must be redesigned — a second-order analysis does not make an
-over-limit case acceptable — and
-EN 1993-1-1 on the elastic critical load factor α_cr (α_cr ≥ 10 first-order
-suffices, α_cr < 3 second-order required) — and is how the project keeps the
+stability coefficient, the story-level ratio of the P·Δ overturning moment to
+the V·h restoring moment, but each standard spells it differently.  For linear
+procedures FEMA 356 (§3.2.5) takes θ = P_i·δ_i/(V_i·h_i), with δ_i the total
+design story drift and no C_d or importance factor: θ ≤ 0.10 is negligible,
+0.10 < θ ≤ 0.33 is amplified by 1/(1−θ), and θ > 0.33 requires redesign; its
+nonlinear procedures instead incorporate static P-Δ effects directly in the
+mathematical model, regardless of θ.  ASCE 41-17 (§7.2.6), FEMA 356's
+successor, keeps the same linear-procedure shape — θ ≤ 0.10 negligible,
+1/(1−θ) amplification up to θ_max = 0.5/(β·C_d) ≤ 0.25, redesign above — and
+likewise requires nonlinear procedures to include P-Δ in the model.  ASCE 7
+§12.8.7 spells the coefficient θ = P_x·Δ·I_e/(V_x·h_sx·C_d), with the design
+story drift Δ and importance factor I_e in the numerator and C_d in the
+denominator; θ ≤ 0.10 is negligible, 0.10 < θ ≤ θ_max = 0.5/(β·C_d) ≤ 0.25 is
+handled by rational analysis (or the 1/(1−θ) multiplier), and θ > θ_max
+requires redesign — where P-Δ is included in an automated analysis, the θ
+computed from it may be divided by (1+θ) before the θ_max check, so a
+second-order analysis does not make an over-limit case acceptable.  EN 1993-1-1
+keys instead on the elastic critical load factor α_cr (α_cr ≥ 10 first-order
+suffices, α_cr < 3 second-order required).  This is how the project keeps the
 advantages of a simple model *and* the power of a faithful one.  θ and `B1`
 are the *steel* screening quantities; the same two-tier shape carries over to
 every material (see "One principle, several materials" below).
