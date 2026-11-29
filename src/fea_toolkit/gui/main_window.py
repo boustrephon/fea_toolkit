@@ -1029,7 +1029,7 @@ class MainWindow(QMainWindow):
         if category == "frames":
             case_name = active.case
             scopes = frame_report_scopes(repository, case_name, label)
-            if scopes:
+            if scopes and "This element" in scopes:
 
                 def diagram(scope="element", quantity="mz"):
                     return frame_diagram_figure(
@@ -1068,9 +1068,13 @@ class MainWindow(QMainWindow):
         """
         from .views.object_report_dialog import ObjectReportDialog
 
-        ObjectReportDialog(
+        dialog = ObjectReportDialog(
             table, units=units, scopes=scopes, diagram_builder=diagram_builder, parent=self
-        ).exec()
+        )
+        try:
+            dialog.exec()
+        finally:
+            dialog.deleteLater()
 
     # ── Select / Orbit mode (the SAP2000 arrangement) ─────────────────
 
