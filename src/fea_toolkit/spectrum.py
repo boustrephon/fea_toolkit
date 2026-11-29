@@ -178,16 +178,16 @@ def sdof_spectral_acceleration_nigam(
     )
     b21 = e * (
         ((2.0 * zeta2 - 1.0) / (wn2 * dt) + zeta / wn) * (c - z * s)
-        - (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * (wn * s + zeta * wn * c)
+        - (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * (wd * s + zeta * wn * c)
     ) + 1.0 / (wn2 * dt)
     b22 = -e * (
         (2.0 * zeta2 - 1.0) / (wn2 * dt) * (c - z * s)
-        - (2.0 * zeta / (wn3 * dt)) * (wn * s + zeta * wn * c)
+        - (2.0 * zeta / (wn3 * dt)) * (wd * s + zeta * wn * c)
     ) - 1.0 / (wn2 * dt)
 
     u = 0.0
     v = 0.0
-    sa = abs(accel[0])
+    sa = 0.0
     for k in range(len(accel) - 1):
         ag0 = accel[k]
         ag1 = accel[k + 1]
