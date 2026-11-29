@@ -121,6 +121,7 @@ screening flag, not a truth.  The strategy:
 
 The two original open items are resolved: point loads landed (schema v8), and
 P-Δ is now a documented screening concern rather than a reconstruction gap (see
-*Second-order effects* above).  Remaining open items — the member P-δ/buckling
-check (L3, planned) and faithful reporting of an already-P-Δ analysis (B/C,
-deferred) — are scoped in *Second-order effects*.
+*Second-order effects* above).  The member P-δ/buckling check (L3,
+`capacity/stability.py` `member_stability`) has landed; the remaining open item
+is faithful reporting of an already-P-Δ analysis (B/C, deferred), scoped in
+*Second-order effects*.

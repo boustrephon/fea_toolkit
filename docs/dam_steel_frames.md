@@ -43,7 +43,7 @@ in every story — otherwise include notional loads in those combinations too.
 |---|---|---|
 | Second-order (P-Δ) analysis | `AnalysisBuilder` config `geom_transf_type="PDelta"` (or `"Corotational"`); the pushover path already defaults subdivided elements to `PDelta` | ✅ available |
 | P-δ (member bowing) capture | member subdivision (`subdivide_members_for_span_loads`, P50) gives intermediate nodes the bow can act through; or the `B1` amplification | ⚠️ partial (see below) |
-| Story P-Δ screening (`B2`) | `storey_stability_coefficient` (θ) — `B2 = 1/(1 − θ)` | ✅ landed (D) |
+| Story P-Δ screening (`B2`) | `storey_stability_coefficient` (θ) — the generic `1/(1 − θ)` amplifier; AISC `B2 = 1/(1 − α·P_story/P_e,story)` with `P_e,story = R_M·Σ(HL/Δ_H)` and `α = 1.0` (LRFD) / `1.6` (ASD) | ✅ landed (D) |
 | Member P-δ screening (`B1`) | `moment_amplification_factor` / `member_stability` in `capacity/stability.py` (L3) | ✅ landed (L3) |
 | Notional loads `0.002 α Y_i` | load patterns + `FramePointLoad` at storeys; `build_gravity_patterns` / `infer_loads` in `_loads_infer.py` | 🚧 gap — no generator |
 | Reduced stiffness `0.8 τ_b EI`, `0.8 EA` | `scale_material_dict` / `stress_scale_factor` (author-in-SI, scale-once) | 🚧 gap — no `τ_b` helper |
@@ -159,8 +159,9 @@ are right; the mid-span moment is first-order.
    (`forceBeamColumn`/`nonlinearBeamColumn`) elements the section response is
    the true second-order interior force; for `dispBeamColumn` it is
    discretisation-approximate, so it is the fallback, not the default.
-4. **P-δ capture at the element level** — see the next section: `Corotational`
-   (member bow in one element) or subdivision, so the *analysis* itself carries
+4. **P-δ capture at the element level** — see the next section: **subdivision**
+   of the member, or an **internally geometrically nonlinear element** (the
+   `-geomNonlinear` / `NL` / `CBDI` family), so the *analysis* itself carries
    P-δ and the reconstruction has a true second-order end state to work from.
 
 ## OpenSees second-order / warping element options
@@ -176,8 +177,11 @@ the DAM/HK route should use:
   captured.  P-δ within one member requires **suitable subdivision** or an
   **internally geometrically nonlinear element** (the `-geomNonlinear` / `NL` /
   `CBDI` family below).  Caveat (project §5.7): it does **not** support
-  `eleLoad` in 3D, so span loads must be nodalised or the member subdivided
-  first.
+  `eleLoad` in 3D, so the builder converts span loads to their
+  statically-equivalent nodal pair at emission (`_create_loads` →
+  `beam_load_to_nodal_loads`); subdivision for load fidelity is supported
+  through that conversion — the subdivided children's loads are nodalised too,
+  never emitted as `eleLoad`.
 - **Geometric nonlinearity inside the element ("one element per member").**
   `dispBeamColumnNL` (Green–Lagrange strain, moderate rotations),
   `forceBeamColumnCBDI` (Lagrange interpolation of curvature; Neuenhofer &
@@ -224,8 +228,11 @@ the analysis or in the design stage":
 
 Method (4) is the DAM-equivalent — "effective length is not required" — and is
 the target route: **`Corotational` **or** `PDelta` with the members subdivided
-to capture P-δ + notional loads `0.002 α Y_i` + `τ_b`-reduced stiffness +
-`K = 1` member checks (H1/§6.12–6.14)**.
+to capture P-δ, the HK CoP's notional loads (§2.5.8) and its imperfection
+requirements (§§6.4.2–6.4.3), and `K = 1` member checks (§6.12–6.14)**.  The
+AISC DAM parameters (`0.002 α Y_i` notional loads, `τ_b`-reduced stiffness)
+are AISC 360's spelling of that route — not the HK CoP's — and are covered by
+the "What remains" gap list above.
 Member flexural-torsional / torsional buckling (CoP §6.2) is checked separately
 on a member basis — which is where the warping elements (and a `Cw`-aware
 buckling check) enter.  `Cw` is already a section property in the toolkit, so a

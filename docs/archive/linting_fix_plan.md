@@ -20,7 +20,7 @@ category: [archive]
 > (`io/log.py`, `stories.py`, `colour_from_npz.py`, `renderers/pyvista.py`,
 > `analysis/nonlinear_dynamic.py`, `analysis_builder.py`, `storey_response.py`).
 > `analysis/manager.py` no longer exists (removed with the analysis-manager
-> simplification — see `docs/analysis_builder_migration_plan.md`).  The
+> simplification — see `docs/archive/analysis_builder_migration_plan.md`).  The
 > remaining 219 errors are overwhelmingly Phase 3 typing noise (pandas/pyvista
 > overloads, `Optional`-access) — the benign categories listed in `.clinerules`
 > §11 — not runtime bugs.  The original claim that Phase 2

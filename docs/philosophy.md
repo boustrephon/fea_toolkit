@@ -83,9 +83,10 @@ toolkit therefore runs a two-tier, screening-gated workflow:
 
 This mirrors the codes themselves — the seismic P-Δ provisions (ASCE 7 §12.8.7,
 FEMA 356 / ASCE 41) key on the stability coefficient θ = P·Δ/(V·h) (θ ≤ 0.10
-ignore second-order effects, θ > 0.25 required), with θ capped at
-θ_max = 0.5/(β·C_d) ≤ 0.25, above which the structure must be redesigned — a
-second-order analysis does not make an over-limit case acceptable — and
+negligible; P-Δ effects must be considered for θ > 0.10 up to θ_max), with θ
+capped at θ_max = 0.5/(β·C_d) ≤ 0.25, above which the structure must be
+redesigned — a second-order analysis does not make an over-limit case
+acceptable — and
 EN 1993-1-1 on the elastic critical load factor α_cr (α_cr ≥ 10 first-order
 suffices, α_cr < 3 second-order required) — and is how the project keeps the
 advantages of a simple model *and* the power of a faithful one.  θ and `B1`
@@ -121,8 +122,9 @@ it first appears:
 2. **The codes bound it for you.**  Every material's code *prescribes* the
    imperfections and stiffness reductions rather than leaving them to be
    guessed.  For steel second-order design these are the direct-analysis
-   provisions — AISC 360 Ch. C and HK CoP 2011 method (4) (notional loads
-   `0.002αY_i`, `0.8 τ_b` reduced stiffness, member camber, `K = 1`),
+   provisions — AISC 360 Ch. C (notional loads `0.002αY_i`, `0.8 τ_b`
+   reduced stiffness, member camber `L/1000`, `K = 1`) and HK CoP 2011
+   method (4) (its notional loads §2.5.8 and imperfections §§6.4.2–6.4.3),
    GB 50017-2017 §5.5 (直接分析法: a `0.8` flexural-stiffness reduction, a
    `L/1000` member imperfection, no effective-length check), the AIJ
    *Recommendations for Stability Design of Steel Structures*, and EN 1993-1-1

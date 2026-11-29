@@ -1351,10 +1351,14 @@ so it is only exact when the member ends are actually fixed.
    one-off).  `member_force_at_t(end_forces, span_loads, t)` in `model/`, fed by
    the span loads stored in the NPZ, re-expands the nodal end-forces + span
    loads back into the interior distribution — the inverse of the in-element →
-   nodal conversion.  Exact for elastic members, an "elastic reference" for
-   post-yield members (P19 Option B samples true section forces when that is
-   needed).  Consumers: `sum_storey_forces(mode="cut")`, the per-member force
-   diagram, the object report, and this fallback.
+   nodal conversion.  Exact for the force resultants of elastic **and**
+   post-yield members alike — statics sets the resultants, so they do not
+   depend on the material response (the section *deformation*/curvature is the
+   one post-yield quantity P19 Option B adds).  The reconstruction is
+   **first-order** (statics on the undeformed member); the missing second-order
+   ``N·v`` term is a separate concern documented in **P52**.  Consumers:
+   `sum_storey_forces(mode="cut")`, the per-member force diagram, the object
+   report, and this fallback.
 3. **Rejected** — `forceBeamColumn` as the default (conditioning risk, §3.13;
    keep it opt-in via `fiber_element_type`); post-processing reconstruction
    alone (does not fix nonlinear fiber demands); scope-and-warn alone (already

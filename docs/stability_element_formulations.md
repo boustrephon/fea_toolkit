@@ -15,15 +15,19 @@ jobs: represent the **load/moment diagram**, and represent the **P-δ
 amplification** (axial force acting through the member's own bow).  Two
 formulation families split these jobs differently.
 
-**Stability functions (PEFE / MASTAN2 / Livesley).**  The stiffness coefficients
-are the **closed-form solution** of the beam-column equation
+**Stability functions (MASTAN2 / Livesley).**  The stiffness coefficients are
+the **closed-form solution** of the beam-column equation
 `EI v'''' + P v'' = 0`, expressed through the `s`/`φ` functions of
 `μ = √(P/EI)`.  P-δ is therefore baked *exactly* into the stiffness matrix.
-PEFE adds a higher-order (fifth-order) polynomial for the transverse
-displacement — whose curvature is a cubic — so the *load/moment diagram* is
-represented **pointwise** ("pointwise equilibrating"), leaving the buckling to
-the stability functions.  One element per member is exact (within beam-column
-theory).
+One element per member is exact (within beam-column theory).
+
+**PEP (Chan & Zhou).**  A polynomial-interpolation element, **not** a
+closed-form stability-function element: a higher-order (fifth-order)
+polynomial for the transverse displacement — whose curvature is a cubic —
+with equilibrium imposed at **midspan**, so the *load/moment diagram* is
+represented **pointwise** ("pointwise equilibrating").  Its one-element P-δ
+response is therefore *improved* over a plain Hermitian element, not the
+exact one-element response a stability-function stiffness gives.
 
 **OpenSees in-basic-system (fibre / interpolation).**  The geometric
 nonlinearity lives *inside* the element, but by numerically interpolating the
@@ -56,9 +60,11 @@ From that root:
   documentation states the routines are "based on … *Matrix Structural
   Analysis*, 2nd ed., by McGuire, Gallagher, and Ziemian."  It uses the
   Livesley stability functions essentially "straight."
-- **PEFE → Chan's Hong Kong "advanced analysis" school.**  Chan & Zhou build on
-  the same stability functions and add the pointwise-equilibrating polynomial
-  (and the "curved" imperfect-member element).
+- **PEFE → Chan's Hong Kong "advanced analysis" school.**  Chan & Zhou start
+  from the stability functions but implement a **polynomial** element — the
+  pointwise-equilibrating polynomial (equilibrium imposed at midspan) plus the
+  "curved" imperfect-member element — so its one-element response is improved
+  but not the exact stability-function result.
 
 Later work has cross-pollinated (e.g. Liew et al. combine "stability functions,
 Hermitian functions and PEP functions"; MASTAN2's current author list includes
@@ -66,9 +72,9 @@ Siwei Liu of HK PolyU), but the origins are independent.
 
 ## Efficiency and accuracy
 
-| | Stability functions (PEFE / MASTAN2) | OpenSees in-basic-system (fibre) |
+| | Stability functions (MASTAN2 / Livesley) — exact; PEP — improved | OpenSees in-basic-system (fibre) |
 |---|---|---|
-| Elastic P-δ accuracy | **Exact**, one element/member | Approximate, converges w/ integration points |
+| Elastic P-δ accuracy | **Exact**, one element/member for the closed-form stability functions (PEP: polynomial, equilibrium at midspan — improved, not exact) | Approximate, converges w/ integration points |
 | Inelastic accuracy | Approximate (plastic hinges) | **Better** (distributed fibre plasticity) |
 | Efficiency (elastic) | **Highest** (closed form, 1 elem/member) | Lower (numerical integration, more points) |
 | Efficiency (inelastic) | Good (hinge) | Heavier (fibre + many points) |
@@ -137,10 +143,12 @@ differently than it appears:
    *blind to the phenomenon*, not because the structure is insensitive.  "Less
    sensitive" therefore ≠ "more trustworthy" — it is "less sensitive because it
    cannot see the instability."
-2. **The codes exist precisely to bound that sensitivity.**  DAM and HK CoP
-   method (4) do not ask the engineer to *guess* imperfections — they *prescribe*
-   them (notional loads `0.002αY_i`, `τ_b` stiffness reduction, member camber
-   `L/1000`).  The analysis is still nonlinear, but its inputs are **codified,
+2. **The codes exist precisely to bound that sensitivity.**  DAM (AISC 360)
+   and HK CoP method (4) do not ask the engineer to *guess* imperfections —
+   they *prescribe* them (AISC: notional loads `0.002αY_i`, `τ_b` stiffness
+   reduction; HK: its notional loads §2.5.8 and imperfections §§6.4.2–6.4.3;
+   both: member camber `L/1000`).  The analysis is still nonlinear, but its
+   inputs are **codified,
    not free parameters**, which turns "small input variation → large output
    variation" into "a fixed, code-specified worst case."
 3. **The advantage of the complex model is relocated, not eliminated.**  Its
@@ -166,7 +174,8 @@ structure, which is exactly what the toolkit already embodies:
    independently by strength demand/capacity, deformation demands and the
    analysis objective.
 
-This is the same philosophy the codes use (θ ≤ 0.10 ignore, θ > 0.25 required),
+This is the same philosophy the codes use (θ ≤ 0.10 negligible; P-Δ effects
+considered for θ > 0.10 through θ_max; θ > θ_max requires redesign),
 and it is how you keep the *comprehensibility and interpolation* benefits of
 linear analysis **and** the *phenomenon-capturing* power of nonlinear analysis —
 without pretending that a more complex model is automatically "more true."  A

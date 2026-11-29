@@ -468,7 +468,7 @@ comfortably.  Below is a realistic assessment of what remains.
    drift and compare peak base shear against hand-calculated
    plastic moment.
 
-2. **2-storey 2-bay RC frame** — `ConcreteRectangularSection` beams
+2. **one-bay, two-storey RC frame** — `ConcreteRectangularSection` beams
    and columns auto-promoted from S2K parser.  Gravity + pushover.
    Compare yield drift and base shear against the Vecchio & Emara
    (1992) benchmark described in Gap 4 above.

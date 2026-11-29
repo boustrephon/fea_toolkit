@@ -150,7 +150,7 @@ Both section types therefore trigger `rebuild_with_fiber_sections()` automatical
 
 ## Relationship to the Deprecation Plan
 
-`docs/deprecation_plan.md` lists "RC nonlinear static analysis working comfortably" as
+`docs/archive/deprecation_plan.md` lists "RC nonlinear static analysis working comfortably" as
 the trigger for the cleanup PR.  Its prerequisites identify 6 gaps; **gap #6 (CSM
 bilinearisation validation)** is directly addressed by this work — a real RC capacity
 curve with meaningful ductility validates that `bilinearize_composite` produces sensible
