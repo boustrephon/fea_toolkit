@@ -32,7 +32,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional
 
 from ..model.tree_utils import collect_descendants, get_root_parent
-from ..utils import DEFAULT_E_S_PA
+from ..utils import DEFAULT_E_S_PA, stress_scale_factor
 
 if TYPE_CHECKING:
     from ..model.sap_data import SAPModelData
@@ -93,16 +93,17 @@ def moment_amplification_factor(p: float, p_e: float, cm: float = 1.0) -> float:
         cm: Equivalent-uniform-moment factor.
 
     Returns:
-        The amplification factor, or ``float("inf")`` when ``P_e`` is not
-        positive or ``P ≥ P_e`` (the elastic buckling load is reached, so the
-        first-order amplification diverges).
+        The amplification factor, floored at ``1.0`` for finite results
+        (``B1`` never reduces the moment), or ``float("inf")`` when ``P_e`` is
+        not positive or ``P ≥ P_e`` (the elastic buckling load is reached, so
+        the first-order amplification diverges).
     """
     if p_e <= 0.0:
         return float("inf")
     denom = 1.0 - p / p_e
     if denom <= 0.0:
         return float("inf")
-    return cm / denom
+    return max(cm / denom, 1.0)
 
 
 # ── Member-level check ──
@@ -119,9 +120,13 @@ class MemberStabilityResult:
         E: Elastic modulus used, in model stress units.
         inertia: Moment of inertia about the buckling axis, in model length⁴
             units.
-        A: Cross-sectional area, in model length² units.
-        radius_of_gyration: ``r = √(I/A)`` in model length units.
-        slenderness: ``λ = kL/r`` (dimensionless).
+        A: Cross-sectional area, in model length² units — ``0.0`` when the
+            section has no positive area (the area-dependent results below are
+            then unavailable rather than fabricated).
+        radius_of_gyration: ``r = √(I/A)`` in model length units, or
+            ``float("inf")`` when the area is not positive.
+        slenderness: ``λ = kL/r`` (dimensionless), or ``float("inf")`` when the
+            area (or inertia) is not positive.
         p_e: Euler buckling load ``P_e`` in model force units.
         p_demand: Compressive axial demand ``N`` in model force units.
         axial_ratio: ``N/P_e`` — the P-δ amplification denominator's
@@ -149,7 +154,15 @@ def _resolve_axial_demand(
     axial_demand: Optional[dict[str, float]],
     elements: dict,
 ) -> float:
-    """Resolve a member's compressive axial demand, keyed by root or leaf."""
+    """Resolve a member's governing compressive axial demand.
+
+    Axial forces are **compressive-positive** (see the module docstring), so
+    the governing demand is the **most compressive** (largest signed) value
+    across the root's leaves.  Selecting by magnitude (``max(..., key=abs)``)
+    would let a larger-magnitude *tension* (negative) value discard a smaller
+    but real compression — the opposite of what a P-δ screen needs, since the
+    amplification grows with compression, not tension.
+    """
     if not axial_demand:
         return 0.0
     if root in axial_demand:
@@ -158,7 +171,7 @@ def _resolve_axial_demand(
     values = [axial_demand[leaf] for leaf in leaves if leaf in axial_demand]
     if not values:
         return 0.0
-    return max(values, key=abs)
+    return max(values)
 
 
 def member_stability(
@@ -234,7 +247,10 @@ def member_stability(
         mat = materials.get(sec.material)
         if mat is None:
             continue
-        E = mat.E_mod if (mat.E_mod or 0) > 0 else DEFAULT_E_S_PA
+        # A positive material modulus is already in model units (the framework
+        # scales SI-authored materials once — §4.6); the SI fallback is in Pa
+        # and must be converted to the model's stress units exactly once.
+        E = mat.E_mod if (mat.E_mod or 0) > 0 else DEFAULT_E_S_PA * stress_scale_factor(md.units)
 
         if bending_axis == "major":
             inertia = (sec.I33 or 0) if (sec.I33 or 0) > 0 else (sec.I22 or 0)
@@ -242,7 +258,10 @@ def member_stability(
             inertia = (sec.I22 or 0) if (sec.I22 or 0) > 0 else (sec.I33 or 0)
         if inertia <= 0:
             continue
-        A = (sec.A or 0) if (sec.A or 0) > 0 else 1e-4
+        # Missing / non-positive area is not substituted with an arbitrary
+        # value: ``slenderness_ratio`` and the radius of gyration below mark
+        # the area-dependent results unavailable (``inf``) for such sections.
+        A = (sec.A or 0) if (sec.A or 0) > 0 else 0.0
 
         ni = nodes.get(elem.node_i)
         nj = nodes.get(elem.node_j)

@@ -693,3 +693,69 @@ class TestMemberStability:
         md = self._column_model()
         with pytest.raises(ValueError):
             member_stability(md, ["C1"], bending_axis="sideways")
+
+    def test_member_stability_governing_demand_is_compression(self):
+        """A larger-magnitude tension must not discard a real compression.
+
+        The axial-demand convention is compressive-positive, so the governing
+        demand across a member's leaves is the most compressive (largest signed)
+        value — ``max(key=abs)`` would let a −100 tension discard the +50
+        compression the P-δ screen must keep.
+        """
+        nodes = {
+            "1": Node(node_id="1", node_tag=1, x=0, y=0, z=0),
+            "2": Node(node_id="2", node_tag=2, x=0, y=0, z=10),
+            "3": Node(node_id="3", node_tag=3, x=0, y=0, z=5),
+        }
+        restraints = {"1": Restraint([1, 1, 1, 1, 1, 1])}
+        materials = {
+            "Steel": Material(name="Steel", type="Steel", E_mod=2e11, unit_weight=77000),
+        }
+        sections = {
+            "COL": PipeSection(
+                name="COL",
+                shape="Pipe",
+                material="Steel",
+                od=0.3,
+                t=0.01,
+                A=2e-3,
+                I33=3e-6,
+                I22=3e-6,
+                J=1e-6,
+            ),
+        }
+        frames = {
+            "C1": FrameElement(
+                elem_id="C1",
+                elem_tag=1,
+                node_i="1",
+                node_j="2",
+                inactive=True,
+                child_ids=["C1-0", "C1-1"],
+            ),
+            "C1-0": FrameElement(
+                elem_id="C1-0", elem_tag=10, node_i="1", node_j="3", parent_id="C1"
+            ),
+            "C1-1": FrameElement(
+                elem_id="C1-1", elem_tag=11, node_i="3", node_j="2", parent_id="C1"
+            ),
+        }
+        md = SAPModelData(
+            nodes=nodes,
+            restraints=restraints,
+            materials=materials,
+            sections=sections,
+            frame_elements=frames,
+            area_elements={},
+            frame_assignments={"C1": "COL", "C1-0": "COL", "C1-1": "COL"},
+            area_assignments={},
+            groups={},
+            frame_auto_mesh={},
+        )
+        results = member_stability(
+            md,
+            ["C1-0", "C1-1"],
+            axial_demand={"C1-0": 50.0, "C1-1": -100.0},
+        )
+        assert len(results) == 1
+        assert results[0].p_demand == pytest.approx(50.0)
