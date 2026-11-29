@@ -819,8 +819,10 @@ to zoom in on a specific element and its neighbours.
 
 ### 6.15 "What elements are connected to this one?"
 → For *shared-node* connectivity, join on the endpoint arrays
-``frame_node_i`` / ``frame_node_j`` (from ``fea_toolkit.io.npz_reader``) to
-find every element that shares a node with the one in question.  For
+``frame_node_i`` / ``frame_node_j`` (frame elements) and ``shell_node_1``
+through ``shell_node_4`` (shell/area elements) — all read from
+``fea_toolkit.io.npz_reader`` — to find every element that shares a node with
+the one in question.  For
 *subdivision* relationships (a split parent and its children), use
 ``npz_build_child_map()`` / ``npz_build_parent_map()``.  Then feed the
 resulting element IDs into ``selection=Selection(element_ids=[...])`` for
