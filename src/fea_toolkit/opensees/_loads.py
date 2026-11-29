@@ -242,6 +242,8 @@ class LoadMixin:
         are deliberately **not** recorded: the element is unloaded between its
         ends, and the end forces already carry the load's effect.
         """
+        if not hasattr(self, "_case_span_loads"):
+            self._case_span_loads = []
         self._case_span_loads.append(
             {
                 "frame_id": frame_id,
@@ -265,6 +267,8 @@ class LoadMixin:
         so a member's shear step / moment kink is reconstructed.  Point loads
         that fall back to nodal loads (``Corotational``) are not recorded.
         """
+        if not hasattr(self, "_case_point_loads"):
+            self._case_point_loads = []
         self._case_point_loads.append(
             {
                 "frame_id": frame_id,
