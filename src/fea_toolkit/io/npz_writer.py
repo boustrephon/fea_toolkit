@@ -309,66 +309,12 @@ def _displacement_component(disp: dict, node_id: Any, node_tag: Any, component: 
     return 0.0
 
 
+#: Shell (area) stress-resultant components written by the legacy global
+#: ``_collect_shell_forces`` block below.  The per-case ``shell_*`` /
+#: ``shell_corner_*`` collectors now live in
+#: :mod:`fea_toolkit.io.unified_writer` (single source of truth), so they are
+#: imported lazily in :func:`_collect_static` rather than re-defined here.
 _SHELL_FORCE_COMPONENTS = ("fx", "fy", "fxy", "mx", "my", "mxy")
-
-
-def _collect_case_shell_forces(
-    arrays: dict[str, np.ndarray], case: str, shell_forces: dict[str, dict[str, Any]]
-) -> None:
-    """Collect one case's per-shell resultants into ``static/<case>/shell_*``.
-
-    The per-case block mirrors the legacy global ``shell_forces/*`` block
-    (see :func:`_collect_shell_forces`) but is namespaced under the case so a
-    repository can serve shell forces per case — the shell counterpart of the
-    per-case ``fx_i`` … ``mz_j`` frame arrays.  The block is self-describing:
-    ``shell_sap_id`` indexes the component arrays against the geometry's own
-    ``shell_sap_id`` (a case may record fewer shells than the geometry draws).
-
-    Args:
-        arrays: The archive dict being assembled (mutated in place).
-        case: Static case label.
-        shell_forces: Dict from
-            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_forces`
-            — ``{area_sap_id: {fx, fy, fxy, mx, my, mxy, elem_tag, sec_name}}``.
-    """
-    aids = list(shell_forces.keys())
-    arrays[make_static_key(case, "shell_sap_id")] = np.array(aids, dtype=str)
-    for component in _SHELL_FORCE_COMPONENTS:
-        arrays[make_static_key(case, f"shell_{component}")] = np.array(
-            [shell_forces[aid].get(component, 0.0) for aid in aids], dtype=float
-        )
-    arrays[make_static_key(case, "shell_elem_tag")] = np.array(
-        [shell_forces[aid].get("elem_tag", 0) for aid in aids], dtype=int
-    )
-    arrays[make_static_key(case, "shell_sec_name")] = np.array(
-        [shell_forces[aid].get("sec_name", "") for aid in aids], dtype=str
-    )
-
-
-def _collect_case_shell_corner_forces(
-    arrays: dict[str, np.ndarray], case: str, shell_corner_forces: dict[str, dict[str, Any]]
-) -> None:
-    """Collect one case's per-shell corner forces into ``static/<case>/shell_corner_*``.
-
-    The per-case block mirrors the shell-resultant block but stores the raw
-    local nodal-force vector (four corners × six DOF = 24 entries) per shell,
-    self-indexed by ``shell_corner_sap_id`` so a reader can re-key it against
-    the geometry's own ``shell_sap_id``.  The corner node ids are in the
-    geometry (``shell_node_1..4``), so only the forces and the id index are
-    written here.
-
-    Args:
-        arrays: The archive dict being assembled (mutated in place).
-        case: Static case label.
-        shell_corner_forces: Dict from
-            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_corner_forces`
-            — ``{area_sap_id: {'forces': [24 floats]}}``.
-    """
-    aids = list(shell_corner_forces.keys())
-    arrays[make_static_key(case, "shell_corner_sap_id")] = np.array(aids, dtype=str)
-    arrays[make_static_key(case, "shell_corner_forces")] = np.array(
-        [shell_corner_forces[aid].get("forces", [0.0] * 24) for aid in aids], dtype=float
-    )
 
 
 def _collect_static(
@@ -454,16 +400,19 @@ def _collect_static(
                     )
 
         # Shell (area) resultants — a per-case ``shell_*`` block, self-indexed
-        # by its own ``shell_sap_id`` (see :func:`_collect_case_shell_forces`).
+        # by its own ``shell_sap_id`` (shared collector in unified_writer).
         shell_forces = data.get("shell_forces")
         if shell_forces:
+            from .unified_writer import _collect_case_shell_forces
+
             _collect_case_shell_forces(arrays, case, shell_forces)
 
         # Shell (area) corner forces — a per-case ``shell_corner_*`` block,
-        # self-indexed by its own ``shell_corner_sap_id`` (see
-        # :func:`_collect_case_shell_corner_forces`).
+        # self-indexed by its own ``shell_corner_sap_id`` (shared collector).
         shell_corner_forces = data.get("shell_corner_forces")
         if shell_corner_forces:
+            from .unified_writer import _collect_case_shell_corner_forces
+
             _collect_case_shell_corner_forces(arrays, case, shell_corner_forces)
 
         # Span loads (P19 Option A) — the element-local, case-scaled trapezoids

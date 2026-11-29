@@ -1004,54 +1004,75 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                     # shared dimension.
                     anchor = data.get(make_static_key(str(case), "span_load_frame_sap_id"))
                     if anchor is not None:
-                        n_span = len(anchor)
-                        for arr_name in STATIC_SPAN_LOAD_ARRAYS:
-                            key = make_static_key(str(case), arr_name)
-                            arr = data.get(key)
-                            if arr is None:
-                                messages.append(f"Missing static array: {key}")
-                            elif len(arr) != n_span:
-                                messages.append(
-                                    f"  Length mismatch for {key}: expected {n_span}, got {len(arr)}"
-                                )
+                        if np.ndim(anchor) == 0:
+                            messages.append(
+                                "  span_load_frame_sap_id must be a 1-D array; "
+                                f"got a scalar {np.shape(anchor)}"
+                            )
+                        else:
+                            n_span = len(anchor)
+                            for arr_name in STATIC_SPAN_LOAD_ARRAYS:
+                                key = make_static_key(str(case), arr_name)
+                                arr = data.get(key)
+                                if arr is None:
+                                    messages.append(f"Missing static array: {key}")
+                                elif np.ndim(arr) == 0 or len(arr) != n_span:
+                                    messages.append(
+                                        f"  Length mismatch for {key}: expected {n_span}, "
+                                        f"got {np.shape(arr)}"
+                                    )
                     # Optional: per-case section-force block — self-indexed by
                     # ``section_force_frame_sap_id`` and sparse, so it is checked
                     # for internal consistency (``section_force_values`` is 2-D).
                     sf_anchor = data.get(make_static_key(str(case), "section_force_frame_sap_id"))
                     if sf_anchor is not None:
-                        n_sf = len(sf_anchor)
-                        station = data.get(make_static_key(str(case), "section_force_station"))
-                        values = data.get(make_static_key(str(case), "section_force_values"))
-                        if station is None or values is None:
+                        if np.ndim(sf_anchor) == 0:
                             messages.append(
-                                f"Missing static array: {make_static_key(str(case), 'section_force_station')}"
-                                if station is None
-                                else f"Missing static array: {make_static_key(str(case), 'section_force_values')}"
+                                "  section_force_frame_sap_id must be a 1-D array; "
+                                f"got a scalar {np.shape(sf_anchor)}"
                             )
                         else:
-                            if len(station) != n_sf:
+                            n_sf = len(sf_anchor)
+                            station = data.get(make_static_key(str(case), "section_force_station"))
+                            values = data.get(make_static_key(str(case), "section_force_values"))
+                            if station is None or values is None:
                                 messages.append(
-                                    f"  Length mismatch for section_force_station: "
-                                    f"expected {n_sf}, got {len(station)}"
+                                    f"Missing static array: {make_static_key(str(case), 'section_force_station')}"
+                                    if station is None
+                                    else f"Missing static array: {make_static_key(str(case), 'section_force_values')}"
                                 )
-                            if np.ndim(values) != 2 or values.shape[0] != n_sf:
-                                messages.append(
-                                    f"  section_force_values must be (N, k); got {np.shape(values)}"
-                                )
+                            else:
+                                if np.ndim(station) == 0 or len(station) != n_sf:
+                                    messages.append(
+                                        f"  Length mismatch for section_force_station: "
+                                        f"expected {n_sf}, got {np.shape(station)}"
+                                    )
+                                if np.ndim(values) != 2 or values.shape != (n_sf, 6):
+                                    messages.append(
+                                        f"  section_force_values must be (n_sf, 6); "
+                                        f"got {np.shape(values)}"
+                                    )
                     # Optional: per-case point-load block — self-indexed by
                     # ``point_load_frame_sap_id`` (ragged across cases).
                     pl_anchor = data.get(make_static_key(str(case), "point_load_frame_sap_id"))
                     if pl_anchor is not None:
-                        n_pl = len(pl_anchor)
-                        for arr_name in STATIC_POINT_LOAD_ARRAYS:
-                            key = make_static_key(str(case), arr_name)
-                            arr = data.get(key)
-                            if arr is None:
-                                messages.append(f"Missing static array: {key}")
-                            elif len(arr) != n_pl:
-                                messages.append(
-                                    f"  Length mismatch for {key}: expected {n_pl}, got {len(arr)}"
-                                )
+                        if np.ndim(pl_anchor) == 0:
+                            messages.append(
+                                "  point_load_frame_sap_id must be a 1-D array; "
+                                f"got a scalar {np.shape(pl_anchor)}"
+                            )
+                        else:
+                            n_pl = len(pl_anchor)
+                            for arr_name in STATIC_POINT_LOAD_ARRAYS:
+                                key = make_static_key(str(case), arr_name)
+                                arr = data.get(key)
+                                if arr is None:
+                                    messages.append(f"Missing static array: {key}")
+                                elif np.ndim(arr) == 0 or len(arr) != n_pl:
+                                    messages.append(
+                                        f"  Length mismatch for {key}: expected {n_pl}, "
+                                        f"got {np.shape(arr)}"
+                                    )
         if "modal" in types:
             # modal/node_tag is an optional row-alignment convenience
             # (added 2026-08 for the NPZ mode-plotting path), and the

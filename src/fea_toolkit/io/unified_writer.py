@@ -53,6 +53,10 @@ def collect_static_arrays(
     * **Flat** (AnalysisBuilder): ``{"nodal_displacements": ...,
       "reactions": ...}`` (stored under case ``"1"``)
 
+    Collects, per case, the frame end forces, nodal displacements, span loads,
+    point loads, section forces, and the optional shell resultants and shell
+    corner forces (the ``shell_forces`` / ``shell_corner_forces`` entries).
+
     Args:
         static_results: Case-keyed (or flat) static results.
         case_meta: Optional ``{case: {"group": str, "family": str, "coords": str}}`` describing
@@ -80,6 +84,10 @@ def collect_static_arrays(
             _collect_case_span_loads(arrays, case, data)
             _collect_case_point_loads(arrays, case, data)
             _collect_case_section_forces(arrays, case, data)
+            if data.get("shell_forces"):
+                _collect_case_shell_forces(arrays, case, data["shell_forces"])
+            if data.get("shell_corner_forces"):
+                _collect_case_shell_corner_forces(arrays, case, data["shell_corner_forces"])
     else:
         # Flat format — treat as single unnamed case
         case_labels = ["1"]
@@ -89,6 +97,10 @@ def collect_static_arrays(
         _collect_case_span_loads(arrays, "1", static_results)
         _collect_case_point_loads(arrays, "1", static_results)
         _collect_case_section_forces(arrays, "1", static_results)
+        if static_results.get("shell_forces"):
+            _collect_case_shell_forces(arrays, "1", static_results["shell_forces"])
+        if static_results.get("shell_corner_forces"):
+            _collect_case_shell_corner_forces(arrays, "1", static_results["shell_corner_forces"])
     arrays.update(case_meta_arrays(case_labels, case_meta))
 
     return arrays
@@ -231,6 +243,67 @@ def _collect_case_section_forces(
     arrays[make_static_key(case, "section_force_frame_sap_id")] = np.array(ids, dtype=str)
     arrays[make_static_key(case, "section_force_station")] = np.array(stations, dtype=int)
     arrays[make_static_key(case, "section_force_values")] = np.vstack(rows)
+
+
+#: Shell (area) stress-resultant components written per case — ``fx``/``fy``/
+#: ``fxy`` are Nx/Ny/Nxy; ``mx``/``my``/``mxy`` are Mx/My/Mxy.  Mirrors the
+#: static per-case ``shell_*`` block in ``results_schema.STATIC_SHELL_ARRAYS``.
+_SHELL_FORCE_COMPONENTS = ("fx", "fy", "fxy", "mx", "my", "mxy")
+
+
+def _collect_case_shell_forces(
+    arrays: dict[str, np.ndarray], case: str, shell_forces: dict[str, Any]
+) -> None:
+    """Collect one case's per-shell resultants into ``static/<case>/shell_*``.
+
+    Single source of truth shared with :func:`npz_writer._collect_static` so the
+    per-case shell block cannot drift between the two write paths.  The block is
+    self-indexed by ``shell_sap_id`` against the geometry's own ``shell_sap_id``.
+
+    Args:
+        arrays: The archive dict being assembled (mutated in place).
+        case: Static case label.
+        shell_forces: Dict from
+            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_forces`
+            — ``{area_sap_id: {fx, fy, fxy, mx, my, mxy, elem_tag, sec_name}}``.
+    """
+    aids = list(shell_forces.keys())
+    arrays[make_static_key(case, "shell_sap_id")] = np.array(aids, dtype=str)
+    for component in _SHELL_FORCE_COMPONENTS:
+        arrays[make_static_key(case, f"shell_{component}")] = np.array(
+            [shell_forces[aid].get(component, 0.0) for aid in aids], dtype=float
+        )
+    arrays[make_static_key(case, "shell_elem_tag")] = np.array(
+        [shell_forces[aid].get("elem_tag", 0) for aid in aids], dtype=int
+    )
+    arrays[make_static_key(case, "shell_sec_name")] = np.array(
+        [shell_forces[aid].get("sec_name", "") for aid in aids], dtype=str
+    )
+
+
+def _collect_case_shell_corner_forces(
+    arrays: dict[str, np.ndarray], case: str, shell_corner_forces: dict[str, Any]
+) -> None:
+    """Collect one case's per-shell corner forces into ``static/<case>/shell_corner_*``.
+
+    The per-case block stores the raw local nodal-force vector (four corners ×
+    six DOF = 24 entries) per shell, self-indexed by ``shell_corner_sap_id`` so
+    a reader can re-key it against the geometry's own ``shell_sap_id``.  The
+    corner node ids are in the geometry (``shell_node_1..4``), so only the
+    forces and the id index are written here.
+
+    Args:
+        arrays: The archive dict being assembled (mutated in place).
+        case: Static case label.
+        shell_corner_forces: Dict from
+            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.extract_static_shell_corner_forces`
+            — ``{area_sap_id: {'forces': [24 floats]}}``.
+    """
+    aids = list(shell_corner_forces.keys())
+    arrays[make_static_key(case, "shell_corner_sap_id")] = np.array(aids, dtype=str)
+    arrays[make_static_key(case, "shell_corner_forces")] = np.array(
+        [shell_corner_forces[aid].get("forces", [0.0] * 24) for aid in aids], dtype=float
+    )
 
 
 def collect_modal_arrays(
