@@ -346,9 +346,12 @@ def read_csmip_v2_record(path: str, channel: int = 1, kind: str = "accel"):
         raise ValueError(f"read_csmip_v2_record: unknown units {m.group('units')!r} in {path}")
     _, factor = entry
 
+    # Bound the block at the next recognised block header of *any* kind, so a
+    # truncated block cannot consume values from a later acceleration (or any
+    # following) block to satisfy its declared sample count.
     i_end = len(lines)
-    for j, sm in starts:
-        if j > i_start and sm.group("kind") != data_kind:
+    for j, _sm in starts:
+        if j > i_start:
             i_end = j
             break
 
@@ -483,6 +486,14 @@ _SA_BLOCK_RE = re.compile(
     re.IGNORECASE,
 )
 
+#: A generic COSMOS Volume 3 section-header line (``N values of …``, ``N periods
+#: …`` or ``N damping values …``) — used to bound each fixed-width block at the
+#: next section, so a truncated block cannot pull values from the following
+#: block to satisfy its declared count.
+_V3C_SECTION_HEADER_RE = re.compile(
+    r"\b\d+\s+(?:values\s+of|periods|damping\s+values)\b", re.IGNORECASE
+)
+
 
 def read_cosmos_v3c_spectrum(path: str):
     """Read a COSMOS Volume 3 response-spectrum file (``.v3c``).
@@ -512,10 +523,19 @@ def read_cosmos_v3c_spectrum(path: str):
                 return i, m
         raise ValueError(f"read_cosmos_v3c_spectrum: missing section in {path}")
 
+    def _section_end(start: int) -> int:
+        """Index of the next section-header line at/after *start*, else ``len(lines)``."""
+        for i in range(start, len(lines)):
+            if _V3C_SECTION_HEADER_RE.search(lines[i]):
+                return i
+        return len(lines)
+
     i_period, m_period = _find(_PERIODS_LINE_RE)
     n_periods = int(m_period.group("n"))
     _, period_width = _parse_fortran_format(lines[i_period])
-    period_vals = _read_fixed_width(lines[i_period + 1 :], period_width, n_periods)
+    period_vals = _read_fixed_width(
+        lines[i_period + 1 : _section_end(i_period + 1)], period_width, n_periods
+    )
     if len(period_vals) < n_periods:
         raise ValueError(
             f"read_cosmos_v3c_spectrum: truncated period block — declared {n_periods} "
@@ -537,7 +557,7 @@ def read_cosmos_v3c_spectrum(path: str):
         factor = _UNIT_TO_M_S2.get(units)
         if factor is None:
             raise ValueError(f"read_cosmos_v3c_spectrum: unknown Sa units {units!r} in {path}")
-        sa_vals = _read_fixed_width(lines[i + 1 :], width, n)
+        sa_vals = _read_fixed_width(lines[i + 1 : _section_end(i + 1)], width, n)
         if len(sa_vals) < n:
             raise ValueError(
                 f"read_cosmos_v3c_spectrum: truncated Sa block — declared {n} values, "
