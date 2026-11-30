@@ -59,16 +59,17 @@ class RecentFiles:
 def remember_path(recent: RecentFiles, path: str) -> RecentFiles:
     """Return *recent* with *path* at the front, deduplicated and capped.
 
-    A path that already appears is promoted to the front rather than duplicated,
-    and the result is trimmed to :attr:`RecentFiles.count` entries.  Pure — it
-    never writes to disk, so the caller controls persistence.
+    *path* is promoted to the front, any duplicates of it (or of one another)
+    are collapsed to their first occurrence, and the result is trimmed to
+    :attr:`RecentFiles.count` entries.  Pure — it never writes to disk, so the
+    caller controls persistence.
     """
     cleaned = str(path).strip()
     if not cleaned:
         return recent
     paths = [cleaned]
     for existing in recent.paths:
-        if existing != cleaned and len(paths) < recent.count:
+        if existing not in paths and len(paths) < recent.count:
             paths.append(existing)
     return replace(recent, paths=paths)
 
@@ -79,7 +80,8 @@ def resolve_recent(config: Any = None) -> "tuple[RecentFiles, list[str]]":
     A missing section yields the defaults.  A non-object section, a non-integer
     ``count`` or a non-list ``paths`` yields the defaults with a note, so a typo
     shows up in the message log rather than silently doing nothing; an
-    out-of-range ``count`` is clamped to :data:`_COUNT_RANGE`.
+    out-of-range ``count`` is clamped to :data:`_COUNT_RANGE`.  ``paths`` is
+    deduplicated (first occurrence wins) before it is trimmed to ``count``.
     """
     notes: list[str] = []
     if config is None:
@@ -105,6 +107,8 @@ def resolve_recent(config: Any = None) -> "tuple[RecentFiles, list[str]]":
             notes.append(f"recent setting 'paths' {value!r} is not a list; using []")
         else:
             paths = [str(p) for p in value if isinstance(p, str) and p.strip()]
+    # Deduplicate while preserving first occurrence, before the count cap.
+    paths = list(dict.fromkeys(paths))
     return RecentFiles(count=count, paths=paths[:count]), notes
 
 
@@ -122,7 +126,7 @@ def load_recent_files(
         return RecentFiles(), []
     try:
         data: Any = json.loads(target.read_text())
-    except (OSError, json.JSONDecodeError) as exc:
+    except (OSError, UnicodeError, json.JSONDecodeError) as exc:
         return RecentFiles(), [f"could not read {target}: {exc}"]
     if not isinstance(data, dict):
         return RecentFiles(), [f"{target} must contain a JSON object"]
@@ -142,7 +146,7 @@ def save_recent_files(recent: RecentFiles, path: Optional[Union[str, Path]] = No
     if target.is_file():
         try:
             loaded = json.loads(target.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, UnicodeError, json.JSONDecodeError) as exc:
             return [f"could not read {target}: {exc}; recent files not saved"]
         if not isinstance(loaded, dict):
             return [f"{target} must contain a JSON object; recent files not saved"]
