@@ -195,6 +195,31 @@ see `.clinerules` §3.11.
 
 ---
 
+### 2.10 Model authoring
+
+```
+"Start a new model (template)"        → from fea_toolkit.model import new_model
+"Build a model programmatically"      → from fea_toolkit.model import ModelBuilder
+"Add a node"                          → builder.add_node("1", x, y, z)
+"Add a frame / area"                  → builder.add_frame("1", "A", "B", section="COL") / builder.add_area("S1", ["A","B","C","D"])
+"Add a material (SI, auto-scaled)"    → builder.add_material("Steel", "Steel", E_mod=2.0e11, Fy=2.5e8, si=True)
+"Add a material (model units)"        → builder.add_material("Steel", "Steel", E_mod=2.0e8, Fy=2.5e5)
+"Register / assign a section"         → builder.add_section(ISection(...)) / builder.assign_section(frame_id, name)
+"Add a load"                          → builder.add_distributed_load(...) / .add_point_load(...) / .add_joint_load(...)
+"Add a mass source / group"           → builder.add_mass_source("MS", elements=True, loads=True) / .add_group("Lateral")
+```
+
+`ModelBuilder` allocates OpenSees tags exactly as the parsers do (node / frame /
+area tags each from `1`, independently) and rejects a duplicate id / name rather
+than silently overwriting it.  `add_material(..., si=True)` authors
+strengths/moduli in **SI (Pa)** and scales once to the model's units (§4.6); the
+default `si=False` takes values already in model units (the direct-construction
+exception).  The working model is `builder.model` (or `builder.build()`); call
+`md.apply_material_defaults()` once materials are in place.  See
+`docs/model_authoring.md`.
+
+---
+
 ## 3. Helping an engineer understand a model, its analyses and its results
 
 §2 maps a goal to a function call; this section maps an **engineer's question**

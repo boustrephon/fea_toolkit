@@ -98,6 +98,7 @@ from .load_glyphs import (
 )
 from .load_queries import load_rows
 from .mesh_model import MeshModel
+from .model_builder import ModelBuilder, new_model
 from .sap_data import (
     AngleSection,
     AreaEdgeConstraint,
@@ -278,6 +279,7 @@ __all__ = [
     "Material",
     # Mesh model
     "MeshModel",
+    "ModelBuilder",
     "NDMaterial",
     "Node",
     "PipeSection",
@@ -361,6 +363,7 @@ __all__ = [
     "merge_combination_sets",
     "mesh_area_elements",
     "modal_storey_drifts",
+    "new_model",
     "peak_displacement",
     "plot_stories",
     "polygon_area_3d",

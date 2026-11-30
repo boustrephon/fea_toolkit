@@ -10,17 +10,12 @@ Usage::
     md = make_sample_model()
 """
 
+from fea_toolkit.model.model_builder import ModelBuilder
 from fea_toolkit.model.sap_data import (
     ConcreteRectangularSection,
-    FrameDistributedLoad,
-    FrameElement,
     ISection,
-    LoadPattern,
-    MassSource,
     Material,
-    Node,
     RectangularSection,
-    Restraint,
     SAPModelData,
     Section,
 )
@@ -39,31 +34,25 @@ def make_sample_model() -> SAPModelData:
         SAPModelData ready to be passed to the Preprocessor + AnalysisBuilder
         two-stage pipeline.
     """
-    # ── Nodes ──
-    nodes = {
-        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
-        "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=10.0),
-    }
-    # ── Restraint ──
-    restraints = {"1": Restraint([1, 1, 1, 1, 1, 1])}
-    # ── Material ──
-    materials = {
-        "Steel": Material(
-            name="Steel",
-            type="Steel",
-            E_mod=2.0e11,
-            G_mod=7.7e10,
-            nu=0.3,
-            unit_weight=7.85e4,  # N/m³
-            Fy=2.5e8,
-        ),
-    }
-    # ── Section (UB 305×165×40, nominal flange/web approximation) ──
-    # NOTE: The key/name "UB300" is retained as a legacy identifier —
-    # the section is actually a UB 305×165×40, so exported labels use
-    # "UB300" for backward compatibility with existing fixtures/tests.
-    sections = {
-        "UB300": Section(
+    # Built programmatically through ModelBuilder (SI units: N, m, C).
+    # NOTE: the section key/name "UB300" is retained as a legacy identifier —
+    # the section is actually a UB 305×165×40, so exported labels use "UB300"
+    # for backward compatibility with existing fixtures/tests.
+    b = ModelBuilder()
+    b.add_node("1", 0.0, 0.0, 0.0)
+    b.add_node("2", 0.0, 0.0, 10.0)
+    b.add_restraint("1", [1, 1, 1, 1, 1, 1])
+    b.add_material(
+        "Steel",
+        "Steel",
+        E_mod=2.0e11,
+        G_mod=7.7e10,
+        nu=0.3,
+        unit_weight=7.85e4,  # N/m³
+        Fy=2.5e8,
+    )
+    b.add_section(
+        Section(
             name="UB300",
             shape="I/Wide Flange",
             material="Steel",
@@ -71,58 +60,26 @@ def make_sample_model() -> SAPModelData:
             I33=8.3935e-5,
             I22=7.6559e-6,
             J=2.0e-6,
-        ),
-    }
-    # ── Frame element ──
-    frame_elements = {
-        "1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2"),
-    }
-    frame_assignments = {"1": "UB300"}
-    # ── Load patterns ──
-    load_patterns = {
-        "DEAD": LoadPattern(name="DEAD", pattern_type="Dead", self_weight_factor=1),
-        "WIND": LoadPattern(name="WIND", pattern_type="Wind", self_weight_factor=0),
-    }
-    # ── Distributed load on the frame (uniform X load for WIND) ──
-    frame_dist_loads = [
-        FrameDistributedLoad(
-            pattern="WIND",
-            frame_id="1",
-            direction="X",
-            load_type="Force",
-            shape="Uniform",
-            val_a=1.0e4,
-            val_b=1.0e4,
-            rdist_a=0.0,
-            rdist_b=1.0,
-            dist_a=0.0,
-            dist_b=10.0,
-        ),
-    ]
-    # ── Mass source ──
-    mass_sources = {
-        "MSSSRC1": MassSource(
-            name="MSSSRC1",
-            elements=True,
-            masses=False,
-            loads=False,
-        ),
-    }
-    return SAPModelData(
-        nodes=nodes,
-        restraints=restraints,
-        materials=materials,
-        sections=sections,
-        frame_elements=frame_elements,
-        area_elements={},
-        frame_assignments=frame_assignments,
-        area_assignments={},
-        groups={},
-        frame_auto_mesh={},
-        load_patterns=load_patterns,
-        frame_dist_loads=frame_dist_loads,
-        mass_sources=mass_sources,
+        )
     )
+    b.add_frame("1", "1", "2", section="UB300")
+    b.add_load_pattern("DEAD", "Dead", self_weight_factor=1)
+    b.add_load_pattern("WIND", "Wind", self_weight_factor=0)
+    b.add_distributed_load(
+        "WIND",
+        "1",
+        "X",
+        load_type="Force",
+        shape="Uniform",
+        val_a=1.0e4,
+        val_b=1.0e4,
+        rdist_a=0.0,
+        rdist_b=1.0,
+        dist_a=0.0,
+        dist_b=10.0,
+    )
+    b.add_mass_source("MSSSRC1", elements=True, masses=False, loads=False)
+    return b.build()
 
 
 def make_nonlinear_sample_model() -> SAPModelData:
@@ -253,6 +210,31 @@ def _rc_frame_sections() -> dict[str, Section]:
     }
 
 
+def _add_materials(b: ModelBuilder, materials: dict[str, Material]) -> None:
+    """Register pre-built (model-unit) materials on the builder."""
+    for mat in materials.values():
+        b.add_material(
+            mat.name,
+            mat.type,
+            grade=mat.grade,
+            E_mod=mat.E_mod,
+            G_mod=mat.G_mod,
+            nu=mat.nu,
+            unit_weight=mat.unit_weight,
+            unit_mass=mat.unit_mass,
+            Fy=mat.Fy,
+            Fu=mat.Fu,
+            Fc=mat.Fc,
+            eFc=mat.eFc,
+        )
+
+
+def _add_sections(b: ModelBuilder, sections: dict[str, Section]) -> None:
+    """Register pre-built sections on the builder."""
+    for section in sections.values():
+        b.add_section(section)
+
+
 def make_rc_frame_model() -> SAPModelData:
     """Build a single‑storey, 1‑bay reinforced‑concrete moment frame.
 
@@ -316,87 +298,51 @@ def make_rc_frame_model() -> SAPModelData:
     """
     # ── Units: kN–m (model stress units = kPa) ──
     _units = {"F": "KN", "L": "m", "T": "C"}
+    b = ModelBuilder(units=_units)
 
-    # ── Nodes ──
-    nodes = {
-        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
-        "2": Node(node_id="2", node_tag=2, x=4.0, y=0.0, z=0.0),
-        "3": Node(node_id="3", node_tag=3, x=0.0, y=0.0, z=3.0),
-        "4": Node(node_id="4", node_tag=4, x=4.0, y=0.0, z=3.0),
-    }
-    # ── Restraints ──
+    b.add_node("1", 0.0, 0.0, 0.0)
+    b.add_node("2", 4.0, 0.0, 0.0)
+    b.add_node("3", 0.0, 0.0, 3.0)
+    b.add_node("4", 4.0, 0.0, 3.0)
     # Base nodes 1, 2 are fully fixed.  Roof nodes 3, 4 are restrained
     # against out-of-plane translation (UY) only, so the frame is a true
-    # 2D X–Z portal: the X-sway mode becomes the fundamental mode and is
-    # the first one returned by ``run_modal_analysis``.
-    restraints = {
-        "1": Restraint([1, 1, 1, 1, 1, 1]),
-        "2": Restraint([1, 1, 1, 1, 1, 1]),
-        "3": Restraint([0, 1, 0, 0, 0, 0]),
-        "4": Restraint([0, 1, 0, 0, 0, 0]),
-    }
-    # ── Materials + sections (shared C30/Rebar/Q355 + COL/BEAM set) ──
-    materials = _rc_frame_materials()
-    sections = _rc_frame_sections()
+    # 2D X–Z portal (see the docstring).
+    b.add_restraint("1", [1, 1, 1, 1, 1, 1])
+    b.add_restraint("2", [1, 1, 1, 1, 1, 1])
+    b.add_restraint("3", [0, 1, 0, 0, 0, 0])
+    b.add_restraint("4", [0, 1, 0, 0, 0, 0])
+
+    # Materials + sections (shared C30/Rebar/Q355 + COL/BEAM set), authored
+    # in model units (kPa) — see the helper docstrings.
+    _add_materials(b, _rc_frame_materials())
+    _add_sections(b, _rc_frame_sections())
+
     # ── Frame elements (columns 1-2, beam 3) ──
-    frame_elements = {
-        "1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="3"),
-        "2": FrameElement(elem_id="2", elem_tag=2, node_i="2", node_j="4"),
-        "3": FrameElement(elem_id="3", elem_tag=3, node_i="3", node_j="4"),
-    }
-    frame_assignments = {
-        "1": "COL",
-        "2": "COL",
-        "3": "BEAM",
-    }
-    # ── Load patterns ──
-    load_patterns = {
-        "DEAD": LoadPattern(name="DEAD", pattern_type="Dead", self_weight_factor=1),
-        "WIND": LoadPattern(name="WIND", pattern_type="Wind", self_weight_factor=0),
-    }
+    b.add_frame("1", "1", "3", section="COL")
+    b.add_frame("2", "2", "4", section="COL")
+    b.add_frame("3", "3", "4", section="BEAM")
+    b.add_load_pattern("DEAD", "Dead", self_weight_factor=1)
+    b.add_load_pattern("WIND", "Wind", self_weight_factor=0)
     # ── Beam floor dead load (gravity): 20 kN/m over 4 m = 80 kN.
     #    Contributes to seismic mass via MassSource(loads=True, DEAD). ──
-    frame_dist_loads = [
-        FrameDistributedLoad(
-            pattern="DEAD",
-            frame_id="3",
-            direction="Gravity",
-            load_type="Force",
-            shape="Uniform",
-            val_a=20.0,
-            val_b=20.0,
-            rdist_a=0.0,
-            rdist_b=1.0,
-            dist_a=0.0,
-            dist_b=4.0,
-        ),
-    ]
-    # ── Mass source: element self-weight + DEAD floor loads → nodal mass ──
-    mass_sources = {
-        "MSSSRC1": MassSource(
-            name="MSSSRC1",
-            elements=True,
-            masses=False,
-            loads=True,
-            load_pattern={"DEAD": 1.0},
-        ),
-    }
-    md = SAPModelData(
-        nodes=nodes,
-        restraints=restraints,
-        materials=materials,
-        sections=sections,
-        frame_elements=frame_elements,
-        area_elements={},
-        frame_assignments=frame_assignments,
-        area_assignments={},
-        groups={},
-        frame_auto_mesh={},
-        load_patterns=load_patterns,
-        frame_dist_loads=frame_dist_loads,
-        mass_sources=mass_sources,
-        units=_units,
+    b.add_distributed_load(
+        "DEAD",
+        "3",
+        "Gravity",
+        load_type="Force",
+        shape="Uniform",
+        val_a=20.0,
+        val_b=20.0,
+        rdist_a=0.0,
+        rdist_b=1.0,
+        dist_a=0.0,
+        dist_b=4.0,
     )
+    # ── Mass source: element self-weight + DEAD floor loads → nodal mass ──
+    b.add_mass_source(
+        "MSSSRC1", elements=True, masses=False, loads=True, load_pattern={"DEAD": 1.0}
+    )
+    md = b.build()
     # Auto-derive missing material properties (G_mod for Rebar, etc.)
     # from SI defaults scaled to the kN-m model unit system.
     md.apply_material_defaults()
@@ -427,90 +373,56 @@ def make_rc_frame_3d() -> SAPModelData:
     _units = {"F": "KN", "L": "m", "T": "C"}
     _x = [0.0, 4.0, 8.0]
     _y = [0.0, 4.0, 8.0]
+    b = ModelBuilder(units=_units)
 
     # ── Nodes: 3×3 grid at z=0 (base 1..9) and z=3 (roof 10..18) ──
-    nodes: dict[str, Node] = {}
     for j, yy in enumerate(_y):
         for i, xx in enumerate(_x):
-            base_id = str(1 + 3 * j + i)
-            nodes[base_id] = Node(node_id=base_id, node_tag=1 + 3 * j + i, x=xx, y=yy, z=0.0)
-            roof_id = str(10 + 3 * j + i)
-            nodes[roof_id] = Node(node_id=roof_id, node_tag=10 + 3 * j + i, x=xx, y=yy, z=3.0)
+            b.add_node(str(1 + 3 * j + i), xx, yy, 0.0, tag=1 + 3 * j + i)
+            b.add_node(str(10 + 3 * j + i), xx, yy, 3.0, tag=10 + 3 * j + i)
 
     # ── Restraints: base fully fixed, roof free ──
-    restraints = {str(n): Restraint([1, 1, 1, 1, 1, 1]) for n in range(1, 10)}
+    for n in range(1, 10):
+        b.add_restraint(str(n), [1, 1, 1, 1, 1, 1])
+
+    _add_materials(b, _rc_frame_materials())
+    _add_sections(b, _rc_frame_sections())
 
     # ── Frame elements: 9 columns + 12 beams ──
-    frame_elements: dict[str, FrameElement] = {}
-    frame_assignments: dict[str, str] = {}
     _elem_id = 1
     for n in range(1, 10):  # columns: base n → roof n+9
-        _id = str(_elem_id)
-        frame_elements[_id] = FrameElement(
-            elem_id=_id, elem_tag=_elem_id, node_i=str(n), node_j=str(n + 9)
-        )
-        frame_assignments[_id] = "COL"
+        b.add_frame(str(_elem_id), str(n), str(n + 9), section="COL")
         _elem_id += 1
     # Beams spanning X (roof rows at Y = 0, 4, 8)
     _x_beams = [(10, 11), (11, 12), (13, 14), (14, 15), (16, 17), (17, 18)]
     # Beams spanning Y (roof columns at X = 0, 4, 8)
     _y_beams = [(10, 13), (13, 16), (11, 14), (14, 17), (12, 15), (15, 18)]
     for _ni, _nj in _x_beams + _y_beams:
-        _id = str(_elem_id)
-        frame_elements[_id] = FrameElement(
-            elem_id=_id, elem_tag=_elem_id, node_i=str(_ni), node_j=str(_nj)
-        )
-        frame_assignments[_id] = "BEAM"
+        b.add_frame(str(_elem_id), str(_ni), str(_nj), section="BEAM")
         _elem_id += 1
 
     # ── Load patterns + gravity floor load on every roof beam ──
-    load_patterns = {
-        "DEAD": LoadPattern(name="DEAD", pattern_type="Dead", self_weight_factor=1),
-        "WIND": LoadPattern(name="WIND", pattern_type="Wind", self_weight_factor=0),
-    }
-    frame_dist_loads = [
-        FrameDistributedLoad(
-            pattern="DEAD",
-            frame_id=_id,
-            direction="Gravity",
-            load_type="Force",
-            shape="Uniform",
-            val_a=20.0,
-            val_b=20.0,
-            rdist_a=0.0,
-            rdist_b=1.0,
-            dist_a=0.0,
-            dist_b=4.0,
-        )
-        for _id, _sec in frame_assignments.items()
-        if _sec == "BEAM"
-    ]
-    mass_sources = {
-        "MSSSRC1": MassSource(
-            name="MSSSRC1",
-            elements=True,
-            masses=False,
-            loads=True,
-            load_pattern={"DEAD": 1.0},
-        ),
-    }
-
-    md = SAPModelData(
-        nodes=nodes,
-        restraints=restraints,
-        materials=_rc_frame_materials(),
-        sections=_rc_frame_sections(),
-        frame_elements=frame_elements,
-        area_elements={},
-        frame_assignments=frame_assignments,
-        area_assignments={},
-        groups={},
-        frame_auto_mesh={},
-        load_patterns=load_patterns,
-        frame_dist_loads=frame_dist_loads,
-        mass_sources=mass_sources,
-        units=_units,
+    b.add_load_pattern("DEAD", "Dead", self_weight_factor=1)
+    b.add_load_pattern("WIND", "Wind", self_weight_factor=0)
+    for _id, _sec in b.model.frame_assignments.items():
+        if _sec == "BEAM":
+            b.add_distributed_load(
+                "DEAD",
+                _id,
+                "Gravity",
+                load_type="Force",
+                shape="Uniform",
+                val_a=20.0,
+                val_b=20.0,
+                rdist_a=0.0,
+                rdist_b=1.0,
+                dist_a=0.0,
+                dist_b=4.0,
+            )
+    b.add_mass_source(
+        "MSSSRC1", elements=True, masses=False, loads=True, load_pattern={"DEAD": 1.0}
     )
+    md = b.build()
     # Auto-derive missing material properties (G_mod for Rebar, etc.)
     # from SI defaults scaled to the kN-m model unit system.
     md.apply_material_defaults()
