@@ -89,14 +89,14 @@ in **N/m³ / kg/m³**, scaled exactly once via `stress_scale_factor` /
 apply the scaling twice or omit it.  `nu` (dimensionless) is never scaled.
 Nothing hardcodes `9.81`: gravity still routes through `g_from_units()`.
 
-## 4. Phases B and C (planned)
+## 4. Phases B and C
 
-* **Phase B — tabular import.**  `io/table_import.py` mapping CSV/tabular data
-  (`nodes (id,x,y,z)`, `frames (id,i,j,section)`, `areas`, `materials`,
-  `sections`, `loads`) onto the builder's mutators, mirroring the CSV-sniffing
-  pattern already in `seismic.py`.  Requires a versioned, minimal schema plus
-  reference-integrity validation (dangling node refs, duplicate ids) and an
-  explicit units declaration, so it cannot become a silent-data-loss importer.
+* **Phase B — tabular import (landed).**  `io/table_import.py` maps tabular /
+  CSV data onto the builder's mutators: `build_model_from_tables` (the core),
+  `read_model_tables` (a versioned JSON bundle), and `read_tables_csv` (one
+  ``<table>.csv`` per table).  It validates the schema version, required columns
+  and reference integrity (dangling node / section / pattern refs), and takes an
+  explicit ``units`` + ``material_units`` declaration.
 * **Phase C — editing verbs.**  `MODEL`-kind recipe verbs (`add_frames`,
   `add_nodes`, `assign_section`, `add_load`, `release`, …) — thin wrappers over
   the builder, `Selection`-scoped, id-stable, registered in `registry.py` — plus
@@ -109,7 +109,7 @@ Nothing hardcodes `9.81`: gravity still routes through `g_from_units()`.
 | Phase | Content | Status |
 |---|---|---|
 | **A** | `model/model_builder.py` (`new_model` + `ModelBuilder`), `tests/test_model_builder.py`, `examples/sample_model.py` migrated onto it | ✅ landed |
-| **B** | `io/table_import.py` (tabular/CSV → `SAPModelData`), schema + validation | 🚧 planned |
+| **B** | `io/table_import.py` (tabular/CSV → `SAPModelData`), schema + validation | ✅ landed |
 | **C** | editing verbs (`MODEL` kind) + `import_tables` / `new_model` verbs | 🚧 planned |
 
 ## 6. The graphical grid-and-click authoring (future)

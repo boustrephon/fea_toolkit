@@ -61,6 +61,9 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 "Load JSON cache"                    → parser.from_json(path)
 "Serialize the model object itself"  → model_to_json(md) / json_to_model(payload, cls=SAPModelData)
 "Enrich sections from catalogue"     → SectionLibrary(path).enrich_section(sec)
+"Build a model from tables"          → from fea_toolkit.io import build_model_from_tables
+"Import a table bundle (JSON)"       → from fea_toolkit.io import read_model_tables
+"Import a directory of CSVs"         → from fea_toolkit.io import read_tables_csv
 ```
 
 ### 2.2 Model Topology

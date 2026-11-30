@@ -95,6 +95,12 @@ from .stage_reader import (
     read_stage_arrays,
 )
 from .stage_writer import write_model_stages
+from .table_import import (
+    build_model_from_tables,
+    model_tables_from_dict,
+    read_model_tables,
+    read_tables_csv,
+)
 from .tcl_importer import parse_tcl_model
 from .unified_writer import (
     collect_modal_arrays,
@@ -181,6 +187,7 @@ __all__ = [
     "area_section_summary",
     "baseline_correct",
     "bounding_box",
+    "build_model_from_tables",
     "collect_geometry_arrays",
     "collect_modal_arrays",
     "collect_rs_arrays",
@@ -201,6 +208,7 @@ __all__ = [
     "modal_table",
     "modal_table_enhanced",
     "model_header",
+    "model_tables_from_dict",
     "model_to_s2k",
     "npz_build_child_map",
     "npz_build_id_tag_map",
@@ -221,6 +229,7 @@ __all__ = [
     "read_knet_record",
     "read_metadata",
     "read_model_stages",
+    "read_model_tables",
     "read_msh",
     "read_nbcc_record",
     "read_peer_record",
@@ -229,6 +238,7 @@ __all__ = [
     "read_rspmatch2_record",
     "read_sac_record",
     "read_stage_arrays",
+    "read_tables_csv",
     "read_time_history_csv",
     "record_summary",
     "results_arrays",
