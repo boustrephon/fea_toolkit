@@ -16,8 +16,8 @@ Presets:
   camera control (the pre-2026-09 behaviour).
 * ``select_orbit`` -- the explicit Select / Orbit arrangement (the SAP2000
   arrangement): in Select mode a drag is a rubber-band selection and orbiting
-  is disabled.  This preset sets ``select_mode``; the GUI additionally switches
-  the VTK interactor style (tracked in ``docs/_pending_work.md`` P23).
+  is disabled.  This preset sets ``select_mode``; the marquee gesture owns the
+  drag, so the camera never orbits while it runs.
 
 Settings file: ``$FEA_TOOLKIT_GUI_CONFIG``, else
 ``~/.config/fea_toolkit/gui.json``::
@@ -145,7 +145,7 @@ PRESETS = {
         node_snap_tolerance=0.012,
     ),
     # The explicit Select / Orbit arrangement: a drag marquee-selects; orbiting
-    # is disabled while in Select mode (the GUI switches the interactor style).
+    # is disabled while in Select mode (the marquee owns the drag).
     "select_orbit": InteractionPolicy(preset="select_orbit", select_mode=True),
 }
 

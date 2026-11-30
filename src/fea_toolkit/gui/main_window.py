@@ -7,10 +7,12 @@ actions are still present but disabled, each labelled with the milestone that
 will wire it (``docs/gui_roadmap.md`` §9.6) -- a menu that appears later is
 more jarring than a greyed-out one.
 
-Live: opening a model (``Open`` / :meth:`MainWindow.open_path`), the camera
-buttons, the message log, the units and cursor readouts, tree selection driving
-the inspector and -- since Milestone 4 -- highlighting the selected entity in
-the viewport, plus the node / shell display toggles.
+Live: opening a model (``Open`` / :meth:`MainWindow.open_path`), the camera and
+view controls (single/quad panes, the visibility drop-down and the decoration
+radio buttons), the message log, the units and cursor readouts, tree selection
+driving the inspector and -- since Milestone 4 -- highlighting the selected
+entity in the viewport, plus the results overlays and the ``File ▸ Open Recent``
+list.
 """
 
 import contextlib
@@ -39,15 +41,19 @@ from qtpy.QtGui import (
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QComboBox,
+    QDialog,
     QDockWidget,
     QDoubleSpinBox,
     QFileDialog,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMainWindow,
     QMenu,
     QMessageBox,
     QProgressBar,
+    QPushButton,
+    QSlider,
     QStackedWidget,
     QTabWidget,
     QToolBar,
@@ -90,6 +96,12 @@ from .controllers.object_report import (
     node_units_label,
 )
 from .controllers.project_controller import ProjectController
+from .controllers.recent_files import (
+    RecentFiles,
+    load_recent_files,
+    remember_path,
+    save_recent_files,
+)
 from .controllers.recipe_controller import RecipeController
 from .controllers.results_presenter import ResultsPresenter
 from .controllers.selection import CATEGORY_GROUPS, CATEGORY_NOUNS, SelectionIndex, selection_set_op
@@ -112,7 +124,6 @@ from .controllers.view_registry import (
 from .controllers.view_state import clear_view_state, load_view_state, save_view_state
 from .doc_links import DOCS_URL
 from .models.tree_model import ModelTreeModel
-from .render_backend import make_select_style
 from .session import Session
 from .views.interactor import PickResult, ViewportInteraction
 from .views.message_log import MessageLog
@@ -326,9 +337,16 @@ class MainWindow(QMainWindow):
         #: The camera and hidden set right after ``View ▸ Reset view``, so
         #: ``closeEvent`` can tell an unchanged view from one the user has moved.
         self._reset_view_baseline: Optional[tuple] = None
-        self._default_styles: dict = {}  # interactor -> style, restored after Select mode
+        #: The active decoration (see :meth:`_set_view_mode`) — ``"centreline"``
+        #: by default, or one of extrusions / loads / force / shell / deformed /
+        #: animated.  The toolbar radio buttons and the menu toggles are kept in
+        #: step by :meth:`_sync_view_mode_actions`.
+        self._view_mode = "centreline"
+        self._decoration_actions: dict = {}
         self._policy, self._display, self._policy_notes = load_gui_settings()
         self._theme, self._theme_notes = load_theme_settings()
+        #: Recently-opened paths (most-recent-first), for File ▸ Open Recent.
+        self._recent, self._recent_notes = load_recent_files()
         #: A support-style change made while supports are hidden — re-showing
         #: them must rebuild (not just re-show stale glyphs).
         self._restraint_style_dirty = False
@@ -377,7 +395,7 @@ class MainWindow(QMainWindow):
         self._set_view_actions_enabled()
         self._decorate_view()
         self._apply_theme()
-        for note in [*self._policy_notes, *self._theme_notes]:
+        for note in [*self._policy_notes, *self._theme_notes, *self._recent_notes]:
             self.log(note, "warn")
         self._log_opensees_runtime()
         button = "Left-click" if self._policy.pick_button == "left" else "Right-click"
@@ -1076,38 +1094,6 @@ class MainWindow(QMainWindow):
         finally:
             dialog.deleteLater()
 
-    # ── Select / Orbit mode (the SAP2000 arrangement) ─────────────────
-
-    def _on_select_mode_toggled(self, checked: bool) -> None:
-        """**View ▸ Select mode**: swap between Select and Orbit interaction.
-
-        In Select mode a drag marquee-selects and orbiting is disabled; in Orbit
-        mode a drag orbits and a clean click still selects.
-        """
-        from dataclasses import replace
-
-        self._policy = replace(self._policy, select_mode=checked)
-        self._interaction.set_policy(self._policy)
-        for _interactor, interaction, _mouse_filter in self._secondary_interactions:
-            interaction.set_policy(self._policy)
-        self._set_select_style(checked)
-        self.log("Select mode on." if checked else "Orbit mode on.")
-
-    def _set_select_style(self, select: bool) -> None:
-        """Disable the select button's orbit while in Select mode (every viewport)."""
-        for interactor in self._quad.interactors:
-            iren = getattr(interactor, "iren", None)
-            if iren is None:
-                continue
-            vtk_iren = getattr(iren, "interactor", None) or iren
-            if select:
-                self._default_styles.setdefault(id(interactor), vtk_iren.GetInteractorStyle())
-                vtk_iren.SetInteractorStyle(make_select_style(self._policy.pick_button))
-            else:
-                default = self._default_styles.pop(id(interactor), None)
-                if default is not None:
-                    vtk_iren.SetInteractorStyle(default)
-
     # ── Actions ─────────────────────────────────────────────────────
 
     def _real_action(
@@ -1197,6 +1183,11 @@ class MainWindow(QMainWindow):
         a["view.xy"] = self._real_action("Top (XY)", self._view_xy, tip="Look down the Z axis")
         a["view.xz"] = self._real_action("Front (XZ)", self._view_xz, tip="Look along the Y axis")
         a["view.yz"] = self._real_action("Side (YZ)", self._view_yz, tip="Look along the X axis")
+        a["view.cycle_orientation"] = self._real_action(
+            "Cycle orientation",
+            self._cycle_orientation,
+            tip="Advance the active viewport to the next orientation (iso → front → top → side)",
+        )
         a["help.docs"] = self._real_action("Documentation", self._on_docs)
         a["help.modeling"] = self._real_action(
             "Modeling guidance",
@@ -1335,12 +1326,28 @@ class MainWindow(QMainWindow):
         a["view.show_all"] = self._real_action(
             "Show all", self._on_show_all, tip="Restore every hidden element"
         )
-        a["view.select_mode"] = self._toggle_action(
-            "Select mode",
-            self._on_select_mode_toggled,
-            tip="Toggle Select mode: a drag marquee-selects instead of orbiting",
-            checked=False,
-        )
+        # ── Decoration radio buttons (one active view at a time) ──
+        # These are the single source of truth for which *decoration* is shown:
+        # centreline (no overlay) or one of extrusions / loads / 1D force / 2D
+        # force / deformed / animated.  Each is a checkable toolbar button whose
+        # ``triggered`` routes through :meth:`_set_view_mode`, which keeps them —
+        # and the equivalent menu toggles — mutually exclusive.
+        for mode, label, tip in (
+            ("centreline", "Centreline", "Draw the line skeleton only — no overlays"),
+            ("extrusions", "Extrusions", "Draw each frame as an extruded solid"),
+            ("loads", "Loads", "Draw the applied-load glyphs"),
+            ("force", "1D force", "Draw the member end-force flag diagram"),
+            ("shell", "2D force", "Colour areas by their stress/force resultants"),
+            ("deformed", "Deformed", "Draw the deformed shape"),
+            ("animated", "Animated", "Animate the deformed shape"),
+        ):
+            act = QAction(label, self)
+            act.setCheckable(True)
+            act.setToolTip(tip)
+            act.setStatusTip(tip)
+            act.triggered.connect(lambda _checked=False, m=mode: self._set_view_mode(m))
+            a[f"decoration.{mode}"] = act
+            self._decoration_actions[mode] = act
         a["view.reset_layout"] = self._placeholder("Reset layout", "Milestone 8")
         a["model.mesh"] = self._real_action(
             "Mesh…",
@@ -1509,6 +1516,8 @@ class MainWindow(QMainWindow):
         m.addAction(a["file.open_example"])
         m.addAction(a["file.open_results"])
         m.addAction(a["file.open_project"])
+        self._recent_menu = m.addMenu("Open &Recent")
+        self._rebuild_recent_menu()
         m.addSeparator()
         for key in (
             "file.save_model",
@@ -1534,7 +1543,7 @@ class MainWindow(QMainWindow):
         m.addAction(a["view.single_view"])
         m.addSeparator()
         camera = m.addMenu("Camera")
-        for key in ("view.iso", "view.xy", "view.xz", "view.yz"):
+        for key in ("view.iso", "view.xy", "view.xz", "view.yz", "view.cycle_orientation"):
             camera.addAction(a[key])
         display = m.addMenu("Display")
         for key in (
@@ -1555,7 +1564,6 @@ class MainWindow(QMainWindow):
         display.addAction(a["view.show_all"])
         display.addAction(a["view.clear_highlights"])
         m.addSeparator()
-        m.addAction(a["view.select_mode"])
         m.addAction(a["view.reset_layout"])
 
         m = bar.addMenu("&Model")
@@ -1763,26 +1771,20 @@ class MainWindow(QMainWindow):
         self._shrink.setStatusTip("Draw elements shrunken, opening up the joints")
         self._shrink.valueChanged.connect(self._on_shrink_changed)
 
+        # Log-scaled sliders accompany the three percentage scales (Deform %,
+        # Flags %, Loads %).  Each spin box stays editable and wheel-scrollable;
+        # the slider beside it sweeps the same range on a log scale, so a
+        # four-decade span (0.1% → 1000%) is actually usable.
+        self._deformed_slider = self._bind_log_slider(self._deformed_scale, 0.1, 1000.0)
+        self._force_slider = self._bind_log_slider(self._force_scale, 0.1, 1000.0)
+        self._load_slider = self._bind_log_slider(self._load_scale, 0.1, 1000.0)
+
+        self._build_config_dialog()
+
         def _put(bar: QToolBar, key: Any) -> None:
-            """Add one entry: ``None`` is a separator, ``"@name"`` a widget."""
-            widgets = {
-                "@deformed_scale": ("Deform %", self._deformed_scale),
-                "@force_scale": ("Flags %", self._force_scale),
-                "@load_source": ("Load", self._load_source),
-                "@load_scale": ("Loads %", self._load_scale),
-                "@area_style": ("Area", self._area_style),
-                "@force_quantity": ("Force", self._force_quantity),
-                "@shell_quantity": ("Shell", self._shell_quantity),
-                "@restraint_style": ("Support", self._restraint_style),
-                "@shell_opacity": ("Shells", self._shell_opacity),
-                "@shrink": ("Shrink", self._shrink),
-            }
+            """Add one entry: ``None`` is a separator, otherwise an action."""
             if key is None:
                 bar.addSeparator()
-            elif key in widgets:
-                text, widget = widgets[key]
-                bar.addWidget(QLabel(text))
-                bar.addWidget(widget)
             else:
                 bar.addAction(a[key])
 
@@ -1804,48 +1806,163 @@ class MainWindow(QMainWindow):
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, main)
         self._toolbar_main = main
 
+        # The graphic controls move to the *top* toolbar (from the right edge),
+        # and stay movable so a user who prefers them on the right can drag the
+        # toolbar back there — Qt persists nothing, so the top is the default.
         view = QToolBar("View", self)
         view.setObjectName("toolbar_view")
-        view.setMovable(False)
+        view.setMovable(True)
         view.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+
+        view.addAction(a["view.single_view"])
+        view.addAction(a["view.fit"])
+        view.addAction(a["view.cycle_orientation"])
+        view.addSeparator()
+
+        # Element-type visibility is a drop-down checkbox menu.
+        visibility = QToolButton(view)
+        visibility.setText("Visibility")
+        visibility.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        visibility.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
+        visibility.setToolTip("Show or hide node markers, frames, shells and restraints")
+        vis_menu = QMenu(visibility)
         for key in (
-            "view.fit",
-            None,
-            "view.iso",
-            "view.xy",
-            "view.xz",
-            "view.yz",
-            "view.select_mode",
-            None,
             "view.show_nodes",
             "view.show_frames",
             "view.show_shells",
             "view.show_restraints",
-            "@restraint_style",
             "view.show_labels",
-            "view.show_loads",
-            "view.show_load_colours",
-            "@load_source",
-            "@load_scale",
-            "@area_style",
-            "view.show_forces",
-            None,
-            "results.deformed",
-            "@deformed_scale",
-            "results.animate",
-            "results.forces",
-            "@force_scale",
-            "@force_quantity",
-            None,
-            "results.shell_forces",
-            "@shell_quantity",
-            None,
-            "@shell_opacity",
-            "@shrink",
         ):
-            _put(view, key)
-        self.addToolBar(Qt.ToolBarArea.RightToolBarArea, view)
+            vis_menu.addAction(a[key])
+        visibility.setMenu(vis_menu)
+        view.addWidget(visibility)
+        view.addSeparator()
+
+        # Decoration radio buttons (one active view at a time).
+        for mode in (
+            "centreline",
+            "extrusions",
+            "loads",
+            "force",
+            "shell",
+            "deformed",
+            "animated",
+        ):
+            view.addAction(a[f"decoration.{mode}"])
+        view.addSeparator()
+
+        # Config (gear) opens the modeless display-settings dialog.
+        config_btn = QToolButton(view)
+        config_btn.setText("\u2699")  # gear
+        config_btn.setToolTip("Display settings: scales, quantities, load source, styles")
+        config_btn.clicked.connect(self._on_open_config)
+        view.addWidget(config_btn)
+
+        self.addToolBar(Qt.ToolBarArea.TopToolBarArea, view)
         self._toolbar_view = view
+
+    def _build_config_dialog(self) -> None:
+        """Build the modeless display-settings dialog behind the gear button.
+
+        A plain ``QDialog`` shown with :meth:`QDialog.show` (never ``exec()``) so
+        the user can keep it open while adjusting the viewport; it floats as a
+        tool window and is slightly translucent.  Every control re-applies live
+        because each is the *same* widget (and signal) the old toolbar used.
+        """
+        self._config_dialog = QDialog(self)
+        self._config_dialog.setWindowTitle("Display settings")
+        self._config_dialog.setWindowFlag(Qt.WindowType.Tool, True)
+        self._config_dialog.setWindowOpacity(0.92)
+        self._config_dialog.setModal(False)
+
+        grid = QGridLayout(self._config_dialog)
+        grid.addWidget(QLabel("Deform %"), 0, 0)
+        grid.addWidget(self._deformed_slider, 0, 1)
+        grid.addWidget(self._deformed_scale, 0, 2)
+        grid.addWidget(QLabel("Flags %"), 1, 0)
+        grid.addWidget(self._force_slider, 1, 1)
+        grid.addWidget(self._force_scale, 1, 2)
+        grid.addWidget(QLabel("Loads %"), 2, 0)
+        grid.addWidget(self._load_slider, 2, 1)
+        grid.addWidget(self._load_scale, 2, 2)
+        grid.addWidget(QLabel("Force"), 3, 0)
+        grid.addWidget(self._force_quantity, 3, 1, 1, 2)
+        grid.addWidget(QLabel("Shell"), 4, 0)
+        grid.addWidget(self._shell_quantity, 4, 1, 1, 2)
+        grid.addWidget(QLabel("Load source"), 5, 0)
+        grid.addWidget(self._load_source, 5, 1, 1, 2)
+        grid.addWidget(QLabel("Area"), 6, 0)
+        grid.addWidget(self._area_style, 6, 1, 1, 2)
+        grid.addWidget(QLabel("Support"), 7, 0)
+        grid.addWidget(self._restraint_style, 7, 1, 1, 2)
+        grid.addWidget(QLabel("Shells"), 8, 0)
+        grid.addWidget(self._shell_opacity, 8, 1, 1, 2)
+        grid.addWidget(QLabel("Shrink"), 9, 0)
+        grid.addWidget(self._shrink, 9, 1, 1, 2)
+        reset = QPushButton("Reset to defaults")
+        reset.clicked.connect(self._on_reset_display)
+        grid.addWidget(reset, 10, 0, 1, 3)
+
+    def _bind_log_slider(
+        self, spin: QDoubleSpinBox, low: float, high: float, steps: int = 1000
+    ) -> QSlider:
+        """Return a horizontal log-scaled slider kept in step with *spin*.
+
+        The slider sweeps ``[low, high]`` logarithmically; the spin box keeps its
+        linear, editable read-out.  Both directions are wired with signals
+        blocked on the *other* widget, so moving one never re-enters the other.
+        """
+        from math import log10
+
+        slider = QSlider(Qt.Orientation.Horizontal, self)
+        slider.setRange(0, steps)
+        slider.setSingleStep(1)
+        span = log10(high) - log10(low)
+
+        def to_position(value: float) -> int:
+            return int(round(steps * (log10(value) - log10(low)) / span))
+
+        def to_value(position: int) -> float:
+            return float(low * (high / low) ** (position / steps))
+
+        def sync_from_spin(value: float) -> None:
+            slider.blockSignals(True)
+            slider.setValue(max(0, min(steps, to_position(value))))
+            slider.blockSignals(False)
+
+        def sync_from_slider(position: int) -> None:
+            spin.blockSignals(True)
+            spin.setValue(to_value(position))
+            spin.blockSignals(False)
+
+        spin.valueChanged.connect(sync_from_spin)
+        slider.valueChanged.connect(sync_from_slider)
+        sync_from_spin(spin.value())
+        return slider
+
+    def _on_open_config(self) -> None:
+        """**Config**: show the modeless display-settings dialog."""
+        self._config_dialog.show()
+        self._config_dialog.raise_()
+        self._config_dialog.activateWindow()
+
+    def _on_reset_display(self) -> None:
+        """Restore every display knob to its default, live in the dialog."""
+        from .controllers.settings import DISPLAY_DEFAULTS
+
+        self._apply_display_values(
+            {
+                "shell_opacity": DISPLAY_DEFAULTS.shell_opacity,
+                "shrink": DISPLAY_DEFAULTS.shrink,
+                "deformed_scale": DISPLAY_DEFAULTS.deformed_scale,
+                "force_scale": DISPLAY_DEFAULTS.force_scale,
+                "load_scale": DISPLAY_DEFAULTS.load_scale,
+                "force_quantity": DISPLAY_DEFAULTS.force_quantity,
+                "shell_quantity": DISPLAY_DEFAULTS.shell_quantity,
+                "restraint_style": DISPLAY_DEFAULTS.restraint_style,
+                "load_area_style": DISPLAY_DEFAULTS.load_area_style,
+            }
+        )
 
     # ── Docks ───────────────────────────────────────────────────────
 
@@ -2158,12 +2275,7 @@ class MainWindow(QMainWindow):
         # geometry, so a *view switch* remembers it (redrawn for the new case
         # below) while a fresh model load resets it upstream in
         # :meth:`_remember_source`.
-        results_intent = {
-            "deformed": self._actions["results.deformed"].isChecked(),
-            "animate": self._actions["results.animate"].isChecked(),
-            "forces": self._actions["results.forces"].isChecked(),
-            "shell_forces": self._actions["results.shell_forces"].isChecked(),
-        }
+        view_mode = self._view_mode
         self._stop_animation()
         self._backend.clear()
 
@@ -2251,7 +2363,7 @@ class MainWindow(QMainWindow):
         self._set_model_actions_enabled(self._session.store is not None)
         self._set_analysis_actions_enabled()
         self._set_view_actions_enabled()
-        self._reapply_results_overlay(results_intent)
+        self._reapply_view_mode(view_mode)
         # Re-assert the model-skeleton visibility from the buttons as the last
         # step of a (re-)render.  ``show_model`` already draws the skeleton
         # according to the toggles, but a view switch also re-draws the results
@@ -2288,7 +2400,7 @@ class MainWindow(QMainWindow):
 
         Called when a new model replaces the previous one — never when switching
         views of the same model, where the user's visibility and overlay choices
-        must survive (see :meth:`_reapply_results_overlay`).
+        must survive (see :meth:`_reapply_view_mode`).
         """
         for key in (
             "view.show_nodes",
@@ -2319,25 +2431,10 @@ class MainWindow(QMainWindow):
         self._set_toggle_checked("results.deformed", False)
         self._sync_force_toggles(False)
         self._set_toggle_checked("results.shell_forces", False)
-
-    def _reapply_results_overlay(self, intent: dict) -> None:
-        """Redraw the results overlay the user had on, for the newly shown view.
-
-        :meth:`show_model` clears the scene, so an overlay that was on must be
-        re-read from the new view's case (and the animation restarted) rather
-        than silently dropped.  A view that cannot supply the data is skipped —
-        its action was just disabled by :meth:`_set_view_actions_enabled`.
-        """
-        deformed = self._actions["results.deformed"]
-        if intent.get("deformed") and deformed.isEnabled():
-            self._on_deformed_toggled(True)
-        animate = self._actions["results.animate"]
-        if intent.get("animate") and animate.isEnabled():
-            self._on_animate_toggled(True)
-        if intent.get("forces") and self._actions["results.forces"].isEnabled():
-            self._on_forces_toggled(True)
-        if intent.get("shell_forces") and self._actions["results.shell_forces"].isEnabled():
-            self._on_shell_forces_toggled(True)
+        # Reset the decoration to centreline (or extrusions, if that preference
+        # was saved) and put the toolbar radio buttons in step.
+        self._view_mode = "extrusions" if self._display.show_extruded else "centreline"
+        self._sync_view_mode_actions()
 
     def _update_units_label(self) -> None:
         """Show the model's unit system in the status bar."""
@@ -2462,8 +2559,9 @@ class MainWindow(QMainWindow):
         ``show_model`` repopulates the tree as a side effect of drawing geometry,
         so a geometry or results view keeps it current.  A table or figure view
         raises its own central page and never calls ``show_model``, which left
-        every table/figure registered by a recipe run invisible in the **Views**
-        group.  This repopulates the tree without touching the viewport.
+        every table/figure registered by a recipe run invisible in the
+        **DataViews** group (the tree's key for it is ``"views"``).  This
+        repopulates the tree without touching the viewport.
         """
         self._tree_model.set_model(
             self._tree_store(self._model),
@@ -2633,6 +2731,15 @@ class MainWindow(QMainWindow):
         )
         self._actions["results.shell_forces"].setEnabled(has_shell_forces)
         self._shell_quantity.setEnabled(has_shell_forces)
+        # The decoration radio buttons mirror their result overlays' readiness.
+        self._actions["decoration.force"].setEnabled(has_forces)
+        self._actions["decoration.shell"].setEnabled(has_shell_forces)
+        self._actions["decoration.deformed"].setEnabled(
+            self._actions["results.deformed"].isEnabled()
+        )
+        self._actions["decoration.animated"].setEnabled(
+            self._actions["results.animate"].isEnabled()
+        )
         # Saving needs a result to write — the active view decides.
         self._actions["file.save_results"].setEnabled(repository is not None)
 
@@ -2660,26 +2767,125 @@ class MainWindow(QMainWindow):
         if self._viewer is not None:
             self._viewer.clear_highlights()
 
+    # ── Decoration / view mode (single source of truth) ─────────────
+
+    def _set_view_mode(self, mode: str) -> None:
+        """Activate one decoration and turn every other one off.
+
+        The seven toolbar radio buttons (centreline / extrusions / loads /
+        1D force / 2D force / deformed / animated) all route here, so exactly
+        one decoration is active at a time — the combinations the user asked to
+        forbid (extrusions over a deflected shape or force diagram, say).
+        ``centreline`` is the base: it clears every overlay and leaves the line
+        skeleton drawn, which is what picking, marquee and right-click rely on.
+
+        The overlay handlers (:meth:`_on_deformed_toggled` and friends) keep
+        their own logic; this method only drives them in the right order and
+        then re-syncs the buttons and menu toggles via
+        :meth:`_sync_view_mode_actions`.
+        """
+        from dataclasses import replace
+
+        self._view_mode = mode
+        extruded_was = self._display.show_extruded
+        loads_were = self._actions["view.show_loads"].isChecked()
+
+        # Clear every overlay, then every decoration.
+        self._stop_animation()
+        self._clear_deformed()
+        self._clear_forces()
+        self._clear_shell_forces()
+        self._set_toggle_checked("results.deformed", False)
+        self._set_toggle_checked("results.animate", False)
+        self._sync_force_toggles(False)
+        self._set_toggle_checked("results.shell_forces", False)
+        self._set_toggle_checked("view.show_loads", False)
+        self._set_toggle_checked("view.show_extruded", False)
+        self._display = replace(self._display, show_extruded=False)
+
+        geometry_changed = (mode == "extrusions") != extruded_was or (mode == "loads") != loads_were
+
+        if mode == "extrusions":
+            self._display = replace(self._display, show_extruded=True)
+            self._set_toggle_checked("view.show_extruded", True)
+            self._refresh_display()
+        elif mode == "loads":
+            self._set_toggle_checked("view.show_loads", True)
+            self._refresh_display()
+        elif mode in ("deformed", "animated", "force", "shell"):
+            if geometry_changed:
+                # Rebuild without extrusions/loads; show_model re-applies the
+                # overlay for the new mode via _reapply_view_mode.
+                self._refresh_display()
+            elif mode == "deformed":
+                if not self._apply_deformed():
+                    self._view_mode = "centreline"
+            elif mode == "animated":
+                if not self._apply_animate():
+                    self._view_mode = "centreline"
+            elif mode == "force":
+                if not self._apply_forces():
+                    self._view_mode = "centreline"
+            elif not self._apply_shell_forces():
+                self._view_mode = "centreline"
+        elif geometry_changed:
+            # centreline (or an unknown mode): drop the extrusions / loads.
+            self._refresh_display()
+
+        self._sync_view_mode_actions()
+
+    def _sync_view_mode_actions(self) -> None:
+        """Set the radio buttons and menu toggles to match ``self._view_mode``.
+
+        Uses :meth:`_set_toggle_checked` (signals blocked) so re-asserting the
+        state never re-enters a handler.
+        """
+        mode = self._view_mode
+        for name in self._decoration_actions:
+            self._set_toggle_checked(f"decoration.{name}", name == mode)
+        self._set_toggle_checked("view.show_extruded", mode == "extrusions")
+        self._set_toggle_checked("view.show_loads", mode == "loads")
+        self._sync_force_toggles(mode == "force")
+        self._set_toggle_checked("results.shell_forces", mode == "shell")
+        self._set_toggle_checked("results.deformed", mode in ("deformed", "animated"))
+        self._set_toggle_checked("results.animate", mode == "animated")
+
+    def _reapply_view_mode(self, mode: str) -> None:
+        """Re-draw the single active overlay after :meth:`show_model` rebuilt.
+
+        :meth:`show_model` clears the scene, so the one decoration that was on
+        must be re-read from the new view's case (and the animation restarted)
+        rather than silently dropped.  A view that cannot supply the data is
+        skipped — its action was just disabled by :meth:`_set_view_actions_enabled`.
+        """
+        if mode == "animated":
+            if self._actions["results.animate"].isEnabled():
+                self._apply_animate()
+        elif mode == "deformed" and self._actions["results.deformed"].isEnabled():
+            self._apply_deformed()
+        elif mode == "force" and self._actions["results.forces"].isEnabled():
+            self._apply_forces()
+        elif mode == "shell" and self._actions["results.shell_forces"].isEnabled():
+            self._apply_shell_forces()
+
     # ── Results overlays (Results menu) ─────────────────────────────
 
     def _on_deformed_toggled(self, checked: bool) -> None:
         """**Results ▸ Deformed shape**: overlay the active case's deformation.
 
-        The amplification is a *display* choice: the archive's displacements are
-        read in model units and never modified, only drawn at the toolbar scale.
-
-        Args:
-            checked: Whether the overlay should now be drawn.
+        Routed through :meth:`_set_view_mode`, so the deformed shape is one
+        decoration among the others (mutually exclusive).  The amplification is
+        a *display* choice: the archive's displacements are read in model units
+        and never modified, only drawn at the scale.
         """
-        if not checked:
-            self._clear_deformed()
-            return
+        self._set_view_mode("deformed" if checked else "centreline")
 
+    def _apply_deformed(self) -> bool:
+        """Draw the active case's deformed shape; ``False`` when there is none."""
         displacements = self._active_displacements()
         if not displacements:
             self.log("No displacement data in this view — nothing to deform.", "error")
-            self._set_toggle_checked("results.deformed", False)
-            return
+            return False
 
         self._viewer.overlay_deformed(
             displacements,
@@ -2688,6 +2894,7 @@ class MainWindow(QMainWindow):
         )
         self._viewer.show()
         self.log(f"Deformed shape: {self._deformed_scale.value():g}% of model.")
+        return True
 
     def _on_deformed_scale_changed(self, _value: float) -> None:
         """Re-draw the deformed overlay after its size changed.
@@ -2699,26 +2906,19 @@ class MainWindow(QMainWindow):
         the same number; both are expressed as a percentage of the model
         diagonal so neither needs to know the model's units.
         """
-        if self._actions["results.deformed"].isChecked():
+        if self._view_mode == "deformed":
             self._clear_deformed()
-            self._on_deformed_toggled(True)
+            self._apply_deformed()
 
     def _on_force_scale_changed(self, _value: float) -> None:
         """Re-draw the flag diagram after its size changed (same rule: no start)."""
-        if self._actions["results.forces"].isChecked():
+        if self._view_mode == "force":
             self._clear_forces()
-            self._on_forces_toggled(True)
+            self._apply_forces()
 
     def _on_clear_results(self) -> None:
         """**Results ▸ Clear results**: remove every results overlay."""
-        self._stop_animation()
-        self._set_toggle_checked("results.animate", False)
-        self._clear_deformed()
-        self._set_toggle_checked("results.deformed", False)
-        self._clear_forces()
-        self._sync_force_toggles(False)
-        self._clear_shell_forces()
-        self._set_toggle_checked("results.shell_forces", False)
+        self._set_view_mode("centreline")
         self.log("Cleared the results overlay.")
 
     def _active_results_source(self) -> tuple[Any, str]:
@@ -2922,32 +3122,15 @@ class MainWindow(QMainWindow):
 
         A single displacement field (a mode shape, a static/RS field) oscillates
         at a sinusoidally varying scale; a pushover or nonlinear-dynamic view
-        steps through its recorded history instead.
-
-        Args:
-            checked: Whether the animation should run.
+        steps through its recorded history instead.  Routed through
+        :meth:`_set_view_mode`: animation is the deformed shape plus motion, so
+        turning it off leaves the shape at rest (``deformed``) rather than
+        clearing it.
         """
-        if not checked:
-            self._stop_animation()
-            # Leave the shape at rest — the peak step for a pushover / nonlinear
-            # history, the un-animated scale for a single field — not frozen
-            # mid-animation, but only while the deformed-shape toggle is on;
-            # otherwise clear it.
-            if not self._actions["results.deformed"].isChecked():
-                self._clear_deformed()
-                return
-            fraction = self._deformed_scale.value() / 100.0
-            if self._anim_step_mode and self._anim_frames:
-                peak = self._anim_peak_frame or _peak_step_frame(self._anim_frames)
-                self._viewer.overlay_deformed(peak, scale=None, auto_fraction=fraction)
-                self._viewer.show()
-            elif self._anim_displacements:
-                self._viewer.overlay_deformed(
-                    self._anim_displacements, scale=None, auto_fraction=fraction
-                )
-                self._viewer.show()
-            return
+        self._set_view_mode("animated" if checked else "deformed")
 
+    def _apply_animate(self) -> bool:
+        """Start the animation timer; ``False`` when there is nothing to animate."""
         fraction = self._deformed_scale.value() / 100.0
         frames, times = self._active_step_frames()
         if frames:
@@ -2973,8 +3156,7 @@ class MainWindow(QMainWindow):
             displacements = self._active_displacements()
             if not displacements:
                 self.log("No displacement data in this view — nothing to animate.", "error")
-                self._set_toggle_checked("results.animate", False)
-                return
+                return False
             self._anim_step_mode = False
             self._anim_frames = []
             self._anim_times = []
@@ -2988,6 +3170,7 @@ class MainWindow(QMainWindow):
             self._anim_timer.setInterval(40)
             self._anim_timer.timeout.connect(self._anim_tick)
         self._anim_timer.start()
+        return True
 
     def _anim_tick(self) -> None:
         """Redraw the animated shape at the next phase (oscillate) or step."""
@@ -3032,28 +3215,23 @@ class MainWindow(QMainWindow):
         """**Results ▸ Force diagrams**: flag the active case's end forces.
 
         Also the handler for **View ▸ Display ▸ Show force diagrams**, so the
-        two spellings of the one toggle always agree.
+        two spellings of the one toggle always agree.  Routed through
+        :meth:`_set_view_mode`, so the diagram is one decoration among the others.
 
         The chosen quantity is a *label*: the selector shows SAP's local-DOF
         names and this reads the schema key underneath, so ``"M3"`` becomes
-        ``"Mz"`` (see
-        :data:`~fea_toolkit.model.sap_data.FORCE_QUANTITY_LABELS`).  As with the
-        deformed shape the amplification is a *display* choice — the archive's
-        forces are read in model units and never modified.
-
-        Args:
-            checked: Whether the diagram should now be drawn.
+        ``"Mz"`` (see :data:`~fea_toolkit.model.sap_data.FORCE_QUANTITY_LABELS`).
+        As with the deformed shape the amplification is a *display* choice — the
+        archive's forces are read in model units and never modified.
         """
-        self._sync_force_toggles(checked)
-        if not checked:
-            self._clear_forces()
-            return
+        self._set_view_mode("force" if checked else "centreline")
 
+    def _apply_forces(self) -> bool:
+        """Draw the member end-force flag diagram; ``False`` when there is none."""
         forces = self._active_element_forces()
         if not forces:
             self.log("No element forces in this view — nothing to draw.", "error")
-            self._sync_force_toggles(False)
-            return
+            return False
 
         from ..model.sap_data import FORCE_QUANTITY_LABELS
 
@@ -3067,6 +3245,7 @@ class MainWindow(QMainWindow):
         )
         self._viewer.show()
         self.log(f"Force diagram: {label} at {self._force_scale.value():g}% of model.")
+        return True
 
     def _on_force_quantity_changed(self, _index: int) -> None:
         """Re-draw the flag diagram after the quantity changed.
@@ -3074,9 +3253,9 @@ class MainWindow(QMainWindow):
         Only when it is already on — choosing a quantity must not *start*
         drawing, the same rule the scale box follows.
         """
-        if self._actions["results.forces"].isChecked():
+        if self._view_mode == "force":
             self._clear_forces()
-            self._on_forces_toggled(True)
+            self._apply_forces()
 
     def _active_element_forces(self) -> dict:
         """``{elem_id: {key: value}}`` for the active results view, else ``{}``."""
@@ -3103,23 +3282,20 @@ class MainWindow(QMainWindow):
         """**Results ▸ Shell results**: colour areas by the active case's resultants.
 
         The shell counterpart of the force-flag diagram: each area element is
-        coloured by the chosen resultant on the same diverging scale.  The
-        chosen quantity is a *label* (``Nx``/``Ny``/``Nxy``/``Mx``/``My``/
-        ``Mxy``) read through
+        coloured by the chosen resultant on the same diverging scale.  Routed
+        through :meth:`_set_view_mode`, so the shell overlay is one decoration
+        among the others.  The chosen quantity is a *label* (``Nx``/``Ny``/
+        ``Nxy``/``Mx``/``My``/``Mxy``) read through
         :data:`~fea_toolkit.model.sap_data.SHELL_FORCE_QUANTITY_LABELS`.
-
-        Args:
-            checked: Whether the overlay should now be drawn.
         """
-        if not checked:
-            self._clear_shell_forces()
-            return
+        self._set_view_mode("shell" if checked else "centreline")
 
+    def _apply_shell_forces(self) -> bool:
+        """Draw the area-resultant overlay; ``False`` when there is none."""
         shell_forces = self._active_shell_forces()
         if not shell_forces:
             self.log("No shell resultants in this view — nothing to draw.", "error")
-            self._set_toggle_checked("results.shell_forces", False)
-            return
+            return False
 
         from ..model.sap_data import SHELL_FORCE_QUANTITY_LABELS
 
@@ -3130,6 +3306,7 @@ class MainWindow(QMainWindow):
         )
         self._viewer.show()
         self.log(f"Shell results: {label}.")
+        return True
 
     def _on_shell_quantity_changed(self, _index: int) -> None:
         """Re-draw the shell overlay after the resultant changed.
@@ -3137,9 +3314,9 @@ class MainWindow(QMainWindow):
         Only when it is already on — choosing a resultant must not *start*
         drawing, the same rule the force quantity selector follows.
         """
-        if self._actions["results.shell_forces"].isChecked():
+        if self._view_mode == "shell":
             self._clear_shell_forces()
-            self._on_shell_forces_toggled(True)
+            self._apply_shell_forces()
 
     def _active_shell_forces(self) -> dict:
         """``{shell_id: {component: value}}`` for the active results view, else ``{}``."""
@@ -3224,11 +3401,12 @@ class MainWindow(QMainWindow):
         self._backend.set_categories_visible(visible)
 
     def _on_show_extruded(self, checked: bool) -> None:
-        """Toggle extruded-solid frames; a geometry change, so re-render."""
-        from dataclasses import replace
+        """**View ▸ Display ▸ Extruded shapes**: toggle extruded-solid frames.
 
-        self._display = replace(self._display, show_extruded=checked)
-        self._refresh_display()
+        Routed through :meth:`_set_view_mode`, so extrusions are one decoration
+        among the others (a geometry change, so it re-renders).
+        """
+        self._set_view_mode("extrusions" if checked else "centreline")
 
     def _on_show_restraints(self, checked: bool) -> None:
         """Show or hide the support symbols."""
@@ -3241,9 +3419,13 @@ class MainWindow(QMainWindow):
             return
         self._backend.set_category_visible("restraints", checked)
 
-    def _on_show_loads(self, _checked: bool) -> None:
-        """Show or hide applied-load glyphs; a geometry change, so re-render."""
-        self._refresh_display()
+    def _on_show_loads(self, checked: bool) -> None:
+        """**View ▸ Display ▸ Show loads**: show or hide applied-load glyphs.
+
+        Routed through :meth:`_set_view_mode`, so loads are one decoration among
+        the others (a geometry change, so it re-renders).
+        """
+        self._set_view_mode("loads" if checked else "centreline")
 
     def _on_show_load_colours(self, _checked: bool) -> None:
         """Colour shells by their face pressure; a geometry change, so re-render."""
@@ -3874,6 +4056,59 @@ class MainWindow(QMainWindow):
                 self, "Open failed", f"Could not open:\n{path}\n\nSee the message log."
             )
 
+    # ── Recent files ─────────────────────────────────────────────────
+
+    def _remember_recent(self, path: str) -> None:
+        """Add *path* to the front of the recent list and persist it.
+
+        Called by the open paths (``open_path`` / ``open_results_path`` /
+        ``open_project_path``) after a successful load, so the menu and the
+        settings file stay current without a separate save step.
+        """
+        self._recent = remember_path(self._recent, path)
+        self._rebuild_recent_menu()
+        for note in save_recent_files(self._recent):
+            self.log(note, "warn")
+
+    def _rebuild_recent_menu(self) -> None:
+        """Repopulate the ``File ▸ Open Recent`` submenu from ``self._recent``."""
+        menu = getattr(self, "_recent_menu", None)
+        if menu is None:
+            return
+        menu.clear()
+        if not self._recent.paths:
+            empty = menu.addAction("(no recent files)")
+            empty.setEnabled(False)
+            return
+        for path in self._recent.paths:
+            action = menu.addAction(path)
+            action.setToolTip(path)
+            action.triggered.connect(lambda _checked=False, p=path: self._open_recent_path(p))
+        menu.addSeparator()
+        clear = menu.addAction("Clear recent")
+        clear.triggered.connect(self._clear_recent)
+
+    def _clear_recent(self) -> None:
+        """Empty the recent-files list and forget it on disk."""
+        self._recent = RecentFiles(count=self._recent.count, paths=[])
+        self._rebuild_recent_menu()
+        for note in save_recent_files(self._recent):
+            self.log(note, "warn")
+
+    def _open_recent_path(self, path: str) -> None:
+        """Re-open a recent file, dispatching on its extension as a drop would."""
+        lower = path.lower()
+        if lower.endswith(_RESULTS_DROP_EXTENSIONS):
+            ok = self.open_results_path(path)
+        elif lower.endswith(_PROJECT_DROP_EXTENSIONS):
+            ok = self._confirm_project_open(path) and self.open_project_path(path)
+        else:
+            ok = self.open_path(path)
+        if not ok:
+            QMessageBox.critical(
+                self, "Open failed", f"Could not open:\n{path}\n\nSee the message log."
+            )
+
     # ── Drag-and-drop ────────────────────────────────────────────────
 
     @staticmethod
@@ -4023,6 +4258,7 @@ class MainWindow(QMainWindow):
                         self._rebuild_tree()
             except Exception as exc:  # pragma: no cover - defensive
                 self.log(f"Could not build the IDA view: {exc}", "error")
+        self._remember_recent(path)
         return True
 
     def _on_export_image(self) -> None:
@@ -4292,6 +4528,7 @@ class MainWindow(QMainWindow):
             self._restore_camera((manifest.get("viewport") or {}).get("camera_position"))
 
         self.log(f"Opened project: {len(session.views)} view(s).")
+        self._remember_recent(path)
         return True
 
     def _adopt_model(
@@ -4383,6 +4620,7 @@ class MainWindow(QMainWindow):
             named_selections=dict(context.named_selections),
             clear_recipe=True,
         )
+        self._remember_recent(path)
         return True
 
     def _on_zoom_fit(self) -> None:
@@ -4406,6 +4644,9 @@ class MainWindow(QMainWindow):
 
     def _view_yz(self) -> None:
         self._quad.set_orientation(self._quad.active_index, "yz")
+
+    def _cycle_orientation(self) -> None:
+        self._quad.cycle_orientation(self._quad.active_index)
 
     def _on_docs(self) -> None:
         """**Help ▸ Documentation**: open the documentation site."""
@@ -4614,6 +4855,7 @@ class MainWindow(QMainWindow):
             "force_scale": float(self._force_scale.value()),
             "load_scale": float(self._load_scale.value()),
             "force_quantity": self._force_quantity.currentText(),
+            "shell_quantity": self._shell_quantity.currentText(),
             "restraint_style": self._restraint_style.currentData(),
             "show_extruded": self._display.show_extruded,
             "extruded_detail": self._display.extruded_detail,
@@ -4663,6 +4905,7 @@ class MainWindow(QMainWindow):
             widget.blockSignals(False)
 
         self._force_quantity.setCurrentText(resolved.force_quantity)
+        self._shell_quantity.setCurrentText(resolved.shell_quantity)
         idx = self._area_style.findData(resolved.load_area_style)
         if idx >= 0:
             self._area_style.setCurrentIndex(idx)
@@ -4685,6 +4928,8 @@ class MainWindow(QMainWindow):
         self._set_toggle_checked("view.show_restraints", resolved.show_restraints)
         self._set_toggle_checked("view.show_loads", resolved.show_loads)
         self._set_toggle_checked("view.show_load_colours", resolved.show_load_colours)
+        self._view_mode = "extrusions" if self._display.show_extruded else "centreline"
+        self._sync_view_mode_actions()
 
     def _save_display_settings(self) -> None:
         """Write the display knobs to the settings file, best effort.

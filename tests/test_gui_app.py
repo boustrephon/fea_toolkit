@@ -132,8 +132,8 @@ def test_camera_actions_change_the_view(window):
 
 
 def test_animate_toggle_is_on_the_view_toolbar(window):
-    """The Animate toggle sits beside Deformed shape on the view toolbar."""
-    assert window._actions["results.animate"] in window._toolbar_view.actions()
+    """The Animate decoration sits beside Deformed on the view toolbar."""
+    assert window._actions["decoration.animated"] in window._toolbar_view.actions()
 
 
 def test_open_path_renders_a_fixture(window):
@@ -141,6 +141,14 @@ def test_open_path_renders_a_fixture(window):
     assert _FIXTURE.exists()
     assert window.open_path(str(_FIXTURE)) is True
     assert window._model is not None
+
+
+def test_opening_a_file_records_it_in_open_recent(window):
+    """A successful open adds the path to ``File ▸ Open Recent``."""
+    assert window.open_path(str(_FIXTURE)) is True
+    assert window._recent.paths[0] == str(_FIXTURE)
+    texts = [action.text() for action in window._recent_menu.actions()]
+    assert str(_FIXTURE) in texts
 
 
 def test_dropping_an_s2k_opens_the_model(window):
@@ -171,7 +179,7 @@ def test_selecting_a_node_fills_the_inspector(window):
 
     tree = window._tree_model
     # Find the group by key rather than assuming its position: the synthetic
-    # **Views** group leads the tree whenever any view is registered.
+    # **DataViews** group leads the tree whenever any view is registered.
     group_row = next(row for row, group in enumerate(tree._groups) if group.key == "nodes")
     group = tree.index(group_row, 0)
     tree.fetchMore(group)

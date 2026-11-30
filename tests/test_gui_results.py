@@ -707,20 +707,22 @@ class TestForceDiagrams:
         assert window._actions["results.forces"].isChecked() is False
         assert window._actions["view.show_forces"].isChecked() is False
 
-    def test_the_shape_and_the_diagram_are_independent(self, window, tmp_path):
-        """Two overlays on one scene: toggling one off must not drop the other."""
+    def test_the_shape_and_the_diagram_are_mutually_exclusive(self, window, tmp_path):
+        """One decoration at a time: turning the diagram on drops the shape."""
         window.open_results_path(
             str(_write_archive(tmp_path, with_displacement=True, with_forces=True))
         )
         window._actions["results.deformed"].trigger()
-        window._actions["results.forces"].trigger()
         assert _deformed_points(window) is not None
-        assert _flag_offset(window) is not None
 
-        window._actions["results.deformed"].trigger()  # toggle the shape off
-
-        assert _deformed_points(window) is None
+        window._actions["results.forces"].trigger()
         assert _flag_offset(window) is not None
+        assert _deformed_points(window) is None  # the shape was replaced
+
+        window._actions["results.deformed"].trigger()  # switch back
+
+        assert _deformed_points(window) is not None
+        assert _flag_offset(window) is None  # the diagram was replaced
 
 
 # ═══════════════════════════════════════════════════════════════════
