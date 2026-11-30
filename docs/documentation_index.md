@@ -449,6 +449,11 @@ for automated cross-referencing.
   > Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store).
   Tags: `planning`, `results`, `plotting`, `member-forces`
 
+- [Model Quantities (Takeoff) Panel](model_quantities_plan.md) — 🚧 Draft
+  > Design for the repurposed Property Tree: a Quantities/Takeoff panel aggregating count, length, area, volume and weight by material, section and group, with unit handling.
+  Tags: `gui`, `quantities`, `takeoff`, `materials`, `sections`, `groups`, `weight`, `planning`
+  Related: [Desktop GUI Roadmap](gui_roadmap.md) · [Desktop GUI](gui.md) · [_pending_work.md](_pending_work.md)
+
 - [NGA-West2 Waveform Download — Guidance](nga_west2_download_guidance.md) — 🚧 Draft
   > How to fetch the 7 PEER NGA-West2-only IK-2005 LMSR-N records (and, later, the full 40-record set) into data/ground_motion/local/: the login flow, component selection by PGA, the download quota, credentials, and the fallback paths.
   Tags: `ground-motion`, `benchmark`, `validation`, `nga-west2`, `download`, `ik-2005`
@@ -662,7 +667,8 @@ Tags across all documentation files:
 - **`gpl`** — [licence.md](licence.md)
 - **`gravity`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
-- **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
+- **`groups`** — [model_quantities_plan.md](model_quantities_plan.md)
+- **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [model_quantities_plan.md](model_quantities_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`guidance`** — [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`guide`** — [llm_guide.md](llm_guide.md)
 - **`hdf5`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md), [report_generation.md](report_generation.md)
@@ -709,6 +715,7 @@ Tags across all documentation files:
 - **`macos`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`mander`** — [mander_confinement_validation.md](mander_confinement_validation.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
 - **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [philosophy.md](philosophy.md)
+- **`materials`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`mcft`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`medina`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
@@ -751,7 +758,7 @@ Tags across all documentation files:
 - **`philosophy`** — [philosophy.md](philosophy.md)
 - **`pipeline`** — [pipeline_logging.md](pipeline_logging.md), [workflow.md](workflow.md)
 - **`plan`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
-- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
+- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [model_quantities_plan.md](model_quantities_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
 - **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md), [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`post-processing`** — [storey_response.md](storey_response.md)
 - **`precast`** — [benchmark_register.md](benchmark_register.md)
@@ -765,6 +772,7 @@ Tags across all documentation files:
 - **`pyvistaqt`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md)
 - **`qa`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md)
 - **`qt`** — [gui_roadmap.md](gui_roadmap.md)
+- **`quantities`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`rc`** — [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`rc-frame`** — [benchmark_roadmap.md](benchmark_roadmap.md), [duong_benchmark.md](duong_benchmark.md)
 - **`recipe`** — [recipe_cli.md](recipe_cli.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
@@ -796,7 +804,7 @@ Tags across all documentation files:
 - **`sd-section`** — [sd_sections.md](sd_sections.md)
 - **`second-order`** — [philosophy.md](philosophy.md)
 - **`section`** — [cft_confinement_plan.md](cft_confinement_plan.md)
-- **`sections`** — [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [sd_sections.md](sd_sections.md)
+- **`sections`** — [model_quantities_plan.md](model_quantities_plan.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [sd_sections.md](sd_sections.md)
 - **`selection`** — [gui.md](gui.md), [workflow_authoring.md](workflow_authoring.md)
 - **`self-weight`** — [model_review.md](model_review.md)
 - **`semver`** — [versioning.md](versioning.md)
@@ -829,6 +837,7 @@ Tags across all documentation files:
 - **`storage`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`storey`** — [diaphragm_constraints.md](diaphragm_constraints.md), [storey_response.md](storey_response.md)
 - **`survey`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
+- **`takeoff`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`tcl`** — [member_releases.md](member_releases.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_benchmark.md](sac_benchmark.md), [tcl_export.md](tcl_export.md), [tcl_import.md](tcl_import.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`teaching`** — [teaching.md](teaching.md)
 - **`test-model`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md)
@@ -853,6 +862,7 @@ Tags across all documentation files:
 - **`wall`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
 - **`walls`** — [element_classification.md](element_classification.md)
 - **`warranty`** — [licence.md](licence.md)
+- **`weight`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`wind`** — [model_review.md](model_review.md)
 - **`workflow`** — [layered_analysis_workflow.md](layered_analysis_workflow.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [recipe_cli.md](recipe_cli.md), [workflow.md](workflow.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
 - **`xara`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [tcl_export.md](tcl_export.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)

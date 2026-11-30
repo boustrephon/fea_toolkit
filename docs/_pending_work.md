@@ -339,7 +339,7 @@ Deferred: a rotation-only symbol (some codes draw a single roller for an
 R-restraint) is **not** part of the standard set — those fall back to the block
 discs.
 
-#### P23 — GUI Milestone 4 remainder: interaction modes, element labels, macOS name
+#### P23 — GUI Milestone 4 remainder: interaction modes, element labels, macOS name, Property Tree
 Source: `docs/gui_roadmap.md` milestone rows 3–4 and design rule 7;
 `docs/dev_notes.md` ("macOS application-menu label", "PyVista picking contract",
 "Mouse interaction: one policy, many mouse habits").
@@ -350,7 +350,7 @@ interaction became configurable: an `InteractionPolicy` (presets over knobs), th
 click-versus-drag gesture, a tighter picking region, node priority and the
 settings file.  The explicit Select / Orbit modes and modeless multi-select
 (Shift/Ctrl-click add/toggle, a marquee drag) landed 2026-09-30 with the
-multi-selection work (see [`history/_done_log.md`](history/_done_log.md)).  Two follow-ups remain:
+multi-selection work (see [`history/_done_log.md`](history/_done_log.md)).  Three follow-ups remain:
 
 1. **element-label display toggle** — `view.show_labels` is still greyed
    because nothing renders node/element labels; it needs a `labels` category
@@ -365,6 +365,17 @@ multi-selection work (see [`history/_done_log.md`](history/_done_log.md)).  Two 
    ships no OpenSees code is the route — recorded as the future option in
    **P22** — and `python -m fea_toolkit.gui` was added as the script-friendly
    entry point in the meantime.
+3. **Property Tree** — the tab is still a greyed placeholder, but its original
+   "list Sections / Materials / Loads / Cases" spec is **subsumed by the Model
+   Tree**, which already lists every definition group (`models/model_index.py`'s
+   `_DICT_GROUPS` / `_LIST_GROUPS`).  It is therefore **repurposed as a
+   Quantities / Takeoff panel** — aggregated totals (length, volume, weight,
+   with a grand-total weight row) per material, per section and per group — the
+   "Bill of Materials" feature MIDAS / SACS / SCIA / CYPE all ship.  Qt-free
+   aggregation in `model/` (beside `load_queries.py`), presented as a lazy
+   tree/table in `gui/views/`; weight = Σ volume × material unit weight ×
+   `g_from_units(units)` (see §4.6 — no hardcoded densities).  Supersedes the
+   §1.1 "object-kind groups" sketch.  Full plan: `docs/model_quantities_plan.md`.
 
 #### P6 — Section fiber patches (P6a done — Channel/Angle/DoubleAngle/Tee; P6b deferred)
 Source: repo-root `README.md` §5 "Section Types and Properties" table.
@@ -602,10 +613,10 @@ Tkinter, wxPython, Dear PyGui and PyVista's in-window widgets were rejected
 **Scope note.** All five workflow steps already have package entry points
 (`SAP2000Parser`, `ModelViewer`, the `plot_interactive_viewer` pick callback,
 `AnalysisBuilder.run_*()`, the unified `plot_*` / `write_results_npz`).
-The **only net-new visualisation capability** is **load rendering** —
-`RenderBackend` has no `render_loads()` yet, so a model-layer load-glyph
-extractor and a `render_loads()` backend method are required
-(`docs/gui_roadmap.md` §4.1).  Three first-class UX requirements are designed
+The **only net-new visualisation capability** was **load rendering** — since
+landed as `render_loads()` on `RenderBackend` fed by the model-layer glyph
+extractor, plus the **Show load values** toggle (`docs/gui_roadmap.md` §4.1).
+Three first-class UX requirements are designed
 in from the start rather than retrofitted: **lazy tree population**
 (`QTreeView` + `QAbstractItemModel`, never `QTreeWidget`), **bidirectional
 tree ↔ viewport selection sync**, and **persistent dock layout** (`QSettings`).
@@ -626,12 +637,13 @@ viewport geometry into a `MultiBlock` with render-once (§3.4).
    naming their milestone; ``Open`` is wired.
 4. ✅ Model Tree (lazy) + Property Inspector driven from `SAPModelData`;
    the inspector populates from the selection's dataclass.  (The Property Tree
-   tab and the `AppController` are still pending.)
+   tab is repurposed as a Quantities/Takeoff panel — see P23 — and the
+   `AppController` is still pending.)
 5. Bidirectional tree ↔ viewport selection sync (`controllers/selection.py`),
    reusing the existing pick data.
 6. Import + analysis `QAction`s on a worker thread (`QThread`), with progress
    and results marshalled to the status bar and message log.
-7. `render_loads()` on `RenderBackend` + model-layer glyph extractor.
+7. ✅ `render_loads()` on `RenderBackend` + model-layer glyph extractor (and the load-value labels).
 8. Results + export menus reusing the `plot_*` / `write_results_npz` surface.
 9. Persistence (`QSettings` geometry + dock state).
 10. Headless tests (`QT_QPA_PLATFORM=offscreen`, `ops.wipe()` hygiene, a

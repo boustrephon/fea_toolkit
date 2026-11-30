@@ -136,7 +136,7 @@ viewer.show_model(show_nodes=True, show_shells=True,
                   shrink=1.0, shell_opacity=None, show_restraints=True,
                   show_loads=False, load_factors=None, load_scale=0.05,
                   load_area_style="arrows", load_arrows_per_shell=9,
-                  show_load_colours=False)
+                  show_load_colours=False, show_load_values=False)
 ```
 
 Draws the structural model — frame elements as coloured lines, shell
@@ -184,6 +184,11 @@ itself is never modified:
   hides with the shells.  A value can be read back from the colour bar or,
   exactly, from the GUI's Inspector
   (:func:`fea_toolkit.model.load_queries.load_rows`).
+* ``show_load_values`` annotates each applied-load glyph with its magnitude and
+  unit — a point load is a force, a line load an intensity (force per length,
+  or moment per length for a distributed moment), an area load a pressure
+  (force per area) — at the glyph's peak/anchored position.  Only draws while
+  ``show_loads`` is on; off by default (the glyphs are dense).
 
 Change the opacity live, without re-drawing:
 

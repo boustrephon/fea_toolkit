@@ -80,7 +80,7 @@ Everything maps onto `QMainWindow` primitives:
 | **Menubar** | `QMainWindow.menuBar()` | File / Edit / View / Model / Analysis / Results / Help |
 | **Toolbar** | `QToolBar` (top) | Open, save, run/stop, mesh |
 | **View toolbar** | `QToolBar` (top) | Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons, Config |
-| **Model Tree + Property Tree** | `QDockWidget` (`LeftDockWidgetArea`), top half — tabbed | Entity hierarchy (lazy) and object-*kind* groups |
+| **Model Tree + Property Tree** | `QDockWidget` (`LeftDockWidgetArea`), top half — tabbed | Entity hierarchy (lazy) + a Quantities/Takeoff tab (P23) |
 | **Property Inspector** | `QDockWidget` (`LeftDockWidgetArea`), bottom half — `splitDockWidget` | Editable properties of the current selection |
 | **3-D viewport** | `setCentralWidget(QWidget container)` | The `QtInteractor`, plus room for a future quad view |
 | **Message Log** | `QDockWidget` (`BottomDockWidgetArea`) | Read-only, severity-coloured log (info / warn / error) |
@@ -93,6 +93,11 @@ viewport.  PyVista's in-render helpers (`add_axes()`,
 `add_camera_orientation_widget()`) supply the axes triad and the view cube
 inside the viewport itself.
 
+> **The Property Tree changed.**  The §1.1 sketch's "Sections / Materials /
+> Loads / Cases" listing is already the Model Tree's job
+> (`models/model_index.py`).  The second tab is repurposed as a
+> **Quantities / Takeoff** panel — see [P23](_pending_work.md).
+
 The workflow it must support is the one the toolkit already encodes:
 
 1. Import models from `*.s2k` / `*.e2k` (later PyRite, OpenSees).
@@ -100,6 +105,23 @@ The workflow it must support is the one the toolkit already encodes:
 3. Query objects for their properties / materials.
 4. Initiate analyses.
 5. View results.
+
+### 1.3 Toolbar icons — authoring and packaging
+
+Toolbar actions are currently text-only (``ToolButtonTextOnly``).  When icons
+are added:
+
+* **Author in Inkscape as vector SVG**, one file per icon, on a **24 × 24 px**
+  viewBox with ~2 px padding and 1.5–2 px strokes aligned to the pixel grid.
+  Qt (via PySide6) loads ``.svg`` directly, so a single file scales to any DPI —
+  no raster exports required.
+* **Ship them as package data, not as files beside the source.**  The project is
+  installed from a git clone and ``pyproject.toml`` declares no package data, so
+  an SVG under ``src/`` would be missing after install.  Add a
+  ``[tool.setuptools.package-data]`` entry (e.g.
+  ``"fea_toolkit.gui" = ["icons/*.svg"]``) and resolve paths at runtime with
+  ``importlib.resources.files("fea_toolkit.gui.icons")``.  The Nuitka build must
+  include the same files (``--include-package-data=fea_toolkit.gui``).
 
 ---
 
@@ -219,21 +241,18 @@ Every workflow item already has a package entry point; the GUI is largely a
 
 ### 4.1 The one net-new capability: load rendering
 
-`RenderBackend` currently exposes `render_frames / render_shells /
-render_nodes / render_highlights / render_annotations / render_deformed /
-render_force_flags` — but **no `render_loads()`**.  The model layer already
-carries the data (`FrameDistributedLoad`, `JointLoad`, `LoadPattern` in
-`model/sap_data.py`, plus `build_gravity_patterns` / `infer_loads` in the
-utils facade), so "display loading" means two additions:
+`render_loads()` has since landed on `RenderBackend` (PyVista + Qt), fed by
+:func:`fea_toolkit.model.load_glyphs.extract_load_glyphs`, so "display
+loading" is no longer a gap; a follow-up toggle annotates each glyph with its
+magnitude and unit (`show_load_values` on `ModelViewer.show_model`, the GUI's
+**View ▸ Display ▸ Show load values**).  The original plan called for two
+additions, both now in place:
 
 1. A model-layer extractor resolving applied loads into glyphs — arrows for
-   joint/point loads, distributed arrows for line loads on frames, planar
-   arrows for area loads.
-2. A new `render_loads(...)` method on `RenderBackend` plus its PyVista/Qt
+   joint/point loads, flags for line loads on frames, arrows/extrusions for
+   area loads.
+2. A `render_loads(...)` method on `RenderBackend` plus its PyVista/Qt
    implementations.
-
-This is the only genuinely new visualisation capability the GUI requires;
-everything else is wiring against existing APIs.
 
 ---
 
@@ -321,8 +340,10 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 > * `panels/property_inspector.py`, `panels/message_log.py` → `views/`, beside the
 >   dialogs (`analysis_dialog.py`, `selection_dialog.py`) and the workflow's
 >   `recipe_panel.py`.  The **Recipe dock is a panel too**, and the newest one.
-> * `panels/property_tree.py` → **not built**; the tab is a greyed placeholder
->   ([P23](_pending_work.md)).
+> * `panels/property_tree.py` → **not built**; the tab is a greyed placeholder,
+>   repurposed as a **Quantities / Takeoff** panel rather than the §1.1
+>   object-*kind* groups (which the Model Tree already lists) — see
+>   [P23](_pending_work.md).
 > * `controllers/session.py` → became the **`ModelStore` seam** in
 >   `io/model_store.py`, deliberately *outside* the GUI so "a view is a lens" and
 >   the NumPy-typed storage contract hold without Qt (design rule 11).

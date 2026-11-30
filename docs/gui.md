@@ -53,7 +53,7 @@ results, figures and views).
 | Area | What it is |
 |---|---|
 | Central viewport | Four viewports (iso / front / top / side) sharing one scene; the model is coloured by section |
-| **Model** dock (left, top) | Tabs: **Model Tree** (live — a **DataViews** group, then the model's own groups; a **Collapse all** header button) and **Property Tree** (not yet implemented) |
+| **Model** dock (left, top) | Tabs: **Model Tree** (live — a **DataViews** group, then the model's own groups; a **Collapse all** header button) and **Property Tree** (repurposed as a Quantities/Takeoff panel, not yet implemented) |
 | **Inspector** dock (left, bottom) | Every field of the selected object, read-only — plus a node's supports, an element's section/material/groups and its applied loads |
 | **Messages** dock (bottom) | Log of what the application did, including any settings-file problems |
 | Status bar | Unit system, cursor coordinates, a busy indicator while preprocessing runs, and read-outs reserved for the analysis milestone |
@@ -550,6 +550,7 @@ grey.
 | **View ▸ Display ▸ Show element labels** | Not yet — nothing draws labels, so the toggle waits for that renderer ([P23](_pending_work.md)) |
 | **View ▸ Display ▸ Show loads** | Live — draws the **Load** source's glyphs (rectangular/trapezoidal flags for line loads, arrows for point loads, a grid of arrows or a one-sided extrusion flag for area pressures), scaled by **Loads %**; the **Area** selector picks the area-glyph style.  Glyphs draw only on the elements they act on, so **Show beams/shells/nodes** hide them with their hosts |
 | **View ▸ Display ▸ Colour area loads** | Live — recolours the area elements themselves by their shell-face pressure (diverging scale with a colour bar), tied to **Show shells**; the exact value is in the Inspector when the element is selected |
+| **View ▸ Display ▸ Show load values** | Live — annotates each applied-load glyph with its magnitude and unit (a force for point loads, an intensity for line loads, a pressure for area loads); shows only while **Show loads** is on, off by default |
 | **View ▸ Display ▸ Show force diagrams** | Live — the same toggle as **Results ▸ Force diagrams**, kept in lockstep |
 
 ### 8.1 Display quality
@@ -809,7 +810,7 @@ toggles](#8-display-toggles), [Menus at a glance](#11-menus-at-a-glance) and
 | Nonlinear time-history result visualisation | **Analysis ▸ Nonlinear time-history** runs **only with OpenSeesPy in-process** (the out-of-process runner does not support this verb); its peak quantities are summarised as a table view and its transient history is animated in the viewport (**Results ▸ Animate** steps through the record) |
 | Storey-response / pushover-curve menu plots (milestone 7) | The **Results ▸ Storey response** / **Pushover curve** menu items are still greyed; the same plots render as embedded figures from a recipe's `chart` step |
 | Window-layout persistence (milestone 8) | The mouse policy and the display-quality knobs **are** remembered (see the settings file above); dock positions and window geometry are not |
-| Element labels ([P23](_pending_work.md)), the Property Tree tab | Element labels and the Property Tree are still greyed; the explicit interaction modes (Select / Orbit + marquee) landed with milestone 4 |
+| Element labels and the Property Tree ([P23](_pending_work.md)) | Both still greyed.  The Property Tree is repurposed as a Quantities/Takeoff panel (aggregated weights by material/section/group), superseding the earlier "list sections/materials/loads/cases" idea, which the Model Tree already covers.  The explicit interaction modes (Select / Orbit + marquee) landed with milestone 4 |
 
 ## 14. Troubleshooting
 
