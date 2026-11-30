@@ -1909,8 +1909,10 @@ class MainWindow(QMainWindow):
         """Return a horizontal log-scaled slider kept in step with *spin*.
 
         The slider sweeps ``[low, high]`` logarithmically; the spin box keeps its
-        linear, editable read-out.  Both directions are wired with signals
-        blocked on the *other* widget, so moving one never re-enters the other.
+        linear, editable read-out.  The slider's signals are blocked while either
+        widget updates its partner, so moving one never re-enters the other and
+        the spin box's own ``valueChanged`` (which re-renders the overlay) still
+        fires when the slider moves it.
         """
         from math import log10
 
@@ -1931,9 +1933,9 @@ class MainWindow(QMainWindow):
             slider.blockSignals(False)
 
         def sync_from_slider(position: int) -> None:
-            spin.blockSignals(True)
+            slider.blockSignals(True)
             spin.setValue(to_value(position))
-            spin.blockSignals(False)
+            slider.blockSignals(False)
 
         spin.valueChanged.connect(sync_from_spin)
         slider.valueChanged.connect(sync_from_slider)
@@ -2786,9 +2788,10 @@ class MainWindow(QMainWindow):
         """
         from dataclasses import replace
 
+        previous = self._view_mode
         self._view_mode = mode
-        extruded_was = self._display.show_extruded
-        loads_were = self._actions["view.show_loads"].isChecked()
+        extruded_was = previous == "extrusions"
+        loads_were = previous == "loads"
 
         # Clear every overlay, then every decoration.
         self._stop_animation()
@@ -2818,7 +2821,7 @@ class MainWindow(QMainWindow):
                 # overlay for the new mode via _reapply_view_mode.
                 self._refresh_display()
             elif mode == "deformed":
-                if not self._apply_deformed():
+                if not self._apply_deformed() and not self._apply_deformed_history_frame():
                     self._view_mode = "centreline"
             elif mode == "animated":
                 if not self._apply_animate():
@@ -2896,19 +2899,53 @@ class MainWindow(QMainWindow):
         self.log(f"Deformed shape: {self._deformed_scale.value():g}% of model.")
         return True
 
-    def _on_deformed_scale_changed(self, _value: float) -> None:
-        """Re-draw the deformed overlay after its size changed.
+    def _apply_deformed_history_frame(self) -> bool:
+        """Draw a static frame of the active nonlinear-dynamic history.
 
-        Only when it is already on — changing the knob must not *start*
-        drawing, which would make the spin box a second way to trigger the
-        action.  The deformed shape and the flag diagram now have **separate**
-        knobs, because an amplification and a length-per-force factor are not
-        the same number; both are expressed as a percentage of the model
-        diagonal so neither needs to know the model's units.
+        :meth:`_apply_deformed` reads the active results repository, which a
+        nonlinear-dynamic table view does not have — its transient history lives
+        in ``_nld_frames``.  Stopping that view's animation therefore falls back
+        here so the shape rests at its peak frame rather than dropping to the
+        centreline.  Returns ``False`` when there is no history to draw.
+        """
+        view = self._session.views.active
+        key = view.key if view is not None else None
+        frames = self._nld_frames.get(key) if key else None
+        if not frames:
+            return False
+        frame = _peak_step_frame(frames)
+        if not frame:
+            return False
+        fraction = self._deformed_scale.value() / 100.0
+        self._viewer.overlay_deformed(
+            frame,
+            scale=self._viewer.deformed_amplification(frame, fraction),
+        )
+        self._viewer.show()
+        self.log(f"Deformed shape: {self._deformed_scale.value():g}% of model.")
+        return True
+
+    def _on_deformed_scale_changed(self, _value: float) -> None:
+        """Update the deformed overlay after its size changed.
+
+        In ``deformed`` mode the overlay is re-drawn at the new size; in
+        ``animated`` mode the running animation's base amplification is re-derived
+        so its next tick uses the new size.  Only these two modes are affected —
+        changing the knob must not *start* drawing, which would make the spin box
+        a second way to trigger the action.  The deformed shape and the flag
+        diagram now have **separate** knobs, because an amplification and a
+        length-per-force factor are not the same number; both are expressed as a
+        percentage of the model diagonal so neither needs to know the model's
+        units.
         """
         if self._view_mode == "deformed":
             self._clear_deformed()
             self._apply_deformed()
+        elif self._view_mode == "animated":
+            fraction = self._deformed_scale.value() / 100.0
+            reference = self._anim_peak_frame if self._anim_step_mode else self._anim_displacements
+            if reference:
+                self._anim_base_scale = self._viewer.deformed_amplification(reference, fraction)
 
     def _on_force_scale_changed(self, _value: float) -> None:
         """Re-draw the flag diagram after its size changed (same rule: no start)."""
@@ -4876,8 +4913,10 @@ class MainWindow(QMainWindow):
         widgets (with signals blocked, so no per-knob re-render fires), and the
         frozen :class:`~fea_toolkit.gui.controllers.settings.DisplaySettings`
         fields that carry the restraint style, extruded-frame toggle and detail
-        are replaced.  A later view render reads all of these, so the project
-        reopens with the look it was saved with.
+        are replaced.  The decoration is then applied through
+        :meth:`_set_view_mode` (so any active overlay is cleared and the toolbar
+        follows) and the scene is refreshed once, so the project reopens with
+        the look it was saved with.
 
         Values are resolved through :func:`~fea_toolkit.gui.controllers.settings
         .resolve_display`, so an out-of-range or unknown key in a stale manifest
@@ -4921,15 +4960,22 @@ class MainWindow(QMainWindow):
             load_source=resolved.load_source,
             load_area_style=resolved.load_area_style,
         )
-        self._set_toggle_checked("view.show_extruded", resolved.show_extruded)
         self._set_toggle_checked("view.show_nodes", resolved.show_nodes)
         self._set_toggle_checked("view.show_frames", resolved.show_frames)
         self._set_toggle_checked("view.show_shells", resolved.show_shells)
         self._set_toggle_checked("view.show_restraints", resolved.show_restraints)
-        self._set_toggle_checked("view.show_loads", resolved.show_loads)
         self._set_toggle_checked("view.show_load_colours", resolved.show_load_colours)
-        self._view_mode = "extrusions" if self._display.show_extruded else "centreline"
-        self._sync_view_mode_actions()
+        # The decoration is applied through the view-mode transition handler so
+        # any active overlay is cleared and the toolbar follows; extrusions win
+        # over loads, since the decorations are mutually exclusive.
+        if resolved.show_extruded:
+            decoration = "extrusions"
+        elif resolved.show_loads:
+            decoration = "loads"
+        else:
+            decoration = "centreline"
+        self._set_view_mode(decoration)
+        self._refresh_display()
 
     def _save_display_settings(self) -> None:
         """Write the display knobs to the settings file, best effort.
