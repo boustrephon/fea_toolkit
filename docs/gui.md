@@ -53,20 +53,20 @@ results, figures and views).
 | Area | What it is |
 |---|---|
 | Central viewport | Four viewports (iso / front / top / side) sharing one scene; the model is coloured by section |
-| **Model** dock (left, top) | Tabs: **Model Tree** (live — a **Views** group, then the model's own groups; a **Collapse all** header button) and **Property Tree** (not yet implemented) |
+| **Model** dock (left, top) | Tabs: **Model Tree** (live — a **DataViews** group, then the model's own groups; a **Collapse all** header button) and **Property Tree** (not yet implemented) |
 | **Inspector** dock (left, bottom) | Every field of the selected object, read-only — plus a node's supports, an element's section/material/groups and its applied loads |
 | **Messages** dock (bottom) | Log of what the application did, including any settings-file problems |
 | Status bar | Unit system, cursor coordinates, a busy indicator while preprocessing runs, and read-outs reserved for the analysis milestone |
-| Toolbars | Top: Open, Save results, Static, Stop, Mesh.  Right edge: camera views, display toggles and results controls (Deform %, Flags %) |
+| Toolbars | Top: **Main** (Open, Open example, Save results, Run, Stop, Mesh) and **View** (Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons, Config) |
 
 The Model Tree is **lazy**: groups (Nodes, Frame Elements, Materials, …) list
 their entities only when expanded, so a model with hundreds of thousands of
 elements stays responsive.
 
-## 3. Views
+## 3. DataViews
 
-The Model Tree opens with a **Views** group: named lenses over the model, one
-row per view, added as you work.
+The Model Tree opens with a **DataViews** group (internally keyed ``"views"``):
+named lenses over the model, one row per view, added as you work.
 
 | View | Added by | Shows |
 |---|---|---|
@@ -78,7 +78,7 @@ A step that fans out — a modal run's mode shapes, a response-spectrum run's
 directions, a pushover run's ADRS curves *and* per-direction deformed shapes —
 **bundles** its results: the step's summary view (its table, or the first curve)
 is a parent row, and the per-mode / per-direction views nest under it rather
-than flooding the Views list flat.
+than flooding the DataViews list flat.
 
 Selecting a view redraws the scene with that view's geometry and **keeps the
 camera**, so comparing the drawn model with the prepared one does not move your
@@ -145,7 +145,7 @@ own views.
 
 **Results ▸ Deformed shape** draws the active case's **deformed shape** over that
 geometry, auto-scaled so the largest displacement is **10 % of the model's
-size** — the **Deform %** box on the main toolbar overrides that (the value is a
+size** — the **Deform %** knob in the Config dialog (the gear button) overrides that (the value is a
 percentage of the model diagonal, so a millimetre model and a metre model read
 the same way).  The action is enabled only for a case view whose archive
 actually carries nodal displacement — an archive written without it leaves the
@@ -499,13 +499,14 @@ See `build_nuitka.md` for the full build-and-distribute guide (naming the app,
 adding an icon, and setting up the OpenSeesPy environment).
 
 Selecting supports **multiple** entities: a clean click replaces, Shift-click
-adds, Ctrl/Cmd-click toggles, and a drag with the marquee modifier (Alt/Opt, or
-any drag in Select mode) rubber-band-selects.  Hold **Shift** with the marquee
+adds, Ctrl/Cmd-click toggles, and a drag with the marquee modifier (Alt/Opt, or,
+under the ``select_orbit`` preset, any drag) rubber-band-selects.  Hold **Shift**
+with the marquee
 modifier to *union* the box with the current selection, and **Ctrl** (⌘) with
 it to *subtract* the box from the current selection; a marquee with neither
 replaces.  A left-to-right marquee is a *window* (only elements fully inside
 the box); a right-to-left marquee is a *crossing* (everything the box touches).
-**View ▸ Select mode** toggles the explicit Select / Orbit arrangement, in
+The ``select_orbit`` preset offers the explicit Select / Orbit arrangement, in
 which a drag marquee-selects instead of orbiting.  The viewport selection can
 be read back as a ``Selection`` (``MainWindow.current_selection()``) for a
 workflow step.
@@ -553,7 +554,7 @@ grey.
 
 ### 8.1 Display quality
 
-The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit on the **View toolbar**:
+The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit in the **Config** dialog (the gear button on the View toolbar):
 
 | Knob | What it does | Default |
 |---|---|---|
@@ -567,7 +568,7 @@ re-draws the model in place, keeping the camera and the tree selection.
 ### 8.2 Supports
 
 **View ▸ Display ▸ Show restraints** draws a support symbol at every restrained
-node; the **Support** selector on the View toolbar picks the style:
+node; the **Support** selector in the Config dialog picks the style:
 
 - **Block** (default) — one glyph per restrained DOF: a plate for each
   restrained translation (U1/U2/U3) and a larger disc for each restrained
@@ -642,7 +643,7 @@ Whenever a member is split, the original is kept (flagged `inactive`, carrying
 its `child_ids`) and each sub-element records its `parent_id`, so the whole
 hierarchy is browsable: the sub-elements are rows of their own in the Model Tree
 and the Inspector shows the parent/child fields.  Each run also registers its
-result as a **view** ([Views](#3-views)), so the members as drawn and the
+result as a **view** ([DataViews](#3-dataviews)), so the members as drawn and the
 analysis-ready sub-elements are one click apart.  Preprocessing does not move the
 camera.
 
@@ -759,8 +760,8 @@ jarring than a greyed-out one.
 | **Recipe** | Run recipe (`Ctrl+Shift+R`), Open recipe…, Save recipe…, Export as Python…, Import script…, Command… (`Ctrl+K`), Clear recipe | — |
 | **Results** | Deformed shape (+ Deform %), Force diagrams (+ Force selector + Flags %), Shell results (+ Shell selector), Animate deformed shape, Clear results | Storey response, Pushover curve |
 | **Help** | Documentation, Modeling guidance, Benchmark register, LLM guide, Source repository, Copy model context…, About | — |
-| Toolbars | Open; Save results; Static / Stop; Mesh | Save results (until a result is shown), Export Tcl |
-| View toolbar | Zoom/camera; display toggles (nodes, beams, shells, restraints, force diagrams); **Show loads** + the **Load** source selector + **Loads %** + the **Area** style selector + **Colour area loads**; Deformed shape + Deform %; Force diagrams + Force selector + Flags %; **Shells** opacity and **Shrink** | Show labels |
+| Toolbars | Main: Open, Open example, Save results, Run, Stop, Mesh | Save results (until a result is shown), Export Tcl |
+| View toolbar | Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons (Centreline / Extrusions / Loads / 1D force / 2D force / Deformed / Animated), the Config gear (scales, quantities, load source, styles) | Show labels |
 
 ## 12. Application identity
 

@@ -1103,11 +1103,12 @@ travels further than `drag_threshold_px` before release is a drag and never
 picks), left-drag keeps rotating, and a click that meets nothing clears the
 selection.
 
-**Explicit Select / Orbit modes** (the SAP2000 arrangement) are deliberately not
-in the policy yet: a mode has to be able to *disable* rotation, which means
-switching the VTK interactor style, so it is a larger change than a knob.  The
-preset table and the adapter are the places for it — recorded in
-`docs/_pending_work.md` P23.
+**Explicit Select / Orbit modes** (the SAP2000 arrangement) exist as the
+`select_orbit` preset, but `click_drag` (modeless) is the default.  A mode has
+to *disable* rotation while a drag marquee-selects; the Qt event filter owns the
+drag, so no VTK interactor-style swap is needed — which is why the earlier
+`render_backend.make_select_style` shim was removed.  The preset table and the
+adapter are the places for it — recorded in `docs/_pending_work.md` P23.
 
 ## 30. Quads stay quads — area elements are not fan-triangulated
 
@@ -1156,8 +1157,8 @@ end-to-end `ModelViewer` run over archive-shaped geometry agrees.
 ## 31. Display transforms — shrink and shell opacity
 
 Two display-only knobs (`render_*`'s `shrink`, and `shell_opacity` /
-`set_category_opacity`), surfaced as the View toolbar's **Shells** and **Shrink**
-boxes.  The design points that are easy to get wrong later:
+`set_category_opacity`), surfaced in the Config dialog (the gear button) as
+**Shells** and **Shrink**.  The design points that are easy to get wrong later:
 
 - **They transform at draw time, never the geometry.**  `render_frames` /
   `render_shells` scale a *copy* as they build the mesh, so `ModelViewer._frames`

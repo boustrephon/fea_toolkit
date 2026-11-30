@@ -79,7 +79,7 @@ Everything maps onto `QMainWindow` primitives:
 |---|---|---|
 | **Menubar** | `QMainWindow.menuBar()` | File / Edit / View / Model / Analysis / Results / Help |
 | **Toolbar** | `QToolBar` (top) | Open, save, run/stop, mesh |
-| **View toolbar** | `QToolBar` (right edge, vertical) | Camera (iso / X / Y / Z), display toggles (nodes / beams / shells / restraints), results controls (deformed % / flags %) |
+| **View toolbar** | `QToolBar` (top) | Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons, Config |
 | **Model Tree + Property Tree** | `QDockWidget` (`LeftDockWidgetArea`), top half — tabbed | Entity hierarchy (lazy) and object-*kind* groups |
 | **Property Inspector** | `QDockWidget` (`LeftDockWidgetArea`), bottom half — `splitDockWidget` | Editable properties of the current selection |
 | **3-D viewport** | `setCentralWidget(QWidget container)` | The `QtInteractor`, plus room for a future quad view |
@@ -297,7 +297,7 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 │   │                                #   without the [gui] extra
 │   ├── interaction.py               # the mouse-interaction policy (configurable)
 │   ├── selection.py                 # the tree ↔ viewport identity index
-│   ├── view_registry.py             # the Views group: named lenses over the models
+│   ├── view_registry.py             # the DataViews group: named lenses over the models
 │   └── worker.py                    # TaskWorker — progress, cancel, GC hand-off
 ├── models/                          # Qt item models (no widgets)
 │   ├── model_index.py               # the flat index that identity resolution uses
@@ -416,7 +416,7 @@ The GUI must respect the existing architectural contracts:
     of `QtInteractor`s (iso / front / top / side) can be added later with no
     refactor.
 11. **A view is a lens, and the storage seam stays NumPy-typed.**  ✅
-    **Implemented for geometry views.**  The Model Tree's **Views** group holds
+    **Implemented for geometry views.**  The Model Tree's **DataViews** group holds
     named lenses — `Unprocessed` / `Processed` / `Meshed` today — each a small
     display-safe record (name, provenance, counts) while the geometry lives
     **once**, in `gui/controllers/view_registry.py`.  A view never carries or

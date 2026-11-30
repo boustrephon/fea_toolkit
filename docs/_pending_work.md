@@ -727,7 +727,7 @@ step that references a named selection now sees concrete ids.
    dedicated **Selections** node.  A named selection is a saved ``Selection`` —
    the workflow layer's scoping primitive — so it is **not** folded into SAP
    ``Groups`` (file-derived, already the ``Selection(groups=...)`` filter);
-   instead it follows the synthetic-``Views``-group precedent
+   instead it follows the synthetic-``DataViews``-group precedent
    (``gui/models/model_index.py`` ``views_group``).  **Middle path (agreed):** a
    step may also *reference* a named selection as its scope — a new
    ``Selection.selections=[...]`` field, serialised through
