@@ -6,6 +6,7 @@ and :mod:`fea_toolkit.io.results_schema`).
 Modules
 -------
 s2k_parser — Parse SAP2000 .S2K / .$2K text files into SAPModelData.
+s2k_writer — Write a SAPModelData back to a SAP2000 .S2K / .$2K text export.
 e2k_parser — Parse ETABS .E2K / .$ET text files into SAPModelData.
 f2k_parser — Parse SAFE .f2k text files into SAPModelData.
 safe_db_parser — Parse SAFE .$sf native-database files into SAPModelData.
@@ -84,6 +85,7 @@ from .results_schema import (
     validate_npz,
 )
 from .s2k_parser import SAP2000Parser
+from .s2k_writer import model_to_s2k, write_s2k
 from .safe_db_parser import SAFEDBParser
 from .stage_reader import (
     flatten_stage,
@@ -199,6 +201,7 @@ __all__ = [
     "modal_table",
     "modal_table_enhanced",
     "model_header",
+    "model_to_s2k",
     "npz_build_child_map",
     "npz_build_id_tag_map",
     "npz_build_parent_map",
@@ -247,4 +250,5 @@ __all__ = [
     "write_model_stages",
     "write_results",
     "write_results_npz",
+    "write_s2k",
 ]
