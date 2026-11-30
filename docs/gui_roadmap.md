@@ -234,7 +234,7 @@ Every workflow item already has a package entry point; the GUI is largely a
 |---|---|
 | Import `*.s2k` | `SAP2000Parser(path).parse().get_model_data()` |
 | Display geometry | `ModelViewer` / `plot_mesh` (backend-agnostic `RenderBackend`) |
-| Display loading | ⚠️ **Gap** — see §4.1 |
+| Display loading | `RenderBackend.render_loads()` fed by `fea_toolkit.model.load_glyphs.extract_load_glyphs()` — see §4.1 |
 | Query objects | `plot_interactive_viewer` already does click → element ID / SAP label / section / material; plus `Selection`, `model.review`, and the `Section` / `Material` dataclasses |
 | Initiate analyses | `AnalysisBuilder.run_static_analysis()` / `run_modal_analysis()` / `run_response_spectrum_analysis()` / `run_pushover_analysis()` |
 | View results | `plot_deformed_displacement_3d`, `plot_force_diagram`, `plot_pushover_curve`, `write_results_npz` |

@@ -1266,6 +1266,57 @@ class TestRenderLoads:
             renderer.clear()
             renderer.plotter.close()
 
+    def _capture_label_points(self, loads):
+        """Render *loads* with value labels and return every anchor point passed
+        to ``pyvista.Plotter.add_point_labels``, in call order."""
+        from unittest.mock import patch
+
+        import pyvista as pv
+
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        captured: list[np.ndarray] = []
+        real = pv.Plotter.add_point_labels
+
+        def _spy(self, points, labels, *args, **kwargs):
+            captured.append(np.asarray(points, dtype=float))
+            return real(self, points, labels, *args, **kwargs)
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            with patch.object(pv.Plotter, "add_point_labels", _spy):
+                renderer.render_loads(loads, size=1.0, show_values=True)
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        return np.vstack(captured) if captured else np.empty((0, 3))
+
+    def test_trapezoidal_line_value_label_hugs_the_peak_corner(self):
+        # Peak (12) sits at the b end; the label must sit at that corner, not
+        # float detached above the midpoint of the sloped flag edge.
+        line = self._line(val_a=4.0, val_b=12.0)
+        line.value_label = "4 kN/m → 12 kN/m"
+
+        pts = self._capture_label_points([line])
+
+        assert pts.shape == (1, 3)
+        assert pts[0][0] == pytest.approx(4.0)  # the b end, not x == 2
+        assert pts[0][1] == pytest.approx(0.0)
+        assert pts[0][2] == pytest.approx(1.0 + 0.02)  # peak height + gap
+
+    def test_uniform_line_value_label_centres_over_the_flag(self):
+        # A uniform load has no dominant end — the label stays centred over the
+        # top edge, just above it.
+        line = self._line(val_a=10.0, val_b=10.0)
+        line.value_label = "10 kN/m"
+
+        pts = self._capture_label_points([line])
+
+        assert pts.shape == (1, 3)
+        assert pts[0][0] == pytest.approx(2.0)  # the span midpoint
+        assert pts[0][1] == pytest.approx(0.0)
+        assert pts[0][2] == pytest.approx(1.0 + 0.02)  # peak height + gap
+
     def test_render_loads_skips_value_labels_by_default(self):
         from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
 

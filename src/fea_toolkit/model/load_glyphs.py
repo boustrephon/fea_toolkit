@@ -27,7 +27,13 @@ from typing import Optional
 
 import numpy as np
 
-from .._unit_scaling import force_unit_label, length_unit_label
+from .._unit_scaling import (
+    _FORCE_LABELS,
+    _LENGTH_LABELS,
+    _normalise_unit,
+    force_unit_label,
+    length_unit_label,
+)
 from .geometry_core import area_load_direction, get_local_axes
 from .load_combinations import combination_pattern_factors, merge_combination_sets
 from .sap_data import patterns_from_case
@@ -126,11 +132,17 @@ def load_value_label(g: "LoadGeom", units: Optional[dict]) -> str:
     """
     if not units:
         return ""
-    force = force_unit_label(units)
-    length = length_unit_label(units)
+    force_ok = _normalise_unit(units.get("F"), "") in _FORCE_LABELS
+    length_ok = _normalise_unit(units.get("L"), "") in _LENGTH_LABELS
     if g.kind == "point":
-        return f"{g.magnitude:g} {force}"
+        if not force_ok:
+            return ""
+        return f"{g.magnitude:g} {force_unit_label(units)}"
     if g.kind == "line":
+        if not (force_ok and length_ok):
+            return ""
+        force = force_unit_label(units)
+        length = length_unit_label(units)
         if str(g.load_type or "").strip().lower() == "moment":
             unit = f"{force}\u00b7{length}/{length}"
         else:
@@ -139,7 +151,9 @@ def load_value_label(g: "LoadGeom", units: Optional[dict]) -> str:
             return f"{g.val_a:g} {unit}"
         return f"{g.val_a:g} {unit} \u2192 {g.val_b:g} {unit}"
     if g.kind == "area":
-        return f"{g.magnitude:g} {force}/{length}\u00b2"
+        if not (force_ok and length_ok):
+            return ""
+        return f"{g.magnitude:g} {force_unit_label(units)}/{length_unit_label(units)}\u00b2"
     return ""
 
 

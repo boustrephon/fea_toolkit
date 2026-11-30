@@ -501,6 +501,7 @@ class PyVistaRenderer(RenderBackend):
             point_color=color,
             point_size=0,
             shape=None,
+            show_points=False,
         )
         self._add_overlay(actor, category)
 
@@ -1205,8 +1206,17 @@ class PyVistaRenderer(RenderBackend):
             vert_offset += n
             if show_values and g.value_label:
                 peak = max(abs(g.val_a), abs(g.val_b))
+                at_a = abs(g.val_a) >= abs(g.val_b)
+                dominant = g.val_a if at_a else g.val_b
+                side = 1.0 if dominant >= 0.0 else -1.0
+                # Anchor the text to the flag's highest corner.  A trapezoidal
+                # load's peak sits at one *end* of the span, so a label placed
+                # at the midpoint would float detached above the sloped edge;
+                # hugging the dominant end keeps it next to the glyph it names.
+                # A uniform flag has no dominant end, so centre over its top edge.
+                anchor = (a + b) / 2.0 if abs(g.val_a - g.val_b) < 1e-12 else (a if at_a else b)
                 label_points["loads_frames"].append(
-                    (a + b) / 2.0 + d * (peak * line_scale + size * 0.02)
+                    anchor + d * side * (peak * line_scale + size * 0.02)
                 )
                 label_texts["loads_frames"].append(g.value_label)
 
@@ -1247,7 +1257,7 @@ class PyVistaRenderer(RenderBackend):
                     "loads_frames" if getattr(g, "owner_kind", "") == "frame" else "loads_nodes"
                 )
                 label_points[category].append(
-                    np.asarray(g.anchor, dtype=float) + direction * (length + size * 0.02)
+                    np.asarray(g.anchor, dtype=float) + direction * (size * 0.02)
                 )
                 label_texts[category].append(g.value_label)
         for category, batch in (("loads_nodes", node_arrows), ("loads_frames", frame_arrows)):
@@ -1318,9 +1328,7 @@ class PyVistaRenderer(RenderBackend):
                     area_lengths.append(length)
                 if show_values and g.value_label:
                     centroid = np.mean(np.asarray(g.vertices, dtype=float), axis=0)
-                    label_points["loads_shells"].append(
-                        centroid + direction * (length + size * 0.02)
-                    )
+                    label_points["loads_shells"].append(centroid + direction * (size * 0.02))
                     label_texts["loads_shells"].append(g.value_label)
             if area_points:
                 cloud = pv.PolyData(np.asarray(area_points, dtype=float))

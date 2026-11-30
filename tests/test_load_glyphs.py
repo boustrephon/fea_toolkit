@@ -186,6 +186,19 @@ def test_value_label_is_empty_without_units():
     assert load_value_label(g, {}) == ""
 
 
+def test_value_label_is_empty_when_a_required_component_is_unrecognised():
+    point = LoadGeom(kind="point", pattern="DEAD", label="x", magnitude=10.0)
+    line = LoadGeom(kind="line", pattern="WIND", label="x", val_a=10.0, val_b=10.0)
+    area = LoadGeom(kind="area", pattern="SDL", label="x", magnitude=25.0)
+    assert load_value_label(point, {"F": "yard", "L": "m"}) == ""
+    assert load_value_label(point, {"L": "m"}) == ""
+    assert load_value_label(line, {"F": "KN", "L": "yard"}) == ""
+    assert load_value_label(line, {"F": "KN"}) == ""
+    assert load_value_label(area, {"F": "KN", "L": "cubit"}) == ""
+    # A recognised alias (here the full "kilonewton" form) still labels it.
+    assert load_value_label(point, {"F": "kilonewton", "L": "metre"}) == "10 kN"
+
+
 def test_extract_load_glyphs_populates_value_labels_from_model_units():
     md = _model(units={"F": "KN", "L": "m"}, frame_dist_loads=[_uniform()])
     g = next(g for g in extract_load_glyphs(md) if g.kind == "line")

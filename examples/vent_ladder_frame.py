@@ -36,6 +36,7 @@ from fea_toolkit.io.model_codec import model_to_json
 from fea_toolkit.model.sap_data import (
     BoxSection,
     Constraint,
+    FrameDistributedLoad,
     FrameElement,
     JointLoad,
     LoadPattern,
@@ -254,17 +255,51 @@ def build_model() -> SAPModelData:
     }
 
     # Wind loads (characteristic, kN), split to match the hand calc:
-    #   post+rung (flat framework) wind stays at the post nodes; the 38 mm pipe
-    #   wind now acts on the pipes (transferred to the posts via the stubs and
-    #   rungs); the vent wind acts at the pipe tops.
-    #   y-wind: post 0.453, pipe 0.081, vent 0.115 kN per level/member.
-    #   x-wind: post+rung 0.292, pipe 0.081, vent 0.115 kN per level/member.
-    joint_loads: list[JointLoad] = []
+    #   the flat-framework (post + rung) wind is a uniform line load on each
+    #   post (0.292 kN/m in x, 0.453 kN/m in y — the per-level joint-load
+    #   values divided by the 1 m bay height, matching ladder_sizing.py's
+    #   `w_post = Qz·Cf·HT`); the 38 mm pipe wind stays at the pipe nodes
+    #   (transferred to the posts via the stubs and rungs); the vent wind acts
+    #   at the pipe tops.
+    #   x-wind: post+rung 0.292, pipe 0.081, vent 0.115 kN per metre/member.
+    #   y-wind: post 0.453, pipe 0.081, vent 0.115 kN per metre/member.
+    frame_dist_loads: list[FrameDistributedLoad] = []
     for post in ("A", "B"):
-        for i in range(1, 5):
-            nid = post_nodes[(post, i)]
-            joint_loads.append(JointLoad(pattern="WX", node_id=nid, fx=0.292, fy=0.0, fz=0.0))
-            joint_loads.append(JointLoad(pattern="WY", node_id=nid, fx=0.0, fy=0.453, fz=0.0))
+        for i in range(4):
+            frame_dist_loads.append(
+                FrameDistributedLoad(
+                    pattern="WX",
+                    frame_id=f"C{post}{i}",
+                    direction="X",
+                    load_type="Force",
+                    shape="Uniform",
+                    val_a=0.292,
+                    val_b=0.292,
+                    rdist_a=0.0,
+                    rdist_b=1.0,
+                    dist_a=0.0,
+                    dist_b=1.0,
+                    coord_sys="GLOBAL",
+                )
+            )
+            frame_dist_loads.append(
+                FrameDistributedLoad(
+                    pattern="WY",
+                    frame_id=f"C{post}{i}",
+                    direction="Y",
+                    load_type="Force",
+                    shape="Uniform",
+                    val_a=0.453,
+                    val_b=0.453,
+                    rdist_a=0.0,
+                    rdist_b=1.0,
+                    dist_a=0.0,
+                    dist_b=1.0,
+                    coord_sys="GLOBAL",
+                )
+            )
+
+    joint_loads: list[JointLoad] = []
     for side in ("n", "p"):
         for i in range(1, 5):
             pid = pipe_nodes[(side, i)]
@@ -297,6 +332,7 @@ def build_model() -> SAPModelData:
         frame_auto_mesh={},
         load_patterns=load_patterns,
         joint_loads=joint_loads,
+        frame_dist_loads=frame_dist_loads,
         mass_sources=mass_sources,
         constraints=constraints,
         constraint_assignments=constraint_assignments,

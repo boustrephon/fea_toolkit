@@ -453,10 +453,10 @@ class ModelViewer:
         load_area_style: str = "arrows",
         load_arrows_per_shell: int = 9,
         show_load_colours: bool = False,
-        show_load_values: bool = False,
         show_extruded: bool = False,
         extruded_detail: str = "plates",
         *,
+        show_load_values: bool = False,
         frame_colors: Optional[dict[str, tuple[float, float, float]]] = None,
         shell_colors: Optional[dict[str, tuple[float, float, float]]] = None,
     ) -> "ModelViewer":
@@ -508,6 +508,7 @@ class ModelViewer:
                 place, so it only shows while shells are drawn.
             show_load_values: If True, annotate each applied-load glyph with
                 its magnitude and unit (only while ``show_loads`` is on).
+                Keyword-only.
             show_extruded: When True, draw each frame as an extruded solid
                 (its cross-section swept along the member) *in addition to* the
                 line skeleton, which remains the pickable layer.
