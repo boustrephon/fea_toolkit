@@ -2,9 +2,11 @@
 
 The ``Help ▸ Copy model context…`` action builds a plain-text summary — model
 provenance, unit system, entity counts, the current selection, the recipe and
-the open views — so a user can paste it into an LLM conversation or a bug
-report.  Pure text assembly here keeps the formatter unit-testable without the
-``[gui]`` extra; the main window gathers the pieces and hands them in.
+the open views (rendered under a ``DataViews:`` header — the Model Tree's
+registered-view group, whose key is ``"views"``) — so a user can paste it into
+an LLM conversation or a bug report.  Pure text assembly here keeps the
+formatter unit-testable without the ``[gui]`` extra; the main window gathers
+the pieces and hands them in.
 """
 
 from typing import Optional
@@ -28,7 +30,8 @@ def build_context_snapshot(
         counts: Ordered ``{label: n}`` entity counts.
         selection: The current selection expression, or ``""``.
         recipe_json: The recipe serialised as JSON, or ``""``.
-        views: ``[(name, kind), ...]`` of the open views.
+        views: ``[(name, kind), ...]`` of the open views, listed under the
+            ``DataViews:`` header (the Model Tree's registered-view group).
 
     Returns:
         The snapshot text (trailing newline included).
@@ -42,7 +45,7 @@ def build_context_snapshot(
         lines.append("Model: (none)")
     lines.append(f"Selection: {selection or '(none)'}")
     if views:
-        lines.append("Views:")
+        lines.append("DataViews:")
         for name, kind in views:
             lines.append(f"  - {name} ({kind})")
     if recipe_json:

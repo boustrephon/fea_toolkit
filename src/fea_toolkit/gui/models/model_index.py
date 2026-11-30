@@ -22,7 +22,11 @@ __all__ = [
     "views_group",
 ]
 
-#: Group key of the synthetic **Views** group (UI state, not a model attribute).
+#: Group key of the synthetic **DataViews** group (UI state, not a model
+#: attribute).  The *key* is ``"views"`` — what the tree, lookups and tests use —
+#: while the user-facing *label* is ``"DataViews"`` (see :func:`views_group`),
+#: chosen to avoid colliding with the camera "view" (iso/top/front/side) and the
+#: decoration "view modes" on the toolbar.
 VIEWS_GROUP_KEY = "views"
 
 
@@ -38,10 +42,10 @@ class TreeGroup:
             group is first expanded, so a large group costs nothing until it
             is opened.
         child_items: Optional callable mapping a top-level *entity* to its own
-            ``[(label, child_entity), ...]`` children.  Used by the **Views**
-            group to nest a fan-out child (a mode shape, an RS direction, a
-            pushover direction) under its parent view.  ``None`` for the flat
-            model-entity groups.
+            ``[(label, child_entity), ...]`` children.  Used by the **DataViews**
+            group (key ``"views"``) to nest a fan-out child (a mode shape, an RS
+            direction, a pushover direction) under its parent view.  ``None``
+            for the flat model-entity groups.
     """
 
     key: str
@@ -118,7 +122,13 @@ def _list_loader(seq: list, labeller: Callable[[Any], str]) -> Callable[[], list
 
 
 def views_group(views: list) -> TreeGroup:
-    """The synthetic **Views** group: one row per top-level view, children nested.
+    """The synthetic **DataViews** group: one row per top-level view, children nested.
+
+    The group's *key* is ``"views"`` (``VIEWS_GROUP_KEY``) — what lookups and
+    tests use — while its user-facing *label* is ``"DataViews"``, to avoid
+    colliding with the camera "view" (iso/top/front/side) and the decoration
+    "view modes" on the toolbar.  "Views" here means the registered
+    :class:`~fea_toolkit.gui.controllers.view_registry.View` lenses.
 
     Views are UI state rather than model entities, so they are handed in rather
     than derived from the model — but they present exactly like any other group
@@ -149,7 +159,7 @@ def views_group(views: list) -> TreeGroup:
 
     return TreeGroup(
         key=VIEWS_GROUP_KEY,
-        label="Views",
+        label="DataViews",
         count=len(views),
         load_items=lambda: [(view.name, view) for view in top_level],
         child_items=child_items,
@@ -256,8 +266,8 @@ def build_groups(
     Args:
         store: A :class:`~fea_toolkit.io.model_store.ModelStore` supplying the
             model collections (``None`` gives a views/selections-only tree).
-        views: Registered views; rendered as a **Views** group ahead of the
-            model's own groups.
+        views: Registered views; rendered as the **DataViews** group (key
+            ``"views"``) ahead of the model's own groups.
 
     Returns:
         One :class:`TreeGroup` per **non-empty** group, in a stable order.

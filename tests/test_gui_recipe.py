@@ -788,7 +788,7 @@ class TestTableAndFigureViews:
         assert window._figure_layout.count() == 1
 
     def test_table_and_figure_views_appear_in_the_tree(self, window):
-        """A table/figure view registers in the **Views** group, not only its page."""
+        """A table/figure view registers in the **DataViews** group, not only its page."""
         from matplotlib.figure import Figure
 
         from fea_toolkit.workflow import Table

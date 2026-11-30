@@ -1,8 +1,8 @@
-"""The Model Tree's **Views** group: named lenses over the loaded model.
+"""The Model Tree's **DataViews** group: named lenses over the loaded model.
 
 Qt-dependent (``needs_gui``).  A view is a lens, not a copy, so these tests pin
-the user-visible consequences: the Views group leads the tree, switching a view
-swaps the scene, the Inspector reports that view's counts, and neither the
+the user-visible consequences: the DataViews group leads the tree, switching a
+view swaps the scene, the Inspector reports that view's counts, and neither the
 camera nor the tree selection is disturbed by the switch.
 """
 
@@ -249,12 +249,12 @@ def test_opening_a_model_registers_the_unprocessed_view(window):
 
 
 def test_the_views_group_leads_the_tree(window):
-    """Views are the first thing in the Model Tree, above the model's groups."""
+    """DataViews is the first thing in the Model Tree, above the model's groups."""
     from qtpy.QtCore import Qt
 
     first = window._tree_model.index(0, 0)
 
-    assert first.data(Qt.ItemDataRole.DisplayRole) == "Views"
+    assert first.data(Qt.ItemDataRole.DisplayRole) == "DataViews"
     assert window._tree_model.index_for("views", "Unprocessed") is not None
 
 

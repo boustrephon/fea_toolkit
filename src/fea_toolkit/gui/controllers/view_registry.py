@@ -8,6 +8,12 @@ rather than a duplicate.  That contract is what stops a large model being
 multiplied in memory, and it is the seam an HDF5-backed store plugs into (see
 the storage seam in ``docs/dev_notes.md``).
 
+The GUI presents these lenses in the Model Tree under the **DataViews** group
+(the group *key* is ``"views"``; the user-facing *label* is ``"DataViews"``, to
+avoid clashing with the camera "view" and the decoration "view modes").  The
+"views" in this module's name and in :class:`ViewRegistry` refer to that same
+group.
+
 Qt-free by design, so it is unit-tested without the ``[gui]`` extra.
 """
 

@@ -92,7 +92,7 @@ def test_nested_views_bundle_children_under_their_parent(model):
     model.set_model(InMemoryModelStore(make_sample_model()), views=[parent, child])
 
     views_group = model.index(0, 0)
-    assert model.data(views_group) == "Views"
+    assert model.data(views_group) == "DataViews"
     model.fetchMore(views_group)
 
     parent_row = model.index(0, 0, views_group)

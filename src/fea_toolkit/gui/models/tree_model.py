@@ -56,7 +56,8 @@ class ModelTreeModel(QAbstractItemModel):
         Args:
             store: A :class:`~fea_toolkit.io.model_store.ModelStore` supplying the
                 model collections.
-            views: Registered views, shown as a **Views** group at the top.
+            views: Registered views, shown as the **DataViews** group (key
+                ``"views"``) at the top.
             selections: Named selections, shown as a **Selections** group.
         """
         self.beginResetModel()
@@ -280,9 +281,10 @@ class ModelTreeModel(QAbstractItemModel):
         Materialises the group's rows if the user never expanded it -- the tree
         is lazy, and a viewport pick can name an entity nobody has browsed to.
 
-        A group that declares nested children (the **Views** group, whose
-        fan-out views bundle under their parent) is searched two levels deep, so
-        a nested view is found the same way a top-level one is.
+        A group that declares nested children (the **DataViews** group, key
+        ``"views"``, whose fan-out views bundle under their parent) is searched
+        two levels deep, so a nested view is found the same way a top-level one
+        is.
 
         Args:
             group_key: Group key, e.g. ``"frame_elements"``.
