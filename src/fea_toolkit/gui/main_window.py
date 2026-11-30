@@ -336,6 +336,10 @@ class MainWindow(QMainWindow):
         #: that keeps it live while the user selects other members.
         self._object_report_dialog: Any = None
         self._object_report_resolver: Any = None
+        #: The frame label the live object report is showing, retained apart from
+        #: the tree selection so a case/view switch can re-resolve the same member
+        #: even when the selection no longer pins a single frame.
+        self._object_report_label: Optional[str] = None
         #: The active colour-by field (``None`` = default section colouring).
         self._color_field: Optional[str] = None
         #: The camera and hidden set right after ``View ▸ Reset view``, so
@@ -1063,6 +1067,7 @@ class MainWindow(QMainWindow):
                         repository, case_name, label, scope=scope, quantity=quantity
                     )
 
+                self._object_report_label = label
                 return (
                     "Report end forces…",
                     scopes["This element"],
@@ -1158,16 +1163,28 @@ class MainWindow(QMainWindow):
         return resolve
 
     def _refresh_object_report(self) -> None:
-        """Update a live (modeless) object-report dialog for a single-frame pick."""
+        """Update a live (modeless) object-report dialog for the reported frame.
+
+        The reported frame label is retained separately from the tree selection,
+        so a case/view switch re-resolves the *same* member even when the
+        selection no longer pins a single frame (or is empty).  The resolver
+        re-derives the active results view at call time, so this also follows
+        case/view switches.
+        """
         dialog = self._object_report_dialog
         if dialog is None or not dialog.isVisible() or self._object_report_resolver is None:
             return
         frames, areas, nodes = self._selected_entities()
-        if len(frames) != 1 or areas or nodes:
+        if len(frames) == 1 and not areas and not nodes:
+            label = next(iter(frames))
+        else:
+            label = self._object_report_label
+        if label is None:
             return
-        report = self._object_report_resolver(next(iter(frames)))
+        report = self._object_report_resolver(label)
         if report is None:
             return
+        self._object_report_label = label
         table, units, scopes, diagram_builder = report
         dialog.refresh(table, units, scopes, diagram_builder)
 
@@ -2646,6 +2663,9 @@ class MainWindow(QMainWindow):
             return
         self._inspector.show_object(self._session.views.get(view.key))
         self._set_view_actions_enabled()
+        # A case/view switch changes the data the live object report reads, so
+        # re-resolve the reported frame against the newly active view.
+        self._refresh_object_report()
         self.log(f"Showing view: {view.name}.")
 
     def _rebuild_tree(self) -> None:
@@ -4452,8 +4472,19 @@ class MainWindow(QMainWindow):
         )
         if not path:
             return
+        requested = path
         if not path.lower().endswith((".s2k", ".$2k")):
             path += ".s2k"
+        if path != requested and Path(path).exists():
+            answer = QMessageBox.question(
+                self,
+                "Confirm overwrite",
+                f"{path} already exists.\nOverwrite it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if answer != QMessageBox.StandardButton.Yes:
+                return
         try:
             from ..io.s2k_writer import write_s2k
 

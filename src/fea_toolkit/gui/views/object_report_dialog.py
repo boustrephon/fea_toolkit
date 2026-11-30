@@ -304,8 +304,16 @@ class ObjectReportDialog(QDialog):
         self._rebuild_diagram()
 
     def _rebuild_diagram(self) -> None:
-        """(Re)draw the force flag diagram for the current scope and quantity."""
+        """(Re)draw the force flag diagram for the current scope and quantity.
+
+        A refresh with ``diagram_builder=None`` (a node or area report following
+        a frame report) removes the previous canvas rather than leaving it behind.
+        """
         if self._diagram_builder is None or self._diagram_layout is None:
+            if self._canvas is not None and self._diagram_layout is not None:
+                self._diagram_layout.removeWidget(self._canvas)
+                self._canvas.deleteLater()
+                self._canvas = None
             return
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg
 
