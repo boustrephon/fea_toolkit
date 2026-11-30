@@ -332,6 +332,10 @@ class MainWindow(QMainWindow):
         self._selection_index: Any = None
         self._interaction: Any = None
         self._mouse_filter: Any = None
+        #: The modeless object-report dialog and the ``label -> report`` resolver
+        #: that keeps it live while the user selects other members.
+        self._object_report_dialog: Any = None
+        self._object_report_resolver: Any = None
         #: The active colour-by field (``None`` = default section colouring).
         self._color_field: Optional[str] = None
         #: The camera and hidden set right after ``View ▸ Reset view``, so
@@ -772,8 +776,9 @@ class MainWindow(QMainWindow):
             self._viewer.highlight_nodes(sorted(nodes), color=_SELECT_NODE_COLOR)
 
     def _on_selection_changed(self, *_args) -> None:
-        """Keep the viewport highlight in step with a multi-row selection."""
+        """Keep the viewport highlight and a live object report in step."""
         self._refresh_selection_highlight()
+        self._refresh_object_report()
 
     def current_selection(self) -> Optional[Any]:
         """The current visual selection as a ``Selection``, or ``None``.
@@ -999,11 +1004,12 @@ class MainWindow(QMainWindow):
 
         report = self._report_for_pick(interaction, device_xy)
         if report is not None:
-            action_label, table, units, scopes, diagram = report
+            action_label, table, units, scopes, diagram = report[:5]
+            resolver = report[5] if len(report) > 5 else None
             report_action = menu.addAction(action_label)
             report_action.triggered.connect(
-                lambda _checked=False, t=table, u=units, s=scopes, d=diagram: (
-                    self._show_object_report(t, u, s, d)
+                lambda _checked=False, t=table, u=units, s=scopes, d=diagram, r=resolver: (
+                    self._show_object_report(t, u, s, d, resolver=r)
                 )
             )
 
@@ -1016,8 +1022,8 @@ class MainWindow(QMainWindow):
 
     def _report_for_pick(
         self, interaction: Any, device_xy: Any
-    ) -> Optional[tuple[str, Any, str, Optional[dict], Any]]:
-        """``(action_label, table, units, scopes, diagram_builder)``, or ``None``.
+    ) -> Optional[tuple[str, Any, str, Optional[dict], Any, Optional[Any]]]:
+        """``(action_label, table, units, scopes, diagram_builder[, resolver])``, or ``None``.
 
         Reports the object under the cursor — not merely the current selection —
         by picking at *device_xy*.  A frame (member) end-force, node
@@ -1027,7 +1033,10 @@ class MainWindow(QMainWindow):
         the action.  ``scopes`` is the frame report's ``{label: Table}`` mapping
         (so a split member can offer a ``"Whole member"`` scope) and
         ``diagram_builder`` a ``(scope, quantity) -> Figure`` callable — both
-        ``None`` for the node and area reports.
+        ``None`` for the node and area reports.  The frame report also returns a
+        sixth element, a ``label -> (table, units, scopes, diagram_builder)``
+        resolver the modeless dialog uses to follow the selection; the node and
+        area reports return the five-tuple form.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1060,6 +1069,7 @@ class MainWindow(QMainWindow):
                     force_unit_label(repository),
                     scopes,
                     diagram,
+                    self._frame_report_resolver(),
                 )
         elif category == "nodes":
             table = node_report(repository, active.case, label)
@@ -1072,9 +1082,19 @@ class MainWindow(QMainWindow):
         return None
 
     def _show_object_report(
-        self, table: Any, units: str, scopes: Any = None, diagram_builder: Any = None
+        self,
+        table: Any,
+        units: str,
+        scopes: Any = None,
+        diagram_builder: Any = None,
+        resolver: Any = None,
     ) -> None:
-        """Open the read-only results dialog for *table*.
+        """Open the read-only results dialog for *table*, modeless.
+
+        The dialog stays open while the user keeps working, and — when *resolver*
+        is supplied (the frame report) — follows the selection: selecting another
+        member re-renders the dialog for that member (see
+        :meth:`_refresh_object_report`).
 
         Args:
             table: The default :class:`~fea_toolkit.workflow.steps.Table`.
@@ -1082,17 +1102,74 @@ class MainWindow(QMainWindow):
             scopes: Optional ``{label: Table}`` mapping; the dialog renders a
                 scope toggle when it carries more than one entry.
             diagram_builder: Optional ``(scope, quantity) -> Figure`` callable
-                that builds the frame report's force diagram.
+                that builds the frame report's force flag diagram.
+            resolver: Optional ``label -> (table, units, scopes, diagram_builder)``
+                callable that rebuilds the report for a newly-selected frame.
         """
         from .views.object_report_dialog import ObjectReportDialog
 
+        if self._object_report_dialog is not None:
+            self._object_report_dialog.close()
         dialog = ObjectReportDialog(
             table, units=units, scopes=scopes, diagram_builder=diagram_builder, parent=self
         )
-        try:
-            dialog.exec()
-        finally:
-            dialog.deleteLater()
+        self._object_report_dialog = dialog
+        self._object_report_resolver = resolver
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.destroyed.connect(lambda _obj=None, d=dialog: self._on_object_report_destroyed(d))
+        dialog.show()
+
+    def _on_object_report_destroyed(self, dialog: Any) -> None:
+        """Forget a closed (and deleted) object-report dialog.
+
+        Only clears the reference when *dialog* is still the live one — a new
+        dialog may have been opened before the old one's deletion lands.
+        """
+        if dialog is self._object_report_dialog:
+            self._object_report_dialog = None
+            self._object_report_resolver = None
+
+    def _frame_report_resolver(self) -> Any:
+        """A ``label -> (table, units, scopes, diagram_builder)`` for a frame label.
+
+        Re-derives the active results view at call time, so the live dialog
+        follows case/view switches as well as the selection.  Returns ``None``
+        for a label the active case recorded no forces for.
+        """
+
+        def resolve(label: str):
+            active = self._session.views.active
+            if active is None or active.kind != RESULTS or not active.case:
+                return None
+            repository = self._session.views.results(active.key)
+            if repository is None:
+                return None
+            scopes = frame_report_scopes(repository, active.case, label)
+            if not (scopes and "This element" in scopes):
+                return None
+
+            def diagram(scope="element", quantity="mz", _label=label):
+                return frame_diagram_figure(
+                    repository, active.case, _label, scope=scope, quantity=quantity
+                )
+
+            return scopes["This element"], force_unit_label(repository), scopes, diagram
+
+        return resolve
+
+    def _refresh_object_report(self) -> None:
+        """Update a live (modeless) object-report dialog for a single-frame pick."""
+        dialog = self._object_report_dialog
+        if dialog is None or not dialog.isVisible() or self._object_report_resolver is None:
+            return
+        frames, areas, nodes = self._selected_entities()
+        if len(frames) != 1 or areas or nodes:
+            return
+        report = self._object_report_resolver(next(iter(frames)))
+        if report is None:
+            return
+        table, units, scopes, diagram_builder = report
+        dialog.refresh(table, units, scopes, diagram_builder)
 
     # ── Actions ─────────────────────────────────────────────────────
 
@@ -1309,7 +1386,7 @@ class MainWindow(QMainWindow):
             "Show load values",
             self._on_show_load_values,
             tip="Annotate each applied-load glyph with its magnitude and unit",
-            checked=False,
+            checked=self._display.show_load_values,
         )
         a["view.show_forces"] = self._toggle_action(
             "Show force diagrams",

@@ -4,13 +4,15 @@ Read-only, like :class:`~fea_toolkit.gui.views.property_inspector.PropertyInspec
 the cells are pre-formatted by
 :mod:`fea_toolkit.gui.controllers.object_report`, so this widget lays them out
 verbatim.  A ``QTableWidget`` is the right fit (a handful of rows for one object)
-— the Inspector's own reasoning.  For the frame report a 2-D force diagram (built
-by the controller's ``frame_diagram_figure``) is drawn beside the table on a
-Matplotlib canvas, with a quantity selector.
+— the Inspector's own reasoning.  For the frame report a 2-D force flag diagram
+(built by the controller's ``frame_diagram_figure``) is drawn beside the table on
+a Matplotlib canvas, with a quantity selector.
 """
 
+import logging
 from typing import Any, Optional
 
+from qtpy.QtCore import QByteArray, Qt
 from qtpy.QtWidgets import (
     QAbstractItemView,
     QComboBox,
@@ -27,6 +29,16 @@ from qtpy.QtWidgets import (
 )
 
 __all__ = ["ObjectReportDialog"]
+
+logger = logging.getLogger(__name__)
+
+#: Initial window size — tall enough that the flag diagram has room to breathe
+#: beside the table (the old 480×220 squeezed the Matplotlib canvas).
+_WINDOW_SIZE = (760, 620)
+
+#: Window opacity (0..1) — slightly translucent so the 3-D viewport stays
+#: readable behind the modeless report dialog.
+_WINDOW_OPACITY = 0.92
 
 #: Diagram quantities the selector offers — ``(display label, schema key)`` in
 #: the same spelling the controller's ``frame_diagram_figure`` expects.
@@ -53,7 +65,7 @@ class ObjectReportDialog(QDialog):
             "This element" / "Whole member" choice).  ``None`` or a single entry
             renders the table with no toggle.
         diagram_builder: Optional ``(scope, quantity) -> Figure`` callable that
-            builds the frame report's 2-D force diagram; when given, a quantity
+            builds the frame report's 2-D force flag diagram; when given, a quantity
             selector and a Matplotlib canvas are shown beside the table.
         parent: Optional Qt parent widget.
     """
@@ -74,25 +86,21 @@ class ObjectReportDialog(QDialog):
         self._canvas: Any = None
         title = str(getattr(table, "title", "") or "Object report")
         self.setWindowTitle(f"{title} \u2014 results")
-        self.resize(480, 220)
+        self.resize(*_WINDOW_SIZE)
+        self.setWindowOpacity(_WINDOW_OPACITY)
+        self.setWindowFlag(Qt.WindowType.WindowStaysOnTopHint, True)
+        self._restore_geometry()
 
         layout = QVBoxLayout(self)
         self._title_label = QLabel(f"<b>{title}</b>")
         layout.addWidget(self._title_label)
-        if units:
-            layout.addWidget(QLabel(f"Units: {units}"))
+        self._units_label = QLabel(f"Units: {units}" if units else "")
+        layout.addWidget(self._units_label)
 
         self._scope_buttons: list = []
-        if len(self._scopes) > 1:
-            row = QHBoxLayout()
-            for index, label in enumerate(self._scopes):
-                button = QRadioButton(label, self)
-                button.setChecked(index == 0)
-                button.toggled.connect(lambda checked, i=index: checked and self._render_scope(i))
-                self._scope_buttons.append(button)
-                row.addWidget(button)
-            row.addStretch(1)
-            layout.addLayout(row)
+        self._scope_layout = QHBoxLayout()
+        layout.addLayout(self._scope_layout)
+        self._rebuild_scope_buttons()
 
         widget = QTableWidget(self)
         widget.verticalHeader().setVisible(False)
@@ -138,6 +146,97 @@ class ObjectReportDialog(QDialog):
             for column, cell in enumerate(cells):
                 widget.setItem(row, column, QTableWidgetItem(str(cell)))
 
+    def _rebuild_scope_buttons(self) -> None:
+        """Recreate the scope radio buttons to match :attr:`_scopes`."""
+        while self._scope_layout.count():
+            item = self._scope_layout.takeAt(0)
+            widget = item.widget()
+            if widget is not None:
+                widget.deleteLater()
+        self._scope_buttons = []
+        if len(self._scopes) <= 1:
+            return
+        for index, label in enumerate(self._scopes):
+            button = QRadioButton(label, self)
+            button.setChecked(index == 0)
+            button.toggled.connect(lambda checked, i=index: checked and self._render_scope(i))
+            self._scope_buttons.append(button)
+            self._scope_layout.addWidget(button)
+        self._scope_layout.addStretch(1)
+
+    def refresh(
+        self,
+        table: Any,
+        units: str = "",
+        scopes: Optional[dict] = None,
+        diagram_builder: Optional[Any] = None,
+    ) -> None:
+        """Swap the dialog's contents for a newly-selected object, in place.
+
+        Rebuilds the scope toggle (a split vs unsplit member changes the
+        choices), resets to the first scope, and redraws the table and diagram.
+        The quantity selector keeps its current choice, so flipping between
+        members keeps the component the user is reading.
+
+        Args:
+            table: The new default :class:`~fea_toolkit.workflow.steps.Table`.
+            units: Optional ``"force · length"`` label shown under the title.
+            scopes: Optional ``{label: Table}`` mapping (the frame report's
+                scope toggle).
+            diagram_builder: Optional ``(scope, quantity) -> Figure`` callable.
+        """
+        self._scopes = dict(scopes) if scopes else {}
+        self._diagram_builder = diagram_builder
+        self._current_scope = 0
+        if self._quantity_combo is not None:
+            self._current_quantity = self._quantity_combo.itemData(
+                self._quantity_combo.currentIndex()
+            )
+
+        title = str(getattr(table, "title", "") or "Object report")
+        self._title_label.setText(f"<b>{title}</b>")
+        self._units_label.setText(f"Units: {units}" if units else "")
+        self.setWindowTitle(f"{title} \u2014 results")
+
+        self._rebuild_scope_buttons()
+        self._render_table(table)
+        self._rebuild_diagram()
+
+    def _restore_geometry(self) -> None:
+        """Reopen at the last-used size and position, when one was saved.
+
+        Called once at construction, after the default size is set: a saved
+        geometry wins, otherwise the dialog keeps :data:`_WINDOW_SIZE` and lets
+        the window manager place it.
+        """
+        from ..controllers.settings import load_report_geometry
+
+        geometry_hex = load_report_geometry()
+        if not geometry_hex:
+            return
+        try:
+            self.restoreGeometry(QByteArray.fromHex(geometry_hex.encode("ascii")))
+        except (TypeError, ValueError):
+            logger.warning("Ignoring an unreadable saved report-dialog geometry.")
+
+    def _save_geometry(self) -> None:
+        """Persist the dialog's geometry so the next report reopens where it was."""
+        from ..controllers.settings import save_report_geometry
+
+        geometry_hex = bytes(self.saveGeometry().toHex()).decode("ascii")
+        for note in save_report_geometry(geometry_hex=geometry_hex):
+            logger.warning("%s", note)
+
+    def reject(self) -> None:
+        """The Close button — persist the geometry, then dismiss like a normal dialog."""
+        self._save_geometry()
+        super().reject()
+
+    def closeEvent(self, event: Any) -> None:
+        """The window close (X) — persist the geometry, then close."""
+        self._save_geometry()
+        super().closeEvent(event)
+
     def _current_scope_name(self) -> Optional[str]:
         """The label of the currently selected scope, or ``None``."""
         names = list(self._scopes)
@@ -165,7 +264,7 @@ class ObjectReportDialog(QDialog):
         self._rebuild_diagram()
 
     def _rebuild_diagram(self) -> None:
-        """(Re)draw the force diagram for the current scope and quantity."""
+        """(Re)draw the force flag diagram for the current scope and quantity."""
         if self._diagram_builder is None or self._diagram_layout is None:
             return
         from matplotlib.backends.backend_qtagg import FigureCanvasQTAgg

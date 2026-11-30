@@ -7,6 +7,7 @@ extra.
 """
 
 import numpy as np
+import pytest
 
 from fea_toolkit.gui.controllers.object_report import (
     area_report,
@@ -89,6 +90,9 @@ def _split_repository(*, with_root=True, roots=None):
 
     ``fx`` steps ``1 → 2 → 3`` along the member and ``mz`` steps ``4 → 5 → 6``,
     so each child's I- and J-end values identify their position in the chain.
+    The J-end values are stored in the action-reaction convention OpenSees
+    ``localForces`` uses (``F_j = -F_i`` for a load-free member) — the I-end of
+    one child reads as the reaction of the previous one.
     """
     geometry = {
         "node_tag": np.array([1, 2, 3], dtype=int),
@@ -115,9 +119,9 @@ def _split_repository(*, with_root=True, roots=None):
             "force_unit": np.array(["kN"], dtype=str),
             "length_unit": np.array(["m"], dtype=str),
             "static/DEAD/fx_i": np.array([1.0, 2.0]),
-            "static/DEAD/fx_j": np.array([2.0, 3.0]),
+            "static/DEAD/fx_j": np.array([-2.0, -3.0]),
             "static/DEAD/mz_i": np.array([4.0, 5.0]),
-            "static/DEAD/mz_j": np.array([5.0, 6.0]),
+            "static/DEAD/mz_j": np.array([-5.0, -6.0]),
         }
     )
     return NpzResultsRepository(data)
@@ -154,9 +158,9 @@ def test_frame_force_report_aggregates_a_whole_member():
     assert table is not None
     assert table.title == "Member 1 \u00b7 DEAD"
     assert table.rows[0] == ("1-0 I (node 10)", "1", "\u2014", "\u2014", "\u2014", "\u2014", "4")
-    assert table.rows[1] == ("1-0 J (node 20)", "2", "\u2014", "\u2014", "\u2014", "\u2014", "5")
+    assert table.rows[1] == ("1-0 J (node 20)", "-2", "\u2014", "\u2014", "\u2014", "\u2014", "-5")
     assert table.rows[2] == ("1-1 I (node 20)", "2", "\u2014", "\u2014", "\u2014", "\u2014", "5")
-    assert table.rows[3] == ("1-1 J (node 30)", "3", "\u2014", "\u2014", "\u2014", "\u2014", "6")
+    assert table.rows[3] == ("1-1 J (node 30)", "-3", "\u2014", "\u2014", "\u2014", "\u2014", "-6")
 
 
 def test_frame_report_scopes_offers_the_toggle_only_when_split():
@@ -179,9 +183,99 @@ def test_frame_diagram_figure_draws_the_member_stations():
     assert list(lines[0].get_xdata()) == [0.0, 1.5, 1.5, 3.0]
 
 
+def test_frame_diagram_figure_draws_flags() -> None:
+    figure = frame_diagram_figure(_split_repository(), "DEAD", "1-0", scope="member", quantity="mz")
+
+    assert figure is not None
+    ax = figure.axes[0]
+    # Two filled regions — positive (red) and negative (blue) — between the
+    # member axis and the section-force curve, plus the dark outline.
+    assert len(ax.collections) == 2
+    assert list(ax.get_lines()[0].get_ydata()) == [4.0, 5.0, 5.0, 6.0]
+
+
+def test_frame_diagram_figure_negates_the_j_end_for_all_components() -> None:
+    # A load-free member stores its J-end as the reaction pair (``F_j = -F_i``)
+    # for every component; the diagram negates it so a constant section force
+    # reads as a constant flag, not a false zero crossing.
+    repo = _repository()  # F1: fx_i..mz_i = 1..6, fx_j..mz_j = -1..-6
+    figure = frame_diagram_figure(repo, "DEAD", "F1", quantity="mz")
+
+    assert figure is not None
+    lines = figure.axes[0].get_lines()
+    # mz_i = 6, mz_j = -6 → negated J-end reads 6, so the flag is constant.
+    assert list(lines[0].get_ydata()) == [6.0, 6.0]
+
+
 def test_frame_diagram_figure_returns_none_for_an_unrecorded_quantity():
     # "F1" carries no forces when ``with_forces=False``.
     assert frame_diagram_figure(_repository(with_forces=False), "DEAD", "F1") is None
+
+
+def test_the_frame_table_gates_sub_cutoff_residuals() -> None:
+    # The frame end-force table (the "Report end forces…" dialog) zeroes a
+    # sub-cutoff residual; a real value passes through unchanged.
+    repo = _repository()
+    repo._data["static/DEAD/mz_i"] = np.array([1e-9])
+    repo._data["static/DEAD/mz_j"] = np.array([-1e-9])
+
+    table = frame_force_report(repo, "DEAD", "F1")
+
+    assert table.rows[0][6] == "0"  # mz I-end gated
+    assert table.rows[1][6] == "0"  # mz J-end gated
+    assert table.rows[0][1] == "1"  # fx = 1 kN is above the cutoff
+
+
+def test_node_and_area_tables_are_not_gated() -> None:
+    # The cutoff is scoped to the frame end-force tables; the node and area
+    # reports still show their recorded values verbatim.
+    node_repo = _node_repository()
+    node_repo._data["static/DEAD/node_dx"] = np.array([1e-12])
+    node = node_report(node_repo, "DEAD", "10")
+    assert node.rows[0][0] == "1e-12"  # dx, uncut
+
+    area_repo = _area_repository()
+    values = [1.0] * 24
+    values[0] = 1e-9  # corner 1 Fx
+    area_repo._data["static/DEAD/shell_corner_forces"] = np.array([values])
+    area = area_report(area_repo, "DEAD", "A1")
+    assert area.rows[0][1] == "1e-09"  # corner 1 Fx, uncut
+
+
+def test_the_diagram_snaps_sub_cutoff_residuals_to_zero() -> None:
+    repo = _repository()
+    repo._data["static/DEAD/mz_i"] = np.array([1e-9])
+    repo._data["static/DEAD/mz_j"] = np.array([-1e-9])
+
+    figure = frame_diagram_figure(repo, "DEAD", "F1", quantity="mz")
+
+    assert figure is not None
+    assert list(figure.axes[0].get_lines()[0].get_ydata()) == [0.0, 0.0]
+
+
+def test_component_cutoffs_scale_with_the_model_units() -> None:
+    from fea_toolkit.gui.controllers.object_report import (
+        _component_cutoff,
+        _force_cutoff,
+        _moment_cutoff,
+    )
+
+    # kN-m model: 1 mN → 1e-6 kN, 1 mN·m → 1e-6 kN·m.
+    assert _force_cutoff(_repository()) == pytest.approx(1e-6)
+    assert _moment_cutoff(_repository()) == pytest.approx(1e-6)
+    # Force vs moment components route to the right cutoff.
+    assert _component_cutoff(_repository(), "fx") == pytest.approx(1e-6)
+    assert _component_cutoff(_repository(), "mz") == pytest.approx(1e-6)
+
+    # N-mm model: the same SI magnitudes, in their own units.
+    n_mm = NpzResultsRepository(
+        {
+            "force_unit": np.array(["N"], dtype=str),
+            "length_unit": np.array(["mm"], dtype=str),
+        }
+    )
+    assert _force_cutoff(n_mm) == pytest.approx(1e-3)  # 1 mN in N
+    assert _moment_cutoff(n_mm) == pytest.approx(1.0)  # 1 mN·m in N·mm
 
 
 def test_force_unit_label_joins_the_recorded_units():

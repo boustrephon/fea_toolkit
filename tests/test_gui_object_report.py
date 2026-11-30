@@ -71,7 +71,7 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
         window._interaction, "pick_at", lambda *_: PickResult(actor=frame_actor, index=0)
     )
 
-    action_label, table, units, scopes, diagram = window._report_for_pick(
+    action_label, table, units, scopes, diagram, resolver = window._report_for_pick(
         window._interaction, (0.0, 0.0)
     )
 
@@ -85,6 +85,9 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
     # The diagram builder builds a Matplotlib figure for the member.
     assert diagram is not None
     assert diagram(quantity="mz") is not None
+    # The resolver rebuilds the report for another frame label.
+    assert resolver is not None
+    assert resolver("F1")[0].title == "Frame F1 · DEAD"
 
 
 def test_report_for_pick_returns_none_without_a_model(window):
@@ -108,6 +111,74 @@ def test_the_dialog_renders_the_table(qapp):
     assert dialog._table.horizontalHeaderItem(0).text() == "End"
     assert dialog._table.item(0, 1).text() == "1"
     assert dialog._table.item(1, 0).text() == "J (node 20)"
+
+
+def test_the_dialog_opens_large_translucent_and_on_top(qapp, monkeypatch, tmp_path):
+    from qtpy.QtCore import Qt
+
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    # No saved geometry → the dialog keeps its default (large) size.
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "absent.json"))
+
+    table = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+    dialog = ObjectReportDialog(table, units="kN · m")
+
+    # Room for the flag diagram, not the old cramped 480×220.
+    assert dialog.width() >= 700
+    assert dialog.height() >= 500
+    # Slightly translucent (Qt quantises the opacity to ~1/255 steps), and
+    # pinned above the viewport.
+    assert dialog.windowOpacity() == pytest.approx(0.92, abs=0.005)
+    assert dialog.windowOpacity() < 1.0
+    assert bool(dialog.windowFlags() & Qt.WindowType.WindowStaysOnTopHint)
+
+
+def test_the_dialog_remembers_its_last_geometry(qapp, monkeypatch, tmp_path):
+    """A reopened report appears at the size and position it was closed at."""
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "gui.json"))
+
+    table = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+
+    first = ObjectReportDialog(table, units="kN · m")
+    first.move(120, 140)
+    first.resize(640, 480)
+    first.close()  # closeEvent persists the geometry
+
+    second = ObjectReportDialog(table, units="kN · m")
+    geometry = second.geometry()
+    assert (geometry.x(), geometry.y()) == (120, 140)
+    assert (geometry.width(), geometry.height()) == (640, 480)
+    second.close()
+
+
+def test_the_close_button_also_persists_geometry(qapp, monkeypatch, tmp_path):
+    """``reject()`` (the Close button) hides without a close event, so it must
+    save the geometry itself."""
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "gui.json"))
+
+    table = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+
+    first = ObjectReportDialog(table, units="kN · m")
+    first.move(200, 220)
+    first.resize(500, 400)
+    first.reject()  # the Close button path
+
+    second = ObjectReportDialog(table, units="kN · m")
+    geometry = second.geometry()
+    assert (geometry.x(), geometry.y()) == (200, 220)
+    assert (geometry.width(), geometry.height()) == (500, 400)
+    second.close()
 
 
 def test_the_dialog_switches_scope_with_the_toggle(qapp):
@@ -183,7 +254,9 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
     )
     shown = []
     monkeypatch.setattr(
-        window, "_show_object_report", lambda t, u, s=None, d=None: shown.append((t, u, s, d))
+        window,
+        "_show_object_report",
+        lambda t, u, s=None, d=None, resolver=None: shown.append((t, u, s, d)),
     )
     monkeypatch.setattr(
         window,
@@ -196,6 +269,32 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
     action.trigger()
 
     assert shown == [(table, "kN · m", None, None)]
+
+
+def test_the_modeless_dialog_refreshes_for_a_new_selection(window, monkeypatch):
+    """The report dialog stays open and re-renders when another member is selected."""
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    table = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+    calls = []
+
+    def resolver(label):
+        calls.append(label)
+        new = Table(title=f"Frame {label} · DEAD", columns=("End", "Fx"), rows=(("I", "1"),))
+        return new, "kN · m", {"This element": new}, None
+
+    window._show_object_report(table, "kN · m", scopes={"This element": table}, resolver=resolver)
+    dialog = window._object_report_dialog
+
+    assert isinstance(dialog, ObjectReportDialog)
+    assert dialog.isVisible()  # modeless — shown, not exec()'d
+
+    monkeypatch.setattr(window, "_selected_entities", lambda: ({"F1"}, set(), set()))
+    window._refresh_object_report()
+
+    assert calls == ["F1"]
+    assert dialog.windowTitle().startswith("Frame F1")
 
 
 def _open_node_archive(window, tmp_path):

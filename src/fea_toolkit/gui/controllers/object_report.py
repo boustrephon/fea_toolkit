@@ -8,7 +8,8 @@ same split as :mod:`fea_toolkit.gui.views.property_inspector`, so it is
 unit-tested without the ``[gui]`` extra.
 
 The frame (member) end-force (with whole-member aggregation and a 2-D force
-diagram), node six-displacement and area corner-force reports are implemented.
+flag diagram), node six-displacement and area corner-force reports are
+implemented.
 """
 
 import math
@@ -16,6 +17,7 @@ from typing import Any, Optional
 
 import numpy as np
 
+from ..._unit_scaling import force_scale_factor, length_scale_factor
 from ...model.geometry import sample_member_forces
 from ...workflow.steps import Table
 
@@ -53,6 +55,52 @@ _NODE_DISPLACEMENT_COMPONENTS = (
     ("ry", "Ry"),
     ("rz", "Rz"),
 )
+
+# ── Zero cutoff (authored in SI, scaled to the model's units) ─────────────
+# The flag diagram and the frame end-force table (the "Report end forces…"
+# dialog) snap values below this cutoff to zero — a floating-point residual
+# from the solver, not a structural response.  It is a *display* concern only:
+# the cut is applied to the drawn curve / rendered cell, never to the recorded
+# values the repository holds.  Each threshold is converted to the model's
+# units via :func:`fea_toolkit._unit_scaling.force_scale_factor` /
+# :func:`fea_toolkit._unit_scaling.length_scale_factor`, so a kN-m model and an
+# N-mm model cut off the *same* physical magnitude.  Tune here, not at the
+# call sites.
+_ZERO_FORCE_SI = 1e-3  # N — 1 mN
+_ZERO_MOMENT_SI = 1e-3  # N·m
+
+
+def _units_dict(repository: Any) -> dict:
+    """``{'F': ..., 'L': ...}`` from the archive's unit metadata.
+
+    A missing unit reads as ``None``; the scaling functions fall back to SI
+    (``N`` / ``m``) for an unknown entry.
+    """
+    return {
+        "F": _metadata_text(repository, "force_unit"),
+        "L": _metadata_text(repository, "length_unit"),
+    }
+
+
+def _force_cutoff(repository: Any) -> float:
+    """The force cutoff in model units (:data:`_ZERO_FORCE_SI`, scaled)."""
+    return _ZERO_FORCE_SI * force_scale_factor(_units_dict(repository))
+
+
+def _moment_cutoff(repository: Any) -> float:
+    """The moment cutoff in model units (force × length scale)."""
+    units = _units_dict(repository)
+    return _ZERO_MOMENT_SI * force_scale_factor(units) * length_scale_factor(units)
+
+
+def _component_cutoff(repository: Any, key: str) -> float:
+    """The zero cutoff for a force/moment component *key*, in model units.
+
+    Moments (``mx``/``my``/``mz``) use the moment cutoff; the forces
+    (``fx``/``fy``/``fz``) use the force cutoff.  Shared by the flag diagram
+    and the frame end-force table.
+    """
+    return _moment_cutoff(repository) if key.lower().startswith("m") else _force_cutoff(repository)
 
 
 def _metadata_text(repository: Any, name: str) -> str:
@@ -184,12 +232,21 @@ def _corner_node_ids_of_shell(repository: Any, area_id: str) -> list:
     return corners
 
 
-def _format(value: Any) -> str:
-    """A force value as fixed-significance text, ``"—"`` when absent."""
+def _format(value: Any, cutoff: float = 0.0) -> str:
+    """A numeric value as fixed-significance text, ``"—"`` when absent.
+
+    A value whose magnitude is below *cutoff* is reported as ``"0"`` — a
+    solver residual is not a structural response.  The default (``0.0``) means
+    "no cutoff", so reports that must show recorded values verbatim leave it
+    unset.
+    """
     try:
-        return f"{float(value):.4g}"
+        number = float(value)
     except (TypeError, ValueError):
         return "\u2014"
+    if cutoff and abs(number) < cutoff:
+        number = 0.0
+    return f"{number:.4g}"
 
 
 def frame_member_root(repository: Any, elem_id: str) -> str:
@@ -282,7 +339,10 @@ def _frame_element_force_report(repository: Any, case: str, elem_id: str) -> Opt
             (
                 label,
                 *[
-                    _format(entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")))
+                    _format(
+                        entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")),
+                        cutoff=_component_cutoff(repository, key),
+                    )
                     for key, _ in _FORCE_COMPONENTS
                 ],
             )
@@ -314,7 +374,10 @@ def _frame_member_force_report(repository: Any, case: str, elem_id: str) -> Opti
                 (
                     label,
                     *[
-                        _format(entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")))
+                        _format(
+                            entry.get(f"{key}_{end}_local", entry.get(f"{key}_{end}")),
+                            cutoff=_component_cutoff(repository, key),
+                        )
                         for key, _ in _FORCE_COMPONENTS
                     ],
                 )
@@ -409,14 +472,13 @@ def _local_end_force_tuple(entry: dict) -> Optional[tuple]:
 def frame_diagram_figure(
     repository: Any, case: str, elem_id: str, *, scope: str = "element", quantity: str = "mz"
 ) -> Any:
-    """Build a 2-D ``quantity``-vs-position diagram for one frame member.
+    """Build a 2-D **flag** diagram for one frame member.
 
-    The x-axis is the running distance along the member; each sub-element
-    contributes its I→J segment in its own local values (the per-element form,
-    matching the legacy 2-D mode of
-    :func:`~fea_toolkit.plotting.force_diagram.plot_force_diagram`).  When the
-    archive records the element's span loads, the interior is reconstructed
-    from the I-end force via
+    The x-axis is the running distance along the member; the quantity is drawn
+    as a filled flag — the area between the member axis and the section-force
+    curve, red for positive values and blue for negative — the 2-D counterpart
+    of the 3-D flag diagram.  When the archive records the element's span
+    loads, the interior is reconstructed from the I-end force via
     :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`, so a loaded
     member's parabolic/segmented shape is drawn instead of a straight line.
     The diagram is what lets an aggregated parent show the interior stations
@@ -476,13 +538,12 @@ def frame_diagram_figure(
         pls = point_loads.get(elem, [])
         end_i = _local_end_force_tuple(entry)
         # An unloaded member (no recorded span *or* point loads) draws the
-        # straight I→J transport — two points, one per end (the J-end is
-        # normalised to the section-force convention below when the pair is
-        # consistent).  The interior sampler must not run here: with no loads
-        # ``member_force_at_t`` reduces to "force constant, moment linear",
-        # which for a simply-supported end force (Vz constant, My = 0 at both
-        # ends) produces a non-zero linear ramp the end-force table alone does
-        # not describe.
+        # straight I→J transport — two points, one per end.  The interior
+        # sampler must not run here: with no loads ``member_force_at_t``
+        # reduces to "force constant, moment linear", which for a
+        # simply-supported end force (Vz constant, My = 0 at both ends)
+        # produces a non-zero linear ramp the end-force table alone does not
+        # describe.
         if (loads or pls) and end_i is not None and x_j > x_i:
             # Reconstructed interior distribution (P19 Option A): sample the
             # component along the member from the I-end force + span/point loads.
@@ -491,24 +552,35 @@ def frame_diagram_figure(
             ys.extend(float(value) for value in values)
         else:
             xs.extend([x_i, x_j])
-            # The archive records the two ends in the sign-reversed end-pair
-            # convention (``F_j = -F_i`` for a load-free member — the documented
-            # constant-width convention), while this diagram draws the continuous
-            # section force.  When the pair is consistent (``value_j ≈ -value_i``)
-            # the section force is constant, so normalise the J-end to that
-            # convention — otherwise ``(10, -10)`` would draw a false zero
-            # crossing instead of a constant 10.
-            if math.isclose(float(value_j), -float(value_i), rel_tol=1e-9, abs_tol=1e-12):
-                ys.extend([float(value_i), -float(value_j)])
-            else:
-                ys.extend([float(value_i), float(value_j)])
+            # The archive records the two ends in the action-reaction
+            # convention (``F_j = -F_i`` for a load-free member — OpenSees
+            # ``localForces`` reports the J-end as the reaction pair for *every*
+            # component: axial, shear, torsion and bending alike), while a flag
+            # draws the continuous section force.  Negate the recorded J-end so
+            # the two ends read in one sign convention.
+            ys.extend([float(value_i), -float(value_j)])
 
     if not xs:
         return None
 
     figure = Figure(figsize=(4.0, 2.8), tight_layout=True)
     ax = figure.add_subplot(111)
-    ax.plot(xs, ys, marker="o", markersize=3, linewidth=1.5)
+    x_arr = np.asarray(xs, dtype=float)
+    y_arr = np.asarray(ys, dtype=float)
+    # Snap sub-cutoff residuals to zero so the flag doesn't draw a hairline
+    # ridge for a member end the solver left at ~1e-12 instead of exactly 0.
+    cutoff = _component_cutoff(repository, quantity)
+    if cutoff:
+        y_arr[np.abs(y_arr) < cutoff] = 0.0
+    # Flag fills — positive values red, negative blue, between the member axis
+    # (y = 0) and the section-force curve.
+    ax.fill_between(
+        x_arr, 0.0, y_arr, where=y_arr >= 0.0, color="tab:red", alpha=0.45, interpolate=True
+    )
+    ax.fill_between(
+        x_arr, 0.0, y_arr, where=y_arr < 0.0, color="tab:blue", alpha=0.45, interpolate=True
+    )
+    ax.plot(x_arr, y_arr, color="0.2", linewidth=1.0, marker="o", markersize=2)
     ax.axhline(0.0, color="0.6", linewidth=0.6)
     ax.set_xlabel("Position along member")
     ax.set_ylabel(quantity)

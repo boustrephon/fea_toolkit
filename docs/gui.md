@@ -198,9 +198,12 @@ recorded:
   (`I (node 12)` / `J (node 15)`), with the archive's units (`Units: kN · m`).
   When the picked element is a sub-element of a split member, a **This element /
   Whole member** toggle aggregates every sub-element (one row per end, each
-  prefixed by the sub-element id).  A 2-D **force diagram** (quantity vs position
-  along the member, with an `Fx` … `Mz` selector) is drawn beside the table, so an
-  aggregated member's interior stations are visible.
+  prefixed by the sub-element id).  A 2-D **force flag diagram** — the area
+  between the member axis and the section-force curve, red for positive values
+  and blue for negative, with an `Fx` … `Mz` selector — is drawn beside the
+  table, so an aggregated member's interior stations are visible.  The dialog
+  stays open while you work: selecting another member re-renders it for that
+  member, and its last-used size and position are remembered between opens.
 * a **node** — **Report displacements…** opens the node's **six displacements**
   (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
 * an **area** — **Report corner forces…** opens the area's **corner forces**, one

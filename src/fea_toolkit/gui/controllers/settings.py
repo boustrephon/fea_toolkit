@@ -47,10 +47,12 @@ __all__ = [
     "ThemeSettings",
     "load_gui_settings",
     "load_opensees_setting",
+    "load_report_geometry",
     "load_theme_settings",
     "resolve_display",
     "resolve_theme",
     "save_display_settings",
+    "save_report_geometry",
     "theme_stylesheet",
 ]
 
@@ -363,11 +365,12 @@ def load_gui_settings(
     # interaction setting '<section>'" — each section has its own reader.
     # ``display`` belongs to :func:`resolve_display`, ``opensees`` to
     # :func:`load_opensees_setting`, ``theme`` to :func:`load_theme_settings`,
-    # and ``recent`` to :mod:`fea_toolkit.gui.controllers.recent_files`.
+    # ``report`` to :func:`load_report_geometry`, and ``recent`` to
+    # :mod:`fea_toolkit.gui.controllers.recent_files`.
     interaction_data = {
         key: value
         for key, value in data.items()
-        if key not in ("display", "opensees", "theme", "recent")
+        if key not in ("display", "opensees", "theme", "report", "recent")
     }
     policy, policy_notes = resolve_policy(interaction_data)
     policy_notes = [f"{target}: {note}" for note in policy_notes]
@@ -472,6 +475,78 @@ def load_theme_settings(
         return THEME_DEFAULTS, [f"{target} must contain a JSON object"]
     theme, notes = resolve_theme(data.get("theme"))
     return theme, [f"{target}: {note}" for note in notes]
+
+
+def load_report_geometry(path: Optional[Union[str, Path]] = None) -> str:
+    """The saved object-report dialog geometry (hex-encoded ``QByteArray``), or ``""``.
+
+    The dialog's ``saveGeometry()`` hex lives under the ``report`` section's
+    ``geometry`` key, mirroring how ``display`` / ``theme`` / ``recent`` own
+    their sections.  An empty string means "no saved geometry" — the dialog
+    falls back to its default size and lets the window manager place it.
+
+    Args:
+        path: Settings file to read; defaults to :func:`default_config_path`.
+
+    Returns:
+        The hex geometry string, or ``""`` when the file is missing, malformed,
+        or carries no ``report.geometry`` string.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    if not target.is_file():
+        return ""
+    try:
+        data = json.loads(target.read_text())
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    section = data.get("report")
+    if not isinstance(section, dict):
+        return ""
+    value = section.get("geometry")
+    return value if isinstance(value, str) else ""
+
+
+def save_report_geometry(
+    path: Optional[Union[str, Path]] = None,
+    geometry_hex: str = "",
+) -> list[str]:
+    """Persist the object-report dialog's geometry hex into the ``report`` section.
+
+    Reads the existing file (if any), replaces only ``report.geometry`` with
+    *geometry_hex*, and writes it back — so interaction keys and every other
+    owned section survive unchanged.  A missing file is created.
+
+    Args:
+        path: Settings file to write; defaults to :func:`default_config_path`.
+        geometry_hex: The dialog's ``saveGeometry()`` hex, as a string.
+
+    Returns:
+        Notes to log, or ``[]`` when the write succeeded silently.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    data: dict = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            return [f"could not read {target}: {exc}; report geometry not saved"]
+        if not isinstance(loaded, dict):
+            return [f"{target} must contain a JSON object; report geometry not saved"]
+        data = loaded
+
+    report = data.get("report")
+    if not isinstance(report, dict):
+        report = {}
+    report["geometry"] = geometry_hex
+    data["report"] = report
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    try:
+        atomic_write_text(target, payload)
+    except OSError as exc:
+        return [f"could not write {target}: {exc}; report geometry not saved"]
+    return []
 
 
 def save_display_settings(

@@ -10,10 +10,12 @@ from fea_toolkit.gui.controllers.settings import (
     ThemeSettings,
     load_gui_settings,
     load_opensees_setting,
+    load_report_geometry,
     load_theme_settings,
     resolve_display,
     resolve_theme,
     save_display_settings,
+    save_report_geometry,
     theme_stylesheet,
 )
 
@@ -261,6 +263,36 @@ def test_non_dict_display_section_is_reported():
     settings, notes = resolve_display(["not", "a", "mapping"])
     assert settings == DISPLAY_DEFAULTS
     assert any("JSON object" in note for note in notes)
+
+
+def test_report_geometry_round_trips(tmp_path):
+    path = tmp_path / "gui.json"
+    assert load_report_geometry(path) == ""  # no file → no saved geometry
+
+    assert save_report_geometry(path, "deadbeef") == []
+    assert load_report_geometry(path) == "deadbeef"
+
+
+def test_report_geometry_preserves_other_sections(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"preset": "right_click", "display": {"shrink": 0.9}}))
+
+    assert save_report_geometry(path, "cafe") == []
+
+    data = json.loads(path.read_text())
+    assert data["preset"] == "right_click"
+    assert data["display"]["shrink"] == 0.9
+    assert data["report"]["geometry"] == "cafe"
+    # The new section is also stripped from the interaction resolver's view.
+    policy, _display, notes = load_gui_settings(path)
+    assert policy.pick_button == "right"
+    assert notes == []
+
+
+def test_report_geometry_rejects_a_non_string(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"report": {"geometry": 123}}))
+    assert load_report_geometry(path) == ""
 
 
 def test_save_display_settings_with_a_malformed_file_reports_failure(tmp_path):
