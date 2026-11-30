@@ -129,6 +129,13 @@ def sdof_spectral_acceleration(accel: np.ndarray, dt: float, T: float, zeta: flo
     return float(sa)
 
 
+#: Sub-steps per oscillator period used by
+#: :func:`sdof_spectral_acceleration_nigam` so response peaks that fall between
+#: record samples are captured — the piecewise-exact step alone reports the
+#: response only at the record's own sample times.
+_NIGAM_POINTS_PER_PERIOD = 20
+
+
 def sdof_spectral_acceleration_nigam(
     accel: np.ndarray, dt: float, T: float, zeta: float = 0.05
 ) -> float:
@@ -137,7 +144,10 @@ def sdof_spectral_acceleration_nigam(
     The ground motion is assumed linear between samples and the damped linear
     SDOF response is advanced **exactly** over each step (the piecewise-exact
     method), which is the standard, more accurate alternative to the Newmark
-    average-acceleration routine :func:`sdof_spectral_acceleration`.  Returns
+    average-acceleration routine :func:`sdof_spectral_acceleration`.  Each
+    interval is subdivided relative to the oscillator period so the peak
+    response between record samples is captured (the exact step alone reports
+    the response only at sample times).  Returns
     ``Sa = max |ü_total| = max |ü + üg|`` in the same units as *accel*.
 
     Args:
@@ -154,9 +164,17 @@ def sdof_spectral_acceleration_nigam(
         return 0.0
     wn = 2.0 * math.pi / T
     wd = wn * math.sqrt(1.0 - zeta * zeta)
-    e = math.exp(-zeta * wn * dt)
-    s = math.sin(wd * dt)
-    c = math.cos(wd * dt)
+    # Subdivide each record interval so response peaks that fall between
+    # samples are captured: the piecewise-exact step reports the response only
+    # at the step's end, so a peak inside a long step is missed.  Sub-steps are
+    # sized to the oscillator period, and the ground acceleration stays
+    # piecewise-linear over them — the same linear assumption the exact step
+    # makes — so the integration remains exact for the input.
+    n_sub = max(1, math.ceil(dt / (T / _NIGAM_POINTS_PER_PERIOD)))
+    dt_sub = dt / n_sub
+    e = math.exp(-zeta * wn * dt_sub)
+    s = math.sin(wd * dt_sub)
+    c = math.cos(wd * dt_sub)
     z = zeta / math.sqrt(1.0 - zeta * zeta)
     wn2 = wn * wn
     wn3 = wn2 * wn
@@ -168,35 +186,38 @@ def sdof_spectral_acceleration_nigam(
     a22 = e * (c - z * s)
 
     b11 = e * (
-        ((2.0 * zeta2 - 1.0) / (wn2 * dt) + zeta / wn) * (s / wd)
-        + (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * c
-    ) - 2.0 * zeta / (wn3 * dt)
+        ((2.0 * zeta2 - 1.0) / (wn2 * dt_sub) + zeta / wn) * (s / wd)
+        + (2.0 * zeta / (wn3 * dt_sub) + 1.0 / wn2) * c
+    ) - 2.0 * zeta / (wn3 * dt_sub)
     b12 = (
-        -e * ((2.0 * zeta2 - 1.0) / (wn2 * dt) * (s / wd) + (2.0 * zeta / (wn3 * dt)) * c)
+        -e * ((2.0 * zeta2 - 1.0) / (wn2 * dt_sub) * (s / wd) + (2.0 * zeta / (wn3 * dt_sub)) * c)
         - 1.0 / wn2
-        + 2.0 * zeta / (wn3 * dt)
+        + 2.0 * zeta / (wn3 * dt_sub)
     )
     b21 = e * (
-        ((2.0 * zeta2 - 1.0) / (wn2 * dt) + zeta / wn) * (c - z * s)
-        - (2.0 * zeta / (wn3 * dt) + 1.0 / wn2) * (wd * s + zeta * wn * c)
-    ) + 1.0 / (wn2 * dt)
+        ((2.0 * zeta2 - 1.0) / (wn2 * dt_sub) + zeta / wn) * (c - z * s)
+        - (2.0 * zeta / (wn3 * dt_sub) + 1.0 / wn2) * (wd * s + zeta * wn * c)
+    ) + 1.0 / (wn2 * dt_sub)
     b22 = -e * (
-        (2.0 * zeta2 - 1.0) / (wn2 * dt) * (c - z * s)
-        - (2.0 * zeta / (wn3 * dt)) * (wd * s + zeta * wn * c)
-    ) - 1.0 / (wn2 * dt)
+        (2.0 * zeta2 - 1.0) / (wn2 * dt_sub) * (c - z * s)
+        - (2.0 * zeta / (wn3 * dt_sub)) * (wd * s + zeta * wn * c)
+    ) - 1.0 / (wn2 * dt_sub)
 
     u = 0.0
     v = 0.0
     sa = 0.0
     for k in range(len(accel) - 1):
         ag0 = accel[k]
-        ag1 = accel[k + 1]
-        u_next = a11 * u + a12 * v + b11 * ag0 + b12 * ag1
-        v_next = a21 * u + a22 * v + b21 * ag0 + b22 * ag1
-        # Total acceleration ü + üg = -2ζωn·u̇ - ωn²·u.
-        aa_next = -2.0 * zeta * wn * v_next - wn2 * u_next
-        sa = max(sa, abs(aa_next))
-        u, v = u_next, v_next
+        slope = (accel[k + 1] - ag0) / n_sub
+        for j in range(n_sub):
+            ag_start = ag0 + slope * j
+            ag_end = ag_start + slope
+            u_next = a11 * u + a12 * v + b11 * ag_start + b12 * ag_end
+            v_next = a21 * u + a22 * v + b21 * ag_start + b22 * ag_end
+            # Total acceleration ü + üg = -2ζωn·u̇ - ωn²·u.
+            aa_next = -2.0 * zeta * wn * v_next - wn2 * u_next
+            sa = max(sa, abs(aa_next))
+            u, v = u_next, v_next
     return float(sa)
 
 

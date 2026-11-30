@@ -319,7 +319,12 @@ class StepDialog(QDialog):
             return set(self._widgets)
         source_widget = self._widgets.get("spectrum_source")
         source = source_widget.currentText() if source_widget is not None else "explicit"
-        active = {"spectrum_source"}
+        # Every displayed parameter stays active except the three spectrum
+        # fields that are source-specific; the selected source adds back the
+        # one(s) it actually reads.  This keeps common settings (direction,
+        # damping, n_modes, force recording, …) from being dropped from the
+        # edited step when the source changes.
+        active = set(self._widgets) - {"spectrum", "T_spec", "Sa_spec"}
         if source in ("model", "library"):
             active.add("spectrum")
         elif source == "explicit":

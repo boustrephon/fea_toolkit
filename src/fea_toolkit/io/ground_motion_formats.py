@@ -100,6 +100,10 @@ def read_sac_record(path: str):
     values = _split_floats(lines[2:])
     if not values:
         raise ValueError(f"No numeric data found in SAC record: {path}")
+    if len(values) < npts:
+        raise ValueError(
+            f"SAC record truncated: declared {npts} samples, found {len(values)} in {path}"
+        )
     accel = np.array(values[:npts], dtype=float) / 100.0  # cm/s² → m/s²
     return np.arange(len(accel), dtype=float) * dt, accel
 
@@ -136,6 +140,11 @@ def read_dyna12_record(path: str):
     values = _split_floats(lines[64:])
     if npts <= 0 or not values:
         raise ValueError(f"read_dyna12_record: no data in {path}")
+    if len(values) < npts:
+        raise ValueError(
+            f"read_dyna12_record: truncated record — declared {npts} samples, "
+            f"found {len(values)} in {path}"
+        )
     accel = np.array(values[:npts], dtype=float) * factor
     return np.arange(len(accel), dtype=float) * dt, accel
 
@@ -166,6 +175,11 @@ def read_rspmatch2_record(path: str):
     npts = int(m_n.group(1))
     dt = float(m_dt.group(1))
     values = _split_floats(lines[5:])
+    if len(values) < npts:
+        raise ValueError(
+            f"read_rspmatch2_record: truncated record — declared {npts} samples, "
+            f"found {len(values)} in {path}"
+        )
     accel = np.array(values[:npts], dtype=float) * DEFAULT_GRAVITY_MS2  # g → m/s²
     return np.arange(len(accel), dtype=float) * dt, accel
 
@@ -239,14 +253,16 @@ def read_nbcc_record(path: str, column: int = 1):
     if start is None:
         raise ValueError(f"read_nbcc_record: no 'Time' column-counter line in {path}")
     rows: list = []
-    for line in lines[start:]:
+    for lineno, line in enumerate(lines[start:], start=start + 1):
         tokens = line.split()
         if len(tokens) <= column:
             continue
         try:
             rows.append([float(t) for t in tokens])
-        except ValueError:
-            continue
+        except ValueError as exc:
+            raise ValueError(
+                f"read_nbcc_record: malformed data row {lineno} in {path}: {line.strip()!r}"
+            ) from exc
     if not rows:
         raise ValueError(f"read_nbcc_record: no data in {path}")
     times = np.array([r[0] for r in rows], dtype=float)
@@ -337,6 +353,11 @@ def read_csmip_v2_record(path: str, channel: int = 1, kind: str = "accel"):
             break
 
     values = _read_fixed_width(lines[i_start + 1 : i_end], width, npts)
+    if len(values) < npts:
+        raise ValueError(
+            f"read_csmip_v2_record: truncated {data_kind} block — declared {npts} "
+            f"samples, found {len(values)} in {path}"
+        )
     out = np.array(values, dtype=float) * factor
     return np.arange(npts, dtype=float) * dt, out
 
@@ -351,7 +372,7 @@ _REAL_HEADER_DECL_RE = re.compile(r"real[- ]header\s+values\s+follow", re.IGNORE
 
 _COSMOS_DATA_HEADER_RE = re.compile(
     r"^\s*(?P<npts>\d+)\s+"
-    r".*?(?P<units>cm/sec2|m/sec2|cm/s2|m/s2|gal|g|cm/sec|m/sec|cm/s|m/s|cm|m)"
+    r".*?\b(?P<units>cm/sec2|m/sec2|cm/s2|m/s2|gal|g|cm/sec|m/sec|cm/s|m/s|cm|m)"
     r"\b.*?\(\s*(?P<fmt>\d*[iIfFeEdD]\d+\.?\d*)\s*\)",
     re.IGNORECASE,
 )
@@ -436,6 +457,11 @@ def read_cosmos_v2c_record(path: str):
         body.append(line)
 
     values = _read_fixed_width(body, width, npts)
+    if len(values) < npts:
+        raise ValueError(
+            f"read_cosmos_v2c_record: truncated record — declared {npts} samples, "
+            f"found {len(values)} in {path}"
+        )
     out = np.array(values, dtype=float) * factor
     return np.arange(npts, dtype=float) * dt, out
 
@@ -489,7 +515,13 @@ def read_cosmos_v3c_spectrum(path: str):
     i_period, m_period = _find(_PERIODS_LINE_RE)
     n_periods = int(m_period.group("n"))
     _, period_width = _parse_fortran_format(lines[i_period])
-    periods = np.array(_read_fixed_width(lines[i_period + 1 :], period_width, n_periods))
+    period_vals = _read_fixed_width(lines[i_period + 1 :], period_width, n_periods)
+    if len(period_vals) < n_periods:
+        raise ValueError(
+            f"read_cosmos_v3c_spectrum: truncated period block — declared {n_periods} "
+            f"periods, found {len(period_vals)} in {path}"
+        )
+    periods = np.array(period_vals)
 
     _i_damp, m_damp = _find(_DAMPING_LINE_RE)
     damping = [float(v) for v in m_damp.group("values").split(",") if v.strip()]
@@ -505,7 +537,13 @@ def read_cosmos_v3c_spectrum(path: str):
         factor = _UNIT_TO_M_S2.get(units)
         if factor is None:
             raise ValueError(f"read_cosmos_v3c_spectrum: unknown Sa units {units!r} in {path}")
-        sa_values = np.array(_read_fixed_width(lines[i + 1 :], width, n), dtype=float)
+        sa_vals = _read_fixed_width(lines[i + 1 :], width, n)
+        if len(sa_vals) < n:
+            raise ValueError(
+                f"read_cosmos_v3c_spectrum: truncated Sa block — declared {n} values, "
+                f"found {len(sa_vals)} in {path}"
+            )
+        sa_values = np.array(sa_vals, dtype=float)
         sa_g.append(sa_values * factor / DEFAULT_GRAVITY_MS2)
 
     return periods, np.array(damping), np.array(sa_g)
@@ -567,14 +605,23 @@ def read_csmip_v3_spectrum(path: str):
 
     # Periods are the 100-value block immediately before the Fourier title line.
     period_lines = lines[i_fourier - _CSMIP_V3_BLOCK_LINES : i_fourier]
-    periods = np.array(_read_fixed_width(period_lines, _CSMIP_V3_WIDTH, _CSMIP_V3_BLOCK))[
-        :n_periods
-    ]
+    period_vals = _read_fixed_width(period_lines, _CSMIP_V3_WIDTH, _CSMIP_V3_BLOCK)
+    if len(period_vals) < n_periods:
+        raise ValueError(
+            f"read_csmip_v3_spectrum: truncated period block — declared {n_periods} "
+            f"periods, found {len(period_vals)} in {path}"
+        )
+    periods = np.array(period_vals[:n_periods])
 
     # After the "Damping = … Data of Sd,Sv,Sa,…" title, Sa is the 3rd block.
     sa_start = i_damp + 1 + 2 * _CSMIP_V3_BLOCK_LINES
     sa_lines = lines[sa_start : sa_start + _CSMIP_V3_BLOCK_LINES]
-    sa_all = np.array(_read_fixed_width(sa_lines, _CSMIP_V3_WIDTH, _CSMIP_V3_BLOCK))
-    sa_g = sa_all[:n_periods]  # already a fraction of g
+    sa_vals = _read_fixed_width(sa_lines, _CSMIP_V3_WIDTH, _CSMIP_V3_BLOCK)
+    if len(sa_vals) < n_periods:
+        raise ValueError(
+            f"read_csmip_v3_spectrum: truncated Sa block — declared {n_periods} values, "
+            f"found {len(sa_vals)} in {path}"
+        )
+    sa_g = np.array(sa_vals[:n_periods])  # already a fraction of g
 
     return periods, damping, sa_g
