@@ -1010,12 +1010,26 @@ class MainWindow(QMainWindow):
         if report is not None:
             action_label, table, units, scopes, diagram = report[:5]
             resolver = report[5] if len(report) > 5 else None
+            label = report[6] if len(report) > 6 else None
             report_action = menu.addAction(action_label)
-            report_action.triggered.connect(
-                lambda _checked=False, t=table, u=units, s=scopes, d=diagram, r=resolver: (
-                    self._show_object_report(t, u, s, d, resolver=r)
-                )
-            )
+
+            def _trigger(
+                _checked=False,
+                t=table,
+                u=units,
+                s=scopes,
+                d=diagram,
+                r=resolver,
+                picked_label=label,
+            ):
+                # Store the picked frame label only when the report action runs —
+                # building (and possibly dismissing) the menu must not move the
+                # retained label the live dialog follows.
+                if picked_label is not None:
+                    self._object_report_label = picked_label
+                self._show_object_report(t, u, s, d, resolver=r)
+
+            report_action.triggered.connect(_trigger)
 
         menu.addSeparator()
         menu.addAction(self._actions["view.hide_selected"])
@@ -1026,8 +1040,8 @@ class MainWindow(QMainWindow):
 
     def _report_for_pick(
         self, interaction: Any, device_xy: Any
-    ) -> Optional[tuple[str, Any, str, Optional[dict], Any, Optional[Any]]]:
-        """``(action_label, table, units, scopes, diagram_builder[, resolver])``, or ``None``.
+    ) -> Optional[tuple[str, Any, str, Optional[dict], Any, Optional[Any], Optional[str]]]:
+        """``(action_label, table, units, scopes, diagram_builder[, resolver[, label]])``, or ``None``.
 
         Reports the object under the cursor — not merely the current selection —
         by picking at *device_xy*.  A frame (member) end-force, node
@@ -1039,8 +1053,9 @@ class MainWindow(QMainWindow):
         ``diagram_builder`` a ``(scope, quantity) -> Figure`` callable — both
         ``None`` for the node and area reports.  The frame report also returns a
         sixth element, a ``label -> (table, units, scopes, diagram_builder)``
-        resolver the modeless dialog uses to follow the selection; the node and
-        area reports return the five-tuple form.
+        resolver the modeless dialog uses to follow the selection, and a seventh
+        element, the picked frame ``label`` the report action records on trigger;
+        the node and area reports return the five-tuple form.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1067,7 +1082,9 @@ class MainWindow(QMainWindow):
                         repository, case_name, label, scope=scope, quantity=quantity
                     )
 
-                self._object_report_label = label
+                # The picked label is carried out to the menu action, which
+                # records it only when the report is opened — building the menu
+                # (even if it is then dismissed) must not move the retained label.
                 return (
                     "Report end forces…",
                     scopes["This element"],
@@ -1075,6 +1092,7 @@ class MainWindow(QMainWindow):
                     scopes,
                     diagram,
                     self._frame_report_resolver(),
+                    label,
                 )
         elif category == "nodes":
             table = node_report(repository, active.case, label)

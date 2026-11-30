@@ -71,11 +71,12 @@ def test_report_for_pick_reads_the_picked_frames_forces(window, tmp_path, monkey
         window._interaction, "pick_at", lambda *_: PickResult(actor=frame_actor, index=0)
     )
 
-    action_label, table, units, scopes, diagram, resolver = window._report_for_pick(
+    action_label, table, units, scopes, diagram, resolver, label = window._report_for_pick(
         window._interaction, (0.0, 0.0)
     )
 
     assert action_label == "Report end forces…"
+    assert label == "F1"
     assert units == "F: kN · M: kN·m"
     assert table.columns == ("End", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0][0] == "I (node 10)"
@@ -333,6 +334,40 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
     action.trigger()
 
     assert shown == [(table, "kN · m", None, None)]
+
+
+def test_building_the_menu_does_not_move_the_retained_label(window, monkeypatch):
+    """Picking a frame records its label only when the report action runs.
+
+    Building (and dismissing) the context menu must not change the retained
+    label the live dialog follows; triggering the action stores the picked label.
+    """
+    from fea_toolkit.workflow.steps import Table
+
+    table = Table(
+        title="Frame F2 · DEAD",
+        columns=("End", "Fx"),
+        rows=(("I (node 10)", "1"),),
+    )
+    window._object_report_label = "F1"
+    monkeypatch.setattr(window, "_show_object_report", lambda *a, **k: None)
+    monkeypatch.setattr(
+        window,
+        "_report_for_pick",
+        lambda *_: ("Report end forces…", table, "kN · m", None, None, None, "F2"),
+    )
+
+    menu = window._build_viewport_context_menu((0.0, 0.0), window._interaction)
+
+    # Merely building the menu (as on a dismissed right-click) leaves the
+    # retained label untouched.
+    assert window._object_report_label == "F1"
+
+    action = next(a for a in menu.actions() if a.text() == "Report end forces…")
+    action.trigger()
+
+    # Triggering the action records the picked frame's label.
+    assert window._object_report_label == "F2"
 
 
 def test_the_modeless_dialog_refreshes_for_a_new_selection(window, monkeypatch):
