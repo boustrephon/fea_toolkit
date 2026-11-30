@@ -1,21 +1,25 @@
 """Display settings for the desktop GUI, persisted beside the interaction policy.
 
-The interaction policy (:mod:`fea_toolkit.gui.controllers.interaction`) already
-owns ``~/.config/fea_toolkit/gui.json``.  This module extends that **same file**
-with a ``display`` section for the viewport's quality knobs -- shell opacity,
-element shrink, and the deformed-shape / force-diagram scales -- so a user's
-preferred look survives a restart.
+The interaction policy (:mod:`fea_toolkit.gui.controllers.interaction`) owns the
+top-level keys of ``~/.config/fea_toolkit/gui.json``.  This module extends that
+**same file** with a ``display`` section for the viewport's quality knobs --
+shell opacity, element shrink, and the deformed-shape / force-diagram scales --
+so a user's preferred look survives a restart.  Other sections sit beside it,
+each with its own owner: ``recent`` (``controllers.recent_files``), ``opensees``
+(:func:`load_opensees_setting`) and ``theme`` (:func:`load_theme_settings`).
 
 The file stays flat: the interaction keys live at the top level (exactly as
 ``docs/gui.md`` documents them) and the display knobs live under one ``display``
 object::
 
-    {"preset": "click_drag", "display": {"shrink": 0.9, "shell_opacity": 0.7}}
+    {"preset": "click_drag", "display": {"shrink": 0.9, "shell_opacity": 0.7},
+     "recent": {"count": 8, "paths": []}}
 
 A pre-existing settings file keeps working because :func:`load_policy` is never
-asked to parse the ``display`` key -- :func:`load_gui_settings` strips it before
-delegating.  Anything not understood is reported back for the message log rather
-than silently dropped, the same contract ``resolve_policy`` keeps.
+asked to parse the ``display`` (or any other owned) key -- :func:`load_gui_settings`
+strips them before delegating.  Anything not understood is reported back for the
+message log rather than silently dropped, the same contract ``resolve_policy``
+keeps.
 """
 
 import json
@@ -349,13 +353,16 @@ def load_gui_settings(
         policy, notes = resolve_policy(None)
         return policy, DISPLAY_DEFAULTS, [f"{target} must contain a JSON object", *notes]
 
-    # The ``display`` section is stripped before the interaction resolver sees
-    # the file, so a display key never surfaces as "ignoring unknown interaction
-    # setting 'display'" — the two readers each own their own keys.  ``opensees``
-    # is likewise owned by :func:`load_opensees_setting` and ``theme`` by
-    # :func:`load_theme_settings`, not the interaction policy.
+    # Every non-interaction section is stripped before the interaction resolver
+    # sees the file, so an owned key never surfaces as "ignoring unknown
+    # interaction setting '<section>'" — each section has its own reader.
+    # ``display`` belongs to :func:`resolve_display`, ``opensees`` to
+    # :func:`load_opensees_setting`, ``theme`` to :func:`load_theme_settings`,
+    # and ``recent`` to :mod:`fea_toolkit.gui.controllers.recent_files`.
     interaction_data = {
-        key: value for key, value in data.items() if key not in ("display", "opensees", "theme")
+        key: value
+        for key, value in data.items()
+        if key not in ("display", "opensees", "theme", "recent")
     }
     policy, policy_notes = resolve_policy(interaction_data)
     policy_notes = [f"{target}: {note}" for note in policy_notes]
