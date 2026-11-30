@@ -1302,7 +1302,7 @@ class TestRenderLoads:
         assert pts.shape == (1, 3)
         assert pts[0][0] == pytest.approx(4.0)  # the b end, not x == 2
         assert pts[0][1] == pytest.approx(0.0)
-        assert pts[0][2] == pytest.approx(1.0 + 0.02)  # peak height + gap
+        assert pts[0][2] == pytest.approx(1.0 + 0.1)  # peak height + gap
 
     def test_uniform_line_value_label_centres_over_the_flag(self):
         # A uniform load has no dominant end — the label stays centred over the
@@ -1315,7 +1315,7 @@ class TestRenderLoads:
         assert pts.shape == (1, 3)
         assert pts[0][0] == pytest.approx(2.0)  # the span midpoint
         assert pts[0][1] == pytest.approx(0.0)
-        assert pts[0][2] == pytest.approx(1.0 + 0.02)  # peak height + gap
+        assert pts[0][2] == pytest.approx(1.0 + 0.1)  # peak height + gap
 
     def test_render_loads_skips_value_labels_by_default(self):
         from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer

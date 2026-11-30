@@ -20,6 +20,13 @@ from .base import (
 
 logger = logging.getLogger(__name__)
 
+#: Fraction of a glyph's size the value-label text is offset past the end of
+#: the glyph it names (in model units).  The glyph's peak magnitude is drawn at
+#: ``size``, so the gap scales with the glyph rather than the model.  Too small a
+#: gap leaves the billboarded text clipping into — and reading as hidden behind —
+#: the glyph it is attached to.
+_VALUE_LABEL_GAP = 0.1
+
 
 def _unit_vec(v: np.ndarray) -> np.ndarray:
     n = np.linalg.norm(v)
@@ -1216,7 +1223,7 @@ class PyVistaRenderer(RenderBackend):
                 # A uniform flag has no dominant end, so centre over its top edge.
                 anchor = (a + b) / 2.0 if abs(g.val_a - g.val_b) < 1e-12 else (a if at_a else b)
                 label_points["loads_frames"].append(
-                    anchor + d * side * (peak * line_scale + size * 0.02)
+                    anchor + d * side * (peak * line_scale + size * _VALUE_LABEL_GAP)
                 )
                 label_texts["loads_frames"].append(g.value_label)
 
@@ -1257,7 +1264,7 @@ class PyVistaRenderer(RenderBackend):
                     "loads_frames" if getattr(g, "owner_kind", "") == "frame" else "loads_nodes"
                 )
                 label_points[category].append(
-                    np.asarray(g.anchor, dtype=float) + direction * (size * 0.02)
+                    np.asarray(g.anchor, dtype=float) + direction * (size * _VALUE_LABEL_GAP)
                 )
                 label_texts[category].append(g.value_label)
         for category, batch in (("loads_nodes", node_arrows), ("loads_frames", frame_arrows)):
@@ -1296,7 +1303,8 @@ class PyVistaRenderer(RenderBackend):
                     d = np.asarray(g.direction, dtype=float)
                     sign = 1.0 if g.magnitude >= 0 else -1.0
                     label_points["loads_shells"].append(
-                        centroid + d * sign * (abs(g.magnitude) * area_scale + size * 0.02)
+                        centroid
+                        + d * sign * (abs(g.magnitude) * area_scale + size * _VALUE_LABEL_GAP)
                     )
                     label_texts["loads_shells"].append(g.value_label)
             if area_verts:
@@ -1328,7 +1336,9 @@ class PyVistaRenderer(RenderBackend):
                     area_lengths.append(length)
                 if show_values and g.value_label:
                     centroid = np.mean(np.asarray(g.vertices, dtype=float), axis=0)
-                    label_points["loads_shells"].append(centroid + direction * (size * 0.02))
+                    label_points["loads_shells"].append(
+                        centroid + direction * (size * _VALUE_LABEL_GAP)
+                    )
                     label_texts["loads_shells"].append(g.value_label)
             if area_points:
                 cloud = pv.PolyData(np.asarray(area_points, dtype=float))
