@@ -276,3 +276,5 @@ papers/*.html
 papers/*.pdf
 papers/*_files/
 papers/.quarto/
+
+.fake
