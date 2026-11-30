@@ -2904,9 +2904,10 @@ class MainWindow(QMainWindow):
 
         :meth:`_apply_deformed` reads the active results repository, which a
         nonlinear-dynamic table view does not have — its transient history lives
-        in ``_nld_frames``.  Stopping that view's animation therefore falls back
-        here so the shape rests at its peak frame rather than dropping to the
-        centreline.  Returns ``False`` when there is no history to draw.
+        in ``_nld_frames``.  ``_apply_deformed``'s callers fall back here —
+        stopping that view's animation, and re-scaling the deformed overlay — so
+        the shape rests at its peak frame rather than dropping to the centreline.
+        Returns ``False`` when there is no history to draw.
         """
         view = self._session.views.active
         key = view.key if view is not None else None
@@ -2936,11 +2937,14 @@ class MainWindow(QMainWindow):
         diagram now have **separate** knobs, because an amplification and a
         length-per-force factor are not the same number; both are expressed as a
         percentage of the model diagonal so neither needs to know the model's
-        units.
+        units.  When the active view has no results repository (a nonlinear-
+        dynamic table view), :meth:`_apply_deformed_history_frame` supplies the
+        peak-frame overlay instead, matching :meth:`_set_view_mode`.
         """
         if self._view_mode == "deformed":
             self._clear_deformed()
-            self._apply_deformed()
+            if not self._apply_deformed():
+                self._apply_deformed_history_frame()
         elif self._view_mode == "animated":
             fraction = self._deformed_scale.value() / 100.0
             reference = self._anim_peak_frame if self._anim_step_mode else self._anim_displacements
