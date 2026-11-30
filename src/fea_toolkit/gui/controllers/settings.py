@@ -48,11 +48,13 @@ __all__ = [
     "load_gui_settings",
     "load_opensees_setting",
     "load_report_geometry",
+    "load_report_quantity",
     "load_theme_settings",
     "resolve_display",
     "resolve_theme",
     "save_display_settings",
     "save_report_geometry",
+    "save_report_quantity",
     "theme_stylesheet",
 ]
 
@@ -477,6 +479,66 @@ def load_theme_settings(
     return theme, [f"{target}: {note}" for note in notes]
 
 
+def _load_report_value(path: Optional[Union[str, Path]], key: str) -> str:
+    """The string stored under ``report.<key>``, or ``""`` when absent.
+
+    Shared by :func:`load_report_geometry` and :func:`load_report_quantity`.
+    A missing file, malformed JSON, a non-object ``report`` section, or a
+    non-string value all read as ``""`` (the dialog's "no saved value" signal).
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    if not target.is_file():
+        return ""
+    try:
+        data = json.loads(target.read_text())
+    except (OSError, json.JSONDecodeError):
+        return ""
+    if not isinstance(data, dict):
+        return ""
+    section = data.get("report")
+    if not isinstance(section, dict):
+        return ""
+    value = section.get(key)
+    return value if isinstance(value, str) else ""
+
+
+def _save_report_value(
+    path: Optional[Union[str, Path]],
+    key: str,
+    value: str,
+    what: str,
+) -> list[str]:
+    """Write *value* under ``report.<key>``, preserving every other key/section.
+
+    *what* names the setting in any error note (``"report geometry"`` /
+    ``"report quantity"``).  Reads the existing file (if any), replaces only
+    ``report.<key>``, and writes it back — so interaction keys and every other
+    owned section survive unchanged.  A missing file is created.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    data: dict = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            return [f"could not read {target}: {exc}; {what} not saved"]
+        if not isinstance(loaded, dict):
+            return [f"{target} must contain a JSON object; {what} not saved"]
+        data = loaded
+
+    report = data.get("report")
+    if not isinstance(report, dict):
+        report = {}
+    report[key] = value
+    data["report"] = report
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    try:
+        atomic_write_text(target, payload)
+    except OSError as exc:
+        return [f"could not write {target}: {exc}; {what} not saved"]
+    return []
+
+
 def load_report_geometry(path: Optional[Union[str, Path]] = None) -> str:
     """The saved object-report dialog geometry (hex-encoded ``QByteArray``), or ``""``.
 
@@ -492,20 +554,26 @@ def load_report_geometry(path: Optional[Union[str, Path]] = None) -> str:
         The hex geometry string, or ``""`` when the file is missing, malformed,
         or carries no ``report.geometry`` string.
     """
-    target = Path(path).expanduser() if path is not None else default_config_path()
-    if not target.is_file():
-        return ""
-    try:
-        data = json.loads(target.read_text())
-    except (OSError, json.JSONDecodeError):
-        return ""
-    if not isinstance(data, dict):
-        return ""
-    section = data.get("report")
-    if not isinstance(section, dict):
-        return ""
-    value = section.get("geometry")
-    return value if isinstance(value, str) else ""
+    return _load_report_value(path, "geometry")
+
+
+def load_report_quantity(path: Optional[Union[str, Path]] = None) -> str:
+    """The saved object-report diagram quantity key (e.g. ``"my"``), or ``""``.
+
+    The selected diagram component's schema key lives under the ``report``
+    section's ``quantity`` key, beside ``geometry``.  An empty string means
+    "no saved quantity" — the dialog falls back to its ``"mz"`` default.  The
+    dialog validates the returned key against its quantity options; this reader
+    only guarantees a string.
+
+    Args:
+        path: Settings file to read; defaults to :func:`default_config_path`.
+
+    Returns:
+        The saved quantity key, or ``""`` when the file is missing, malformed,
+        or carries no ``report.quantity`` string.
+    """
+    return _load_report_value(path, "quantity")
 
 
 def save_report_geometry(
@@ -515,8 +583,9 @@ def save_report_geometry(
     """Persist the object-report dialog's geometry hex into the ``report`` section.
 
     Reads the existing file (if any), replaces only ``report.geometry`` with
-    *geometry_hex*, and writes it back — so interaction keys and every other
-    owned section survive unchanged.  A missing file is created.
+    *geometry_hex*, and writes it back — so interaction keys, the saved
+    ``report.quantity`` and every other owned section survive unchanged.  A
+    missing file is created.
 
     Args:
         path: Settings file to write; defaults to :func:`default_config_path`.
@@ -525,28 +594,28 @@ def save_report_geometry(
     Returns:
         Notes to log, or ``[]`` when the write succeeded silently.
     """
-    target = Path(path).expanduser() if path is not None else default_config_path()
-    data: dict = {}
-    if target.is_file():
-        try:
-            loaded = json.loads(target.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
-            return [f"could not read {target}: {exc}; report geometry not saved"]
-        if not isinstance(loaded, dict):
-            return [f"{target} must contain a JSON object; report geometry not saved"]
-        data = loaded
+    return _save_report_value(path, "geometry", geometry_hex, "report geometry")
 
-    report = data.get("report")
-    if not isinstance(report, dict):
-        report = {}
-    report["geometry"] = geometry_hex
-    data["report"] = report
-    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
-    try:
-        atomic_write_text(target, payload)
-    except OSError as exc:
-        return [f"could not write {target}: {exc}; report geometry not saved"]
-    return []
+
+def save_report_quantity(
+    path: Optional[Union[str, Path]] = None,
+    quantity: str = "",
+) -> list[str]:
+    """Persist the object-report dialog's diagram quantity into the ``report`` section.
+
+    Reads the existing file (if any), replaces only ``report.quantity`` with
+    *quantity*, and writes it back — so interaction keys, the saved
+    ``report.geometry`` and every other owned section survive unchanged.  A
+    missing file is created.
+
+    Args:
+        path: Settings file to write; defaults to :func:`default_config_path`.
+        quantity: The selected component's schema key (e.g. ``"my"``).
+
+    Returns:
+        Notes to log, or ``[]`` when the write succeeded silently.
+    """
+    return _save_report_value(path, "quantity", quantity, "report quantity")
 
 
 def save_display_settings(

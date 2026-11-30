@@ -132,6 +132,7 @@ class ObjectReportDialog(QDialog):
         buttons.rejected.connect(self.reject)
         layout.addWidget(buttons)
 
+        self._restore_quantity()
         self._render_table(table)
         self._rebuild_diagram()
 
@@ -227,14 +228,53 @@ class ObjectReportDialog(QDialog):
         for note in save_report_geometry(geometry_hex=geometry_hex):
             logger.warning("%s", note)
 
+    def _restore_quantity(self) -> None:
+        """Reopen the diagram on the last-used quantity, when one was saved.
+
+        Called once at construction, after the quantity combo is built: a saved
+        quantity (e.g. ``"my"``) wins, otherwise the dialog keeps its ``"mz"``
+        default.  The combo is updated without firing ``currentIndexChanged`` —
+        the diagram is drawn once at the end of construction — and
+        :attr:`_current_quantity` is set directly so that first diagram uses it.
+        """
+        from ..controllers.settings import load_report_quantity
+
+        if self._quantity_combo is None:
+            return
+        saved = load_report_quantity()
+        index = self._quantity_combo.findData(saved) if saved else -1
+        if index < 0:
+            return
+        self._quantity_combo.blockSignals(True)
+        try:
+            self._quantity_combo.setCurrentIndex(index)
+        finally:
+            self._quantity_combo.blockSignals(False)
+        self._current_quantity = saved
+
+    def _save_quantity(self) -> None:
+        """Persist the selected diagram quantity for the next frame report.
+
+        A no-op for the node/area reports, which have no quantity selector —
+        closing one must not overwrite the quantity a frame report saved.
+        """
+        if self._quantity_combo is None:
+            return
+        from ..controllers.settings import save_report_quantity
+
+        for note in save_report_quantity(quantity=self._current_quantity):
+            logger.warning("%s", note)
+
     def reject(self) -> None:
-        """The Close button — persist the geometry, then dismiss like a normal dialog."""
+        """The Close button — persist the geometry and quantity, then dismiss."""
         self._save_geometry()
+        self._save_quantity()
         super().reject()
 
     def closeEvent(self, event: Any) -> None:
-        """The window close (X) — persist the geometry, then close."""
+        """The window close (X) — persist the geometry and quantity, then close."""
         self._save_geometry()
+        self._save_quantity()
         super().closeEvent(event)
 
     def _current_scope_name(self) -> Optional[str]:

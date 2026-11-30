@@ -11,11 +11,13 @@ from fea_toolkit.gui.controllers.settings import (
     load_gui_settings,
     load_opensees_setting,
     load_report_geometry,
+    load_report_quantity,
     load_theme_settings,
     resolve_display,
     resolve_theme,
     save_display_settings,
     save_report_geometry,
+    save_report_quantity,
     theme_stylesheet,
 )
 
@@ -293,6 +295,37 @@ def test_report_geometry_rejects_a_non_string(tmp_path):
     path = tmp_path / "gui.json"
     path.write_text(json.dumps({"report": {"geometry": 123}}))
     assert load_report_geometry(path) == ""
+
+
+def test_report_quantity_round_trips(tmp_path):
+    path = tmp_path / "gui.json"
+    assert load_report_quantity(path) == ""  # no file → no saved quantity
+
+    assert save_report_quantity(path, "my") == []
+    assert load_report_quantity(path) == "my"
+
+
+def test_report_quantity_preserves_other_sections(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"preset": "right_click", "report": {"geometry": "deadbeef"}}))
+
+    assert save_report_quantity(path, "fx") == []
+
+    data = json.loads(path.read_text())
+    assert data["preset"] == "right_click"
+    # Saving the quantity must not clobber the saved geometry.
+    assert data["report"]["geometry"] == "deadbeef"
+    assert data["report"]["quantity"] == "fx"
+    # The ``report`` section is still stripped from the interaction resolver's view.
+    policy, _display, notes = load_gui_settings(path)
+    assert policy.pick_button == "right"
+    assert notes == []
+
+
+def test_report_quantity_rejects_a_non_string(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"report": {"quantity": 42}}))
+    assert load_report_quantity(path) == ""
 
 
 def test_save_display_settings_with_a_malformed_file_reports_failure(tmp_path):

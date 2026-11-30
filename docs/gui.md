@@ -203,7 +203,8 @@ recorded:
   and blue for negative, with an `Fx` … `Mz` selector — is drawn beside the
   table, so an aggregated member's interior stations are visible.  The dialog
   stays open while you work: selecting another member re-renders it for that
-  member, and its last-used size and position are remembered between opens.
+  member, and its last-used size, position and selected diagram component are
+  remembered between opens.
 * a **node** — **Report displacements…** opens the node's **six displacements**
   (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
 * an **area** — **Report corner forces…** opens the area's **corner forces**, one

@@ -209,9 +209,13 @@ def test_the_dialog_switches_scope_with_the_toggle(qapp):
     assert dialog.windowTitle().startswith("Member 1")
 
 
-def test_the_dialog_draws_the_force_diagram_when_given_a_builder(qapp):
+def test_the_dialog_draws_the_force_diagram_when_given_a_builder(qapp, monkeypatch, tmp_path):
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
     from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
     from fea_toolkit.workflow.steps import Table
+
+    # No saved quantity → the diagram defaults to "mz".
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "absent.json"))
 
     table = Table(
         title="Frame F1 · DEAD",
@@ -236,6 +240,66 @@ def test_the_dialog_draws_the_force_diagram_when_given_a_builder(qapp):
 
     dialog._quantity_combo.setCurrentIndex(0)  # "Fx"
     assert calls[-1] == ("element", "fx")
+
+
+def test_the_dialog_remembers_its_last_quantity(qapp, monkeypatch, tmp_path):
+    """A reopened frame report returns to the last-selected diagram component."""
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "gui.json"))
+
+    table = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+
+    def builder(scope="element", quantity="mz"):
+        from matplotlib.figure import Figure
+
+        figure = Figure()
+        figure.add_subplot(111)
+        return figure
+
+    first = ObjectReportDialog(table, units="kN · m", diagram_builder=builder)
+    first._quantity_combo.setCurrentIndex(3)  # "Mx"
+    assert first._current_quantity == "mx"
+    first.close()  # closeEvent persists the quantity
+
+    second = ObjectReportDialog(table, units="kN · m", diagram_builder=builder)
+    assert second._quantity_combo.currentData() == "mx"
+    assert second._current_quantity == "mx"
+    second.close()
+
+
+def test_a_diagramless_report_does_not_clobber_the_saved_quantity(qapp, monkeypatch, tmp_path):
+    """Closing a node/area report (no diagram) keeps a frame report's quantity."""
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.views.object_report_dialog import ObjectReportDialog
+    from fea_toolkit.workflow.steps import Table
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "gui.json"))
+
+    frame = Table(title="Frame F1 · DEAD", columns=("End", "Fx"), rows=(("I (node 10)", "1"),))
+
+    def builder(scope="element", quantity="mz"):
+        from matplotlib.figure import Figure
+
+        figure = Figure()
+        figure.add_subplot(111)
+        return figure
+
+    frame_dialog = ObjectReportDialog(frame, units="kN · m", diagram_builder=builder)
+    frame_dialog._quantity_combo.setCurrentIndex(0)  # "Fx"
+    frame_dialog.close()  # saves quantity "fx"
+
+    # A node report has no quantity selector — closing it must not reset "fx".
+    node = Table(title="Node 10 · DEAD", columns=("Dx", "Dy"), rows=(("0.01", "0.02"),))
+    node_dialog = ObjectReportDialog(node, units="m")
+    assert node_dialog._quantity_combo is None
+    node_dialog.close()
+
+    reopened = ObjectReportDialog(frame, units="kN · m", diagram_builder=builder)
+    assert reopened._quantity_combo.currentData() == "fx"
+    reopened.close()
 
 
 def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monkeypatch):
