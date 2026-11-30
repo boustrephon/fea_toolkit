@@ -14,8 +14,9 @@ Scope — the *shareable core* of a model:
 * joints, restraints, ``BODY``/``EQUAL``/``DIAPHRAGM`` joint constraints,
 * frame and area connectivity + section assignments,
 * load patterns, load cases (``LOAD CASE DEFINITIONS`` + the ``CASE - *``
-  tables), load combinations, joint loads, distributed / point / gravity
-  frame loads, and area (uniform / gravity) loads,
+  tables), load combinations, response-spectrum functions
+  (``FUNCTION - RESPONSE SPECTRUM - USER``), joint loads, distributed /
+  point / gravity frame loads, and area (uniform / gravity) loads,
 * mass sources.
 
 When a model has load patterns but no load cases, one ``LinStatic`` case per
@@ -84,6 +85,11 @@ _RESTRAINT_DOFS = ("U1", "U2", "U3", "R1", "R2", "R3")
 #: BODY / EQUAL constraint DOF columns, in SAP2000 order.
 _CONSTRAINT_DOFS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 
+#: Member-local frame-load directions authored in the model map back to
+#: SAP2000's numeric ``Dir`` tokens (1/2/3); global spellings (``X``/``Y``/``Z``,
+#: ``Gravity``, ``Projected``) pass through unchanged.
+_FRAME_LOCAL_DIR_TOKENS: dict[str, str] = {"LocalX": "1", "LocalY": "2", "LocalZ": "3"}
+
 #: Frame-section modifier columns carried by ``Section.modifiers``.
 _SECTION_MODIFIER_COLS = ("AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod")
 
@@ -125,6 +131,16 @@ def _fmt(value: Any) -> Optional[str]:
     if s == "" or not _BARE_TOKEN_RE.match(s):
         return f'"{s}"'
     return s
+
+
+def _frame_dir_token(direction: Any) -> Any:
+    """Reverse-map a member-local frame-load direction to SAP2000's numeric token.
+
+    ``LocalX``/``LocalY``/``LocalZ`` become ``1``/``2``/``3``; every other
+    spelling (global ``X``/``Y``/``Z``, ``Gravity``, ``Projected``, …) is
+    emitted unchanged.
+    """
+    return _FRAME_LOCAL_DIR_TOKENS.get(str(direction), direction)
 
 
 def _emit_table(lines: list[str], name: str, rows: list[dict[str, Any]]) -> None:
@@ -204,7 +220,8 @@ def _section_shape_dims(section: Any) -> tuple[str, dict[str, float]]:
     """Reverse-map a :class:`Section` subclass to ``(Shape, dims)``.
 
     Mirrors the parser's forward mapping: ``t3`` = depth / outer diameter,
-    ``t2`` = width, ``tf`` = flange thickness, ``tw`` = web / wall thickness.
+    ``t2`` = width, ``tf`` = flange thickness, ``tw`` = web / wall thickness,
+    and ``DIS`` = double-angle gap (``DoubleAngleSection`` only).
     """
     if isinstance(section, ISection):
         return "I/Wide Flange", {
@@ -228,6 +245,7 @@ def _section_shape_dims(section: Any) -> tuple[str, dict[str, float]]:
             "t2": section.bf,
             "tf": section.tf,
             "tw": section.tw,
+            "DIS": section.dis,
         }
     if isinstance(section, TeeSection):
         return "Tee", {"t3": section.depth, "t2": section.bf, "tf": section.tf, "tw": section.tw}
@@ -328,9 +346,16 @@ _CONSTRAINT_TABLES: dict[str, tuple[str, tuple[str, ...]]] = {
 
 
 def _constraint_tables(model: SAPModelData) -> dict[str, list[dict[str, Any]]]:
-    """Constraint definitions grouped by type, plus their joint assignments."""
+    """Constraint definitions grouped by type, plus their joint assignments.
+
+    Unsupported constraint types are skipped (with a warning).  The diaphragm
+    ``Axis`` is preserved as its text token while the BODY/EQUAL DOF columns are
+    coerced to booleans.  Joint assignments are emitted only for constraints
+    actually written, so a skipped definition cannot be referenced.
+    """
     defs: dict[str, list[dict[str, Any]]] = {}
     assigns: list[dict[str, Any]] = []
+    written: set[str] = set()
 
     for cname, constraint in model.constraints.items():
         ctype = (constraint.constraint_type or "").upper()
@@ -346,11 +371,15 @@ def _constraint_tables(model: SAPModelData) -> dict[str, list[dict[str, Any]]]:
         row: dict[str, Any] = {"Name": cname, "CoordSys": constraint.coord_sys or "GLOBAL"}
         data = constraint.constraint_data or {}
         for col in cols:
-            row[col] = bool(data.get(col, False))
+            value = data.get(col, False)
+            # The diaphragm ``Axis`` is a text token ("Z"/"X"/…); the BODY/EQUAL
+            # DOF columns are Yes/No booleans.
+            row[col] = value if col == "Axis" else bool(value)
         defs.setdefault(table_name, []).append(row)
+        written.add(cname)
 
     for nid, cname in model.constraint_assignments.items():
-        if cname in model.constraints:
+        if cname in written:
             assigns.append({"Joint": nid, "Constraint": cname})
 
     tables = dict(defs)
@@ -496,6 +525,25 @@ def _case_table_rows(cases: dict[str, LoadCase]) -> dict[str, list[dict[str, Any
     return tables
 
 
+def _response_spectrum_function_rows(model: SAPModelData) -> list[dict[str, Any]]:
+    """``FUNCTION - RESPONSE SPECTRUM - USER`` rows from the parsed functions.
+
+    The parser only captures USER-style ordinate spectra (``Period``/``Accel``
+    rows); code-defined functions (``CHINESE 2010``, ``GB501112006``, …) carry
+    other columns and are not round-trippable, so they are omitted here.
+    ``FuncDamp`` is written on the first row of each function only, matching the
+    parser's read-once handling.
+    """
+    rows: list[dict[str, Any]] = []
+    for func in model.response_spectrum_functions.values():
+        for index, (period, accel) in enumerate(zip(func.periods, func.accels)):
+            row: dict[str, Any] = {"Name": func.name, "Period": period, "Accel": accel}
+            if index == 0:
+                row["FuncDamp"] = func.damping
+            rows.append(row)
+    return rows
+
+
 def _combination_rows(model: SAPModelData) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     for combo in model.load_combinations.values():
@@ -555,7 +603,7 @@ def _frame_dist_loads(model: SAPModelData) -> list[dict[str, Any]]:
                 "LoadPat": dl.pattern,
                 "CoordSys": dl.coord_sys or "GLOBAL",
                 "Type": dl.load_type or "Force",
-                "Dir": dl.direction,
+                "Dir": _frame_dir_token(dl.direction),
                 "DistType": "RelDist",
                 "RelDistA": dl.rdist_a,
                 "RelDistB": dl.rdist_b,
@@ -578,7 +626,7 @@ def _frame_point_loads(model: SAPModelData) -> list[dict[str, Any]]:
             "LoadPat": pl.pattern,
             "CoordSys": pl.coord_sys or "GLOBAL",
             "Type": pl.load_type or "Force",
-            "Dir": pl.direction,
+            "Dir": _frame_dir_token(pl.direction),
             "DistType": "RelDist",
             "RelDist": pl.rdist,
             "AbsDist": pl.dist,
@@ -736,6 +784,11 @@ def model_to_s2k(
     _emit_table(lines, "LOAD CASE DEFINITIONS", _load_case_definition_rows(cases))
     for table_name, rows in _case_table_rows(cases).items():
         _emit_table(lines, table_name, rows)
+    _emit_table(
+        lines,
+        "FUNCTION - RESPONSE SPECTRUM - USER",
+        _response_spectrum_function_rows(model),
+    )
     _emit_table(lines, "COMBINATION DEFINITIONS", _combination_rows(model))
     _emit_table(lines, "JOINT LOADS - FORCE", _joint_loads(model))
     _emit_table(lines, "FRAME LOADS - DISTRIBUTED", _frame_dist_loads(model))

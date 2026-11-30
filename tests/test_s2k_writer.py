@@ -406,3 +406,19 @@ def test_real_load_cases_suppress_synthesis():
     text = model_to_s2k(md)
     assert "Case=ONLY" in text
     assert "Case=WX   Type=LinStatic" not in text
+
+
+def test_diaphragm_constraint_axis_round_trips_as_text(tmp_path):
+    """A DIAPHRAGM constraint's ``Axis`` ("Z") survives export and parse as text."""
+    md = _sample_model()
+    md.constraints["D1"] = Constraint(
+        "D1",
+        "DIAPHRAGM",
+        coord_sys="GLOBAL",
+        constraint_data={"Axis": "Z"},
+    )
+    md.constraint_assignments["2"] = "D1"
+
+    out = _round_trip(md, tmp_path)
+    assert out.constraints["D1"].constraint_type == "DIAPHRAGM"
+    assert out.constraints["D1"].constraint_data["Axis"] == "Z"
