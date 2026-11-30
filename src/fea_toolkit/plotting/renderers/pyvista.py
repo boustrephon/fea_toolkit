@@ -475,6 +475,35 @@ class PyVistaRenderer(RenderBackend):
             actor.SetPickable(False)
         self._add_actor(actor, category)
 
+    def _add_point_labels(
+        self,
+        points: list,
+        texts: list[str],
+        category: str,
+        *,
+        color: tuple[float, float, float],
+        font_size: int = 12,
+    ) -> None:
+        """Draw text labels anchored at *points*, grouped under *category*.
+
+        The shared text path for the applied-load value labels and, later, the
+        element-label category (P23) — no marker glyph, just the text, so a
+        crowded glyph set stays legible.
+        """
+        if not texts:
+            return
+        p = self.plotter
+        actor = p.add_point_labels(
+            np.asarray(points, dtype=float),
+            texts,
+            font_size=font_size,
+            text_color=color,
+            point_color=color,
+            point_size=0,
+            shape=None,
+        )
+        self._add_overlay(actor, category)
+
     def clear_category(self, category: str) -> None:
         """Remove every actor of *category* from the scene.
 
@@ -1096,6 +1125,7 @@ class PyVistaRenderer(RenderBackend):
         size: float = 1.0,
         area_style: str = "arrows",
         arrows_per_shell: int = 9,
+        show_values: bool = False,
     ) -> None:
         """Draw applied-load glyphs: flags for line loads, arrows for points.
 
@@ -1112,6 +1142,8 @@ class PyVistaRenderer(RenderBackend):
                 one-sided prism along the pressure direction).
             arrows_per_shell: Number of arrows drawn over each area face when
                 ``area_style == "arrows"``.
+            show_values: If True, also draw each glyph's magnitude string
+                (:attr:`LoadGeom.value_label`) at its anchor/peak position.
         """
         if not loads:
             return
@@ -1127,6 +1159,16 @@ class PyVistaRenderer(RenderBackend):
             default=0.0,
         )
         color = (0.9, 0.55, 0.1)  # amber — distinct from the red/blue force flags
+        label_points: dict[str, list[np.ndarray]] = {
+            "loads_nodes": [],
+            "loads_frames": [],
+            "loads_shells": [],
+        }
+        label_texts: dict[str, list[str]] = {
+            "loads_nodes": [],
+            "loads_frames": [],
+            "loads_shells": [],
+        }
 
         # ── Line-load flags (one filled polygon per load) ──────────────
         verts_acc: list[np.ndarray] = []
@@ -1161,6 +1203,12 @@ class PyVistaRenderer(RenderBackend):
             verts_acc.append(np.vstack(corners))
             faces_acc.extend([n, *range(vert_offset, vert_offset + n)])
             vert_offset += n
+            if show_values and g.value_label:
+                peak = max(abs(g.val_a), abs(g.val_b))
+                label_points["loads_frames"].append(
+                    (a + b) / 2.0 + d * (peak * line_scale + size * 0.02)
+                )
+                label_texts["loads_frames"].append(g.value_label)
 
         if verts_acc:
             mesh = pv.PolyData(np.vstack(verts_acc), faces=np.asarray(faces_acc, dtype=int))
@@ -1194,6 +1242,14 @@ class PyVistaRenderer(RenderBackend):
                 frame_arrows.append(arrow)
             else:
                 node_arrows.append(arrow)
+            if show_values and g.value_label:
+                category = (
+                    "loads_frames" if getattr(g, "owner_kind", "") == "frame" else "loads_nodes"
+                )
+                label_points[category].append(
+                    np.asarray(g.anchor, dtype=float) + direction * (length + size * 0.02)
+                )
+                label_texts[category].append(g.value_label)
         for category, batch in (("loads_nodes", node_arrows), ("loads_frames", frame_arrows)):
             if batch:
                 merged = pv.merge(batch) if len(batch) > 1 else batch[0]
@@ -1225,6 +1281,14 @@ class PyVistaRenderer(RenderBackend):
                 area_verts.append(points)
                 area_faces.extend([c + area_offset for c in faces])
                 area_offset += len(points)
+                if show_values and g.value_label:
+                    centroid = np.mean(np.asarray(g.vertices, dtype=float), axis=0)
+                    d = np.asarray(g.direction, dtype=float)
+                    sign = 1.0 if g.magnitude >= 0 else -1.0
+                    label_points["loads_shells"].append(
+                        centroid + d * sign * (abs(g.magnitude) * area_scale + size * 0.02)
+                    )
+                    label_texts["loads_shells"].append(g.value_label)
             if area_verts:
                 mesh = pv.PolyData(np.vstack(area_verts), faces=np.asarray(area_faces, dtype=int))
                 self._add_overlay(
@@ -1252,6 +1316,12 @@ class PyVistaRenderer(RenderBackend):
                     area_points.append(np.asarray(pt, dtype=float) - direction * length)
                     area_directions.append(direction)
                     area_lengths.append(length)
+                if show_values and g.value_label:
+                    centroid = np.mean(np.asarray(g.vertices, dtype=float), axis=0)
+                    label_points["loads_shells"].append(
+                        centroid + direction * (length + size * 0.02)
+                    )
+                    label_texts["loads_shells"].append(g.value_label)
             if area_points:
                 cloud = pv.PolyData(np.asarray(area_points, dtype=float))
                 cloud["vectors"] = np.asarray(area_directions, dtype=float)
@@ -1265,6 +1335,12 @@ class PyVistaRenderer(RenderBackend):
                 self._add_overlay(
                     p.add_mesh(arrows, color=color, lighting=False, show_scalar_bar=False),
                     "loads_shells",
+                )
+
+        if show_values:
+            for category in ("loads_nodes", "loads_frames", "loads_shells"):
+                self._add_point_labels(
+                    label_points[category], label_texts[category], category, color=color
                 )
 
     def render_shell_scalar_field(

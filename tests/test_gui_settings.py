@@ -230,6 +230,18 @@ def test_load_area_style_is_applied_and_validated():
     assert any("load_area_style" in note for note in notes)
 
 
+def test_show_load_values_defaults_off_and_is_validated():
+    assert DISPLAY_DEFAULTS.show_load_values is False
+
+    settings, notes = resolve_display({"show_load_values": True})
+    assert settings.show_load_values is True
+    assert notes == []
+
+    settings, notes = resolve_display({"show_load_values": "yes"})
+    assert settings.show_load_values is DISPLAY_DEFAULTS.show_load_values
+    assert any("show_load_values" in note for note in notes)
+
+
 def test_non_finite_numeric_value_falls_back_to_the_default():
     for value in (float("nan"), float("inf"), float("-inf")):
         settings, notes = resolve_display({"shell_opacity": value})
@@ -330,6 +342,7 @@ def test_apply_display_values_restores_widgets(qapp, monkeypatch, tmp_path):
             "extruded_detail": "solid",
             "load_area_style": "extrusion",
             "show_load_colours": True,
+            "show_load_values": True,
         }
     )
     assert win._shell_opacity.value() == pytest.approx(0.3)
@@ -345,6 +358,7 @@ def test_apply_display_values_restores_widgets(qapp, monkeypatch, tmp_path):
     assert win._area_style.currentData() == "extrusion"
     assert win._actions["view.show_extruded"].isChecked() is True
     assert win._actions["view.show_load_colours"].isChecked() is True
+    assert win._actions["view.show_load_values"].isChecked() is True
     win.close()
 
 

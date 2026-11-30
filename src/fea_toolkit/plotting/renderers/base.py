@@ -345,6 +345,7 @@ class RenderBackend(ABC):
         size: float = 1.0,
         area_style: str = "arrows",
         arrows_per_shell: int = 9,
+        show_values: bool = False,
     ) -> None:
         """Draw applied-load glyphs — flags for line loads, arrows for points.
 
@@ -367,6 +368,8 @@ class RenderBackend(ABC):
                 one-sided prism along the pressure direction).
             arrows_per_shell: Number of arrows drawn over each area face when
                 ``area_style == "arrows"``.
+            show_values: If True, also draw each glyph's magnitude string
+                (:attr:`LoadGeom.value_label`) at its anchor/peak position.
         """
         ...
 

@@ -1248,6 +1248,38 @@ class TestRenderLoads:
             renderer.clear()
             renderer.plotter.close()
 
+    def test_render_loads_draws_value_labels_when_asked(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        line = self._line()
+        line.value_label = "10 kN/m"
+        point = self._point()
+        point.value_label = "-50 kN"
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_loads([line, point], size=1.0, show_values=True)
+            # The glyph plus its text label, per owner category.
+            assert len(renderer.actors("loads_frames")) == 2  # flag + label
+            assert len(renderer.actors("loads_nodes")) == 2  # arrow + label
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+
+    def test_render_loads_skips_value_labels_by_default(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        line = self._line()
+        line.value_label = "10 kN/m"
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_loads([line], size=1.0)
+            assert len(renderer.actors("loads_frames")) == 1  # the flag only
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+
     def test_render_loads_draws_area_arrows_by_default(self):
         from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
 

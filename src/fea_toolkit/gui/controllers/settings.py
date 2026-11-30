@@ -100,11 +100,12 @@ DISPLAY_FIELDS = frozenset(
         "load_source",
         "load_area_style",
         "show_load_colours",
+        "show_load_values",
         "single_view",
     )
 )
 
-#: Boolean display toggles (defaulting to on).
+#: Boolean display toggles (geometry defaults on; load overlays default off).
 _DISPLAY_BOOL_FIELDS = (
     "show_nodes",
     "show_frames",
@@ -112,6 +113,7 @@ _DISPLAY_BOOL_FIELDS = (
     "show_restraints",
     "show_loads",
     "show_load_colours",
+    "show_load_values",
     "single_view",
 )
 
@@ -151,6 +153,8 @@ class DisplaySettings:
         load_area_style: How an area pressure is drawn — ``"arrows"`` (a grid
             of arrows over the face) or ``"extrusion"`` (a one-sided prism).
         show_load_colours: Colour each area element by its shell-face pressure.
+        show_load_values: Annotate each applied-load glyph with its magnitude
+            and unit (only while ``show_loads`` is on).
         single_view: Show one viewport (the active view) rather than the
             2×2 grid of four — the desktop app's single/quad layout.
     """
@@ -173,6 +177,7 @@ class DisplaySettings:
     load_source: str = ""
     load_area_style: str = "arrows"
     show_load_colours: bool = False
+    show_load_values: bool = False
     single_view: bool = True
 
 

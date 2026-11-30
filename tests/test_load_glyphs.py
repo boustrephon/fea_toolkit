@@ -9,7 +9,13 @@ decomposition.
 
 import numpy as np
 
-from fea_toolkit.model.load_glyphs import area_load_values, extract_load_glyphs, list_load_sources
+from fea_toolkit.model.load_glyphs import (
+    LoadGeom,
+    area_load_values,
+    extract_load_glyphs,
+    list_load_sources,
+    load_value_label,
+)
 from fea_toolkit.model.load_queries import load_rows
 from fea_toolkit.model.sap_data import (
     AreaElement,
@@ -144,6 +150,46 @@ def test_frame_point_load_anchors_at_rdist():
     assert g.magnitude == -50.0
     assert np.allclose(g.anchor, [2.0, 0.0, 0.0])
     assert np.allclose(g.direction, [0.0, 0.0, -1.0])
+
+
+# ── Value labels ──────────────────────────────────────────────────────────
+
+
+def test_point_value_label_is_a_force():
+    g = LoadGeom(kind="point", pattern="DEAD", label="x", magnitude=10.0)
+    assert load_value_label(g, {"F": "KN", "L": "m"}) == "10 kN"
+
+
+def test_uniform_line_value_label_is_an_intensity():
+    g = LoadGeom(kind="line", pattern="WIND", label="x", val_a=10.0, val_b=10.0)
+    assert load_value_label(g, {"F": "KN", "L": "m"}) == "10 kN/m"
+
+
+def test_trapezoidal_line_value_label_lists_both_ends():
+    g = LoadGeom(kind="line", pattern="WIND", label="x", val_a=4.0, val_b=12.0)
+    assert load_value_label(g, {"F": "KN", "L": "m"}) == "4 kN/m → 12 kN/m"
+
+
+def test_distributed_moment_value_label_is_moment_per_length():
+    g = LoadGeom(kind="line", pattern="M", label="x", val_a=5.0, val_b=5.0, load_type="Moment")
+    assert load_value_label(g, {"F": "KN", "L": "m"}) == "5 kN·m/m"
+
+
+def test_area_value_label_is_a_pressure():
+    g = LoadGeom(kind="area", pattern="SDL", label="x", magnitude=25.0)
+    assert load_value_label(g, {"F": "KN", "L": "m"}) == "25 kN/m²"
+
+
+def test_value_label_is_empty_without_units():
+    g = LoadGeom(kind="point", pattern="DEAD", label="x", magnitude=10.0)
+    assert load_value_label(g, None) == ""
+    assert load_value_label(g, {}) == ""
+
+
+def test_extract_load_glyphs_populates_value_labels_from_model_units():
+    md = _model(units={"F": "KN", "L": "m"}, frame_dist_loads=[_uniform()])
+    g = next(g for g in extract_load_glyphs(md) if g.kind == "line")
+    assert g.value_label == "10 kN/m"
 
 
 # ── Source polymorphism ───────────────────────────────────────────────────

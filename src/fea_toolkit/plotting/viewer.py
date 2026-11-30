@@ -453,6 +453,7 @@ class ModelViewer:
         load_area_style: str = "arrows",
         load_arrows_per_shell: int = 9,
         show_load_colours: bool = False,
+        show_load_values: bool = False,
         show_extruded: bool = False,
         extruded_detail: str = "plates",
         *,
@@ -505,6 +506,8 @@ class ModelViewer:
                 shell-face pressure (a diverging warm/cool scale with a scalar
                 bar) instead of by section.  This recolours the shells in
                 place, so it only shows while shells are drawn.
+            show_load_values: If True, annotate each applied-load glyph with
+                its magnitude and unit (only while ``show_loads`` is on).
             show_extruded: When True, draw each frame as an extruded solid
                 (its cross-section swept along the member) *in addition to* the
                 line skeleton, which remains the pickable layer.
@@ -627,6 +630,7 @@ class ModelViewer:
                     size=self.load_size(),
                     area_style=load_area_style,
                     arrows_per_shell=load_arrows_per_shell,
+                    show_values=show_load_values,
                 )
 
         return self

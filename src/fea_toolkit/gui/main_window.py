@@ -1305,6 +1305,12 @@ class MainWindow(QMainWindow):
             tip="Colour each area element by its shell-face pressure (with a scale bar)",
             checked=False,
         )
+        a["view.show_load_values"] = self._toggle_action(
+            "Show load values",
+            self._on_show_load_values,
+            tip="Annotate each applied-load glyph with its magnitude and unit",
+            checked=False,
+        )
         a["view.show_forces"] = self._toggle_action(
             "Show force diagrams",
             self._on_forces_toggled,
@@ -1555,6 +1561,7 @@ class MainWindow(QMainWindow):
             "view.show_labels",
             "view.show_loads",
             "view.show_load_colours",
+            "view.show_load_values",
             "view.show_forces",
         ):
             display.addAction(a[key])
@@ -2305,6 +2312,7 @@ class MainWindow(QMainWindow):
 
         show_loads = self._actions["view.show_loads"].isChecked()
         show_load_colours = self._actions["view.show_load_colours"].isChecked()
+        show_load_values = show_loads and self._actions["view.show_load_values"].isChecked()
         frame_colors = shell_colors = None
         if self._color_field is not None:
             frame_colors, shell_colors = colour_by_field(model, self._color_field)
@@ -2324,6 +2332,7 @@ class MainWindow(QMainWindow):
             load_scale=self._load_scale.value() / 100.0,
             load_area_style=self._display.load_area_style,
             show_load_colours=show_load_colours,
+            show_load_values=show_load_values,
             show_extruded=self._actions["view.show_extruded"].isChecked(),
             extruded_detail=self._display.extruded_detail,
             frame_colors=frame_colors,
@@ -3471,6 +3480,11 @@ class MainWindow(QMainWindow):
     def _on_show_load_colours(self, _checked: bool) -> None:
         """Colour shells by their face pressure; a geometry change, so re-render."""
         self._refresh_display()
+
+    def _on_show_load_values(self, _checked: bool) -> None:
+        """Show or hide the magnitude labels on the load glyphs (never starts)."""
+        if self._actions["view.show_loads"].isChecked():
+            self._refresh_display()
 
     def _on_area_style_changed(self, _index: int) -> None:
         """Re-draw area glyphs in the chosen style (never starts drawing)."""
@@ -4908,6 +4922,7 @@ class MainWindow(QMainWindow):
             "load_source": self._display.load_source,
             "load_area_style": self._display.load_area_style,
             "show_load_colours": self._actions["view.show_load_colours"].isChecked(),
+            "show_load_values": self._actions["view.show_load_values"].isChecked(),
         }
 
     def _apply_display_values(self, display: dict) -> None:
@@ -4969,6 +4984,7 @@ class MainWindow(QMainWindow):
         self._set_toggle_checked("view.show_shells", resolved.show_shells)
         self._set_toggle_checked("view.show_restraints", resolved.show_restraints)
         self._set_toggle_checked("view.show_load_colours", resolved.show_load_colours)
+        self._set_toggle_checked("view.show_load_values", resolved.show_load_values)
         # The decoration is applied through the view-mode transition handler so
         # any active overlay is cleared and the toolbar follows; extrusions win
         # over loads, since the decorations are mutually exclusive.

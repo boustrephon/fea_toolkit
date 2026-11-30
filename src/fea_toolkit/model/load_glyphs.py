@@ -27,6 +27,7 @@ from typing import Optional
 
 import numpy as np
 
+from .._unit_scaling import force_unit_label, length_unit_label
 from .geometry_core import area_load_direction, get_local_axes
 from .load_combinations import combination_pattern_factors, merge_combination_sets
 from .sap_data import patterns_from_case
@@ -77,6 +78,10 @@ class LoadGeom:
     ``owner_kind`` / ``owner_id`` name the element or node a glyph is applied
     to — ``"frame"``, ``"area"`` or ``"node"`` — so a renderer can tie a
     glyph's visibility to its host element's.
+
+    ``value_label`` is a display-only magnitude string with its unit (``""``
+    when unknown), computed by :func:`load_value_label`; a renderer draws it
+    when ``show_values`` is requested.
     """
 
     kind: str  # 'point' | 'line' | 'area' | 'gravity'
@@ -98,6 +103,44 @@ class LoadGeom:
     load_type: str = "Force"
     # ── area glyph ──
     vertices: Optional[np.ndarray] = None  # (N, 3) shell-face polygon
+    # Display-only: compact magnitude string with its unit ("" when unknown),
+    # computed by :func:`load_value_label` for the renderer's optional labels.
+    value_label: str = ""
+
+
+def load_value_label(g: "LoadGeom", units: Optional[dict]) -> str:
+    """Compact magnitude string for one glyph, with its unit, or ``""``.
+
+    The unit follows the glyph's kind — a point load is a force, a line
+    load an intensity (force per length; moment per length for a
+    distributed moment), and an area load a pressure (force per area).
+    Missing or unrecognised units yield ``""`` so a renderer can skip the
+    label rather than invent a unit.
+
+    Args:
+        g: A resolved :class:`LoadGeom`.
+        units: The model units dict (``{"F": ..., "L": ...}``) or ``None``.
+
+    Returns:
+        A ``"10 kN"``-style string, or ``""`` when the unit cannot be named.
+    """
+    if not units:
+        return ""
+    force = force_unit_label(units)
+    length = length_unit_label(units)
+    if g.kind == "point":
+        return f"{g.magnitude:g} {force}"
+    if g.kind == "line":
+        if str(g.load_type or "").strip().lower() == "moment":
+            unit = f"{force}\u00b7{length}/{length}"
+        else:
+            unit = f"{force}/{length}"
+        if g.val_a == g.val_b:
+            return f"{g.val_a:g} {unit}"
+        return f"{g.val_a:g} {unit} \u2192 {g.val_b:g} {unit}"
+    if g.kind == "area":
+        return f"{g.magnitude:g} {force}/{length}\u00b2"
+    return ""
 
 
 # ── Geometry helpers ──────────────────────────────────────────────────────
@@ -495,5 +538,9 @@ def extract_load_glyphs(
                     vertices=vertices,
                 )
             )
+
+    units = getattr(source, "units", None)
+    for g in glyphs:
+        g.value_label = load_value_label(g, units)
 
     return glyphs
