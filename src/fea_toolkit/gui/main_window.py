@@ -1324,6 +1324,12 @@ class MainWindow(QMainWindow):
             tip="Reload a saved project (.zip archive) without re-running analyses",
         )
         a["file.export_tcl"] = self._placeholder("Export Tcl", "Milestone 7")
+        a["file.export_s2k"] = self._real_action(
+            "Export S2K\u2026",
+            self._on_export_s2k,
+            tip="Write the loaded SAP2000 model to a .s2k text export",
+        )
+        a["file.export_s2k"].setEnabled(False)
         a["file.export_image"] = self._real_action(
             "Export screenshot\u2026",
             self._on_export_image,
@@ -1606,6 +1612,7 @@ class MainWindow(QMainWindow):
             "file.save_model",
             "file.save_results",
             "file.save_project",
+            "file.export_s2k",
             "file.export_tcl",
             "file.export_image",
         ):
@@ -4164,8 +4171,11 @@ class MainWindow(QMainWindow):
         # gated on ``running``.
         self._actions["file.save_model"].setEnabled(mesh is not None)
         # A project can be saved with just a model (results are optional), so it
-        # is gated on a loaded model rather than on a preprocessed mesh.
+        # is gated on a loaded model rather than on a preprocessed mesh.  The S2K
+        # export is the same: it writes the parsed SAP model, which exists as
+        # soon as a model is open, so it is not gated on preprocessing either.
         self._actions["file.save_project"].setEnabled(self._session.store is not None)
+        self._actions["file.export_s2k"].setEnabled(self._session.store is not None)
         action = self._actions["analysis.run"]
         if mesh is None:
             action.setToolTip(
@@ -4415,6 +4425,43 @@ class MainWindow(QMainWindow):
             self.log(f"Could not export the screenshot: {exc}", "error")
             return
         self.log(f"Saved screenshot to {path}.")
+
+    def _on_export_s2k(self) -> None:
+        """**File ▸ Export S2K…**: write the loaded model to a SAP2000 ``.s2k`` export.
+
+        The parsed ``SAPModelData`` (``store.raw()``) is what is written — the
+        model as loaded, not the OpenSees-oriented split/meshed topology, because
+        ``.s2k`` is SAP2000's native text format and knows nothing of the
+        toolkit's preprocessing.  The write itself is
+        :func:`~fea_toolkit.io.s2k_writer.write_s2k`.
+        """
+        from pathlib import Path
+
+        store = self._session.store
+        model = store.raw() if store is not None else None
+        if model is None:
+            self.log("Export S2K needs a loaded model \u2014 open one first.", "warn")
+            return
+
+        stem = Path(self._source_label).stem or "model"
+        path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Export S2K",
+            f"{stem}.s2k",
+            "SAP2000 text export (*.s2k *.$2k);;All files (*)",
+        )
+        if not path:
+            return
+        if not path.lower().endswith((".s2k", ".$2k")):
+            path += ".s2k"
+        try:
+            from ..io.s2k_writer import write_s2k
+
+            written = write_s2k(model, path)
+        except Exception as exc:  # pragma: no cover - a filesystem failure
+            self.log(f"Could not export S2K: {exc}", "error")
+            return
+        self.log(f"Exported S2K to {written}.")
 
     def _on_save_results(self) -> None:
         """**File ▸ Save results…**: write the displayed result to a chosen NPZ.

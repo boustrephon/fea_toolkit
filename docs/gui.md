@@ -757,7 +757,7 @@ jarring than a greyed-out one.
 
 | Menu | Live | Greyed |
 |---|---|---|
-| **File** | Open (`Ctrl+O`), Open results…, Save model…, Save results…, Quit | Export Tcl, Export screenshot |
+| **File** | Open (`Ctrl+O`), Open results…, Save model…, Save results…, Export S2K…, Quit | Export Tcl, Export screenshot |
 | **Edit** | Duplicate view, Edit view selection… | Copy, Preferences |
 | **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
 | **Model** | Mesh… (composes a `mesh` step in a dialog and runs it on OK), Combinations (Edit… / Open… / Save…), Name selection… | Units |
