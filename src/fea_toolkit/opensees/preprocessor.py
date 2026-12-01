@@ -34,7 +34,11 @@ from ..model.geometry import (
     subdivide_members_for_span_loads,
     transfer_null_area_loads,
 )
-from ..model.geometry_frames import _slab_sub_elements_under
+from ..model.geometry_frames import (
+    _flexible_interval,
+    _slab_sub_elements_under,
+    _warn_split_in_rigid_zone,
+)
 from ..model.gravity_axial import fill_column_gravity_axial
 from ..model.mesh_model import MeshModel, NodalSpring, PanelZoneSpec, WallElement
 from ..model.openings import collect_opening_areas
@@ -139,11 +143,22 @@ def _remap_frame_end_offsets(
     offsets: dict[str, FrameEndOffset],
     elements: dict[str, FrameElement],
 ) -> dict[str, FrameEndOffset]:
-    """Re-key frame end offsets onto the active leaf element at each end.
+    """Re-key frame end offsets onto the active leaves of a split frame.
 
-    An end offset is an **end** property of the original member, so after the
-    Preprocessor splits frames at interior joints and shell nodes it belongs to
-    the first leaf (I-end) and/or the last leaf (J-end) of the split chain.
+    The two offset families re-map differently because they mean different
+    things:
+
+    * **Longitudinal** (``end_i`` / ``end_j``) — the rigid end-zone length at
+      each working point — is an *end* property, so it lands on the first leaf
+      (I-end) and the last leaf (J-end) of the split chain.
+    * **Transverse** (``off_y_i`` / ``off_z_i`` / ``off_y_j`` / ``off_z_j``) —
+      the cardinal-point / insertion-point lateral shift of the whole centroid
+      line — is a *member* property, so it must reach **every** active leaf:
+      an internal child sits on the same laterally offset centroid line as the
+      member ends.  Both parsers author the lateral offsets uniformly
+      (``off_y_i == off_y_j``, ``off_z_i == off_z_j``), so each leaf copies the
+      same pair to both of its ends.
+
     Offsets on unsplit (active) frames are passed through unchanged.
 
     Args:
@@ -151,10 +166,12 @@ def _remap_frame_end_offsets(
         elements: Post-split frame elements (may contain inactive parents).
 
     Returns:
-        Offsets re-keyed by active leaf frame ids -- the I-end
-        (``end_i``/``off_y_i``/``off_z_i``) on the first leaf and the J-end
-        (``end_j``/``off_y_j``/``off_z_j``) on the last leaf -- so
-        :meth:`ElementMixin._add_beam_column` finds them by child ``elem_id``.
+        Offsets re-keyed by active leaf frame ids: every leaf carries the
+        transverse offsets, while only the first and last leaves carry
+        ``end_i`` / ``end_j`` respectively.  The ``"jntOffset"`` path hands
+        these to :meth:`ElementMixin._add_beam_column`; the ``"beam"`` /
+        ``"mpc"`` paths hand them to
+        :func:`~fea_toolkit.model.geometry.apply_frame_end_offsets`.
     """
     if not offsets:
         return {}
@@ -190,27 +207,57 @@ def _remap_frame_end_offsets(
         if j_leaf is None:
             j_leaf = leaves[-1]
 
-        i_entry = remapped.get(i_leaf)
-        if i_entry is None:
-            i_entry = FrameEndOffset()
-            remapped[i_leaf] = i_entry
-        i_entry.end_i = offset.end_i
-        i_entry.off_y_i = offset.off_y_i
-        i_entry.off_z_i = offset.off_z_i
-
-        j_entry = remapped.get(j_leaf)
-        if j_entry is None:
-            j_entry = FrameEndOffset()
-            remapped[j_leaf] = j_entry
-        j_entry.end_j = offset.end_j
-        j_entry.off_y_j = offset.off_y_j
-        j_entry.off_z_j = offset.off_z_j
-
-        # The per-member rigidity factor travels with both end entries.
-        for entry in (i_entry, j_entry):
+        # Transverse (lateral) offsets are a *member*-level property — the
+        # constant cardinal-point / insertion-point shift of the whole centroid
+        # line — so they must reach every active leaf, not just the two ends.
+        # An internal child sits on the same laterally offset centroid line as
+        # the member ends.  Both parsers author the lateral offsets uniformly
+        # (``off_y_i == off_y_j``, ``off_z_i == off_z_j``), so each leaf copies
+        # the same pair to both of its ends.
+        for leaf_id in leaves:
+            entry = remapped.get(leaf_id)
+            if entry is None:
+                entry = FrameEndOffset()
+                remapped[leaf_id] = entry
+            entry.off_y_i = offset.off_y_i
+            entry.off_z_i = offset.off_z_i
+            entry.off_y_j = offset.off_y_j
+            entry.off_z_j = offset.off_z_j
             entry.rigid_factor = offset.rigid_factor
 
+        # Longitudinal offsets are *end* properties (rigid end zones) and stay
+        # on the first and last leaves only.
+        remapped[i_leaf].end_i = offset.end_i
+        remapped[j_leaf].end_j = offset.end_j
+
     return remapped
+
+
+def _leaf_longitudinal_offsets(
+    elem: FrameElement,
+    elements: dict[str, FrameElement],
+    offsets: dict[str, FrameEndOffset],
+) -> tuple[float, float]:
+    """Return the effective ``(end_i, end_j)`` longitudinal offsets for a leaf.
+
+    Offsets are keyed by the original (pre-split) frame id, so a leaf produced
+    by an earlier split resolves through its root parent and carries ``end_i``
+    only on the first leaf and ``end_j`` only on the last leaf — mirroring
+    :func:`_remap_frame_end_offsets`.
+    """
+    off = offsets.get(elem.elem_id)
+    if off is not None:
+        return off.end_i, off.end_j
+    from ..model.tree_utils import get_root_parent
+
+    root_id = get_root_parent(elem.elem_id, elements)
+    off = offsets.get(root_id)
+    if off is None:
+        return 0.0, 0.0
+    root = elements.get(root_id)
+    end_i = off.end_i if root is not None and elem.node_i == root.node_i else 0.0
+    end_j = off.end_j if root is not None and elem.node_j == root.node_j else 0.0
+    return end_i, end_j
 
 
 #: BODY-constraint DOF flags, in OpenSees DOF order (1..6).
@@ -592,6 +639,7 @@ class Preprocessor:
                 md.frame_assignments,
                 getattr(md, "frame_dist_loads", []),
                 getattr(md, "frame_auto_mesh", {}),
+                frame_end_offsets=getattr(md, "frame_end_offsets", None) or None,
                 tol=1e-6,
                 verbose=self.config.get("verbose", False),
             )
@@ -672,13 +720,19 @@ class Preprocessor:
                 # the members keep their reference-line connectivity.
                 carried_offsets = effective_offsets
             else:
+                # Re-map onto the step-2 leaves first: offsets are keyed by
+                # the original frame id, but ``split_elements`` (step 2) marked
+                # the parent inactive and produced active children, which
+                # ``apply_frame_end_offsets`` would otherwise skip — silently
+                # dropping the end offsets on any split frame.
+                remapped = _remap_frame_end_offsets(effective_offsets, new_elems)
                 max_node_tag = max((n.node_tag for n in md.nodes.values()), default=0)
                 new_elems, new_assigns, md.nodes, _next_tag, offset_rigid_links = (
                     apply_frame_end_offsets(
                         new_elems,
                         new_assigns,
                         md.nodes,
-                        effective_offsets,
+                        remapped,
                         next_tag=max_node_tag + 1,
                     )
                 )
@@ -1891,6 +1945,11 @@ class Preprocessor:
         pre-filtering — only candidates whose cell overlaps the frame's
         bounding box are passed to the ``point_on_segment`` check.
 
+        A shell node that falls inside the frame's longitudinal rigid end zone
+        (from ``frame_end_offsets``) is omitted — the rigid offset already
+        bridges that region, so a split there would create a child spanning
+        only the rigid zone — and a :class:`UserWarning` is emitted.
+
         Args:
             md: Model data container with ``area_elements``, ``nodes``.
             frame_elements: ``{elem_id: FrameElement}`` — may be extended
@@ -1918,6 +1977,7 @@ class Preprocessor:
 
         # Build a lookup of root parent → AtJoints flag
         auto_mesh = getattr(md, "frame_auto_mesh", {})
+        offsets = getattr(md, "frame_end_offsets", {}) or {}
         _at_joints: dict[str, bool] = {}
         for eid in frame_elements:
             # Resolve the original ancestor ID (not a ``-`` suffix convention)
@@ -1998,6 +2058,12 @@ class Preprocessor:
             p1 = (ni.x, ni.y, ni.z)
             p2 = (nj.x, nj.y, nj.z)
 
+            # Longitudinal offsets shorten the flexible span; omit shell nodes
+            # that land inside a rigid end zone (mirrors ``split_elements``).
+            end_i, end_j = _leaf_longitudinal_offsets(elem, frame_elements, offsets)
+            has_rigid_zone = end_i > 0.0 or end_j > 0.0
+            t_i, t_j = _flexible_interval(p1, p2, end_i, end_j)
+
             # Find sub-nodes on this segment using spatial grid pre-filter
             tol = 1e-4
             mins = (min(p1[0], p2[0]) - tol, min(p1[1], p2[1]) - tol, min(p1[2], p2[2]) - tol)
@@ -2011,6 +2077,9 @@ class Preprocessor:
                 if point_on_segment(scoord, p1, p2, tol=tol):
                     t = compute_t_location(scoord, p1, p2)
                     if 0 < t < 1:
+                        if has_rigid_zone and not (t_i + 1e-6 < t < t_j - 1e-6):
+                            _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"shell node {snid!r}")
+                            continue
                         t_values.append((t, snid))
 
             if not t_values:

@@ -312,25 +312,20 @@ class RhinoImporter:
                         md_mesh.frame_assignments,
                         dist_loads,
                         frame_auto_mesh,
+                        frame_end_offsets=getattr(md_mesh, "frame_end_offsets", None) or None,
                     )
 
-                    # Remap frame_end_offsets to split children
-                    if hasattr(md_mesh, "frame_end_offsets") and md_mesh.frame_end_offsets:
-                        new_offsets = {}
-                        for eid, elem in md_mesh.frame_elements.items():
-                            if getattr(elem, "inactive", False):
-                                continue
-                            parent = getattr(elem, "parent_id", None)
-                            if parent and parent in md_mesh.frame_end_offsets:
-                                parent_elem = md_mesh.frame_elements.get(parent)
-                                if parent_elem and getattr(parent_elem, "child_ids", None):
-                                    children = parent_elem.child_ids
-                                    orig = md_mesh.frame_end_offsets[parent]
-                                    if eid == children[0] or eid == children[-1]:
-                                        new_offsets[eid] = orig
-                            elif eid in md_mesh.frame_end_offsets:
-                                new_offsets[eid] = md_mesh.frame_end_offsets[eid]
-                        md_mesh.frame_end_offsets = new_offsets
+                    # Remap frame_end_offsets onto split leaves.  Reuse the
+                    # Preprocessor's helper so the Rhino meshed view matches the
+                    # analysis model: longitudinal offsets stay on the outer
+                    # leaves, while the transverse (cardinal-point) offsets are
+                    # distributed to every leaf.
+                    if getattr(md_mesh, "frame_end_offsets", None):
+                        from ..opensees.preprocessor import _remap_frame_end_offsets
+
+                        md_mesh.frame_end_offsets = _remap_frame_end_offsets(
+                            md_mesh.frame_end_offsets, md_mesh.frame_elements
+                        )
 
                     md_mesh.area_elements, md_mesh.area_assignments, md_mesh.nodes, next_tag = (
                         split_areas_at_frame_edges(

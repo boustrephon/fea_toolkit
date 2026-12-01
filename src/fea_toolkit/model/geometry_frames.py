@@ -201,12 +201,71 @@ def trapezoidal_force_split(
     return data_list
 
 
+def _flexible_interval(
+    a: Any,
+    b: Any,
+    end_i: float,
+    end_j: float,
+) -> tuple[float, float]:
+    """Return the flexible (elastic) parametric span ``(t_i, t_j)`` of a frame.
+
+    Longitudinal end offsets shorten the elastic portion to
+    ``[end_i/L, 1 - end_j/L]`` along the reference line ``a → b``.  Points
+    outside this interval lie inside the rigid end zones and must not split the
+    flexible member.  Returns the interval clamped to ``[0, 1]``; when the
+    offsets consume the whole member the interval is inverted (``t_i > t_j``)
+    and every split point must be omitted.
+    """
+    a = np.asarray(a, dtype=float)
+    b = np.asarray(b, dtype=float)
+    length = float(np.linalg.norm(b - a))
+    if length < 1e-12:
+        return 0.0, 1.0
+    t_i = min(1.0, max(0.0, end_i) / length)
+    t_j = max(0.0, min(1.0, 1.0 - max(0.0, end_j) / length))
+    return t_i, t_j
+
+
+def _warn_split_in_rigid_zone(
+    elem_id: str,
+    t: float,
+    end_i: float,
+    end_j: float,
+    what: str,
+) -> None:
+    """Warn that a split point was omitted because it lies in a rigid end zone."""
+    warnings.warn(
+        f"Frame {elem_id!r}: {what} at t={t:.3g} falls inside the rigid end zone "
+        f"(end_i={end_i:g}, end_j={end_j:g}); the split is omitted.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
+def _warn_nonuniform_load_over_flexible_length(
+    elem_id: str,
+    end_i: float,
+    end_j: float,
+) -> None:
+    """Warn that a non-uniform load on an offset member is redistributed over
+    the full reference length rather than the flexible length."""
+    warnings.warn(
+        f"Frame {elem_id!r}: a non-uniform distributed load is redistributed "
+        f"relative to the full reference length, but the member's end offsets "
+        f"(end_i={end_i:g}, end_j={end_j:g}) apply eleLoad over the flexible "
+        f"length; the child load intensities may be mis-scaled.",
+        UserWarning,
+        stacklevel=3,
+    )
+
+
 def split_elements(
     nodes: dict[str, Node],
     elements: dict[str, FrameElement],
     assignments: dict[str, str],
     dist_loads: list[FrameDistributedLoad],
     auto_mesh: dict[str, dict[str, Any]],
+    frame_end_offsets: Optional[dict[str, FrameEndOffset]] = None,
     tol: float = 1e-6,
     verbose: bool = False,
 ) -> tuple[dict[str, FrameElement], dict[str, str], list[FrameDistributedLoad]]:
@@ -250,6 +309,11 @@ def split_elements(
         assignments: ``{elem_id: section_name}``.
         dist_loads: Distributed loads to redistribute across children.
         auto_mesh: ``{elem_id: {AtJoints: bool, AtFrames: bool}}``.
+        frame_end_offsets: Optional ``{elem_id: FrameEndOffset}`` of parsed
+            longitudinal/lateral end offsets.  Longitudinal offsets shorten the
+            flexible span, so a split point (joint or frame intersection) that
+            falls inside a rigid end zone is omitted with a warning rather than
+            splitting the rigid region.
         tol: Geometric tolerance for intersection and proximity checks.
         verbose: Print progress.
 
@@ -344,6 +408,28 @@ def split_elements(
                 param_tol = tol
                 split_a = param_tol < s < 1 - param_tol
                 split_b = param_tol < t < 1 - param_tol
+                # Omit splits that land inside a rigid end zone — the rigid
+                # offset already bridges that region, so there is no flexible
+                # material there to split (and a child spanning only the rigid
+                # zone would receive a ``-jntOffset`` longer than itself).
+                if split_a:
+                    off_a = (frame_end_offsets or {}).get(eid_a)
+                    if off_a is not None and (off_a.end_i > 0.0 or off_a.end_j > 0.0):
+                        t_i, t_j = _flexible_interval(a, b, off_a.end_i, off_a.end_j)
+                        if not (t_i + tol < s < t_j - tol):
+                            split_a = False
+                            _warn_split_in_rigid_zone(
+                                eid_a, s, off_a.end_i, off_a.end_j, "frame intersection"
+                            )
+                if split_b:
+                    off_b = (frame_end_offsets or {}).get(eid_b)
+                    if off_b is not None and (off_b.end_i > 0.0 or off_b.end_j > 0.0):
+                        t_i, t_j = _flexible_interval(c, d, off_b.end_i, off_b.end_j)
+                        if not (t_i + tol < t < t_j - tol):
+                            split_b = False
+                            _warn_split_in_rigid_zone(
+                                eid_b, t, off_b.end_i, off_b.end_j, "frame intersection"
+                            )
                 if not split_a and not split_b:
                     continue
 
@@ -446,6 +532,11 @@ def split_elements(
         candidates = grid.points_in_bbox(tuple(mins), tuple(maxs))
         intermediate = []
         at_joints = auto_mesh.get(eid, {}).get("AtJoints", False)
+        off = (frame_end_offsets or {}).get(eid)
+        end_i = off.end_i if off is not None else 0.0
+        end_j = off.end_j if off is not None else 0.0
+        has_rigid_zone = off is not None and (end_i > 0.0 or end_j > 0.0)
+        t_i, t_j = _flexible_interval(a, b, end_i, end_j)
         for nid, coord in candidates:
             if nid in (el.node_i, el.node_j):
                 continue
@@ -454,6 +545,10 @@ def split_elements(
                 if not at_joints and nid not in at_frames_nodes:
                     continue
                 t = compute_t_location(coord, a, b)
+                # Omit splits inside a rigid end zone (see the AtFrames note).
+                if has_rigid_zone and not (t_i + tol < t < t_j - tol):
+                    _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"joint {nid!r}")
+                    continue
                 intermediate.append((nid, t))
         if not intermediate:
             # no split
@@ -513,6 +608,14 @@ def split_elements(
         # load (inactive) alongside the child loads so a collapsed view can
         # draw the original span and audit can trace child → source.
         elem_loads = [ld for ld in dist_loads if ld.frame_id == eid]
+        # A member with longitudinal end offsets applies ``eleLoad`` over its
+        # *flexible* length (between the ``-jntOffset`` faces), but the
+        # redistribution below positions each load relative to the full
+        # reference line.  For a uniform load this is harmless (constant
+        # intensity); for a non-uniform load the child intensities are
+        # mis-scaled, so warn.
+        if has_rigid_zone and any(abs(ld.val_a - ld.val_b) > 1e-12 for ld in elem_loads):
+            _warn_nonuniform_load_over_flexible_length(eid, end_i, end_j)
         for idx, ld in enumerate(elem_loads):
             if abs(ld.val_a) < 1e-12 and abs(ld.val_b) < 1e-12:
                 continue  # a zero load contributes nothing — drop, as before
@@ -1803,7 +1906,9 @@ def apply_frame_end_offsets(
             caller passed in are never mutated.
         assignments: ``{elem_id: section_name}`` (updated in place).
         nodes: ``{node_id: Node}`` — new offset nodes are added here.
-        offsets: ``{elem_id: FrameEndOffset}`` from parsed s2k data.
+        offsets: ``{elem_id: FrameEndOffset}`` — keyed by the elements to
+            shorten.  The caller re-maps offsets onto split leaves first, since
+            this function skips inactive parents.
         next_tag: Next available numeric tag for new nodes and elements.
 
     Returns:
