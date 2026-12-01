@@ -101,6 +101,14 @@ reduce.
 | `check_connectivity` | `table` | `model.checks.check_model_connectivity` | — |
 | `check_self_weight` | `table` | `model.checks.check_self_weight_consistency` | — |
 | `check_brace_buckling` | `table` | `model.checks.check_brace_buckling` | — |
+| `new_model` | `session` | `model.model_builder.new_model` — an empty template becomes the document | — |
+| `import_tables` | `session` | `io.table_import.read_model_tables` / `read_tables_csv` | — |
+| `add_nodes` | `model` | `ModelBuilder.add_node` (id-stable, copy-on-write) | — |
+| `add_frames` | `model` | `ModelBuilder.add_frame` (+ optional section assignment) | — |
+| `add_areas` | `model` | `ModelBuilder.add_area` | — |
+| `assign_section` | `model` | `ModelBuilder.assign_section` over a `Selection` | — |
+| `add_loads` | `model` | `ModelBuilder.add_distributed_load` / `add_joint_load` | — |
+| `remove_frames` | `model` | deletes the selected frames and their loads | — |
 | `scale_sections` | `model` | edits the matched sections' stiffness properties in place | — |
 | `mesh` | `geometry` | `Preprocessor.run(md, load_shell_selection=…)` | — |
 | `save_model` | `table` | `io.stage_writer.write_model_file` | a topology |
@@ -114,6 +122,14 @@ OpenSees domain and no results, which is why they come first and why they are th
 first `table` steps. A `chart` verb is *not* in the same position — every
 `plotting.report.*` function needs results (a DataFrame, a result dict), so the
 figure verb follows the results plumbing rather than preceding it.
+
+The **authoring verbs** (`new_model`, `import_tables`, `add_nodes`, `add_frames`,
+`add_areas`, `assign_section`, `add_loads`, `remove_frames`) are the recipe
+surface over :mod:`fea_toolkit.model.model_builder` and
+:mod:`fea_toolkit.io.table_import` — see `docs/model_authoring.md`.  They are how
+a model is *obtained* (from a template or a table bundle) and *edited* (add /
+assign / remove) before the `mesh` step, and they obey the same id-stability
+contract as the other `MODEL` verbs (§4.2).
 
 That plumbing has since landed: a recipe's solved cases **and** its combinations
 reach the GUI as result views.  The enabling change is that **both `cases` verbs
@@ -141,8 +157,10 @@ saved recipe stays readable and round-trips faithfully.
 `run_recipe` threads one `StepContext` through the steps, so each sees what the
 previous produced:
 
-* `scale_sections` replaces `model_data` with an edited **copy** — the caller's
-  parsed model is never mutated;
+* every editing verb (`add_nodes`, `add_frames`, `add_areas`, `assign_section`,
+  `add_loads`, `remove_frames`, `scale_sections`, `isolate_base`,
+  `fix_shell_only_base`) replaces `model_data` with an edited **copy** — the
+  caller's parsed model is never mutated;
 * `mesh` replaces `model` (the prepared topology), and the following
   `run_static` solves *that*;
 * `run_static` fills `case_results`, which `combine` reduces.
@@ -154,20 +172,27 @@ layer's scoping primitive — and a later step references it through its
 `Selection.selections` field.  A selection is *declared intent*, not a computed
 result: `select` records the criterion (the expression) and any explicit picks
 verbatim, and the consuming step re-resolves it against the **current** model at
-run time.  That is why a `MODEL` step (`scale_sections`, `isolate_base`,
-`fix_shell_only_base`) drops every model-derived result but keeps the `select`
-report (`StepResult.model_independent`) — and why a derived check or analysis
-table does **not** survive it.
+run time.  That is why a `MODEL` step (the `scale_sections` / `isolate_base` /
+`fix_shell_only_base` editors and the `add_nodes` / `add_frames` / `add_areas` /
+`assign_section` / `add_loads` / `remove_frames` authoring verbs) drops every
+model-derived result but keeps the `select` report (`StepResult.model_independent`)
+— and why a derived check or analysis table does **not** survive it.
 
-That retention is sound only because the three `MODEL` verbs edit properties and
-restraints while **preserving element ids** — an explicit pick (`pick_elements`)
-is a handle into the element table, so it stays valid only if that table is not
-re-tagged or renumbered.  The document-lifecycle verbs that replace or clear the
-model (`build_model`, `open`, `close`) are document resets that **clear or
-replace the selection store** outright.  The contract: **a `MODEL` step must not
-re-tag or renumber elements without also refreshing
-`context.named_selections`** — a future verb that does must clear or re-resolve
-the store the way `build_model` / `open` do.
+That retention is sound only because the `MODEL` verbs edit the model while
+**preserving existing element ids** — the additive verbs (`add_nodes`,
+`add_frames`, `add_areas`, `add_loads`) allocate fresh ids and never renumber,
+and the editors (`scale_sections`, `isolate_base`, `fix_shell_only_base`,
+`assign_section`) change properties / assignments in place — so an explicit pick
+(`pick_elements`) is a handle into the element table that stays valid as long as
+that table is not re-tagged or renumbered.  `remove_frames` is the one verb that
+*removes* ids: it deletes the selected frames (and their loads), so a pick naming
+a removed id no longer resolves — the caller's intent.  The document-lifecycle
+verbs that replace or clear the model (`new_model`, `import_tables`,
+`build_model`, `open`, `close`) are document resets that **clear or replace the
+selection store** outright.  The contract: **a `MODEL` step must not re-tag or
+renumber elements without also refreshing `context.named_selections`** — a future
+verb that does must clear or re-resolve the store the way `build_model` / `open`
+do.
 
 ### 4.3 Precursors — what a step needs, and what it produces
 

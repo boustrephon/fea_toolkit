@@ -195,6 +195,15 @@ def build_model_from_tables(
     (a frame's ``node_i``, a section's ``material``, …) raises ``ValueError``
     naming the offending row.
 
+    Load cases and combinations are represented too: a ``load_cases`` row carries
+    ``case_name`` / ``case_type`` and an optional ``assignments`` mapping
+    (``{pattern: factor}``); a ``load_combinations`` row is ``name`` +
+    ``combo_type``, whose references live in the flat ``load_combination_entries``
+    table (``combination``, ``ref``, ``factor``, optional ``mode`` / ``magnitude``).
+    Entry ``kind`` is resolved on import by
+    :func:`~fea_toolkit.model.load_combinations.classify_combination_refs`, exactly
+    as the parser does.
+
     Args:
         tables: ``{table name: [row, ...]}``.
         units: Model unit dict; defaults to SI (``{"F": "N", "L": "m", "T": "C"}``).
@@ -627,11 +636,11 @@ def _warn_unrepresented(md: SAPModelData) -> None:
 def model_tables_to_dict(md: SAPModelData, *, material_units: str = "model") -> dict:
     """The table bundle for *md* — the inverse of :func:`build_model_from_tables`.
 
-    Emits one table per represented field (geometry, properties and loads) and
-    warns for anything outside that minimum (:func:`_warn_unrepresented`).
-    Section subclasses are flattened to their sectional properties, with a
-    warning, so a nonlinear (fiber/layered) section does not silently round-trip
-    to an elastic one.
+    Emits one table per represented field (geometry, properties, loads and the
+    case/combination reduction) and warns for anything outside that minimum
+    (:func:`_warn_unrepresented`).  Section subclasses are flattened to their
+    sectional properties, with a warning, so a nonlinear (fiber/layered) section
+    does not silently round-trip to an elastic one.
 
     Args:
         md: The model to encode.

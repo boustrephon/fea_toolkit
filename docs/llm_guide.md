@@ -209,7 +209,8 @@ see `.clinerules` §3.11.
 "Add a material (SI, auto-scaled)"    → builder.add_material("Steel", "Steel", E_mod=2.0e11, Fy=2.5e8, si=True)
 "Add a material (model units)"        → builder.add_material("Steel", "Steel", E_mod=2.0e8, Fy=2.5e5)
 "Register / assign a section"         → builder.add_section(ISection(...)) / builder.assign_section(frame_id, name)
-"Add a load"                          → builder.add_distributed_load(...) / .add_point_load(...) / .add_joint_load(...)
+"Add a load"                          → builder.add_distributed_load(...) / .add_point_load(...) / .add_joint_load(...) / .add_area_uniform_load(...)
+"Add a load case"                     → builder.add_load_case("WX", "LinStatic", design_type="WIND")
 "Add a mass source / group"           → builder.add_mass_source("MS", elements=True, loads=True) / .add_group("Lateral")
 "Edit a model as a recipe step"       → recipe.add("add_frames", params={"frames": [{"id","node_i","node_j","section"}]}) / recipe.add("add_loads", ...)
 "Start a recipe from an empty model"  → recipe.add("new_model", params={"units": {"F","L","T"}})
@@ -224,8 +225,11 @@ than silently overwriting it.  `add_material(..., si=True)` authors
 strengths/moduli in **SI (Pa)** and scales once to the model's units (§4.6); the
 default `si=False` takes values already in model units (the direct-construction
 exception).  The working model is `builder.model` (or `builder.build()`); call
-`md.apply_material_defaults()` once materials are in place.  See
-`docs/model_authoring.md`.
+`md.apply_material_defaults()` once materials are in place.  Load cases and
+combinations round-trip through the table bundle (`build_model_from_tables` /
+`model_tables_to_dict`) as `load_cases`, `load_combinations` and the flat
+`load_combination_entries` table (§2.1) — so a combination can be edited
+row-by-row in a spreadsheet.  See `docs/model_authoring.md`.
 
 ---
 
