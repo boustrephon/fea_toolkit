@@ -41,6 +41,7 @@ from .sap_data import (
     FrameEndOffset,
     Node,
 )
+from .tree_utils import get_root_parent
 
 
 def split_elements_at_joints(
@@ -265,9 +266,9 @@ def split_elements(
     assignments: dict[str, str],
     dist_loads: list[FrameDistributedLoad],
     auto_mesh: dict[str, dict[str, Any]],
-    frame_end_offsets: Optional[dict[str, FrameEndOffset]] = None,
     tol: float = 1e-6,
     verbose: bool = False,
+    frame_end_offsets: Optional[dict[str, FrameEndOffset]] = None,
 ) -> tuple[dict[str, FrameElement], dict[str, str], list[FrameDistributedLoad]]:
     """Split elements at joints (if AtJoints=True) and/or frame-frame
     intersections (if AtFrames=True), then redistribute distributed loads.
@@ -309,13 +310,13 @@ def split_elements(
         assignments: ``{elem_id: section_name}``.
         dist_loads: Distributed loads to redistribute across children.
         auto_mesh: ``{elem_id: {AtJoints: bool, AtFrames: bool}}``.
+        tol: Geometric tolerance for intersection and proximity checks.
+        verbose: Print progress.
         frame_end_offsets: Optional ``{elem_id: FrameEndOffset}`` of parsed
             longitudinal/lateral end offsets.  Longitudinal offsets shorten the
             flexible span, so a split point (joint or frame intersection) that
             falls inside a rigid end zone is omitted with a warning rather than
             splitting the rigid region.
-        tol: Geometric tolerance for intersection and proximity checks.
-        verbose: Print progress.
 
     Returns:
         ``(new_elements, new_assignments, new_dist_loads)`` with parent-
@@ -1940,8 +1941,25 @@ def apply_frame_end_offsets(
 
         u = vec / length
 
-        # Clamp offsets so the elastic portion doesn't vanish
-        half = length * 0.45
+        # Clamp offsets so the elastic portion doesn't vanish.  The offset was
+        # authored (and validated) against the *original* member, so a split
+        # leaf must clamp against its root parent's length rather than its own
+        # shorter span — clamping against the leaf length would reduce a
+        # validated offset (e.g. ``end_i=2`` on a 3-unit first leaf) to the
+        # leaf-length cap.
+        ref_len = length
+        root_id = get_root_parent(eid, elements)
+        if root_id is not None:
+            root = elements.get(root_id)
+            if root is not None:
+                ri = nodes.get(root.node_i)
+                rj = nodes.get(root.node_j)
+                if ri is not None and rj is not None:
+                    root_len = float(
+                        np.linalg.norm(np.array([rj.x - ri.x, rj.y - ri.y, rj.z - ri.z]))
+                    )
+                    ref_len = max(ref_len, root_len)
+        half = ref_len * 0.45
         d_i = min(off.end_i, half)
         d_j = min(off.end_j, half)
 

@@ -861,6 +861,33 @@ class TestApplyFrameEndOffsets:
         # 6 m element – each end clamped to 6 × 0.45 = 2.7 m → 0.6 m left
         assert remaining == pytest.approx(0.6)
 
+    def test_split_leaf_offset_clamps_to_root_length(self):
+        """A validated offset on a split leaf is not reduced to the leaf cap.
+
+        The offset was authored against the 6 m root member.  Its first leaf
+        is only 3 m, so a leaf-length clamp (0.45 x 3 = 1.35) would reduce
+        ``end_i=2``; clamping against the root parent (6 m -> 2.7 cap) keeps
+        the full 2 m offset.
+        """
+        from fea_toolkit.model.geometry import apply_frame_end_offsets
+        from fea_toolkit.model.sap_data import FrameEndOffset
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 3.0, 0.0, 0.0),
+            "3": Node("3", 3, 6.0, 0.0, 0.0),
+        }
+        parent = FrameElement("1", 1, "1", "3", inactive=True, child_ids=["1-0", "1-1"])
+        leaf_i = FrameElement("1-0", 2, "1", "2", parent_id="1")
+        leaf_j = FrameElement("1-1", 3, "2", "3", parent_id="1")
+        elements = {"1": parent, "1-0": leaf_i, "1-1": leaf_j}
+        offsets = {"1-0": FrameEndOffset(end_i=2.0)}
+        elems, _, nodes, _, links = apply_frame_end_offsets(elements, {}, nodes, offsets)
+        assert len(links) == 1
+        assert elems["1-0"].node_i == "1-0_off_i"
+        # The offset node sits 2 m from the I-end, not the leaf cap 1.35 m.
+        assert nodes["1-0_off_i"].x == pytest.approx(2.0)
+
     def test_missing_element_skipped(self):
         """Offset for a non-existent element is silently skipped."""
         from fea_toolkit.model.geometry import apply_frame_end_offsets
