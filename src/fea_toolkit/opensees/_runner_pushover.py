@@ -639,12 +639,17 @@ class PushoverRunnerMixin:
             ops.constraints(_cs)
         ops.numberer("RCM")
         ops.system(_system)
-        ops.test(_test_type, _test_tol, _test_iter, 0, 2)
+        if _test_type == "FixedNumIter":
+            # FixedNumIter takes a max-iteration count only — no tolerance.
+            ops.test("FixedNumIter", _test_iter)
+        else:
+            ops.test(_test_type, _test_tol, _test_iter, 0, 2)
 
         ops.integrator("DisplacementControl", int(control_node_tag), dof, disp_inc)
-        # Set the algorithm before constructing the analysis: OpenSees captures
-        # it at construction, so setting it after is silently ignored (the solver
-        # falls back to NewtonRaphson and logs "no Algorithm yet specified").
+        # Set the primary algorithm before constructing the analysis.  The rest
+        # of the chain is installed during the push loop via setAlgorithm() (the
+        # ``ops.algorithm`` command), which OpenSees applies to the next
+        # ``analyze(1)`` without re-creating ``analysis("Static")``.
         ops.algorithm(_algo)
         ops.analysis("Static")
 
@@ -741,17 +746,17 @@ class PushoverRunnerMixin:
             _algo_chain.append("KrylovNewton")
 
             ok = -1
-            # The fallback algorithms are set *after* analysis() and are
-            # therefore ignored — OpenSees captures the algorithm at
-            # construction, so the primary _algo set before the loop is what
-            # runs.  Deliberately NOT re-creating analysis() per attempt (or
-            # re-creating the DisplacementControl integrator): re-creating them
-            # mid-push resets the integrator's displacement target and unloads
-            # the structure, and firing the quasi-Newton algorithms (KrylovNewton
-            # / NewtonLineSearch) diverges forceBeamColumn fiber sections — both
-            # verified on the Duong flexure-shear benchmark (2026-12-01).  The
-            # benchmark-validated path is primary Newton + the relaxed-test
-            # fallback below.
+            # The fallback chain fires via setAlgorithm() (the ``ops.algorithm``
+            # command): each attempt installs its algorithm and the next
+            # ``analyze(1)`` uses it, so after the primary Newton fails the loop
+            # selects NewtonLineSearch, then ModifiedNewton(-initial), then
+            # KrylovNewton.  We deliberately do NOT re-create analysis() or the
+            # DisplacementControl integrator mid-push: re-creating the integrator
+            # was observed to unload the Duong flexure-shear benchmark (load
+            # factor 345 → 18 → −279, 2026-12-01), and the quasi-Newton
+            # algorithms (KrylovNewton / NewtonLineSearch) diverge forceBeamColumn
+            # fiber sections.  The benchmark-validated path is primary Newton +
+            # the relaxed-test fallback below.
             for attempt in _algo_chain:
                 if isinstance(attempt, tuple):
                     ops.algorithm(attempt[0], attempt[1])
@@ -804,7 +809,10 @@ class PushoverRunnerMixin:
                 ok = ops.analyze(1)
                 # Restore primary settings for subsequent steps (honour a
                 # user-configured solver_test_type rather than hardcoding).
-                ops.test(_test_type, _test_tol, _test_iter, 0, 2)
+                if _test_type == "FixedNumIter":
+                    ops.test("FixedNumIter", _test_iter)
+                else:
+                    ops.test(_test_type, _test_tol, _test_iter, 0, 2)
 
             statuses.append(ok)
 

@@ -192,7 +192,11 @@ class StaticRunnerMixin:
             ops.constraints(cs)
         ops.numberer("RCM")
         ops.system(sol_cfg.get("solver_system", sd["solver_system"]))
-        ops.test(test_type, test_tol, test_iter)
+        if test_type == "FixedNumIter":
+            # FixedNumIter takes a max-iteration count only — no tolerance.
+            ops.test("FixedNumIter", test_iter)
+        else:
+            ops.test(test_type, test_tol, test_iter)
 
         # KrylovNewton is tried second — it is the fastest quasi-Newton and
         # recovers the residual flip-flop where Newton stalls (Michael Scott,
@@ -236,14 +240,15 @@ class StaticRunnerMixin:
         fb_algo = "Newton" if _force_based else _fallback.get("solver_algorithm", "ModifiedNewton")
 
         # ── Algorithm fallback chain ──────────────────────────────
-        # OpenSees's StaticAnalysis captures the algorithm at construction, so
-        # an algorithm must be set *before* ``ops.analysis("Static")`` — set
-        # after, it is silently ignored and the solver falls back to
-        # NewtonRaphson (logging "no Algorithm yet specified").  Re-creating
-        # the analysis between attempts is safe: the load factor / pseudo-time
-        # lives on the Domain (not the StaticAnalysis object), so the integrator
-        # keeps its state and the next attempt resumes monotonically from the
-        # last converged substep rather than unloading (verified 2026-12-01).
+        # Each attempt sets its algorithm before (re-)constructing the analysis.
+        # OpenSees also lets the algorithm be changed during an analysis via
+        # setAlgorithm() (the ``ops.algorithm`` command), which applies to the
+        # next ``analyze(1)`` — re-creating ``analysis("Static")`` is *not*
+        # required to switch algorithms.  Re-creating it here is safe for
+        # LoadControl: the load factor / pseudo-time lives on the Domain (not the
+        # StaticAnalysis object), so the integrator keeps its state and the next
+        # attempt resumes monotonically from the last converged substep rather
+        # than unloading (verified 2026-12-01).
         ops.integrator("LoadControl", 1.0 / n_sub)
 
         converged = 0
