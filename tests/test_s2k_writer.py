@@ -16,6 +16,7 @@ from fea_toolkit.model.sap_data import (
     Constraint,
     FrameDistributedLoad,
     FrameElement,
+    FrameEndOffset,
     FramePointLoad,
     GravityLoad,
     ISection,
@@ -422,3 +423,44 @@ def test_diaphragm_constraint_axis_round_trips_as_text(tmp_path):
     out = _round_trip(md, tmp_path)
     assert out.constraints["D1"].constraint_type == "DIAPHRAGM"
     assert out.constraints["D1"].constraint_data["Axis"] == "Z"
+
+
+def test_program_control_writes_version():
+    text = model_to_s2k(_sample_model())
+    assert 'TABLE:  "PROGRAM CONTROL"' in text
+    assert "Version=25.1.0" in text
+
+
+def test_frame_local_axes_round_trip(tmp_path):
+    md = _sample_model()
+    md.frame_elements["1"].angle = 90.0
+
+    out = _round_trip(md, tmp_path)
+    assert out.frame_elements["1"].angle == pytest.approx(90.0)
+
+    text = model_to_s2k(md)
+    assert 'TABLE:  "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL"' in text
+    assert "Frame=1   Angle=90" in text
+
+
+def test_frame_end_offsets_round_trip(tmp_path):
+    md = _sample_model()
+    md.frame_end_offsets["1"] = FrameEndOffset(end_i=0.2, end_j=0.2, rigid_factor=0.5)
+
+    out = _round_trip(md, tmp_path)
+    off = out.frame_end_offsets["1"]
+    assert off.end_i == pytest.approx(0.2)
+    assert off.end_j == pytest.approx(0.2)
+    assert off.rigid_factor == pytest.approx(0.5)
+
+
+def test_frame_insertion_point_round_trip(tmp_path):
+    md = _sample_model()
+    md.frame_elements["1"].cardinal_point = 8
+
+    out = _round_trip(md, tmp_path)
+    assert out.frame_elements["1"].cardinal_point == 8
+
+    text = model_to_s2k(md)
+    assert 'TABLE:  "FRAME INSERTION POINT ASSIGNMENTS"' in text
+    assert 'CardinalPt="8 (top center)"' in text

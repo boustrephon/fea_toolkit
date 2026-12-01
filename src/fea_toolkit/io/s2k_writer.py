@@ -6,13 +6,14 @@ back into the same ``TABLE:  "…"`` grammar so it can be reopened in SAP2000.
 
 Scope — the *shareable core* of a model:
 
-* ``PROGRAM CONTROL`` (units), materials (``01 - GENERAL``, ``02 - BASIC
+* ``PROGRAM CONTROL`` (program version + units), materials (``01 - GENERAL``, ``02 - BASIC
   MECHANICAL PROPERTIES``, and ``03A - STEEL DATA`` for Fy/Fu),
 * frame sections (``FRAME SECTION PROPERTIES 01 - GENERAL``) with shape
   dimensions reverse-mapped from the :class:`Section` subclasses, plus shell
   sections (``AREA SECTION PROPERTIES``),
 * joints, restraints, ``BODY``/``EQUAL``/``DIAPHRAGM`` joint constraints,
-* frame and area connectivity + section assignments,
+* frame and area connectivity + section assignments, frame local axes
+  (rotation angle), frame end offsets and insertion points,
 * load patterns, load cases (``LOAD CASE DEFINITIONS`` + the ``CASE - *``
   tables), load combinations, response-spectrum functions
   (``FUNCTION - RESPONSE SPECTRUM - USER``), joint loads, distributed /
@@ -164,10 +165,22 @@ def _emit_table(lines: list[str], name: str, rows: list[dict[str, Any]]) -> None
 # ═══════════════════════════════════════════════════════════════════
 
 
+#: The SAP2000 program version stamped into ``PROGRAM CONTROL``.  The writer
+#: targets this fixed release so every export carries an explicit ``Version``;
+#: the parser does not retain the source version, so it cannot be round-tripped.
+_S2K_PROGRAM_VERSION = "25.1.0"
+
+
 def _program_control(model: SAPModelData) -> list[dict[str, Any]]:
     units = model.units or {}
     curr = ", ".join((units.get("F", "N"), units.get("L", "m"), units.get("T", "C")))
-    return [{"ProgramName": model.program or "SAP2000", "CurrUnits": curr}]
+    return [
+        {
+            "ProgramName": model.program or "SAP2000",
+            "Version": _S2K_PROGRAM_VERSION,
+            "CurrUnits": curr,
+        }
+    ]
 
 
 def _material_tables(model: SAPModelData) -> dict[str, list[dict[str, Any]]]:
@@ -440,6 +453,100 @@ def _area_assignments(model: SAPModelData) -> list[dict[str, Any]]:
         else:
             row["MatProp"] = "Default"
         rows.append(row)
+    return rows
+
+
+def _frame_local_axes(model: SAPModelData) -> list[dict[str, Any]]:
+    """``FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL`` — per-member rotation angle.
+
+    Only frames with a non-zero rotation about the local 1-axis (degrees) are
+    written; angle 0 is SAP2000's default and needs no assignment.
+    """
+    rows: list[dict[str, Any]] = []
+    for fe in model.frame_elements.values():
+        if getattr(fe, "inactive", False):
+            continue
+        if fe.angle:
+            rows.append({"Frame": fe.elem_id, "Angle": fe.angle})
+    return rows
+
+
+def _frame_end_offsets(model: SAPModelData) -> list[dict[str, Any]]:
+    """``FRAME END OFFSET ASSIGNMENTS`` — longitudinal rigid end offsets.
+
+    One row per frame carrying a non-zero end length or a non-default
+    rigid-zone factor.  ``Type=Defined`` is always written: the model stores
+    explicit offsets only, never the ``Automatic`` (section-depth) variant.
+    """
+    rows: list[dict[str, Any]] = []
+    for fid, off in model.frame_end_offsets.items():
+        fe = model.frame_elements.get(fid)
+        if fe is not None and getattr(fe, "inactive", False):
+            continue
+        if off.end_i == 0.0 and off.end_j == 0.0 and off.rigid_factor == 1.0:
+            continue
+        rows.append(
+            {
+                "Frame": fid,
+                "Type": "Defined",
+                "LengthI": off.end_i,
+                "LengthJ": off.end_j,
+                "RigidFactor": off.rigid_factor,
+            }
+        )
+    return rows
+
+
+#: Cardinal point (insertion point) number → SAP2000's labelled-string suffix.
+_CARDINAL_POINT_LABELS: dict[int, str] = {
+    1: "bottom left",
+    2: "bottom center",
+    3: "bottom right",
+    4: "middle left",
+    5: "middle center",
+    6: "middle right",
+    7: "top left",
+    8: "top center",
+    9: "top right",
+    10: "centroid",
+    11: "shear center",
+}
+
+
+def _cardinal_point_label(cp: int) -> str:
+    """Render a cardinal point as SAP2000's ``"8 (top center)"`` form."""
+    label = _CARDINAL_POINT_LABELS.get(cp)
+    return str(cp) if label is None else f"{cp} ({label})"
+
+
+def _frame_insertion_points(model: SAPModelData) -> list[dict[str, Any]]:
+    """``FRAME INSERTION POINT ASSIGNMENTS`` — cardinal point + mirror/transform.
+
+    Only frames that depart from the defaults (centroid, no mirror, transform
+    stiffness on) are written.  The cardinal point is emitted as SAP2000's
+    labelled string (``"8 (top center)"``); the lateral offsets it implies are
+    recomputed by the parser from the section dimensions.
+    """
+    rows: list[dict[str, Any]] = []
+    for fe in model.frame_elements.values():
+        if getattr(fe, "inactive", False):
+            continue
+        if (
+            fe.cardinal_point == 10
+            and not fe.mirror_2
+            and not fe.mirror_3
+            and fe.transform_stiffness
+        ):
+            continue
+        rows.append(
+            {
+                "Frame": fe.elem_id,
+                "CardinalPt": _cardinal_point_label(fe.cardinal_point),
+                "Mirror2": fe.mirror_2,
+                "Mirror3": fe.mirror_3,
+                "Transform": fe.transform_stiffness,
+            }
+        )
     return rows
 
 
@@ -780,6 +887,9 @@ def model_to_s2k(
     _emit_table(lines, "CONNECTIVITY - AREA", _area_connectivity(model))
     _emit_table(lines, "FRAME SECTION ASSIGNMENTS", _frame_assignments(model))
     _emit_table(lines, "AREA SECTION ASSIGNMENTS", _area_assignments(model))
+    _emit_table(lines, "FRAME LOCAL AXES ASSIGNMENTS 1 - TYPICAL", _frame_local_axes(model))
+    _emit_table(lines, "FRAME END OFFSET ASSIGNMENTS", _frame_end_offsets(model))
+    _emit_table(lines, "FRAME INSERTION POINT ASSIGNMENTS", _frame_insertion_points(model))
     _emit_table(lines, "LOAD PATTERN DEFINITIONS", _load_patterns(model))
     _emit_table(lines, "LOAD CASE DEFINITIONS", _load_case_definition_rows(cases))
     for table_name, rows in _case_table_rows(cases).items():
