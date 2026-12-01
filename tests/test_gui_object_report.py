@@ -321,7 +321,7 @@ def test_triggering_the_report_action_hands_the_table_to_the_dialog(window, monk
     monkeypatch.setattr(
         window,
         "_show_object_report",
-        lambda t, u, s=None, d=None, resolver=None: shown.append((t, u, s, d)),
+        lambda t, u, s=None, d=None, resolver=None, label=None: shown.append((t, u, s, d)),
     )
     monkeypatch.setattr(
         window,
@@ -340,7 +340,8 @@ def test_building_the_menu_does_not_move_the_retained_label(window, monkeypatch)
     """Picking a frame records its label only when the report action runs.
 
     Building (and dismissing) the context menu must not change the retained
-    label the live dialog follows; triggering the action stores the picked label.
+    label the live dialog follows; triggering the action opens the report,
+    which stores the picked label.
     """
     from fea_toolkit.workflow.steps import Table
 
@@ -350,7 +351,6 @@ def test_building_the_menu_does_not_move_the_retained_label(window, monkeypatch)
         rows=(("I (node 10)", "1"),),
     )
     window._object_report_label = "F1"
-    monkeypatch.setattr(window, "_show_object_report", lambda *a, **k: None)
     monkeypatch.setattr(
         window,
         "_report_for_pick",

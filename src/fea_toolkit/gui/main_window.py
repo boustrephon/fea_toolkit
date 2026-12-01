@@ -1022,12 +1022,11 @@ class MainWindow(QMainWindow):
                 r=resolver,
                 picked_label=label,
             ):
-                # Store the picked frame label only when the report action runs —
-                # building (and possibly dismissing) the menu must not move the
-                # retained label the live dialog follows.
-                if picked_label is not None:
-                    self._object_report_label = picked_label
-                self._show_object_report(t, u, s, d, resolver=r)
+                # The picked label is handed to _show_object_report, which records
+                # it only when it opens the report — building (and possibly
+                # dismissing) the menu must not move the retained label the live
+                # dialog follows.
+                self._show_object_report(t, u, s, d, resolver=r, label=picked_label)
 
             report_action.triggered.connect(_trigger)
 
@@ -1054,8 +1053,9 @@ class MainWindow(QMainWindow):
         ``None`` for the node and area reports.  The frame report also returns a
         sixth element, a ``label -> (table, units, scopes, diagram_builder)``
         resolver the modeless dialog uses to follow the selection, and a seventh
-        element, the picked frame ``label`` the report action records on trigger;
-        the node and area reports return the five-tuple form.
+        element, the picked frame ``label`` that :meth:`_show_object_report`
+        records when the report opens; the node and area reports return the
+        five-tuple form.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1082,9 +1082,10 @@ class MainWindow(QMainWindow):
                         repository, case_name, label, scope=scope, quantity=quantity
                     )
 
-                # The picked label is carried out to the menu action, which
-                # records it only when the report is opened — building the menu
-                # (even if it is then dismissed) must not move the retained label.
+                # The picked label is carried out to the menu action, which hands
+                # it to _show_object_report — the only place an open records it —
+                # so building the menu (even if then dismissed) never moves the
+                # retained label.
                 return (
                     "Report end forces…",
                     scopes["This element"],
@@ -1111,6 +1112,7 @@ class MainWindow(QMainWindow):
         scopes: Any = None,
         diagram_builder: Any = None,
         resolver: Any = None,
+        label: Optional[str] = None,
     ) -> None:
         """Open the read-only results dialog for *table*, modeless.
 
@@ -1128,6 +1130,10 @@ class MainWindow(QMainWindow):
                 that builds the frame report's force flag diagram.
             resolver: Optional ``label -> (table, units, scopes, diagram_builder)``
                 callable that rebuilds the report for a newly-selected frame.
+            label: Optional SAP label of the member this report was opened for.
+                Recorded on :attr:`_object_report_label` — the only place an open
+                assigns it, so building the context menu never moves the retained
+                label the live dialog follows.
         """
         from .views.object_report_dialog import ObjectReportDialog
 
@@ -1141,6 +1147,8 @@ class MainWindow(QMainWindow):
         dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         dialog.destroyed.connect(lambda _obj=None, d=dialog: self._on_object_report_destroyed(d))
         dialog.show()
+        if label is not None:
+            self._object_report_label = label
 
     def _on_object_report_destroyed(self, dialog: Any) -> None:
         """Forget a closed (and deleted) object-report dialog.
