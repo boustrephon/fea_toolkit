@@ -1507,6 +1507,42 @@ warranted**.
 `tests/test_buckling.py::TestMemberStability`.
 `tests/test_storey_response.py::TestStoreyStability`.
 
+#### P55 — Pushover adaptive fallback chain (algorithm switching + step-halving)
+
+Source: this finding (2026-12-01); `docs/llm_guide.md` §5.9; `.clinerules` §3.13
+(force-based elements); `docs/xara_gravity_and_solver.md` §9.2.
+
+**Status: 🚧 Not scheduled — possible future development.**  The pushover
+runner's fallback algorithm chain is **intentionally dead** (see the comment in
+`_runner_pushover.py`).  Two independent facts make "firing" it (or adding
+step-halving) impossible without a rework, both verified on the Duong
+flexure-shear benchmark:
+
+1. **Quasi-Newton / line-search algorithms diverge force-based elements.**
+   `KrylovNewton` / `NewtonLineSearch` break `forceBeamColumn` (and
+   `nonlinearBeamColumn` / `beamWithHinges`) internal state determination
+   (`ForceBeamColumn3d::update - failed to get compatible element forces`).
+   The *static* runner's chain is already restricted to **Newton-only** for
+   force-based elements (`_uses_force_based_elements()` in `_runner_static.py`).
+2. **Re-creating `analysis("Static")` or the `DisplacementControl` integrator
+   mid-push unloads the structure** — the displacement target resets (load
+   factor 345 → 18 → −279).  Switching the algorithm requires re-creating the
+   analysis, and step-halving requires re-creating the integrator, so both
+   unload.  This is asymmetric with the static runner: `LoadControl`'s load
+   factor lives on the domain, so its chain fires and its substep-halving works.
+
+**What a rework would need.**  A `while control_disp < max_disp` push loop that
+re-creates the integrator + analysis each iteration with explicit monotonic
+displacement tracking (no unloading) — so the algorithm can be switched per step
+and a failed step halves the increment.  This is what the local Tcl scripts
+(`run_admin_po.py`, `dU *= 0.1`) half-attempt.
+
+**Validation gate.**  `tests/test_duong_benchmark.py` (the model that breaks the
+naive "fire the chain" attempt) + the full pushover suite.
+
+**Where.** `src/fea_toolkit/opensees/_runner_pushover.py` (push loop ~line 734);
+`_runner_static.py` (`_uses_force_based_elements`).
+
 #### Closed items (README reconciliation, 2026-08-25)
 - **Deeper opstool result-post-processing integration** — closed as **no
   current demand** (`docs/report_generation.md`); NPZ ↔ opstool ODB

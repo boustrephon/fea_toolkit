@@ -514,6 +514,39 @@ the real Project B shear-wall wall type (`ShellNLDKGQ` + 5-layer
 Prescribing the full boundary field (`ux = γ₀·y`, `uy = 0`) on a single
 element therefore requires `UmfPack`.
 
+### 5.9 Pushover fallback algorithm chain is intentionally dead — do not "fire" it
+
+The pushover runner (`_runner_pushover.py`) builds a fallback algorithm chain
+(`[Newton, NewtonLineSearch, ModifiedNewton -initial, KrylovNewton]`) but the
+algorithms are set *after* `analysis("Static")`, so only the primary algorithm
+runs — and this is **deliberate**, not a bug.  Two facts (both verified on the
+Duong flexure-shear benchmark, 2026-12-01) make "firing" the chain impossible
+without a larger refactor:
+
+1. **Quasi-Newton / line-search algorithms diverge force-based elements.**  When
+   `fiber_element_type` is `forceBeamColumn` / `nonlinearBeamColumn` /
+   `beamWithHinges`, switching to `KrylovNewton` or `NewtonLineSearch` makes the
+   element's internal state determination fail
+   (`ForceBeamColumn3d::update - failed to get compatible element forces`).
+   That is why the *static* runner restricts its (genuinely firing) chain to
+   Newton-only for force-based elements via `_uses_force_based_elements()`.
+2. **Re-creating `analysis("Static")` or the `DisplacementControl` integrator
+   mid-push unloads the structure.**  Switching the algorithm requires
+   re-creating the analysis, and step-halving requires re-creating the
+   integrator — both reset the displacement target (the load factor jumps
+   345 → 18 → −279) and unload.  This is asymmetric with the static runner,
+   whose `LoadControl` load factor lives on the domain (so its chain fires and
+   its substep-halving works).
+
+**Rule (LLMs: follow this):** do **not** re-order or "fire" the pushover
+fallback chain, and do **not** add step-halving by re-creating the
+`DisplacementControl` integrator.  The benchmark-validated pushover recovery is
+*primary Newton + the relaxed-test fallback* (`NormUnbalance` + scaled tolerance
++ 1000 iterations) — the test switch takes effect without re-creating analysis,
+so it is the one fallback that works.  A proper adaptive pushover (algorithm
+switching + step-halving) needs a `while control_disp < max_disp` loop with
+monotonic displacement tracking — tracked as P55 in `docs/_pending_work.md`.
+
 ---
 
 ## 6. Selection Patterns (for targeted visualisation)
