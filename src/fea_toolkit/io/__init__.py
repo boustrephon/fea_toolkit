@@ -98,8 +98,10 @@ from .stage_writer import write_model_stages
 from .table_import import (
     build_model_from_tables,
     model_tables_from_dict,
+    model_tables_to_dict,
     read_model_tables,
     read_tables_csv,
+    write_model_tables,
 )
 from .tcl_importer import parse_tcl_model
 from .unified_writer import (
@@ -209,6 +211,7 @@ __all__ = [
     "modal_table_enhanced",
     "model_header",
     "model_tables_from_dict",
+    "model_tables_to_dict",
     "model_to_s2k",
     "npz_build_child_map",
     "npz_build_id_tag_map",
@@ -258,6 +261,7 @@ __all__ = [
     "write_combination_set",
     "write_document",
     "write_model_stages",
+    "write_model_tables",
     "write_results",
     "write_results_npz",
     "write_s2k",

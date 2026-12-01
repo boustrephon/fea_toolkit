@@ -11,8 +11,10 @@ import pytest
 from fea_toolkit.io import (
     build_model_from_tables,
     model_tables_from_dict,
+    model_tables_to_dict,
     read_model_tables,
     read_tables_csv,
+    write_model_tables,
 )
 
 
@@ -182,3 +184,117 @@ def test_read_tables_csv(tmp_path):
     assert md.frame_assignments["1"] == "COL"
     assert md.materials["Steel"].E_mod == pytest.approx(2.0e8)
     assert md.nodes["1"].node_tag == 1
+
+
+# ── Point / area loads and the round-trip exporter ───────────────────
+
+
+def _full_tables() -> dict:
+    """A frame + shell model exercising every load table."""
+    return {
+        "nodes": [
+            {"id": "1", "x": 0.0, "y": 0.0, "z": 0.0},
+            {"id": "2", "x": 0.0, "y": 0.0, "z": 3.0},
+            {"id": "3", "x": 1.0, "y": 0.0, "z": 0.0},
+            {"id": "4", "x": 1.0, "y": 0.0, "z": 3.0},
+        ],
+        "restraints": [{"node": "1", "dofs": [1, 1, 1, 1, 1, 1]}],
+        "materials": [{"name": "Steel", "type": "Steel", "E_mod": 2.0e11, "Fy": 2.5e8}],
+        "sections": [
+            {"name": "COL", "material": "Steel", "A": 0.01, "I33": 1e-4, "I22": 1e-4, "J": 1e-6}
+        ],
+        "frames": [{"id": "F1", "node_i": "1", "node_j": "2", "section": "COL"}],
+        "areas": [{"id": "S1", "nodes": ["1", "2", "4", "3"], "thickness": 0.15, "section": "COL"}],
+        "load_patterns": [{"name": "DEAD", "pattern_type": "Dead", "self_weight_factor": 1.0}],
+        "frame_loads": [
+            {"pattern": "DEAD", "frame": "F1", "direction": "Gravity", "val_a": 20.0, "val_b": 20.0}
+        ],
+        "point_loads": [
+            {
+                "pattern": "DEAD",
+                "frame": "F1",
+                "direction": "Z",
+                "load_type": "Force",
+                "value": 10.0,
+                "rdist": 0.5,
+                "dist": 1.5,
+            }
+        ],
+        "joint_loads": [{"pattern": "DEAD", "node": "2", "fz": -5.0}],
+        "area_loads": [{"pattern": "DEAD", "area": "S1", "direction": "Gravity", "value": 1.0}],
+        "mass_sources": [{"name": "MS", "elements": True}],
+        "groups": [{"name": "Roof", "objects": ["Area:S1"]}],
+    }
+
+
+def test_point_and_area_load_import():
+    md = build_model_from_tables(_full_tables(), units={"F": "KN", "L": "m", "T": "C"})
+    assert len(md.frame_point_loads) == 1
+    assert md.frame_point_loads[0].value == 10.0
+    assert len(md.area_uniform_loads) == 1
+    assert md.area_uniform_loads[0].value == 1.0
+
+
+def test_model_tables_round_trip():
+    md = build_model_from_tables(_full_tables(), units={"F": "KN", "L": "m", "T": "C"})
+    payload = model_tables_to_dict(md)
+    md2 = model_tables_from_dict(payload)
+    assert sorted(md2.nodes) == sorted(md.nodes)
+    assert sorted(md2.frame_elements) == sorted(md.frame_elements)
+    assert sorted(md2.area_elements) == sorted(md.area_elements)
+    assert md2.frame_assignments == md.frame_assignments
+    assert md2.area_assignments == md.area_assignments
+    assert len(md2.frame_dist_loads) == len(md.frame_dist_loads)
+    assert len(md2.frame_point_loads) == len(md.frame_point_loads)
+    assert len(md2.joint_loads) == len(md.joint_loads)
+    assert len(md2.area_uniform_loads) == len(md.area_uniform_loads)
+    assert md2.mass_sources["MS"].elements is True
+    assert md2.groups["Roof"].objects == ["Area:S1"]
+    assert md2.materials["Steel"].E_mod == pytest.approx(md.materials["Steel"].E_mod)
+
+
+def test_write_then_read_model_tables(tmp_path):
+    md = build_model_from_tables(_full_tables(), units={"F": "KN", "L": "m", "T": "C"})
+    path = tmp_path / "m.json"
+    write_model_tables(str(path), md)
+    md2 = read_model_tables(str(path))
+    assert sorted(md2.nodes) == sorted(md.nodes)
+    assert len(md2.frame_point_loads) == 1
+    assert len(md2.area_uniform_loads) == 1
+
+
+def test_export_warns_on_unrepresented_data():
+    import warnings as _warnings
+
+    from fea_toolkit.model.model_builder import ModelBuilder
+    from fea_toolkit.model.sap_data import ISection
+
+    b = ModelBuilder()
+    b.add_node("1", 0.0, 0.0, 0.0)
+    b.add_node("2", 0.0, 0.0, 3.0)
+    b.add_material("Steel", "Steel", E_mod=2.0e11)
+    b.add_section(
+        ISection(
+            name="COL",
+            shape="I/Wide Flange",
+            material="Steel",
+            A=0.01,
+            I33=1e-4,
+            I22=1e-4,
+            J=1e-6,
+            depth=0.3,
+            bf=0.3,
+            tw=0.01,
+            tf=0.015,
+        )
+    )
+    b.add_frame("1", "1", "2", section="COL")
+    b.add_load_case("WX", "LinStatic", design_type="WIND")
+    md = b.build()
+
+    with _warnings.catch_warnings(record=True) as caught:
+        _warnings.simplefilter("always")
+        model_tables_to_dict(md)
+    messages = [str(w.message) for w in caught]
+    assert any("flattened" in m for m in messages)  # ISection → base Section
+    assert any("load_cases" in m for m in messages)  # load cases not represented

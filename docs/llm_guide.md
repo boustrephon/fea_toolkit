@@ -64,6 +64,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 "Build a model from tables"          → from fea_toolkit.io import build_model_from_tables
 "Import a table bundle (JSON)"       → from fea_toolkit.io import read_model_tables
 "Import a directory of CSVs"         → from fea_toolkit.io import read_tables_csv
+"Export a model to a table bundle"   → from fea_toolkit.io import model_tables_to_dict / write_model_tables
 ```
 
 ### 2.2 Model Topology

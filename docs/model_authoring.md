@@ -91,12 +91,17 @@ Nothing hardcodes `9.81`: gravity still routes through `g_from_units()`.
 
 ## 4. Phases B and C
 
-* **Phase B — tabular import (landed).**  `io/table_import.py` maps tabular /
-  CSV data onto the builder's mutators: `build_model_from_tables` (the core),
-  `read_model_tables` (a versioned JSON bundle), and `read_tables_csv` (one
-  ``<table>.csv`` per table).  It validates the schema version, required columns
-  and reference integrity (dangling node / section / pattern refs), and takes an
-  explicit ``units`` + ``material_units`` declaration.
+* **Phase B — tabular import/export (landed).**  `io/table_import.py` maps
+  tabular / CSV data onto the builder's mutators: `build_model_from_tables` (the
+  core), `read_model_tables` / `write_model_tables` (a versioned JSON bundle),
+  and `read_tables_csv` (one ``<table>.csv`` per table).  It covers the minimum
+  for generating analyses — geometry, properties and loads (patterns,
+  distributed / point / joint / area loads, mass sources) — validates the schema
+  version and reference integrity, and takes an explicit ``units`` +
+  ``material_units`` declaration.  The exporter (`model_tables_to_dict`) is
+  *faithful or loud*: it writes everything it can and warns on data outside the
+  minimum (shaped sections flattened, load cases/combinations, constraints,
+  links, …), so a round-trip never silently changes a model.
 * **Phase C — editing verbs (landed).**  `MODEL`-kind recipe verbs — `add_nodes`,
   `add_frames`, `add_areas`, `assign_section`, `add_loads`, `remove_frames` —
   thin wrappers over the builder (copy-on-write, id-stable, `Selection`-scoped),

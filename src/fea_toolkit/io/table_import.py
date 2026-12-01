@@ -2,10 +2,11 @@
 
 A *table bundle* is a flat, versioned, JSON-native exchange form for a structural
 model: a mapping of named tables — ``nodes``, ``frames``, ``areas``, ``materials``,
-``sections``, ``restraints``, ``load_patterns``, ``frame_loads``, ``joint_loads``,
-``mass_sources``, ``groups`` — each a list of row dicts.  It is the author-facing
-counterpart to the CSI text parsers: the same tabular data an engineer already
-keeps in a spreadsheet, mapped onto a :class:`~fea_toolkit.model.sap_data.SAPModelData`.
+``sections``, ``restraints``, ``load_patterns``, ``frame_loads``, ``point_loads``,
+``joint_loads``, ``area_loads``, ``mass_sources``, ``groups`` — each a list of
+row dicts.  It is the author-facing counterpart to the CSI text parsers: the same
+tabular data an engineer already keeps in a spreadsheet, mapped onto a
+:class:`~fea_toolkit.model.sap_data.SAPModelData`.
 
 The importer is a thin mapping onto :class:`~fea_toolkit.model.model_builder.ModelBuilder`,
 so every id-stability and unit rule the builder enforces applies here too (a
@@ -36,7 +37,9 @@ Two on-disk forms are recognised:
 from __future__ import annotations
 
 import csv
+import dataclasses
 import json
+import warnings
 from pathlib import Path
 from typing import Any, Optional
 
@@ -48,8 +51,10 @@ __all__ = [
     "TABLE_NAMES",
     "build_model_from_tables",
     "model_tables_from_dict",
+    "model_tables_to_dict",
     "read_model_tables",
     "read_tables_csv",
+    "write_model_tables",
 ]
 
 #: Version of the table-bundle layout.  Bump on a backward-incompatible change.
@@ -66,7 +71,9 @@ TABLE_NAMES: frozenset[str] = frozenset(
         "areas",
         "load_patterns",
         "frame_loads",
+        "point_loads",
         "joint_loads",
+        "area_loads",
         "mass_sources",
         "groups",
     }
@@ -314,6 +321,22 @@ def _load_loads(b: ModelBuilder, tables: dict) -> None:
             dist_b=_num(row, "dist_b"),
         )
 
+    for row in _rows(tables, "point_loads"):
+        pattern = str(_require(row, "pattern", "point_loads"))
+        frame = str(_require(row, "frame", "point_loads"))
+        _ref(pattern, pattern_names, "point_loads", row, "pattern", "load pattern")
+        _ref(frame, frame_ids, "point_loads", row, "frame", "frame")
+        b.add_point_load(
+            pattern,
+            frame,
+            str(_require(row, "direction", "point_loads")),
+            str(_require(row, "load_type", "point_loads")),
+            _req_num(row, "value", "point_loads"),
+            _req_num(row, "rdist", "point_loads"),
+            _req_num(row, "dist", "point_loads"),
+            coord_sys=str(_txt(row, "coord_sys", "GLOBAL")),
+        )
+
     node_ids = set(b.model.nodes)
     for row in _rows(tables, "joint_loads"):
         pattern = str(_require(row, "pattern", "joint_loads"))
@@ -329,6 +352,22 @@ def _load_loads(b: ModelBuilder, tables: dict) -> None:
             mx=_num(row, "mx"),
             my=_num(row, "my"),
             mz=_num(row, "mz"),
+        )
+
+    area_ids = set(b.model.area_elements)
+    for row in _rows(tables, "area_loads"):
+        pattern = str(_require(row, "pattern", "area_loads"))
+        area = str(_require(row, "area", "area_loads"))
+        _ref(pattern, pattern_names, "area_loads", row, "pattern", "load pattern")
+        _ref(area, area_ids, "area_loads", row, "area", "area")
+        b.add_area_uniform_load(
+            pattern,
+            area,
+            direction=str(_txt(row, "direction", "Gravity")),
+            value=_req_num(row, "value", "area_loads"),
+            coord_sys=str(_txt(row, "coord_sys", "GLOBAL")),
+            to_frame=_flag(row, "to_frame"),
+            distribution=str(_txt(row, "distribution", "TwoWay")),
         )
 
     for row in _rows(tables, "mass_sources"):
@@ -444,3 +483,307 @@ def read_tables_csv(
     return build_model_from_tables(
         tables, units=units, material_units=material_units, program=program
     )
+
+
+# ── Export (model → tables) ──────────────────────────────────────────
+
+#: ``SAPModelData`` fields the table bundle represents.  Any *other* non-empty
+#: field is outside the editable minimum and is reported by
+#: :func:`_warn_unrepresented` rather than silently dropped.
+_REPRESENTED_FIELDS: frozenset[str] = frozenset(
+    {
+        "nodes",
+        "restraints",
+        "materials",
+        "sections",
+        "frame_elements",
+        "area_elements",
+        "frame_assignments",
+        "area_assignments",
+        "groups",
+        "load_patterns",
+        "joint_loads",
+        "frame_dist_loads",
+        "frame_point_loads",
+        "area_uniform_loads",
+        "mass_sources",
+        "units",
+        "program",
+    }
+)
+
+
+def _warn_unrepresented(md: SAPModelData) -> None:
+    """Warn about model data the table form cannot express.
+
+    The table bundle is a *minimum* — geometry, properties and loads — not the
+    lossless form (that is ``io/model_codec.py``).  Anything outside that
+    minimum (load cases/combinations, constraints, links, end offsets/releases,
+    ``NDMaterial``/layered shells, …) is reported here so a ``write → read``
+    round-trip is *faithful or loud*, never silently different.
+    """
+    for field in dataclasses.fields(md):
+        name = field.name
+        if name in _REPRESENTED_FIELDS:
+            continue
+        value = getattr(md, name)
+        if not value:  # absent — None, empty string/container, zero
+            continue
+        warnings.warn(
+            f"table bundle does not represent {name!r}; it is omitted from the export",
+            UserWarning,
+            stacklevel=2,
+        )
+
+
+def model_tables_to_dict(md: SAPModelData, *, material_units: str = "model") -> dict:
+    """The table bundle for *md* — the inverse of :func:`build_model_from_tables`.
+
+    Emits one table per represented field (geometry, properties and loads) and
+    warns for anything outside that minimum (:func:`_warn_unrepresented`).
+    Section subclasses are flattened to their sectional properties, with a
+    warning, so a nonlinear (fiber/layered) section does not silently round-trip
+    to an elastic one.
+
+    Args:
+        md: The model to encode.
+        material_units: The bundle's ``material_units`` tag.  The material
+            values are always written in *model* units (``md.materials`` is
+            already scaled); the tag records how to read them back.
+
+    Returns:
+        The bundle dict ``{"schema_version", "units", "material_units",
+        "program", "tables"}``.
+
+    Examples:
+        >>> payload = model_tables_to_dict(md)
+        >>> md2 = model_tables_from_dict(payload)
+    """
+    _warn_unrepresented(md)
+    tables: dict[str, list[dict]] = {}
+
+    if md.nodes:
+        tables["nodes"] = [
+            {
+                "id": n.node_id,
+                "x": n.x,
+                "y": n.y,
+                "z": n.z,
+                **({"is_special": True} if n.is_special else {}),
+            }
+            for n in md.nodes.values()
+        ]
+
+    if md.restraints:
+        tables["restraints"] = [
+            {"node": nid, "dofs": list(r.dofs)} for nid, r in md.restraints.items()
+        ]
+
+    if md.materials:
+        tables["materials"] = []
+        for m in md.materials.values():
+            if m.ss_curve or m.extra or m.eff_Fy is not None or m.eff_Fu is not None:
+                warnings.warn(
+                    f"material {m.name!r} carries stress-strain / extra / effective-"
+                    "strength data not represented in the table form",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            tables["materials"].append(
+                {
+                    "name": m.name,
+                    "type": m.type,
+                    **({"grade": m.grade} if m.grade else {}),
+                    "E_mod": m.E_mod,
+                    "G_mod": m.G_mod,
+                    "nu": m.nu,
+                    "unit_weight": m.unit_weight,
+                    "unit_mass": m.unit_mass,
+                    **({"Fy": m.Fy} if m.Fy is not None else {}),
+                    **({"Fu": m.Fu} if m.Fu is not None else {}),
+                    **({"Fc": m.Fc} if m.Fc is not None else {}),
+                    **({"eFc": m.eFc} if m.eFc is not None else {}),
+                }
+            )
+
+    if md.sections:
+        tables["sections"] = []
+        for s in md.sections.values():
+            if type(s) is not Section:
+                warnings.warn(
+                    f"section {s.name!r} ({type(s).__name__}) is flattened to sectional "
+                    "properties; shape dimensions / rebar / layers are not represented",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            tables["sections"].append(
+                {
+                    "name": s.name,
+                    "shape": s.shape,
+                    "material": s.material,
+                    "A": s.A,
+                    "I33": s.I33,
+                    "I22": s.I22,
+                    "J": s.J,
+                    **({"Z33": s.Z33} if s.Z33 is not None else {}),
+                    **({"Z22": s.Z22} if s.Z22 is not None else {}),
+                }
+            )
+
+    if md.frame_elements:
+        tables["frames"] = [
+            {
+                "id": f.elem_id,
+                "node_i": f.node_i,
+                "node_j": f.node_j,
+                **(
+                    {"section": md.frame_assignments.get(f.elem_id)}
+                    if md.frame_assignments.get(f.elem_id)
+                    else {}
+                ),
+                **({"angle": f.angle} if f.angle else {}),
+            }
+            for f in md.frame_elements.values()
+        ]
+
+    if md.area_elements:
+        tables["areas"] = [
+            {
+                "id": a.area_id,
+                "nodes": list(a.node_ids),
+                **({"thickness": a.thickness} if a.thickness else {}),
+                **(
+                    {"section": md.area_assignments.get(a.area_id)}
+                    if md.area_assignments.get(a.area_id)
+                    else {}
+                ),
+            }
+            for a in md.area_elements.values()
+        ]
+
+    if md.load_patterns:
+        tables["load_patterns"] = [
+            {
+                "name": p.name,
+                "pattern_type": p.pattern_type,
+                "self_weight_factor": p.self_weight_factor,
+            }
+            for p in md.load_patterns.values()
+        ]
+
+    if md.frame_dist_loads:
+        tables["frame_loads"] = [
+            {
+                "pattern": load.pattern,
+                "frame": load.frame_id,
+                "direction": load.direction,
+                "load_type": load.load_type,
+                "shape": load.shape,
+                "val_a": load.val_a,
+                "val_b": load.val_b,
+                "rdist_a": load.rdist_a,
+                "rdist_b": load.rdist_b,
+                "dist_a": load.dist_a,
+                "dist_b": load.dist_b,
+            }
+            for load in md.frame_dist_loads
+        ]
+
+    if md.frame_point_loads:
+        tables["point_loads"] = [
+            {
+                "pattern": load.pattern,
+                "frame": load.frame_id,
+                "direction": load.direction,
+                "load_type": load.load_type,
+                "value": load.value,
+                "rdist": load.rdist,
+                "dist": load.dist,
+            }
+            for load in md.frame_point_loads
+        ]
+
+    if md.joint_loads:
+        tables["joint_loads"] = [
+            {
+                "pattern": load.pattern,
+                "node": load.node_id,
+                "fx": load.fx,
+                "fy": load.fy,
+                "fz": load.fz,
+                "mx": load.mx,
+                "my": load.my,
+                "mz": load.mz,
+            }
+            for load in md.joint_loads
+        ]
+
+    if md.area_uniform_loads:
+        tables["area_loads"] = [
+            {
+                "pattern": load.pattern,
+                "area": load.area_id,
+                "direction": load.direction,
+                "value": load.value,
+                **(
+                    {"coord_sys": load.coord_sys}
+                    if load.coord_sys and load.coord_sys != "GLOBAL"
+                    else {}
+                ),
+                **({"to_frame": True} if load.to_frame else {}),
+                **(
+                    {"distribution": load.distribution}
+                    if load.distribution and load.distribution != "TwoWay"
+                    else {}
+                ),
+            }
+            for load in md.area_uniform_loads
+        ]
+
+    if md.mass_sources:
+        tables["mass_sources"] = [
+            {
+                "name": m.name,
+                "elements": m.elements,
+                "masses": m.masses,
+                "loads": m.loads,
+                **({"is_default": True} if m.is_default else {}),
+                **({"load_pattern": m.load_pattern} if m.load_pattern else {}),
+            }
+            for m in md.mass_sources.values()
+        ]
+
+    if md.groups:
+        tables["groups"] = [
+            {
+                "name": g.name,
+                **({"color": g.color} if g.color else {}),
+                **({"objects": g.objects} if g.objects else {}),
+            }
+            for g in md.groups.values()
+        ]
+
+    return {
+        "schema_version": TABLE_IMPORT_SCHEMA_VERSION,
+        "units": dict(md.units),
+        "material_units": material_units,
+        "program": md.program,
+        "tables": tables,
+    }
+
+
+def write_model_tables(path: str, md: SAPModelData, *, material_units: str = "model") -> None:
+    """Write *md* as a JSON table bundle to *path*.
+
+    This is the inverse of :func:`read_model_tables` for the *minimum* surface
+    (geometry, properties and loads).  Data outside that minimum is warned about
+    (see :func:`model_tables_to_dict`) and omitted.
+
+    Args:
+        path: Where to write the bundle.
+        md: The model to encode.
+        material_units: The bundle's ``material_units`` tag (``"model"`` — the
+            written values are already in model units).
+    """
+    payload = model_tables_to_dict(md, material_units=material_units)
+    Path(path).write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
