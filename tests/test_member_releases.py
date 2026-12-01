@@ -806,16 +806,48 @@ class TestSplitRemap:
         leaf_j = FrameElement("S1-1", 3, "2", "3", parent_id="S1")
         elements = {"S1": parent, "S1-0": leaf_i, "S1-1": leaf_j}
 
-        off = FrameEndOffset(end_i=0.3, off_y_i=1.0, end_j=0.4, off_y_j=2.0)
+        off = FrameEndOffset(
+            end_i=0.3, off_y_i=1.0, off_z_i=0.5, end_j=0.4, off_y_j=1.0, off_z_j=0.5
+        )
         remapped = _remap_frame_end_offsets({"S1": off}, elements)
 
         assert set(remapped) == {"S1-0", "S1-1"}
+        # Longitudinal offsets stay on the outer leaves only.
         assert remapped["S1-0"].end_i == 0.3
-        assert remapped["S1-0"].off_y_i == 1.0
         assert remapped["S1-0"].end_j == 0.0
-        assert remapped["S1-1"].end_j == 0.4
-        assert remapped["S1-1"].off_y_j == 2.0
         assert remapped["S1-1"].end_i == 0.0
+        assert remapped["S1-1"].end_j == 0.4
+        # Transverse offsets reach every leaf (uniform cardinal-point shift).
+        for leaf in ("S1-0", "S1-1"):
+            assert remapped[leaf].off_y_i == 1.0
+            assert remapped[leaf].off_y_j == 1.0
+            assert remapped[leaf].off_z_i == 0.5
+            assert remapped[leaf].off_z_j == 0.5
+
+    def test_transverse_offset_distributed_to_internal_leaf(self):
+        from fea_toolkit.model.sap_data import FrameEndOffset
+        from fea_toolkit.opensees.preprocessor import _remap_frame_end_offsets
+
+        parent = FrameElement("S1", 1, "1", "4", inactive=True, child_ids=["S1-0", "S1-1", "S1-2"])
+        leaf_i = FrameElement("S1-0", 2, "1", "2", parent_id="S1")
+        leaf_mid = FrameElement("S1-1", 3, "2", "3", parent_id="S1")
+        leaf_j = FrameElement("S1-2", 4, "3", "4", parent_id="S1")
+        elements = {"S1": parent, "S1-0": leaf_i, "S1-1": leaf_mid, "S1-2": leaf_j}
+
+        off = FrameEndOffset(end_i=0.3, off_y_i=-0.2, end_j=0.4, off_y_j=-0.2)
+        remapped = _remap_frame_end_offsets({"S1": off}, elements)
+
+        assert set(remapped) == {"S1-0", "S1-1", "S1-2"}
+        # The internal leaf carries the transverse offset but no longitudinal one.
+        assert remapped["S1-1"].end_i == 0.0
+        assert remapped["S1-1"].end_j == 0.0
+        assert remapped["S1-1"].off_y_i == -0.2
+        assert remapped["S1-1"].off_y_j == -0.2
+        # Outer leaves keep the longitudinal offsets AND the transverse offset.
+        assert remapped["S1-0"].end_i == 0.3
+        assert remapped["S1-0"].off_y_i == -0.2
+        assert remapped["S1-2"].end_j == 0.4
+        assert remapped["S1-2"].off_y_j == -0.2
 
     def test_unsplit_offset_passes_through(self):
         from fea_toolkit.model.sap_data import FrameEndOffset

@@ -422,3 +422,40 @@ def test_unknown_offset_method_raises():
 
     with pytest.raises(ValueError):
         _resolve_rigid_offset_method({"rigid_offset_method": "warp"})
+
+
+def test_beam_method_offsets_survive_splitting():
+    """A split frame keeps its end offsets under ``rigid_offset_method='beam'``."""
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 3.0, 0.0, 0.0),  # interior joint on frame "1"
+        "3": Node("3", 3, 6.0, 0.0, 0.0),
+    }
+    md = SAPModelData(
+        nodes=nodes,
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "BEAM": RectangularSection(
+                name="BEAM",
+                shape="Rectangular",
+                material="M",
+                depth=0.4,
+                bf=0.3,
+                A=0.12,
+                I33=1.6e-3,
+                I22=9.0e-4,
+                J=2.0e-3,
+            )
+        },
+        frame_elements={"1": FrameElement("1", 10, "1", "3")},
+        area_elements={},
+        frame_assignments={"1": "BEAM"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={"1": {"AtJoints": True, "AtFrames": False}},
+        frame_end_offsets={"1": FrameEndOffset(end_i=1.0, end_j=1.0)},
+    )
+    mesh = preprocess_model(md, {"split_elements": True, "rigid_offset_method": "beam"})
+    # One rigid link per end of the split chain (previously dropped silently).
+    assert len(mesh.offset_rigid_links) == 2

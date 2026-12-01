@@ -241,6 +241,99 @@ def test_split_elements_retains_authored_loads_with_parent_links():
     assert "F1" in new_elements and new_elements["F1"].inactive
 
 
+def test_split_elements_omits_joint_inside_rigid_zone():
+    """An interior joint inside a rigid end zone is not a split point."""
+    from fea_toolkit.model.geometry import split_elements
+    from fea_toolkit.model.sap_data import FrameEndOffset
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=10.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=1.0, y=0.0, z=0.0),  # inside I-end rigid zone
+    }
+    elements = {"F1": FrameElement(elem_id="F1", elem_tag=10, node_i="1", node_j="2")}
+    offsets = {"F1": FrameEndOffset(end_i=2.0, end_j=2.0)}
+    with pytest.warns(UserWarning, match="rigid end zone"):
+        new_elems, _, _ = split_elements(
+            nodes,
+            elements,
+            {"F1": "SEC"},
+            [],
+            {"F1": {"AtJoints": True}},
+            frame_end_offsets=offsets,
+        )
+    # The joint at t=0.1 (inside end_i=2.0) was omitted → no split.
+    assert not new_elems["F1"].inactive
+    assert new_elems["F1"].child_ids == []
+
+
+def test_split_elements_omits_intersection_inside_rigid_zone():
+    """A frame intersection inside a rigid end zone is not a split point."""
+    from fea_toolkit.model.geometry import split_elements
+    from fea_toolkit.model.sap_data import FrameEndOffset
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=10.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=2.0, y=-5.0, z=0.0),
+        "4": Node(node_id="4", node_tag=4, x=2.0, y=5.0, z=0.0),
+    }
+    elements = {
+        "A": FrameElement(elem_id="A", elem_tag=10, node_i="1", node_j="2"),
+        "B": FrameElement(elem_id="B", elem_tag=11, node_i="3", node_j="4"),
+    }
+    offsets = {"A": FrameEndOffset(end_i=3.0)}
+    auto_mesh = {"A": {"AtFrames": True, "AtJoints": False}, "B": {"AtFrames": True}}
+    with pytest.warns(UserWarning, match="rigid end zone"):
+        new_elems, _, _ = split_elements(
+            nodes, elements, {}, [], auto_mesh, frame_end_offsets=offsets
+        )
+    # A's intersection (t=0.2) lands inside A's rigid end zone → A not split.
+    assert not new_elems["A"].inactive
+    assert new_elems["A"].child_ids == []
+    # B (no offsets) still splits at the shared intersection.
+    assert new_elems["B"].inactive
+    assert len(new_elems["B"].child_ids) == 2
+
+
+def test_split_elements_warns_nonuniform_load_over_flexible_length():
+    """A non-uniform load on an offset member warns when redistributed."""
+    from fea_toolkit.model.geometry import split_elements
+    from fea_toolkit.model.sap_data import FrameDistributedLoad, FrameEndOffset
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=6.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=3.0, y=0.0, z=0.0),
+    }
+    elements = {"F1": FrameElement(elem_id="F1", elem_tag=10, node_i="1", node_j="2")}
+    dist_loads = [
+        FrameDistributedLoad(
+            pattern="DEAD",
+            frame_id="F1",
+            direction="Gravity",
+            load_type="Force",
+            shape="Linear",
+            val_a=0.0,
+            val_b=10.0,
+            rdist_a=0.0,
+            rdist_b=1.0,
+            dist_a=0.0,
+            dist_b=6.0,
+        )
+    ]
+    offsets = {"F1": FrameEndOffset(end_i=1.0)}
+    with pytest.warns(UserWarning, match="non-uniform distributed load"):
+        split_elements(
+            nodes,
+            elements,
+            {"F1": "SEC"},
+            dist_loads,
+            {"F1": {"AtJoints": True}},
+            frame_end_offsets=offsets,
+        )
+
+
 # ============================================================================
 # Edge cases
 # ============================================================================
