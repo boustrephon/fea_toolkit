@@ -84,7 +84,7 @@ def test_add_nodes_is_id_stable_and_does_not_mutate_caller():
     md = _column()
     ctx = _ctx(md)
     run_add_nodes(
-        ctx, Step("add_nodes", params={"nodes": [{"id": "3", "x": 1.0, "y": 0.0, "z": 3.0}]})
+        ctx, Step("add_nodes", params={"node_rows": [{"id": "3", "x": 1.0, "y": 0.0, "z": 3.0}]})
     )
     assert "3" in ctx.model_data.nodes
     assert "3" not in md.nodes  # caller's model untouched
@@ -95,7 +95,8 @@ def test_add_nodes_duplicate_raises():
     ctx = _ctx(_column())
     with pytest.raises(ValueError, match="already exists"):
         run_add_nodes(
-            ctx, Step("add_nodes", params={"nodes": [{"id": "1", "x": 0.0, "y": 0.0, "z": 9.0}]})
+            ctx,
+            Step("add_nodes", params={"node_rows": [{"id": "1", "x": 0.0, "y": 0.0, "z": 9.0}]}),
         )
 
 
@@ -117,16 +118,32 @@ def test_add_frames_assigns_section():
 
 def test_assign_section_scopes_to_selection():
     md = _column()
+    md.sections["NEW"] = Section(
+        name="NEW", shape="Rectangular", material="Steel", A=0.01, I33=1e-4, I22=1e-4, J=1e-6
+    )
     ctx = _ctx(md)
     run_assign_section(
         ctx,
         Step(
             "assign_section",
             selection=Selection(element_types=["Frame"]),
-            params={"section": "NEW"},
+            params={"section_name": "NEW"},
         ),
     )
     assert ctx.model_data.frame_assignments["1"] == "NEW"
+
+
+def test_assign_section_unknown_section_raises():
+    ctx = _ctx(_column())
+    with pytest.raises(ValueError, match="unknown section"):
+        run_assign_section(
+            ctx,
+            Step(
+                "assign_section",
+                selection=Selection(element_types=["Frame"]),
+                params={"section_name": "MISSING"},
+            ),
+        )
 
 
 def test_add_loads():
@@ -188,7 +205,7 @@ def test_recipe_new_model_then_add_then_mesh():
     recipe.add(
         "add_nodes",
         params={
-            "nodes": [
+            "node_rows": [
                 {"id": "1", "x": 0.0, "y": 0.0, "z": 0.0},
                 {"id": "2", "x": 0.0, "y": 0.0, "z": 3.0},
             ]

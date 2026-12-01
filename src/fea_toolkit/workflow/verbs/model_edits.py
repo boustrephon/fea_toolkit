@@ -37,10 +37,10 @@ __all__ = [
 ]
 
 ADD_NODES_PARAMS: dict[str, ParamSpec] = {
-    "nodes": ParamSpec(
+    "node_rows": ParamSpec(
         default=[],
         type=list,
-        help="Nodes to add: [{'id', 'x', 'y', 'z', 'is_special'?}, ...].",
+        help="Node rows to add: [{'id', 'x', 'y', 'z', 'is_special'?}, ...].",
     ),
 }
 
@@ -61,7 +61,7 @@ ADD_AREAS_PARAMS: dict[str, ParamSpec] = {
 }
 
 ASSIGN_SECTION_PARAMS: dict[str, ParamSpec] = {
-    "section": ParamSpec(
+    "section_name": ParamSpec(
         default="",
         type=str,
         help="Section name to assign to the selected frames/areas (required).",
@@ -109,7 +109,7 @@ def run_add_nodes(context: StepContext, step: Step) -> list[StepResult]:
     Args:
         context: The run's working state; ``model_data`` is replaced with the
             edited copy.
-        step: The step to run.  ``params`` carry ``nodes`` — a list of
+        step: The step to run.  ``params`` carry ``node_rows`` — a list of
             ``{'id', 'x', 'y', 'z', 'is_special'?}`` mappings.
 
     Returns:
@@ -117,7 +117,7 @@ def run_add_nodes(context: StepContext, step: Step) -> list[StepResult]:
     """
     params = validate_params("add_nodes", ADD_NODES_PARAMS, step.params)
     b = _copy_and_build(context)
-    for row in params["nodes"]:
+    for row in params["node_rows"]:
         if not isinstance(row, dict):
             raise ValueError(f"add_nodes: each node must be a mapping, got {row!r}")
         b.add_node(
@@ -128,7 +128,7 @@ def run_add_nodes(context: StepContext, step: Step) -> list[StepResult]:
             is_special=bool(row.get("is_special", False)),
         )
     context.model_data = b.model
-    context.log(f"add_nodes: {len(params['nodes'])} node(s) added")
+    context.log(f"add_nodes: {len(params['node_rows'])} node(s) added")
     return [StepResult(kind=MODEL, label="Nodes added", payload=b.model)]
 
 
@@ -200,22 +200,28 @@ def run_assign_section(context: StepContext, step: Step) -> list[StepResult]:
         context: The run's working state; ``model_data`` is replaced with the
             edited copy.
         step: The step to run.  ``selection`` scopes the elements (``None`` =
-            every frame and area); ``params`` carry the ``section`` name.
+            every frame and area); ``params`` carry the ``section_name``.
 
     Returns:
         One :data:`~fea_toolkit.workflow.steps.MODEL` result.
 
     Raises:
-        ValueError: If ``section`` is empty.
+        ValueError: If ``section_name`` is empty or not present in the model's
+            ``sections``.
     """
     from ...opensees.preprocessor import _copy_for_preprocessing
 
     params = validate_params("assign_section", ASSIGN_SECTION_PARAMS, step.params)
-    section = params["section"]
+    section = params["section_name"]
     if not section:
-        raise ValueError("assign_section: 'section' is required")
+        raise ValueError("assign_section: 'section_name' is required")
 
     model = _copy_for_preprocessing(context.model_data)
+    if section not in model.sections:
+        raise ValueError(
+            f"assign_section: unknown section {section!r}; it must already be "
+            "registered in the model's sections"
+        )
     if step.selection is None:
         frames = list(model.frame_elements)
         areas = list(model.area_elements)
