@@ -38,7 +38,7 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
     "beam_integration": ParamSpec(
         "Lobatto",
         str,
-        choices=("Lobatto", "Legendre", "NewtonCotes", "HingeRadau", "HingeMidpoint"),
+        choices=("Lobatto", "Legendre", "NewtonCotes", "HingeRadau"),
         help="Beam integration scheme.",
     ),
     "verbose": ParamSpec(False, bool, help="Print the solver's output to the console."),
