@@ -541,7 +541,7 @@ def read_tables_csv(
     directory: str,
     *,
     units: Optional[dict[str, str]] = None,
-    material_units: str = "si",
+    material_units: Optional[str] = None,
     program: str = "SAP2000",
 ) -> SAPModelData:
     """Read one ``<table>.csv`` per recognised table from a directory.
@@ -555,7 +555,8 @@ def read_tables_csv(
     Args:
         directory: Directory holding the ``*.csv`` files.
         units: Model unit dict; falls back to ``manifest.json``, then SI.
-        material_units: ``"si"`` or ``"model"`` (falls back to the manifest).
+        material_units: ``"si"`` or ``"model"``; ``None`` (default) falls back
+            to ``manifest.json``, then ``"si"``.
         program: Source program tag stored on the model.
 
     Returns:
@@ -568,12 +569,15 @@ def read_tables_csv(
             data = json.load(handle)
         if units is None:
             units = data.get("units")
-        material_units = data.get("material_units", material_units)
+        if material_units is None:
+            material_units = data.get("material_units")
+    if material_units is None:
+        material_units = "si"
     tables: dict[str, list[dict]] = {}
     for name in sorted(TABLE_NAMES):
         path = root / f"{name}.csv"
         if path.is_file():
-            with open(path, encoding="utf-8", newline="") as handle:
+            with open(path, encoding="utf-8-sig", newline="") as handle:
                 tables[name] = list(csv.DictReader(handle))
     return build_model_from_tables(
         tables, units=units, material_units=material_units, program=program
@@ -796,6 +800,11 @@ def model_tables_to_dict(md: SAPModelData, *, material_units: str = "model") -> 
                 "value": load.value,
                 "rdist": load.rdist,
                 "dist": load.dist,
+                **(
+                    {"coord_sys": load.coord_sys}
+                    if load.coord_sys and load.coord_sys != "GLOBAL"
+                    else {}
+                ),
             }
             for load in md.frame_point_loads
         ]
