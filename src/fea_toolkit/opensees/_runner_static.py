@@ -207,20 +207,16 @@ class StaticRunnerMixin:
         fb_test_iter = max(_fallback.get("solver_test_max_iter", 1000), test_iter * 10)
         fb_algo = _fallback.get("solver_algorithm", "ModifiedNewton")
 
-        # ── Configure the static analysis once ──────────────────
-        # Do NOT re-create the integrator/analysis between algorithm
-        # attempts.  A failed step rolls back to the last committed
-        # state but the integrator's internal load factor remains at
-        # the last *converged* increment.  Re-creating the analysis (as
-        # historically done) resets that counter to 0, so a partially-
-        # converged attempt (e.g. substeps 1-2 of n_sub=10 succeeded,
-        # then substep 3 failed) forces the next algorithm to *unload*
-        # from load factor 0.2 back to 0.1 — with forceBeamColumn fiber
-        # sections this unloading path produces NaN.  Keeping the same
-        # StaticAnalysis object and switching only the algorithm lets the
-        # load factor continue monotonically 0.1 -> 0.2 -> ... -> 1.0.
+        # ── Algorithm fallback chain ──────────────────────────────
+        # OpenSees's StaticAnalysis captures the algorithm at construction, so
+        # an algorithm must be set *before* ``ops.analysis("Static")`` — set
+        # after, it is silently ignored and the solver falls back to
+        # NewtonRaphson (logging "no Algorithm yet specified").  Re-creating
+        # the analysis between attempts is safe: the load factor / pseudo-time
+        # lives on the Domain (not the StaticAnalysis object), so the integrator
+        # keeps its state and the next attempt resumes monotonically from the
+        # last converged substep rather than unloading (verified 2026-12-01).
         ops.integrator("LoadControl", 1.0 / n_sub)
-        ops.analysis("Static")
 
         converged = 0
         ok = -1
@@ -231,6 +227,7 @@ class StaticRunnerMixin:
                 ops.algorithm("ModifiedNewton", "-initial")
             else:
                 ops.algorithm(attempt)
+            ops.analysis("Static")
             ok = 0
             for s in range(converged, n_sub):
                 ok = ops.analyze(1)
@@ -242,14 +239,15 @@ class StaticRunnerMixin:
 
         if ok != 0:
             # Relaxed NormUnbalance + ModifiedNewton(-initial) fallback
-            # pass, resuming from the last converged substep *without*
-            # resetting the integrator (same monotonic-load-factor
-            # reasoning as above).
+            # pass, resuming from the last converged substep.  The algorithm
+            # is set before re-creating the analysis so the switch takes effect
+            # (see the algorithm-chain comment above).
             ops.test(fb_test_type, fb_test_tol, fb_test_iter)
             if fb_algo == "ModifiedNewton":
                 ops.algorithm("ModifiedNewton", "-initial")
             else:
                 ops.algorithm(fb_algo)
+            ops.analysis("Static")
             ok = 0
             for s in range(converged, n_sub):
                 ok = ops.analyze(1)

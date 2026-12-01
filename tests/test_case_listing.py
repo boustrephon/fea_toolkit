@@ -258,6 +258,20 @@ def test_runs_each_case_and_fills_raw_out(sample_mesh):
     assert abs(rows[0]["Fz"]) > 0.0  # a real solve, not the zeroed fallback
 
 
+def test_static_solve_emits_no_missing_algorithm_warning(sample_mesh, capfd):
+    """The solver sets the algorithm before ``analysis("Static")``.
+
+    OpenSees logs "WARNING analysis Static - no Algorithm yet specified" when
+    ``analyze()`` runs with no algorithm set — the symptom of an algorithm being
+    set *after* ``ops.analysis("Static")`` (where OpenSees silently ignores it
+    and falls back to NewtonRaphson).  A clean static solve must not emit it.
+    """
+    from fea_toolkit.analysis.linear import run_static_cases
+
+    run_static_cases(sample_mesh, {"DEAD": {"DEAD": 1.0}}, log=False)
+    assert "no Algorithm yet specified" not in capfd.readouterr().err
+
+
 def test_the_factor_scales_the_load_not_the_result(sample_mesh):
     """A case's factor is a LOAD multiplier — doubling it doubles the reaction."""
     from fea_toolkit.analysis.linear import run_static_cases
