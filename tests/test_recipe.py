@@ -243,6 +243,26 @@ class TestManifest:
         assert {spec.type for spec in BUILDER_CONFIG_KEYS.values()} <= {bool, int, float, str}
         assert all(spec.help for spec in BUILDER_CONFIG_KEYS.values())
 
+    def test_the_solver_keys_expose_rounding_accuracy(self):
+        """The solver knobs a user reaches for in the GUI are curated.
+
+        ``solver_test_tol`` is the convergence tolerance ("rounding accuracy"),
+        and the full solver family — test type, algorithm, constraints and
+        equation solver — is present so a preferred setting can be made without
+        hand-editing a literal.
+        """
+        from fea_toolkit.workflow import BUILDER_CONFIG_KEYS
+
+        assert BUILDER_CONFIG_KEYS["solver_test_tol"].type is float
+        assert BUILDER_CONFIG_KEYS["solver_test_type"].choices is not None
+        assert "NormDispIncr" in BUILDER_CONFIG_KEYS["solver_test_type"].choices
+        assert "NewtonLineSearch" in BUILDER_CONFIG_KEYS["solver_algorithm"].choices
+        assert "Transformation" in BUILDER_CONFIG_KEYS["solver_constraints"].choices
+        assert BUILDER_CONFIG_KEYS["solver_system"].choices is not None
+        assert "UmfPack" in BUILDER_CONFIG_KEYS["solver_system"].choices
+        assert BUILDER_CONFIG_KEYS["num_int_pts"].type is int
+        assert BUILDER_CONFIG_KEYS["beam_integration"].choices is not None
+
     def test_run_static_declares_its_config_manifest(self):
         """The ``config`` dict param carries the manifest the editor renders from."""
         from fea_toolkit.workflow import BUILDER_CONFIG_KEYS, STEP_SPECS

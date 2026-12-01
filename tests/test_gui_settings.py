@@ -8,6 +8,7 @@ from fea_toolkit.gui.controllers.settings import (
     DISPLAY_DEFAULTS,
     THEME_DEFAULTS,
     ThemeSettings,
+    load_analysis_config,
     load_gui_settings,
     load_opensees_setting,
     load_report_geometry,
@@ -15,6 +16,7 @@ from fea_toolkit.gui.controllers.settings import (
     load_theme_settings,
     resolve_display,
     resolve_theme,
+    save_analysis_config,
     save_display_settings,
     save_report_geometry,
     save_report_quantity,
@@ -326,6 +328,45 @@ def test_report_quantity_rejects_a_non_string(tmp_path):
     path = tmp_path / "gui.json"
     path.write_text(json.dumps({"report": {"quantity": 42}}))
     assert load_report_quantity(path) == ""
+
+
+def test_analysis_config_round_trips(tmp_path):
+    path = tmp_path / "gui.json"
+    assert load_analysis_config(path) == {}  # no file -> no saved config
+
+    assert save_analysis_config(path, {"solver_test_tol": 1e-8, "solver_algorithm": "Newton"}) == []
+    assert load_analysis_config(path) == {"solver_test_tol": 1e-8, "solver_algorithm": "Newton"}
+
+
+def test_analysis_config_preserves_other_sections(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"preset": "right_click", "display": {"shrink": 0.9}}))
+
+    assert save_analysis_config(path, {"solver_test_tol": 1e-8}) == []
+
+    data = json.loads(path.read_text())
+    assert data["preset"] == "right_click"
+    assert data["display"]["shrink"] == 0.9
+    assert data["analysis"]["solver_test_tol"] == 1e-8
+    # The new section is also stripped from the interaction resolver's view.
+    policy, _display, notes = load_gui_settings(path)
+    assert policy.pick_button == "right"
+    assert notes == []
+
+
+def test_analysis_config_rejects_a_non_object(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text(json.dumps({"analysis": [1, 2, 3]}))
+    assert load_analysis_config(path) == {}
+
+
+def test_save_analysis_config_with_a_malformed_file_reports_failure(tmp_path):
+    path = tmp_path / "gui.json"
+    path.write_text("{not valid json")
+    notes = save_analysis_config(path, {"solver_test_tol": 1e-8})
+    assert any("not saved" in note for note in notes)
+    # The malformed file is left untouched, not overwritten.
+    assert path.read_text() == "{not valid json"
 
 
 def test_save_display_settings_with_a_malformed_file_reports_failure(tmp_path):

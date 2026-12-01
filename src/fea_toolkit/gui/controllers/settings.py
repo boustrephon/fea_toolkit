@@ -6,7 +6,8 @@ top-level keys of ``~/.config/fea_toolkit/gui.json``.  This module extends that
 shell opacity, element shrink, and the deformed-shape / force-diagram scales --
 so a user's preferred look survives a restart.  Other sections sit beside it,
 each with its own owner: ``recent`` (``controllers.recent_files``), ``opensees``
-(:func:`load_opensees_setting`) and ``theme`` (:func:`load_theme_settings`).
+(:func:`load_opensees_setting`), ``theme`` (:func:`load_theme_settings`), and
+``analysis`` (:func:`load_analysis_config`).
 
 The file stays flat: the interaction keys live at the top level (exactly as
 ``docs/gui.md`` documents them) and the display knobs live under one ``display``
@@ -45,6 +46,7 @@ __all__ = [
     "THEME_FIELDS",
     "DisplaySettings",
     "ThemeSettings",
+    "load_analysis_config",
     "load_gui_settings",
     "load_opensees_setting",
     "load_report_geometry",
@@ -52,6 +54,7 @@ __all__ = [
     "load_theme_settings",
     "resolve_display",
     "resolve_theme",
+    "save_analysis_config",
     "save_display_settings",
     "save_report_geometry",
     "save_report_quantity",
@@ -372,7 +375,7 @@ def load_gui_settings(
     interaction_data = {
         key: value
         for key, value in data.items()
-        if key not in ("display", "opensees", "theme", "report", "recent")
+        if key not in ("display", "opensees", "theme", "report", "recent", "analysis")
     }
     policy, policy_notes = resolve_policy(interaction_data)
     policy_notes = [f"{target}: {note}" for note in policy_notes]
@@ -665,3 +668,74 @@ def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (int, float, str)):
         return value
     return str(value)
+
+
+def load_analysis_config(path: Optional[Union[str, Path]] = None) -> dict:
+    """The saved ``analysis`` builder overrides, or ``{}`` when none are saved.
+
+    The ``analysis`` section is a partial ``AnalysisBuilder`` config dict — the
+    same shape the ``run_static`` verb's ``config`` parameter takes (element
+    type, releases, solver tolerance/algorithm, …).  The Run dialog prefills its
+    :class:`~fea_toolkit.gui.views.config_editor.ConfigEditor` from it and saves
+    it back on acceptance, so a preferred solver tolerance survives a restart.
+    Keys are validated against
+    :data:`~fea_toolkit.workflow.config_keys.BUILDER_CONFIG_KEYS` at edit time;
+    this reader only guarantees a JSON object.
+
+    Args:
+        path: Settings file to read; defaults to :func:`default_config_path`.
+
+    Returns:
+        The saved config dict (a shallow copy), or ``{}`` when the file is
+        missing, malformed, or carries no ``analysis`` object.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    if not target.is_file():
+        return {}
+    try:
+        data: Any = json.loads(target.read_text())
+    except (OSError, json.JSONDecodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    section = data.get("analysis")
+    return dict(section) if isinstance(section, dict) else {}
+
+
+def save_analysis_config(
+    path: Optional[Union[str, Path]] = None,
+    config: Optional[dict] = None,
+) -> list[str]:
+    """Persist *config* into the file's ``analysis`` section, preserving the rest.
+
+    Reads the existing file (if any), replaces only the ``analysis`` object with
+    *config*, and writes it back — so interaction keys, the ``display`` / ``theme``
+    / ``report`` / ``opensees`` / ``recent`` sections and every other owned key
+    survive unchanged.  A missing file is created.
+
+    Args:
+        path: Settings file to write; defaults to :func:`default_config_path`.
+        config: The builder overrides to store, e.g.
+            ``{"solver_test_tol": 1e-8, "solver_algorithm": "Newton"}``.
+
+    Returns:
+        Notes to log, or ``[]`` when the write succeeded silently.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    data: dict = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            return [f"could not read {target}: {exc}; analysis config not saved"]
+        if not isinstance(loaded, dict):
+            return [f"{target} must contain a JSON object; analysis config not saved"]
+        data = loaded
+
+    data["analysis"] = {name: _jsonable(value) for name, value in (config or {}).items()}
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    try:
+        atomic_write_text(target, payload)
+    except OSError as exc:
+        return [f"could not write {target}: {exc}; analysis config not saved"]
+    return []

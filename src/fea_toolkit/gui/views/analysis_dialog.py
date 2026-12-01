@@ -106,6 +106,8 @@ class AnalysisDialog(QDialog):
             :class:`~fea_toolkit.analysis.case_listing.CombinationSpec`.
         patterns: Load-pattern names, for authoring a custom case.
         parent: Optional Qt parent widget.
+        config: Optional initial builder-config overrides (default ``{}``),
+            used to prefill the Configuration editor.
     """
 
     def __init__(
@@ -114,12 +116,17 @@ class AnalysisDialog(QDialog):
         combinations: Any,
         patterns: Any,
         parent: Optional[QWidget] = None,
+        config: Optional[dict] = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Run analysis")
         self._cases = {name: dict(pats) for name, pats in cases.items()}
         self._combinations = list(combinations)
         self._patterns = list(patterns)
+        # The Configuration editor's starting values — ``{}`` when constructed
+        # directly, or the saved ``analysis`` settings when opened through
+        # :meth:`get_request`.
+        self._initial_config = dict(config or {})
         self._case_rows: list[_CaseRow] = []
         self._combo_rows: list[_ComboRow] = []
         self._pattern_rows: list[_PatternRow] = []
@@ -311,9 +318,18 @@ class AnalysisDialog(QDialog):
         return group
 
     def _build_config_group(self) -> QGroupBox:
-        """Optional OpenSees builder overrides, in a collapsible group."""
+        """Optional OpenSees builder overrides, in a collapsible group.
+
+        The editor starts from :attr:`_initial_config`, which
+        :meth:`get_request` seeds from the saved ``analysis`` settings section so
+        a preferred solver tolerance or element formulation is remembered across
+        launches instead of reset every time the dialog opens.
+        """
         self._config_editor = ConfigEditor(
-            BUILDER_CONFIG_KEYS, {}, self, title="Configuration (optional)"
+            BUILDER_CONFIG_KEYS,
+            self._initial_config,
+            self,
+            title="Configuration (optional)",
         )
         return self._config_editor
 
@@ -337,10 +353,18 @@ class AnalysisDialog(QDialog):
         Returns:
             The ticked :class:`_Request`, or ``None`` when cancelled.
         """
-        dialog = AnalysisDialog(cases, combinations, patterns, parent)
+        from ..controllers.settings import load_analysis_config, save_analysis_config
+
+        dialog = AnalysisDialog(
+            cases, combinations, patterns, parent, config=load_analysis_config()
+        )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None
-        return dialog.request()
+        request = dialog.request()
+        # Persist the chosen overrides so the next Run dialog opens with them
+        # (best effort — a settings-file failure must not block the run).
+        save_analysis_config(config=request.config)
+        return request
 
 
 def _patterns_text(patterns: dict[str, float]) -> str:

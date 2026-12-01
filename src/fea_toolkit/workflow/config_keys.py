@@ -34,6 +34,13 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
         choices=("Linear", "PDelta", "Corotational"),
         help="Geometric transformation applied to the frame members.",
     ),
+    "num_int_pts": ParamSpec(3, int, help="Integration points along each frame member."),
+    "beam_integration": ParamSpec(
+        "Lobatto",
+        str,
+        choices=("Lobatto", "Legendre", "NewtonCotes", "HingeRadau", "HingeMidpoint"),
+        help="Beam integration scheme.",
+    ),
     "verbose": ParamSpec(False, bool, help="Print the solver's output to the console."),
     "use_elastic_sections": ParamSpec(
         True, bool, help="Use elastic section objects (off builds fiber sections)."
@@ -57,11 +64,48 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
     "solver_algorithm": ParamSpec(
         "Newton",
         str,
-        choices=("Newton", "KrylovNewton", "ModifiedNewton"),
+        choices=("Newton", "KrylovNewton", "ModifiedNewton", "NewtonLineSearch"),
         help="Solution algorithm.",
     ),
-    "solver_system": ParamSpec("BandGen", str, help="Linear equation solver."),
-    "solver_test_tol": ParamSpec(1e-6, float, help="Convergence tolerance for the solution test."),
+    "solver_test_type": ParamSpec(
+        "NormDispIncr",
+        str,
+        choices=(
+            "NormDispIncr",
+            "NormUnbalance",
+            "EnergyIncr",
+            "RelativeNormDispIncr",
+            "RelativeEnergyIncr",
+            "RelativeTotalNormDispIncr",
+            "FixedNumIter",
+        ),
+        help="Convergence test used to decide when a step has converged.",
+    ),
+    "solver_test_tol": ParamSpec(
+        1e-6,
+        float,
+        help="Convergence tolerance for the solution test — the solver's accuracy (smaller is tighter).",
+    ),
     "solver_test_max_iter": ParamSpec(10, int, help="Maximum iterations per step."),
+    "solver_constraints": ParamSpec(
+        "Transformation",
+        str,
+        choices=("Transformation", "Penalty", "Lagrange", "Plain"),
+        help="How multi-point constraints are enforced.",
+    ),
+    "solver_system": ParamSpec(
+        "BandGen",
+        str,
+        choices=(
+            "BandGen",
+            "UmfPack",
+            "SparseSYM",
+            "FullGeneral",
+            "BandSPD",
+            "ProfileSPD",
+            "Mumps",
+        ),
+        help="Linear equation solver.",
+    ),
     "gravity_num_substeps": ParamSpec(1, int, help="Number of substeps gravity is ramped over."),
 }
