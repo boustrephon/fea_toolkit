@@ -507,6 +507,62 @@ def _redistribute_frame_gravity_loads(
     return out
 
 
+def _redistribute_span_load_to_children(
+    ld: FrameDistributedLoad,
+    child_ids: list[str],
+    boundaries: list[float],
+    load_id: str,
+) -> list[FrameDistributedLoad]:
+    """Redistribute one parent distributed load onto its split children.
+
+    Intersects the parent load interval ``[rdist_a, rdist_b]`` with each
+    child's parent-space span ``[boundaries[i], boundaries[i + 1]]``, then
+    normalises the intersection to the child's local ``[0, 1]`` coordinates.
+    A full-span load therefore maps to ``[0, 1]`` on every child, preserving
+    the full resultant.  Intensities are interpolated at the intersection
+    endpoints along the parent's linear ``val_a → val_b`` profile, so
+    non-uniform loads are scaled correctly (uniform loads pass through).
+    """
+    out: list[FrameDistributedLoad] = []
+    load_span = ld.rdist_b - ld.rdist_a
+    for i, cid in enumerate(child_ids):
+        a_local = boundaries[i]
+        b_local = boundaries[i + 1]
+        lo = max(ld.rdist_a, a_local)
+        hi = min(ld.rdist_b, b_local)
+        if hi <= lo:
+            continue  # no overlap with this child
+        span = b_local - a_local
+        rdist_a = (lo - a_local) / span if span > 0.0 else 0.0
+        rdist_b = (hi - a_local) / span if span > 0.0 else 1.0
+        if load_span > 0.0:
+            t_a = (lo - ld.rdist_a) / load_span
+            t_b = (hi - ld.rdist_a) / load_span
+            val_a = ld.val_a + (ld.val_b - ld.val_a) * t_a
+            val_b = ld.val_a + (ld.val_b - ld.val_a) * t_b
+        else:
+            val_a = ld.val_a
+            val_b = ld.val_b
+        out.append(
+            FrameDistributedLoad(
+                frame_id=cid,
+                pattern=ld.pattern,
+                direction=ld.direction,
+                load_type=ld.load_type,
+                shape=ld.shape,
+                val_a=val_a,
+                val_b=val_b,
+                rdist_a=rdist_a,
+                rdist_b=rdist_b,
+                dist_a=0.0,
+                dist_b=0.0,
+                coord_sys=ld.coord_sys,
+                parent_load_id=load_id,
+            )
+        )
+    return out
+
+
 # ── SAFE spring DOF maps (SAFE label → OpenSees local DOF 1..6) ──
 _POINT_SPRING_DOF = {"UX": 1, "UY": 2, "UZ": 3, "RX": 4, "RY": 5, "RZ": 6}
 _AREA_SPRING_DOF = {"U1": 1, "U2": 2, "U3": 3}
@@ -2165,26 +2221,9 @@ class Preprocessor:
             for idx, ld in enumerate(elem_loads):
                 lid = f"{eid}:{idx}"
                 new_loads.append(replace(ld, load_id=lid, inactive=True))
-                load_span = ld.rdist_b - ld.rdist_a
-                for i, cid in enumerate(child_ids):
-                    a_local = boundaries[i]
-                    b_local = boundaries[i + 1]
-                    new_ld = FrameDistributedLoad(
-                        frame_id=cid,
-                        pattern=ld.pattern,
-                        direction=ld.direction,
-                        load_type=ld.load_type,
-                        shape=ld.shape,
-                        val_a=ld.val_a,
-                        val_b=ld.val_b,
-                        rdist_a=max(0.0, ld.rdist_a + a_local * load_span),
-                        rdist_b=min(1.0, ld.rdist_a + b_local * load_span),
-                        dist_a=0.0,
-                        dist_b=0.0,
-                        coord_sys=ld.coord_sys,
-                        parent_load_id=lid,
-                    )
-                    new_loads.append(new_ld)
+                new_loads.extend(
+                    _redistribute_span_load_to_children(ld, child_ids, boundaries, lid)
+                )
 
             # Redistribute edge loads (from area-to-frame conversion) — same
             # retain-authored + child-back-link convention.
@@ -2192,26 +2231,9 @@ class Preprocessor:
             for idx, ld in enumerate(elem_edge_loads):
                 lid = f"{eid}:edge:{idx}"
                 new_edge_loads.append(replace(ld, load_id=lid, inactive=True))
-                load_span = ld.rdist_b - ld.rdist_a
-                for i, cid in enumerate(child_ids):
-                    a_local = boundaries[i]
-                    b_local = boundaries[i + 1]
-                    new_el = FrameDistributedLoad(
-                        frame_id=cid,
-                        pattern=ld.pattern,
-                        direction=ld.direction,
-                        load_type=ld.load_type,
-                        shape=ld.shape,
-                        val_a=ld.val_a,
-                        val_b=ld.val_b,
-                        rdist_a=max(0.0, ld.rdist_a + a_local * load_span),
-                        rdist_b=min(1.0, ld.rdist_a + b_local * load_span),
-                        dist_a=0.0,
-                        dist_b=0.0,
-                        coord_sys=ld.coord_sys,
-                        parent_load_id=lid,
-                    )
-                    new_edge_loads.append(new_el)
+                new_edge_loads.extend(
+                    _redistribute_span_load_to_children(ld, child_ids, boundaries, lid)
+                )
 
             # Mark original as inactive (copy-on-write — see above).
             parent = replace(parent, inactive=True)

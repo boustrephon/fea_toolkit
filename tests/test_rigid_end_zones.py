@@ -10,6 +10,7 @@ import pytest
 
 from fea_toolkit.model.geometry import derive_rigid_end_offsets
 from fea_toolkit.model.sap_data import (
+    FrameDistributedLoad,
     FrameElement,
     FrameEndOffset,
     Material,
@@ -19,7 +20,7 @@ from fea_toolkit.model.sap_data import (
     SAPModelData,
 )
 from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
-from fea_toolkit.opensees.preprocessor import preprocess_model
+from fea_toolkit.opensees.preprocessor import _redistribute_span_load_to_children, preprocess_model
 
 
 def _l_frame() -> SAPModelData:
@@ -523,3 +524,75 @@ def test_shell_subdiv_skips_offset_exclusion_for_beam_method():
     child_j_nodes = {c.node_j for c in new_frames.values() if getattr(c, "parent_id", None) == "1"}
     assert "S" in child_j_nodes
     assert not any("rigid end zone" in str(w.message) for w in caught)
+
+
+def test_span_load_redistribution_maps_full_span_to_children():
+    """A full-span uniform load maps to ``[0, 1]`` on every split child."""
+    ld = FrameDistributedLoad(
+        pattern="DEAD",
+        frame_id="1",
+        direction="Gravity",
+        load_type="Force",
+        shape="Uniform",
+        val_a=10.0,
+        val_b=10.0,
+        rdist_a=0.0,
+        rdist_b=1.0,
+        dist_a=0.0,
+        dist_b=6.0,
+    )
+    children = _redistribute_span_load_to_children(
+        ld, child_ids=["1-0", "1-1"], boundaries=[0.0, 0.5, 1.0], load_id="1:0"
+    )
+    assert [c.frame_id for c in children] == ["1-0", "1-1"]
+    for c in children:
+        assert (c.rdist_a, c.rdist_b) == (0.0, 1.0)
+        assert (c.val_a, c.val_b) == (10.0, 10.0)
+
+
+def test_span_load_redistribution_intersects_partial_span():
+    """A partial-span load is intersected and normalised per child."""
+    ld = FrameDistributedLoad(
+        pattern="DEAD",
+        frame_id="1",
+        direction="Gravity",
+        load_type="Force",
+        shape="Uniform",
+        val_a=10.0,
+        val_b=10.0,
+        rdist_a=0.25,
+        rdist_b=0.75,
+        dist_a=0.0,
+        dist_b=6.0,
+    )
+    children = _redistribute_span_load_to_children(
+        ld, child_ids=["1-0", "1-1"], boundaries=[0.0, 0.5, 1.0], load_id="1:0"
+    )
+    assert [c.frame_id for c in children] == ["1-0", "1-1"]
+    # child 0 covers parent [0, 0.5] ∩ [0.25, 0.75] = [0.25, 0.5] -> local [0.5, 1]
+    assert (children[0].rdist_a, children[0].rdist_b) == (0.5, 1.0)
+    # child 1 covers parent [0.5, 1] ∩ [0.25, 0.75] = [0.5, 0.75] -> local [0, 0.5]
+    assert (children[1].rdist_a, children[1].rdist_b) == (0.0, 0.5)
+
+
+def test_span_load_redistribution_interpolates_non_uniform_intensities():
+    """A non-uniform load's intensities are interpolated at child endpoints."""
+    ld = FrameDistributedLoad(
+        pattern="DEAD",
+        frame_id="1",
+        direction="Gravity",
+        load_type="Force",
+        shape="Linear",
+        val_a=0.0,
+        val_b=10.0,
+        rdist_a=0.0,
+        rdist_b=1.0,
+        dist_a=0.0,
+        dist_b=6.0,
+    )
+    children = _redistribute_span_load_to_children(
+        ld, child_ids=["1-0", "1-1"], boundaries=[0.0, 0.5, 1.0], load_id="1:0"
+    )
+    # child 0: [0, 0.5] -> 0 -> 5 ; child 1: [0.5, 1] -> 5 -> 10
+    assert (children[0].val_a, children[0].val_b) == (0.0, 5.0)
+    assert (children[1].val_a, children[1].val_b) == (5.0, 10.0)
