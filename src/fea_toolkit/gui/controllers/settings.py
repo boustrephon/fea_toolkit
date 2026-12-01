@@ -694,7 +694,7 @@ def load_analysis_config(path: Optional[Union[str, Path]] = None) -> dict:
         return {}
     try:
         data: Any = json.loads(target.read_text())
-    except (OSError, json.JSONDecodeError):
+    except (OSError, json.JSONDecodeError, UnicodeError):
         return {}
     if not isinstance(data, dict):
         return {}
@@ -726,7 +726,7 @@ def save_analysis_config(
     if target.is_file():
         try:
             loaded = json.loads(target.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, json.JSONDecodeError, UnicodeError) as exc:
             return [f"could not read {target}: {exc}; analysis config not saved"]
         if not isinstance(loaded, dict):
             return [f"{target} must contain a JSON object; analysis config not saved"]
