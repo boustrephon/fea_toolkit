@@ -744,11 +744,14 @@ class PushoverRunnerMixin:
             # The fallback algorithms are set *after* analysis() and are
             # therefore ignored — OpenSees captures the algorithm at
             # construction, so the primary _algo set before the loop is what
-            # runs.  Deliberately NOT re-creating analysis() per attempt:
-            # firing the fallback algorithms (KrylovNewton in particular)
-            # diverges forceBeamColumn fiber sections — the Duong flexure-shear
-            # benchmark (verified 2026-12-01) — so the benchmark-validated path
-            # is primary Newton + the relaxed-test fallback below.
+            # runs.  Deliberately NOT re-creating analysis() per attempt (or
+            # re-creating the DisplacementControl integrator): re-creating them
+            # mid-push resets the integrator's displacement target and unloads
+            # the structure, and firing the quasi-Newton algorithms (KrylovNewton
+            # / NewtonLineSearch) diverges forceBeamColumn fiber sections — both
+            # verified on the Duong flexure-shear benchmark (2026-12-01).  The
+            # benchmark-validated path is primary Newton + the relaxed-test
+            # fallback below.
             for attempt in _algo_chain:
                 if isinstance(attempt, tuple):
                     ops.algorithm(attempt[0], attempt[1])

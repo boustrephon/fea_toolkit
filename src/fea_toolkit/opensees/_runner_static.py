@@ -20,6 +20,25 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+#: Force-based frame element types whose internal state determination diverges
+#: under quasi-Newton (KrylovNewton) and line-search algorithms — the solver
+#: fallback chain must stay Newton-only for these.
+_FORCE_BASED_ELEMENTS = ("forcebeamcolumn", "nonlinearbeamcolumn", "beamwithhinges")
+
+
+def _uses_force_based_elements(config: dict[str, Any]) -> bool:
+    """Return True when *config* requests force-based fiber frame elements.
+
+    ``forceBeamColumn`` / ``nonlinearBeamColumn`` / ``beamWithHinges`` invert the
+    element flexibility matrix; KrylovNewton / NewtonLineSearch diverge their
+    internal state determination (verified on the Duong flexure-shear benchmark,
+    -2), so the solver fallback chain is restricted to Newton for these.
+    """
+    return (
+        config.get("fiber_element_type", "dispBeamColumn") or ""
+    ).lower() in _FORCE_BASED_ELEMENTS
+
+
 # ── Mass-source load direction → global-Z (downward-positive) factor ──
 # SAP2000 defines the ``Gravity`` load direction as the negative global Z
 # ("down"), whereas a Global-``Z`` direction load is positive-up.  The MASS
@@ -175,13 +194,22 @@ class StaticRunnerMixin:
         ops.system(sol_cfg.get("solver_system", sd["solver_system"]))
         ops.test(test_type, test_tol, test_iter)
 
+        # KrylovNewton is tried second — it is the fastest quasi-Newton and
+        # recovers the residual flip-flop where Newton stalls (Michael Scott,
+        # "Ways to Analyze This", 2025) — while ModifiedNewton(-initial) is the
+        # robust-but-slow last resort.  Force-based fiber elements skip the
+        # quasi-Newton / line-search algorithms entirely: they invert the
+        # element flexibility matrix, and those algorithms diverge their internal
+        # state determination (Duong flexure-shear benchmark, -2).
+        _force_based = _uses_force_based_elements(sol_cfg)
         _algo_chain = [algo]
-        if algo != "NewtonLineSearch":
-            _algo_chain.append("NewtonLineSearch")
-        if algo != "ModifiedNewton":
-            _algo_chain.append(("ModifiedNewton", "-initial"))
-        if algo != "KrylovNewton":
-            _algo_chain.append("KrylovNewton")
+        if not _force_based:
+            if algo != "KrylovNewton":
+                _algo_chain.append("KrylovNewton")
+            if algo != "NewtonLineSearch":
+                _algo_chain.append("NewtonLineSearch")
+            if algo != "ModifiedNewton":
+                _algo_chain.append(("ModifiedNewton", "-initial"))
 
         # ── Fallback settings (Gap 5) ────────────────────────────
         # If the primary chain fails (e.g. the fiber-rebuild gravity
@@ -205,7 +233,7 @@ class StaticRunnerMixin:
         else:
             fb_test_tol = test_tol * 10.0
         fb_test_iter = max(_fallback.get("solver_test_max_iter", 1000), test_iter * 10)
-        fb_algo = _fallback.get("solver_algorithm", "ModifiedNewton")
+        fb_algo = "Newton" if _force_based else _fallback.get("solver_algorithm", "ModifiedNewton")
 
         # ── Algorithm fallback chain ──────────────────────────────
         # OpenSees's StaticAnalysis captures the algorithm at construction, so
