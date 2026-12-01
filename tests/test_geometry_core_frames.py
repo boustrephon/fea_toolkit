@@ -888,6 +888,36 @@ class TestApplyFrameEndOffsets:
         # The offset node sits 2 m from the I-end, not the leaf cap 1.35 m.
         assert nodes["1-0_off_i"].x == pytest.approx(2.0)
 
+    def test_split_leaf_offset_cannot_collapse_short_leaf(self):
+        """A short split leaf's elastic portion survives a root-sized offset.
+
+        A partial-span load boundary can produce a first leaf shorter than the
+        root's ``0.45`` clamp (here 1.5 m from a 4 m parent).  Clamping
+        ``end_i=2`` against the root (4 m -> 1.8 cap) would consume the whole
+        leaf; the guard must instead scale it down so the leaf stays nonzero.
+        """
+        from fea_toolkit.model.geometry import apply_frame_end_offsets
+        from fea_toolkit.model.sap_data import FrameEndOffset
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.5, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 0.0, 0.0),
+        }
+        parent = FrameElement("1", 1, "1", "3", inactive=True, child_ids=["1-0", "1-1"])
+        leaf_i = FrameElement("1-0", 2, "1", "2", parent_id="1")
+        leaf_j = FrameElement("1-1", 3, "2", "3", parent_id="1")
+        elements = {"1": parent, "1-0": leaf_i, "1-1": leaf_j}
+        offsets = {"1-0": FrameEndOffset(end_i=2.0)}
+        elems, _, nodes, _, links = apply_frame_end_offsets(elements, {}, nodes, offsets)
+        assert len(links) == 1
+        assert elems["1-0"].node_i == "1-0_off_i"
+        # The offset node is pulled back inside the 1.5 m leaf, leaving a
+        # positive elastic portion (1.5 - 1.35 = 0.15 m) instead of a
+        # collapsed/negative span.
+        assert nodes["1-0_off_i"].x == pytest.approx(1.35)
+        assert nodes["2"].x - nodes["1-0_off_i"].x > 0.0
+
     def test_missing_element_skipped(self):
         """Offset for a non-existent element is silently skipped."""
         from fea_toolkit.model.geometry import apply_frame_end_offsets

@@ -175,7 +175,10 @@ def _remap_frame_end_offsets(
         longitudinal values are copied through **unclamped** — any clamping
         against a vanished elastic span belongs to
         :func:`~fea_toolkit.model.geometry.apply_frame_end_offsets`, which
-        clamps against the *root* member's length rather than the leaf's.
+        clamps against the *root* member's length (so a validated offset like
+        ``end_i=2`` on a 3-unit first leaf is kept in full) and then guards
+        against consuming the leaf's own span when that root-length clamp
+        would otherwise collapse it.
     """
     if not offsets:
         return {}

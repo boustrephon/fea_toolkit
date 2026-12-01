@@ -1962,6 +1962,17 @@ def apply_frame_end_offsets(
         half = ref_len * 0.45
         d_i = min(off.end_i, half)
         d_j = min(off.end_j, half)
+        # Guard against collapsing a short split leaf.  The clamp above uses the
+        # root parent's length so a validated offset (e.g. ``end_i=2`` on a
+        # 3-unit first leaf) is kept in full, but the pair must still leave a
+        # positive elastic portion of *this leaf's* own span — a leaf shorter
+        # than 0.45 × root length would otherwise be consumed entirely.  Scale
+        # both offsets down proportionally when that would happen.
+        total = d_i + d_j
+        if total >= length:
+            scale = (length * 0.9) / total
+            d_i *= scale
+            d_j *= scale
 
         # I‑end offset: only create a new node if there is a non‑zero offset.
         if d_i > 0:
