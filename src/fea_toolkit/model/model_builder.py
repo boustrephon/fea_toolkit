@@ -22,10 +22,12 @@ Design rules (see ``docs/model_authoring.md``):
 
 * **OpenSees-free.**  Imports nothing from the ``opensees`` package and never
   imports ``openseespy``, so it is safe inside Rhino 8.
-* **Id-stability.**  ``add_*`` rejects a duplicate id / name rather than
-  silently overwriting an existing object.  Tags are allocated independently per
-  object kind (nodes, frames, areas), each from 1, exactly as the parsers do; a
-  caller may override with an explicit ``tag=`` and the counter advances past it.
+* **Id-stability.**  ``add_*`` rejects a duplicate id / name (and a duplicate
+  explicit ``tag=``) rather than silently overwriting an existing object.  Tags
+  are allocated independently per object kind (nodes, frames, areas), each from
+  1, exactly as the parsers do; a caller may override with an explicit ``tag=``
+  and the counter advances past it, and auto allocation re-reads the current
+  model state so two builders over one model never hand out the same tag.
 * **Unit discipline (§4.6).**  By default ``add_material`` takes values already
   in the *model's* unit system (the sanctioned direct-construction exception).
   Passing ``si=True`` authors them in **SI** (Pa, N/m³, kg/m³) and scales each
@@ -130,12 +132,12 @@ class ModelBuilder:
         >>> b = ModelBuilder(units={"F": "N", "L": "m", "T": "C"})
         >>> base = b.add_node("1", 0.0, 0.0, 0.0)
         >>> top = b.add_node("2", 0.0, 0.0, 10.0)
-        >>> b.add_restraint(base.node_id, [1, 1, 1, 1, 1, 1])
-        >>> b.add_material("Steel", "Steel", E_mod=2.0e11, Fy=2.5e8, si=True)
-        >>> b.add_section(ISection(name="COL", shape="I/Wide Flange", material="Steel",
-        ...                        A=0.01, I33=1e-4, I22=1e-4, J=1e-6,
-        ...                        depth=0.3, bf=0.3, tw=0.01, tf=0.015))
-        >>> b.add_frame("1", base.node_id, top.node_id, section="COL")
+        >>> restraint = b.add_restraint(base.node_id, [1, 1, 1, 1, 1, 1])
+        >>> steel = b.add_material("Steel", "Steel", E_mod=2.0e11, Fy=2.5e8, si=True)
+        >>> section = b.add_section(ISection(name="COL", shape="I/Wide Flange", material="Steel",
+        ...                                  A=0.01, I33=1e-4, I22=1e-4, J=1e-6,
+        ...                                  depth=0.3, bf=0.3, tw=0.01, tf=0.015))
+        >>> frame = b.add_frame("1", base.node_id, top.node_id, section="COL")
         >>> md = b.build()
     """
 
@@ -193,6 +195,12 @@ class ModelBuilder:
                 "(remove it first, or choose a new id)"
             )
 
+    @staticmethod
+    def _reject_duplicate_tag(store: dict, attr: str, tag: int, kind: str) -> None:
+        """Reject an explicit *tag* already carried by an object in *store*."""
+        if any(getattr(obj, attr) == tag for obj in store.values()):
+            raise ValueError(f"{kind} tag {tag} already in use; choose an unused tag")
+
     # ── Nodes and restraints ─────────────────────────────────────────
 
     def add_node(
@@ -219,15 +227,18 @@ class ModelBuilder:
             The created :class:`~fea_toolkit.model.sap_data.Node`.
 
         Raises:
-            ValueError: If *node_id* already exists.
+            ValueError: If *node_id* or *tag* already exists.
         """
         nid = str(node_id)
         self._reject_duplicate(self.model.nodes, nid, "node")
         if tag is None:
-            tag = self._node_tag
+            tag = max(self._node_tag, self.model.max_node_tag() + 1)
+        else:
+            tag = int(tag)
+            self._reject_duplicate_tag(self.model.nodes, "node_tag", tag, "node")
         node = Node(
             node_id=nid,
-            node_tag=int(tag),
+            node_tag=tag,
             x=float(x),
             y=float(y),
             z=float(z),
@@ -246,9 +257,18 @@ class ModelBuilder:
 
         Returns:
             The created :class:`~fea_toolkit.model.sap_data.Restraint`.
+
+        Raises:
+            ValueError: If a restraint already exists at *node_id*.
         """
+        nid = str(node_id)
+        if nid in self.model.restraints:
+            raise ValueError(
+                f"restraint at node {nid!r} already exists; refusing to silently "
+                "overwrite it (remove it first, or reassign via a separate operation)"
+            )
         restraint = Restraint([int(d) for d in dofs])
-        self.model.restraints[str(node_id)] = restraint
+        self.model.restraints[nid] = restraint
         return restraint
 
     # ── Materials and sections ───────────────────────────────────────
@@ -411,15 +431,21 @@ class ModelBuilder:
             The created :class:`~fea_toolkit.model.sap_data.FrameElement`.
 
         Raises:
-            ValueError: If *element_id* already exists.
+            ValueError: If *element_id* or *tag* already exists.
         """
         eid = str(element_id)
         self._reject_duplicate(self.model.frame_elements, eid, "frame element")
         if tag is None:
-            tag = self._frame_tag
+            tag = max(
+                self._frame_tag,
+                max((f.elem_tag for f in self.model.frame_elements.values()), default=0) + 1,
+            )
+        else:
+            tag = int(tag)
+            self._reject_duplicate_tag(self.model.frame_elements, "elem_tag", tag, "frame element")
         frame = FrameElement(
             elem_id=eid,
-            elem_tag=int(tag),
+            elem_tag=tag,
             node_i=str(node_i),
             node_j=str(node_j),
             angle=angle,
@@ -458,15 +484,21 @@ class ModelBuilder:
             The created :class:`~fea_toolkit.model.sap_data.AreaElement`.
 
         Raises:
-            ValueError: If *area_id* already exists.
+            ValueError: If *area_id* or *tag* already exists.
         """
         aid = str(area_id)
         self._reject_duplicate(self.model.area_elements, aid, "area element")
         if tag is None:
-            tag = self._area_tag
+            tag = max(
+                self._area_tag,
+                max((a.area_tag for a in self.model.area_elements.values()), default=0) + 1,
+            )
+        else:
+            tag = int(tag)
+            self._reject_duplicate_tag(self.model.area_elements, "area_tag", tag, "area element")
         area = AreaElement(
             area_id=aid,
-            area_tag=int(tag),
+            area_tag=tag,
             node_ids=[str(n) for n in node_ids],
             thickness=thickness,
             **kwargs,
@@ -584,8 +616,10 @@ class ModelBuilder:
             direction: ``"Gravity"``, ``"X"``, ``"Y"``, ``"Z"``, or a local axis.
             load_type: ``"Force"`` or ``"Moment"``.
             shape: ``"Uniform"``, ``"Linear"`` or ``"Trapezoidal"``.
-            val_a: Intensity at the start (force/length).
-            val_b: Intensity at the end.
+            val_a: Intensity at the start — force per unit length for
+                ``"Force"``, moment per unit length for ``"Moment"``.
+            val_b: Intensity at the end — same units as ``val_a``; forced equal
+                to ``val_a`` when ``shape="Uniform"``.
             rdist_a: Relative distance of the start (0..1).
             rdist_b: Relative distance of the end (0..1).
             dist_a: Absolute distance of the start (model units).
@@ -595,6 +629,8 @@ class ModelBuilder:
         Returns:
             The created :class:`~fea_toolkit.model.sap_data.FrameDistributedLoad`.
         """
+        if shape == "Uniform":
+            val_b = val_a
         load = FrameDistributedLoad(
             pattern=pattern,
             frame_id=str(frame_id),
