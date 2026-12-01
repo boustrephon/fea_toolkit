@@ -83,9 +83,13 @@ the same.
 
 ### Splitting respects rigid end zones
 
-`split_elements()` (and the shell-node split) omit any split point that falls
-inside a longitudinal rigid end zone, warning instead of producing a child that
-spans only the rigid region.  See `element_splitting.md` §4.
+`split_elements()` omits any split point that falls inside a longitudinal rigid
+end zone, warning instead of producing a child that spans only the rigid region.
+The shell-node split does the same **only under the `"jntOffset"` method**, whose
+reference-line endpoints still contain the rigid zones; the `"beam"` / `"mpc"`
+fallbacks have already shortened the member to its elastic span (via
+`apply_frame_end_offsets()`), so their geometry is not reduced again.  See
+`element_splitting.md` §4.
 
 ## 3. Mechanism decision
 
