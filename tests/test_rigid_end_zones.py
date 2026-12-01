@@ -459,3 +459,67 @@ def test_beam_method_offsets_survive_splitting():
     mesh = preprocess_model(md, {"split_elements": True, "rigid_offset_method": "beam"})
     # One rigid link per end of the split chain (previously dropped silently).
     assert len(mesh.offset_rigid_links) == 2
+
+
+def test_shell_subdiv_skips_offset_exclusion_for_beam_method():
+    """``beam``-shortened frames are not reduced by the offset a second time.
+
+    Under ``rigid_offset_method='beam'`` the leaf has already been shortened
+    to its elastic span (``apply_frame_end_offsets`` rewires ``node_i`` to the
+    offset node).  ``_split_frames_at_shell_subdiv`` must therefore not
+    subtract the authored ``end_i`` again from that already-elastic geometry,
+    or a shell node just past the offset (here z=3, inside the 2 m band the
+    stale exclusion would re-apply) would be wrongly dropped.
+    """
+    import warnings
+
+    from fea_toolkit.model.sap_data import AreaElement
+    from fea_toolkit.opensees.preprocessor import Preprocessor
+
+    nodes = {
+        "off_i": Node("off_i", 1, 0.0, 0.0, 2.0),  # already-shortened I-end
+        "J": Node("J", 2, 0.0, 0.0, 6.0),
+        "S": Node("S", 3, 0.0, 0.0, 3.0),  # shell node on the elastic span
+        "a": Node("a", 4, -1.0, 0.0, 2.0),
+        "b": Node("b", 5, 1.0, 0.0, 2.0),
+        "c": Node("c", 6, 1.0, 0.0, 6.0),
+        "d": Node("d", 7, -1.0, 0.0, 6.0),
+    }
+    md = SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "BEAM": RectangularSection(
+                name="BEAM",
+                shape="Rectangular",
+                material="M",
+                depth=0.4,
+                bf=0.3,
+                A=0.12,
+                I33=1.6e-3,
+                I22=9.0e-4,
+                J=2.0e-3,
+            )
+        },
+        frame_elements={"1": FrameElement("1", 10, "off_i", "J")},
+        area_elements={"S1": AreaElement("S1", 20, ["a", "b", "c", "d", "S"], thickness=0.2)},
+        frame_assignments={"1": "BEAM"},
+        area_assignments={"S1": "BEAM"},
+        groups={},
+        frame_auto_mesh={"1": {"AtJoints": True}},
+        frame_end_offsets={"1": FrameEndOffset(end_i=2.0)},
+    )
+    pre = Preprocessor({"rigid_offset_method": "beam"})
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        new_frames, _, _, _, _ = pre._split_frames_at_shell_subdiv(
+            md, dict(md.frame_elements), dict(md.frame_assignments), [], {}
+        )
+
+    # The shell node at z=3 (inside the stale re-subtracted band) still splits
+    # the frame — the already-shortened geometry is not reduced again.
+    assert new_frames["1"].inactive is True
+    child_j_nodes = {c.node_j for c in new_frames.values() if getattr(c, "parent_id", None) == "1"}
+    assert "S" in child_j_nodes
+    assert not any("rigid end zone" in str(w.message) for w in caught)

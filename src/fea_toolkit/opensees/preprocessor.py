@@ -171,7 +171,11 @@ def _remap_frame_end_offsets(
         ``end_i`` / ``end_j`` respectively.  The ``"jntOffset"`` path hands
         these to :meth:`ElementMixin._add_beam_column`; the ``"beam"`` /
         ``"mpc"`` paths hand them to
-        :func:`~fea_toolkit.model.geometry.apply_frame_end_offsets`.
+        :func:`~fea_toolkit.model.geometry.apply_frame_end_offsets`.  The
+        longitudinal values are copied through **unclamped** — any clamping
+        against a vanished elastic span belongs to
+        :func:`~fea_toolkit.model.geometry.apply_frame_end_offsets`, which
+        clamps against the *root* member's length rather than the leaf's.
     """
     if not offsets:
         return {}
@@ -1948,7 +1952,11 @@ class Preprocessor:
         A shell node that falls inside the frame's longitudinal rigid end zone
         (from ``frame_end_offsets``) is omitted — the rigid offset already
         bridges that region, so a split there would create a child spanning
-        only the rigid zone — and a :class:`UserWarning` is emitted.
+        only the rigid zone — and a :class:`UserWarning` is emitted.  This
+        exclusion applies only under the ``"jntOffset"`` method, whose
+        reference-line endpoints still contain the rigid zones; the ``"beam"``
+        / ``"mpc"`` fallbacks have already shortened the member to its elastic
+        span, so their geometry must not be reduced again.
 
         Args:
             md: Model data container with ``area_elements``, ``nodes``.
@@ -2060,7 +2068,15 @@ class Preprocessor:
 
             # Longitudinal offsets shorten the flexible span; omit shell nodes
             # that land inside a rigid end zone (mirrors ``split_elements``).
-            end_i, end_j = _leaf_longitudinal_offsets(elem, frame_elements, offsets)
+            # Only the ``"jntOffset"`` path keeps the reference-line endpoints,
+            # so its rigid zones are still part of this frame's geometry.  The
+            # ``"beam"`` / ``"mpc"`` fallbacks already shortened the leaves via
+            # ``apply_frame_end_offsets`` (turning the rigid zones into rigid
+            # links), so subtracting the authored offset again would wrongly
+            # exclude shell nodes from the already-elastic geometry.
+            end_i = end_j = 0.0
+            if self._rigid_offset_method() == "jntOffset":
+                end_i, end_j = _leaf_longitudinal_offsets(elem, frame_elements, offsets)
             has_rigid_zone = end_i > 0.0 or end_j > 0.0
             t_i, t_j = _flexible_interval(p1, p2, end_i, end_j)
 
