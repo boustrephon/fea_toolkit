@@ -259,12 +259,11 @@ def test_runs_each_case_and_fills_raw_out(sample_mesh):
 
 
 def test_static_solve_emits_no_missing_algorithm_warning(sample_mesh, capfd):
-    """The solver sets the algorithm before ``analysis("Static")``.
+    """The solver sets an algorithm before ``analysis("Static")``.
 
     OpenSees logs "WARNING analysis Static - no Algorithm yet specified" when
-    ``analyze()`` runs with no algorithm set — the symptom of an algorithm being
-    set *after* ``ops.analysis("Static")`` (where OpenSees silently ignores it
-    and falls back to NewtonRaphson).  A clean static solve must not emit it.
+    ``analysis("Static")`` is constructed with no algorithm set yet (it then
+    defaults to NewtonRaphson).  A clean static solve must not emit it.
     """
     from fea_toolkit.analysis.linear import run_static_cases
 
