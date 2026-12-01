@@ -34,8 +34,8 @@ There are four routes to that object, all converging on the same dataclass:
 |---|---|---|
 | **Parse** | `.s2k` / `.e2k` / `.f2k` / `.$sf` text, or raw-table / model-codec JSON | `io/` |
 | **Build** | programmatic construction (the `ModelBuilder`) | `model/model_builder.py` |
-| **Import** | tabular / CSV data mapped onto the dataclasses | `io/table_import.py` *(planned)* |
-| **Edit** | transform an existing `SAPModelData` (add/assign/remove) | `workflow/verbs/` *(planned)* |
+| **Import** | tabular / CSV data mapped onto the dataclasses | `io/table_import.py` |
+| **Edit** | transform an existing `SAPModelData` (add/assign/remove) | `workflow/verbs/` |
 
 ## 2. Why not the benchmark route, and why the template alone is not enough
 

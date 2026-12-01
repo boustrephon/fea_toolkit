@@ -212,10 +212,10 @@ see `.clinerules` §3.11.
 "Add a load"                          → builder.add_distributed_load(...) / .add_point_load(...) / .add_joint_load(...) / .add_area_uniform_load(...)
 "Add a load case"                     → builder.add_load_case("WX", "LinStatic", design_type="WIND")
 "Add a mass source / group"           → builder.add_mass_source("MS", elements=True, loads=True) / .add_group("Lateral")
-"Edit a model as a recipe step"       → recipe.add("add_frames", params={"frames": [{"id","node_i","node_j","section"}]}) / recipe.add("add_loads", ...)
-"Start a recipe from an empty model"  → recipe.add("new_model", params={"units": {"F","L","T"}})
+"Edit a model as a recipe step"       → recipe.add("add_frames", params={"frames": [{"id": "F1", "node_i": "1", "node_j": "2", "section": "COL"}]}) / recipe.add("add_loads", ...)
+"Start a recipe from an empty model"  → recipe.add("new_model", params={"units": {"F": "KN", "L": "m", "T": "C"}})
 "Import tables as a recipe step"      → recipe.add("import_tables", params={"path": "tables.json"})
-"Assign a section to a selection"     → recipe.add("assign_section", selection, params={"section": "COL"})
+"Assign a section to a selection"     → recipe.add("assign_section", selection, params={"section_name": "COL"})
 "Remove a selection of frames"        → recipe.add("remove_frames", selection)
 ```
 
