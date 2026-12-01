@@ -1,7 +1,7 @@
 ---
 title: "Model Authoring — Building and Editing Models"
-description: "How model generation and editing fit the pipeline: obtain a SAPModelData by any means (parse, build, import tables, edit), with the ModelBuilder surface, unit and id-stability rules, and the planned tabular-import and editing-verb layers."
-status: "partial"
+description: "How model generation and editing fit the pipeline: obtain a SAPModelData by any means (parse, build, import tables, edit), with the ModelBuilder surface, unit and id-stability rules, and the tabular-import and editing-verb layers."
+status: "complete"
 tags: [modeling, authoring, builder, import, workflow, units, selection]
 category: [core-pipeline]
 related: [analysis.md, workflow_authoring.md, units_conversion.md, json_serialization.md, llm_guide.md]
@@ -9,11 +9,11 @@ related: [analysis.md, workflow_authoring.md, units_conversion.md, json_serializ
 
 # Model Authoring — Building and Editing Models
 
-> **Status: ⚠️ Partial.**  Phase A (the :class:`~fea_toolkit.model.model_builder.ModelBuilder`
-> and :func:`~fea_toolkit.model.model_builder.new_model` template) is landed;
-> Phase B (tabular import) and Phase C (editing verbs) are planned.  This document
-> is the design record for the whole tranche — see the
-> [roadmap](#5-roadmap) for what is done versus planned.
+> **Status: ✅ Complete.**  All three phases are landed: the
+> :class:`~fea_toolkit.model.model_builder.ModelBuilder` /
+> :func:`~fea_toolkit.model.model_builder.new_model` template (A), the tabular
+> importer (B) and the editing verbs (C).  The graphical grid-and-click authoring
+> (§6) is a separate, future GUI milestone.
 
 ## 1. Where authoring fits the pipeline
 
@@ -97,12 +97,12 @@ Nothing hardcodes `9.81`: gravity still routes through `g_from_units()`.
   ``<table>.csv`` per table).  It validates the schema version, required columns
   and reference integrity (dangling node / section / pattern refs), and takes an
   explicit ``units`` + ``material_units`` declaration.
-* **Phase C — editing verbs.**  `MODEL`-kind recipe verbs (`add_frames`,
-  `add_nodes`, `assign_section`, `add_load`, `release`, …) — thin wrappers over
-  the builder, `Selection`-scoped, id-stable, registered in `registry.py` — plus
-  `import_tables` / `new_model` `SESSION` verbs.  This is what makes authoring
-  composable and replayable in the GUI and recipes (one operation, one spelling —
-  anti-pattern 17).
+* **Phase C — editing verbs (landed).**  `MODEL`-kind recipe verbs — `add_nodes`,
+  `add_frames`, `add_areas`, `assign_section`, `add_loads`, `remove_frames` —
+  thin wrappers over the builder (copy-on-write, id-stable, `Selection`-scoped),
+  plus the `new_model` / `import_tables` `SESSION` verbs.  These are what make
+  authoring composable and replayable in the GUI and recipes (one operation, one
+  spelling — anti-pattern 17).
 
 ## 5. Roadmap
 
@@ -110,7 +110,7 @@ Nothing hardcodes `9.81`: gravity still routes through `g_from_units()`.
 |---|---|---|
 | **A** | `model/model_builder.py` (`new_model` + `ModelBuilder`), `tests/test_model_builder.py`, `examples/sample_model.py` migrated onto it | ✅ landed |
 | **B** | `io/table_import.py` (tabular/CSV → `SAPModelData`), schema + validation | ✅ landed |
-| **C** | editing verbs (`MODEL` kind) + `import_tables` / `new_model` verbs | 🚧 planned |
+| **C** | editing verbs (`MODEL` kind) + `import_tables` / `new_model` verbs | ✅ landed |
 
 ## 6. The graphical grid-and-click authoring (future)
 

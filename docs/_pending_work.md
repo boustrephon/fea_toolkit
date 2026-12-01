@@ -230,21 +230,17 @@ warranted — `pushover_step_stride` and the per-block flags are the answer):
 Source: `docs/model_authoring.md` (new); `.clinerules` §9 anti-pattern 14 (examples
 must not accumulate reusable logic).
 
-**Status: ⚠️ Partial — Phases A and B landed (2026-11-30).**  The `model/model_builder.py`
-surface (`new_model` + `ModelBuilder` with `add_node` / `add_frame` / `add_area` /
-`add_material` (SI-scaled or model-unit) / `add_section` / `add_*_load` /
-`add_mass_source` / `add_group`), its tag-allocation and id-stability guards, and
-`tests/test_model_builder.py` landed; `examples/sample_model.py`'s four builders
-now delegate to it.  Phase B landed `io/table_import.py`
-(`build_model_from_tables` / `read_model_tables` / `read_tables_csv` — a versioned
-table bundle + CSV directory, with reference-integrity validation), wired through
-`io/__init__.py` and covered by `tests/test_table_import.py`.
-**Remaining:** Phase C (`MODEL`-kind editing verbs — `add_frames`,
-`assign_section`, `add_load`, … — thin wrappers over the builder, registered in
-`workflow/registry.py`, plus the `import_tables` / `new_model` `SESSION` verbs).
+**Status: ✅ Landed (2026-11-30).**  All three phases are in: the
+`model/model_builder.py` authoring surface (A), `io/table_import.py` (B), and the
+editing verbs (`add_nodes` / `add_frames` / `add_areas` / `assign_section` /
+`add_loads` / `remove_frames`) plus the `new_model` / `import_tables` `SESSION`
+verbs in `workflow/` (C), all covered by `tests/test_model_builder.py`,
+`tests/test_table_import.py` and `tests/test_model_edit_verbs.py`.
+The **grid-and-click GUI authoring** (§6 of `docs/model_authoring.md`) is a
+separate, unscheduled future milestone.
 
-**Where.** `model/model_builder.py`; `io/table_import.py`;
-`workflow/verbs/*.py` + `workflow/registry.py` (Phase C); `docs/model_authoring.md`.
+**Where.** `model/model_builder.py`; `io/table_import.py`; `workflow/verbs/*.py`
++ `workflow/registry.py`; `docs/model_authoring.md`.
 
 #### P53 — Material coverage beyond steel: masonry (incl. infill) and timber analysis + capacity
 

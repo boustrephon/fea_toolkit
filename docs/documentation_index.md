@@ -35,8 +35,8 @@ for automated cross-referencing.
   Tags: `loads`, `load-case`, `combination`, `analysis`, `results`
   Related: [Load Combinations](load_combinations.md) · [Analysis Helpers](analysis.md) · [Unified Results Schema](results_schema.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) · [Desktop GUI](gui.md)
 
-- [Model Authoring — Building and Editing Models](model_authoring.md) — ⚠️ Partial
-  > How model generation and editing fit the pipeline: obtain a SAPModelData by any means (parse, build, import tables, edit), with the ModelBuilder surface, unit and id-stability rules, and the planned tabular-import and editing-verb layers.
+- [Model Authoring — Building and Editing Models](model_authoring.md) — ✅ Complete
+  > How model generation and editing fit the pipeline: obtain a SAPModelData by any means (parse, build, import tables, edit), with the ModelBuilder surface, unit and id-stability rules, and the tabular-import and editing-verb layers.
   Tags: `modeling`, `authoring`, `builder`, `import`, `workflow`, `units`, `selection`
   Related: [Analysis Helpers](analysis.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) · [JSON Serialization: Raw Tables vs Model Codec](json_serialization.md) · [LLM & AI Assistant Guide](llm_guide.md)
 

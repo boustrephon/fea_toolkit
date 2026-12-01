@@ -210,6 +210,11 @@ see `.clinerules` §3.11.
 "Register / assign a section"         → builder.add_section(ISection(...)) / builder.assign_section(frame_id, name)
 "Add a load"                          → builder.add_distributed_load(...) / .add_point_load(...) / .add_joint_load(...)
 "Add a mass source / group"           → builder.add_mass_source("MS", elements=True, loads=True) / .add_group("Lateral")
+"Edit a model as a recipe step"       → recipe.add("add_frames", params={"frames": [{"id","node_i","node_j","section"}]}) / recipe.add("add_loads", ...)
+"Start a recipe from an empty model"  → recipe.add("new_model", params={"units": {"F","L","T"}})
+"Import tables as a recipe step"      → recipe.add("import_tables", params={"path": "tables.json"})
+"Assign a section to a selection"     → recipe.add("assign_section", selection, params={"section": "COL"})
+"Remove a selection of frames"        → recipe.add("remove_frames", selection)
 ```
 
 `ModelBuilder` allocates OpenSees tags exactly as the parsers do (node / frame /
