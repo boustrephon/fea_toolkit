@@ -16,6 +16,7 @@ from fea_toolkit.io import (
     read_tables_csv,
     write_model_tables,
 )
+from fea_toolkit.model.sap_data import patterns_from_case
 
 
 def _portal_tables() -> dict:
@@ -289,12 +290,96 @@ def test_export_warns_on_unrepresented_data():
         )
     )
     b.add_frame("1", "1", "2", section="COL")
-    b.add_load_case("WX", "LinStatic", design_type="WIND")
     md = b.build()
+    md.added_masses["2"] = 100.0  # outside the editable minimum
 
     with _warnings.catch_warnings(record=True) as caught:
         _warnings.simplefilter("always")
         model_tables_to_dict(md)
     messages = [str(w.message) for w in caught]
     assert any("flattened" in m for m in messages)  # ISection → base Section
-    assert any("load_cases" in m for m in messages)  # load cases not represented
+    assert any("added_masses" in m for m in messages)  # unrepresented field
+
+
+# ── Load cases and combinations ──────────────────────────────────────
+
+
+def _case_combo_tables() -> dict:
+    """A model with load patterns, cases and a combination."""
+    return {
+        "nodes": [
+            {"id": "1", "x": 0.0, "y": 0.0, "z": 0.0},
+            {"id": "2", "x": 0.0, "y": 0.0, "z": 3.0},
+        ],
+        "materials": [{"name": "Steel", "type": "Steel", "E_mod": 2.0e11}],
+        "sections": [
+            {"name": "COL", "material": "Steel", "A": 0.01, "I33": 1e-4, "I22": 1e-4, "J": 1e-6}
+        ],
+        "frames": [{"id": "F1", "node_i": "1", "node_j": "2", "section": "COL"}],
+        "load_patterns": [
+            {"name": "DEAD", "pattern_type": "Dead", "self_weight_factor": 1.0},
+            {"name": "LIVE", "pattern_type": "Live"},
+        ],
+        "load_cases": [
+            {
+                "case_name": "D",
+                "case_type": "LinStatic",
+                "design_type": "DEAD",
+                "assignments": {"DEAD": 1.0},
+            },
+            {
+                "case_name": "L",
+                "case_type": "LinStatic",
+                "design_type": "LIVE",
+                "assignments": {"LIVE": 1.0},
+            },
+        ],
+        "load_combinations": [{"name": "ULS", "combo_type": "Linear Add"}],
+        "load_combination_entries": [
+            {"combination": "ULS", "ref": "D", "factor": 1.2},
+            {"combination": "ULS", "ref": "L", "factor": 1.6},
+        ],
+    }
+
+
+def test_load_cases_and_combinations_import():
+    md = build_model_from_tables(_case_combo_tables())
+    assert set(md.load_cases) == {"D", "L"}
+    assert md.load_cases["D"].case_type == "LinStatic"
+    assert patterns_from_case(md.load_cases["D"]) == {"DEAD": 1.0}
+    combo = md.load_combinations["ULS"]
+    assert combo.combo_type == "Linear Add"
+    assert [(e.name, e.factor, e.kind) for e in combo.entries] == [
+        ("D", 1.2, "case"),
+        ("L", 1.6, "case"),
+    ]
+
+
+def test_case_combo_round_trip():
+    md = build_model_from_tables(_case_combo_tables())
+    md2 = model_tables_from_dict(model_tables_to_dict(md))
+    assert set(md2.load_cases) == {"D", "L"}
+    assert patterns_from_case(md2.load_cases["D"]) == {"DEAD": 1.0}
+    combo = md2.load_combinations["ULS"]
+    assert [(e.name, e.factor, e.kind) for e in combo.entries] == [
+        ("D", 1.2, "case"),
+        ("L", 1.6, "case"),
+    ]
+
+
+def test_nested_combination_entry_kind_is_resolved():
+    tables = _case_combo_tables()
+    tables["load_combinations"] = [
+        {"name": "ULS", "combo_type": "Linear Add"},
+        {"name": "SERVICE", "combo_type": "Linear Add"},
+    ]
+    tables["load_combination_entries"] = [
+        {"combination": "ULS", "ref": "D", "factor": 1.2},
+        {"combination": "ULS", "ref": "L", "factor": 1.6},
+        {"combination": "SERVICE", "ref": "ULS", "factor": 1.0},
+    ]
+    md = build_model_from_tables(tables)
+    assert md.load_combinations["SERVICE"].entries[0].kind == "combo"
+    # Round-trip preserves the resolved kind.
+    md2 = model_tables_from_dict(model_tables_to_dict(md))
+    assert md2.load_combinations["SERVICE"].entries[0].kind == "combo"

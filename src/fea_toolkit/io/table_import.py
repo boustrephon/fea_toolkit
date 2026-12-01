@@ -3,7 +3,8 @@
 A *table bundle* is a flat, versioned, JSON-native exchange form for a structural
 model: a mapping of named tables — ``nodes``, ``frames``, ``areas``, ``materials``,
 ``sections``, ``restraints``, ``load_patterns``, ``frame_loads``, ``point_loads``,
-``joint_loads``, ``area_loads``, ``mass_sources``, ``groups`` — each a list of
+``joint_loads``, ``area_loads``, ``mass_sources``, ``load_cases``,
+``load_combinations``, ``load_combination_entries``, ``groups`` — each a list of
 row dicts.  It is the author-facing counterpart to the CSI text parsers: the same
 tabular data an engineer already keeps in a spreadsheet, mapped onto a
 :class:`~fea_toolkit.model.sap_data.SAPModelData`.
@@ -44,7 +45,13 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..model.model_builder import ModelBuilder
-from ..model.sap_data import SAPModelData, Section
+from ..model.sap_data import (
+    LoadCombination,
+    LoadCombinationEntry,
+    SAPModelData,
+    Section,
+    patterns_from_case,
+)
 
 __all__ = [
     "TABLE_IMPORT_SCHEMA_VERSION",
@@ -75,6 +82,9 @@ TABLE_NAMES: frozenset[str] = frozenset(
         "joint_loads",
         "area_loads",
         "mass_sources",
+        "load_cases",
+        "load_combinations",
+        "load_combination_entries",
         "groups",
     }
 )
@@ -387,6 +397,82 @@ def _load_loads(b: ModelBuilder, tables: dict) -> None:
             objects=_id_list(row.get("objects") or []),
         )
 
+    _load_cases_and_combinations(b, tables)
+
+
+def _load_cases_and_combinations(b: ModelBuilder, tables: dict) -> None:
+    """Load cases and load combinations (the reduction layer).
+
+    A case is a row with an optional ``assignments`` mapping (``{pattern:
+    factor}``) that becomes its ``CASE - STATIC 1 - LOAD ASSIGNMENTS`` block.  A
+    combination is a row (``name`` + ``combo_type``) whose entries live in the
+    flat ``load_combination_entries`` table — one row per ``(combination, ref,
+    factor, mode, magnitude)`` — so a spreadsheet can edit each line of a
+    combination directly.  Entry ``kind`` is not authored: it is resolved by
+    :func:`~fea_toolkit.model.load_combinations.classify_combination_refs` after
+    loading, exactly as the parser does.
+    """
+    pattern_names = set(b.model.load_patterns)
+
+    for row in _rows(tables, "load_cases"):
+        name = str(_require(row, "case_name", "load_cases"))
+        case = b.add_load_case(
+            name,
+            str(_require(row, "case_type", "load_cases")),
+            design_type_option=str(_txt(row, "design_type_option", "")),
+            design_type=str(_txt(row, "design_type", "")),
+            design_action_option=str(_txt(row, "design_action_option", "")),
+            design_action=str(_txt(row, "design_action", "Non-Composite")),
+            initial_condition=str(_txt(row, "initial_condition", "Zero")),
+            modal_case=str(_txt(row, "modal_case", "")),
+            run_case=_flag(row, "run_case"),
+        )
+        assignments = _factor_map(row, "assignments")
+        for pattern in assignments or {}:
+            _ref(pattern, pattern_names, "load_cases", row, "assignments", "load pattern")
+        if assignments:
+            case.case_data["CASE - STATIC 1 - LOAD ASSIGNMENTS"] = [
+                {"LoadName": pattern, "LoadSF": factor} for pattern, factor in assignments.items()
+            ]
+
+    for row in _rows(tables, "load_combinations"):
+        name = str(_require(row, "name", "load_combinations"))
+        if name in b.model.load_combinations:
+            raise ValueError(f"load_combinations: combination {name!r} already exists")
+        b.model.load_combinations[name] = LoadCombination(
+            name=name,
+            combo_type=str(_txt(row, "combo_type", "Linear Add")),
+        )
+
+    case_names = set(b.model.load_cases)
+    combo_names = set(b.model.load_combinations)
+    for row in _rows(tables, "load_combination_entries"):
+        combo_name = str(_require(row, "combination", "load_combination_entries"))
+        ref = str(_require(row, "ref", "load_combination_entries"))
+        _ref(combo_name, combo_names, "load_combination_entries", row, "combination", "combination")
+        _ref(
+            ref,
+            case_names | combo_names,
+            "load_combination_entries",
+            row,
+            "ref",
+            "case or combination",
+        )
+        mode_value = row.get("mode")
+        mode = int(mode_value) if mode_value not in (None, "") else None
+        b.model.load_combinations[combo_name].entries.append(
+            LoadCombinationEntry(
+                name=ref,
+                factor=float(_require(row, "factor", "load_combination_entries")),
+                mode=mode,
+                magnitude=_flag(row, "magnitude"),
+            )
+        )
+
+    from ..model.load_combinations import classify_combination_refs
+
+    classify_combination_refs(b.model.load_combinations, b.model.load_cases)
+
 
 def model_tables_from_dict(payload: dict) -> SAPModelData:
     """Build a model from a JSON-native table bundle.
@@ -507,6 +593,8 @@ _REPRESENTED_FIELDS: frozenset[str] = frozenset(
         "frame_point_loads",
         "area_uniform_loads",
         "mass_sources",
+        "load_cases",
+        "load_combinations",
         "units",
         "program",
     }
@@ -516,11 +604,11 @@ _REPRESENTED_FIELDS: frozenset[str] = frozenset(
 def _warn_unrepresented(md: SAPModelData) -> None:
     """Warn about model data the table form cannot express.
 
-    The table bundle is a *minimum* — geometry, properties and loads — not the
-    lossless form (that is ``io/model_codec.py``).  Anything outside that
-    minimum (load cases/combinations, constraints, links, end offsets/releases,
-    ``NDMaterial``/layered shells, …) is reported here so a ``write → read``
-    round-trip is *faithful or loud*, never silently different.
+    The table bundle is the *editable minimum* — geometry, properties, loads and
+    the case/combination reduction — not the lossless form (that is
+    ``io/model_codec.py``).  Anything outside it (constraints, links, end
+    offsets/releases, ``NDMaterial``/layered shells, …) is reported here so a
+    ``write → read`` round-trip is *faithful or loud*, never silently different.
     """
     for field in dataclasses.fields(md):
         name = field.name
@@ -762,6 +850,66 @@ def model_tables_to_dict(md: SAPModelData, *, material_units: str = "model") -> 
             }
             for g in md.groups.values()
         ]
+
+    if md.load_cases:
+        tables["load_cases"] = []
+        for c in md.load_cases.values():
+            extra = set(c.case_data) - {"CASE - STATIC 1 - LOAD ASSIGNMENTS"}
+            if extra:
+                warnings.warn(
+                    f"load case {c.case_name!r} has case_data block(s) "
+                    f"{sorted(extra)} not represented in the table form",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            assignments = patterns_from_case(c)
+            tables["load_cases"].append(
+                {
+                    "case_name": c.case_name,
+                    "case_type": c.case_type,
+                    **(
+                        {"design_type_option": c.design_type_option} if c.design_type_option else {}
+                    ),
+                    **({"design_type": c.design_type} if c.design_type else {}),
+                    **(
+                        {"design_action_option": c.design_action_option}
+                        if c.design_action_option
+                        else {}
+                    ),
+                    **({"design_action": c.design_action} if c.design_action else {}),
+                    **(
+                        {"initial_condition": c.initial_condition}
+                        if c.initial_condition and c.initial_condition != "Zero"
+                        else {}
+                    ),
+                    **({"modal_case": c.modal_case} if c.modal_case else {}),
+                    **({"run_case": True} if c.run_case else {}),
+                    **({"assignments": assignments} if assignments else {}),
+                }
+            )
+
+    if md.load_combinations:
+        tables["load_combinations"] = []
+        tables["load_combination_entries"] = []
+        for combo in md.load_combinations.values():
+            if combo.design:
+                warnings.warn(
+                    f"combination {combo.name!r} has design overrides not "
+                    "represented in the table form",
+                    UserWarning,
+                    stacklevel=2,
+                )
+            tables["load_combinations"].append({"name": combo.name, "combo_type": combo.combo_type})
+            for e in combo.entries:
+                tables["load_combination_entries"].append(
+                    {
+                        "combination": combo.name,
+                        "ref": e.name,
+                        "factor": e.factor,
+                        **({"mode": e.mode} if e.mode is not None else {}),
+                        **({"magnitude": True} if e.magnitude else {}),
+                    }
+                )
 
     return {
         "schema_version": TABLE_IMPORT_SCHEMA_VERSION,
