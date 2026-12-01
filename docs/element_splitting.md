@@ -4,7 +4,7 @@ description: "Splitting frame elements at joints and intersections with parent-c
 status: "complete"
 tags: [elements, splitting, meshing, load-redistribution]
 category: [model-features]
-related: [element_classification.md, builder_reference.md, workflow.md]
+related: [element_classification.md, builder_reference.md, workflow.md, member_offsets.md]
 ---
 # Element splitting
 
@@ -57,3 +57,24 @@ and stores the resulting topology in ``self.split_elements`` /
 ``self.split_assignments`` / ``self.split_dist_loads``.
 OpenSees domain creation (nodes, elements) is handled separately
 by ``AnalysisBuilder.build_domain()``.
+
+## 4. Interaction with frame end offsets
+
+``split_elements()`` accepts an optional ``frame_end_offsets`` map.  A frame's
+longitudinal end offsets (``end_i`` / ``end_j``) shorten its *flexible* span to
+``[end_i/L, 1 − end_j/L]`` along the reference line, so:
+
+- A split point (joint or frame intersection) that falls **inside a rigid end
+  zone** is **omitted**, and a ``UserWarning`` is broadcast — the rigid offset
+  already bridges that region, and splitting it would produce a child spanning
+  only the rigid zone (which would then receive a ``-jntOffset`` longer than
+  itself).
+- A **non-uniform** distributed load (linear/trapezoidal) on an offset member
+  is still redistributed relative to the *full* reference length, while
+  OpenSees applies ``eleLoad`` over the *flexible* length; the child load
+  intensities may be mis-scaled, so a ``UserWarning`` is emitted.  Uniform
+  loads (constant intensity) are unaffected.
+
+The Preprocessor and the Rhino importer both pass ``frame_end_offsets``
+through, so the analysis model and the meshed Rhino view omit the same
+rigid-zone splits.

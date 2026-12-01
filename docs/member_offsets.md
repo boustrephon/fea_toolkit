@@ -4,7 +4,7 @@ description: "How SAP2000 frame end offsets and cardinal-point (insertion-point)
 status: "complete"
 tags: [offsets, cardinal-point, insertion-point, rigid-zones, jntOffset, geomTransf, frames, sap2000]
 category: [model-features]
-related: [parser_coverage.md, report_generation.md, builder_reference.md, diaphragm_constraints.md, member_releases.md]
+related: [parser_coverage.md, report_generation.md, builder_reference.md, diaphragm_constraints.md, member_releases.md, element_splitting.md]
 ---
 # Member End Offsets & Cardinal Points (Insertion Point)
 
@@ -53,6 +53,39 @@ cardinal point (e.g. a beam drawn top-of-slab) was extruded at the offset but
 **modelled at the reference line** in OpenSees: the drawn model and the analysis
 model disagreed, and the offset stiffness was missing entirely.  That is the gap
 the completed P38 work closed.
+
+### Split members: axial vs transverse re-mapping
+
+When a frame carrying offsets is split at an interior joint, frame
+intersection or shell-mesh node, the Preprocessor re-keys the offsets onto the
+active leaves via ``_remap_frame_end_offsets``.  The two families are treated
+differently, matching what they mean:
+
+* **Longitudinal** (``end_i`` / ``end_j``) — the rigid end zone at each working
+  point — are *end* properties, so they land on the first and last leaf only.
+* **Transverse** (``off_y_i`` / ``off_z_i`` / ``off_y_j`` / ``off_z_j``) — the
+  constant cardinal-point / insertion-point shift of the whole centroid line —
+  are a *member* property, so they are copied to **every** leaf (both ends),
+  keeping the whole split chain on the centroid line rather than the reference
+  line.
+
+The Rhino importer reuses the same helper, so the extruded meshed view agrees
+with the analysis model.
+
+### Split members: `beam`/`mpc` offsets are re-mapped before application
+
+For the `"beam"` and `"mpc"` fallbacks the Preprocessor re-keys the offsets
+onto the active leaves *before* `apply_frame_end_offsets()` runs.  Without that
+step, an offset authored on a frame that is split at a joint / intersection /
+shell node finds only the inactive parent and is silently dropped — the
+`"jntOffset"` default already re-mapped at step 7c, and the fallbacks now do
+the same.
+
+### Splitting respects rigid end zones
+
+`split_elements()` (and the shell-node split) omit any split point that falls
+inside a longitudinal rigid end zone, warning instead of producing a child that
+spans only the rigid region.  See `element_splitting.md` §4.
 
 ## 3. Mechanism decision
 
@@ -205,3 +238,9 @@ back-compatibility (`True` → `"mpc"`, `False` → `"jntOffset"`).
   remove mass.  The `"jntOffset"` default keeps the full reference-line
   geometry and therefore has no such deficit.
 - **Partial rigidity** (`rigid_factor`) remains out of scope (tracked as P16).
+- **Non-uniform loads on offset members.**  A linear/trapezoidal distributed
+  load on a member with longitudinal offsets is redistributed relative to the
+  *full* reference line while `eleLoad` acts over the *flexible* length, so the
+  child intensities are mis-scaled by roughly `(end_i + end_j)/L`.  A
+  `UserWarning` is emitted when such a member is split; uniform loads are
+  unaffected (constant intensity).

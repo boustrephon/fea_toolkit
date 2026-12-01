@@ -168,7 +168,7 @@ for automated cross-referencing.
 - [Element Splitting](element_splitting.md) — ✅ Complete
   > Splitting frame elements at joints and intersections with parent-child tracking and load redistribution.
   Tags: `elements`, `splitting`, `meshing`, `load-redistribution`
-  Related: [Element Classification](element_classification.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Analysis Workflow](workflow.md)
+  Related: [Element Classification](element_classification.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Analysis Workflow](workflow.md) · [Member End Offsets & Cardinal Points (Insertion Point)](member_offsets.md)
 
 - [Load Cases and Combinations](load_cases_and_combinations.md) — ✅ Complete
   > The three-tier load model — patterns, cases, combinations — as an analysis input: which tier drives a solve, the two routes to combined results, and why only one of them survives nonlinearity.
@@ -188,7 +188,7 @@ for automated cross-referencing.
 - [Member End Offsets & Cardinal Points (Insertion Point)](member_offsets.md) — ✅ Complete
   > How SAP2000 frame end offsets and cardinal-point (insertion-point) offsets are carried onto the OpenSees frame element, the -jntOffset mechanism decision, and the shared local↔global coordinate transformation.
   Tags: `offsets`, `cardinal-point`, `insertion-point`, `rigid-zones`, `jntOffset`, `geomTransf`, `frames`, `sap2000`
-  Related: [SAP2000 Parser — Table & Keyword Coverage](parser_coverage.md) · [Report Generation — Design Proposal](report_generation.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Storey Identification & Diaphragm Constraints](diaphragm_constraints.md) · [Member End Releases & Partial Fixity](member_releases.md)
+  Related: [SAP2000 Parser — Table & Keyword Coverage](parser_coverage.md) · [Report Generation — Design Proposal](report_generation.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Storey Identification & Diaphragm Constraints](diaphragm_constraints.md) · [Member End Releases & Partial Fixity](member_releases.md) · [Element Splitting](element_splitting.md)
 
 - [Member End Releases & Partial Fixity](member_releases.md) — ✅ Complete
   > How SAP2000 frame end releases and partial-fixity springs are converted to OpenSees zero-length release elements (and Tcl), including the DOF mapping, formulation-aware stiffness selection, and validation.
