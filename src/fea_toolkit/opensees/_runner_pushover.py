@@ -642,6 +642,10 @@ class PushoverRunnerMixin:
         ops.test(_test_type, _test_tol, _test_iter, 0, 2)
 
         ops.integrator("DisplacementControl", int(control_node_tag), dof, disp_inc)
+        # Set the algorithm before constructing the analysis: OpenSees captures
+        # it at construction, so setting it after is silently ignored (the solver
+        # falls back to NewtonRaphson and logs "no Algorithm yet specified").
+        ops.algorithm(_algo)
         ops.analysis("Static")
 
         # ── Per-step recording setup (opt-in) ─────────────────────
@@ -737,6 +741,14 @@ class PushoverRunnerMixin:
             _algo_chain.append("KrylovNewton")
 
             ok = -1
+            # The fallback algorithms are set *after* analysis() and are
+            # therefore ignored — OpenSees captures the algorithm at
+            # construction, so the primary _algo set before the loop is what
+            # runs.  Deliberately NOT re-creating analysis() per attempt:
+            # firing the fallback algorithms (KrylovNewton in particular)
+            # diverges forceBeamColumn fiber sections — the Duong flexure-shear
+            # benchmark (verified 2026-12-01) — so the benchmark-validated path
+            # is primary Newton + the relaxed-test fallback below.
             for attempt in _algo_chain:
                 if isinstance(attempt, tuple):
                     ops.algorithm(attempt[0], attempt[1])
