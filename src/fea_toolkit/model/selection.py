@@ -39,6 +39,9 @@ SELECT_KEYS: dict[str, str] = {
     "node": "node_ids",
     "nodes": "node_ids",
     "node_ids": "node_ids",
+    "link": "link_ids",
+    "links": "link_ids",
+    "link_ids": "link_ids",
     "z": "elevation_range",
     "elevation": "elevation_range",
     "elevation_range": "elevation_range",
@@ -49,7 +52,7 @@ SELECT_KEYS: dict[str, str] = {
 }
 
 #: Human-readable key list, for CLI help and error messages.
-SELECT_KEYS_HELP = "type, section, material, group, constraint, id, node, z, selection"
+SELECT_KEYS_HELP = "type, section, material, group, constraint, id, node, link, z, selection"
 
 #: Field → canonical expression key, in the order :meth:`Selection.to_string`
 #: emits them.  The short forms are the ones the help text and the examples in
@@ -62,6 +65,7 @@ SELECT_FIELD_KEYS: dict[str, str] = {
     "constraints": "constraint",
     "element_ids": "id",
     "node_ids": "node",
+    "link_ids": "link",
     "story": "story",
     "selections": "selection",
     "elevation_range": "z",
@@ -314,16 +318,17 @@ def _split_values(raw: str) -> list[str]:
 def _canonical_element_type(value: str) -> str:
     """Return the canonical element-type name for *value*.
 
-    ``Selection`` matches ``Frame`` / ``Area`` / ``Node`` exactly, so the
-    expression form accepts any casing and normalises here.
+    ``Selection`` matches ``Frame`` / ``Area`` / ``Node`` / ``Link`` /
+    ``Spring`` exactly, so the expression form accepts any casing and
+    normalises here.
 
     Raises:
-        ValueError: If *value* is not one of those three types.
+        ValueError: If *value* is not one of those five types.
     """
-    for known in ("Frame", "Area", "Node"):
+    for known in ("Frame", "Area", "Node", "Link", "Spring"):
         if value.lower() == known.lower():
             return known
-    raise ValueError(f"unknown element type {value!r} (expected Frame, Area or Node)")
+    raise ValueError(f"unknown element type {value!r} (expected Frame, Area, Node, Link or Spring)")
 
 
 @dataclass
@@ -384,6 +389,19 @@ class Selection:
       are eligible — use this to filter by section / material / group alone
       regardless of type.
 
+    *Reference spelling*
+
+    Any id-bearing field accepts the unified ``Type:Label`` qualified form in
+    addition to a bare label: ``id=Frame:1`` / ``id=Area:2`` disambiguate a
+    frame/area label collision (a bare ``id=1`` still means "frame OR area
+    labelled 1"), ``node=Node:3`` (or ``Joint:3``) names a joint, and
+    ``link=Link:L1`` (or ``id=Link:L1``) names a link.  ``Type`` is one of
+    ``Frame`` / ``Area`` / ``Node`` / ``Link`` / ``Spring``.  Elements and
+    joints remain **distinct kinds** with their own fields (``element_ids`` vs
+    ``node_ids`` vs ``link_ids``): a member carries a section/material, a joint
+    carries a restraint/constraint/spring, and the type-specific criteria below
+    depend on that distinction.
+
     *Source coverage*
 
     Not every model representation carries every attribute, so which source a
@@ -427,7 +445,10 @@ class Selection:
 
     Args:
         element_types: Filter by element type(s) — ``'Frame'``, ``'Area'``,
-            ``'Node'``.  ``None`` means all types are eligible.
+            ``'Node'``, ``'Link'``, ``'Spring'``.  ``None`` means all types
+            are eligible.  ``'Spring'`` scopes *nodes carrying a support
+            spring* (a node condition, like a restraint); ``'Link'`` scopes
+            link (connection / isolator) elements.
         sections: Filter by section/property name(s).  Applies to **Frame**
             and **Area** elements (checks :attr:`SAPModelData.frame_assignments`
             / :attr:`SAPModelData.area_assignments`).  ``None`` means all.
@@ -445,11 +466,14 @@ class Selection:
             ``constraint_assignments``, which ``SAPModelData`` carries but
             ``MeshModel`` / NPZ archives do not — those sources match no
             nodes.  ``None`` means all.
-        element_ids: Filter by specific frame/area element ID(s).  Joints
-            are named through :attr:`node_ids`, never this field — a node
-            selection that sets ``element_ids`` without ``node_ids`` raises.
-            ``None`` means all.
+        element_ids: Filter by specific frame/area element ID(s); a link is
+            named through the qualified ``Link:`` form (see *Reference
+            spelling* above), never by a bare label.  Joints are named through
+            :attr:`node_ids`, never this field — a node selection that sets
+            ``element_ids`` without ``node_ids`` raises.  ``None`` means all.
         node_ids: Filter by specific node (joint) ID(s).  ``None`` means all.
+        link_ids: Filter by specific link (connection / isolator) ID(s) —
+            the ``L1``-style SAP label.  ``None`` means all.
         elevation_range: ``(z_min, z_max)`` tuple in model length units.  An
             element is included if its **mid-height Z** coordinate falls
             within ``[z_min, z_max]``.  For frame elements, mid-height =
@@ -532,6 +556,7 @@ class Selection:
     constraints: Optional[list[str]] = None
     element_ids: Optional[list[str]] = None
     node_ids: Optional[list[str]] = None
+    link_ids: Optional[list[str]] = None
     elevation_range: Optional[tuple[float, float]] = None
     story: Optional[list[str]] = None
     selections: Optional[list[str]] = None
@@ -545,6 +570,7 @@ class Selection:
     exclude_constraints: Optional[list[str]] = None
     exclude_element_ids: Optional[list[str]] = None
     exclude_node_ids: Optional[list[str]] = None
+    exclude_link_ids: Optional[list[str]] = None
     exclude_elevation_range: Optional[tuple[float, float]] = None
     exclude_story: Optional[list[str]] = None
     exclude_selections: Optional[list[str]] = None
@@ -598,13 +624,15 @@ class Selection:
         :class:`Selection` field name are accepted aliases):
 
         ==================  ====================================================
-        ``type``            ``element_types`` — ``Frame`` / ``Area`` / ``Node``
+        ``type``            ``element_types`` — ``Frame`` / ``Area`` / ``Node`` /
+                            ``Link`` / ``Spring``
         ``section``         ``sections``
         ``material``        ``materials``
         ``group``           ``groups``
         ``constraint``      ``constraints`` — SAP2000 joint constraints
         ``id``              ``element_ids``
         ``node``            ``node_ids``
+        ``link``            ``link_ids``
         ``z``               ``elevation_range`` — ``LO:HI``
         ==================  ====================================================
 
@@ -820,9 +848,49 @@ class Selection:
         return excluded is None or (eid not in excluded and f"{etype}:{eid}" not in excluded)
 
     def _match_node_id(self, nid: str) -> bool:
-        if self.node_ids is not None and nid not in self.node_ids:
+        """Whether node *nid* passes the (positive/negative) id criteria.
+
+        A bare id names a joint directly; the unified ``Type:Label`` spelling
+        (``Node:3`` / ``Joint:3``) is also accepted, matching the ``Joint:``
+        reference form stored in groups.
+        """
+        qualified = {nid, f"Node:{nid}", f"Joint:{nid}"}
+        if self.node_ids is not None and not qualified.intersection(self.node_ids):
             return False
-        return self.exclude_node_ids is None or nid not in self.exclude_node_ids
+        return self.exclude_node_ids is None or not qualified.intersection(self.exclude_node_ids)
+
+    def _match_link_id(self, lid: str) -> bool:
+        """Whether link *lid* passes the (positive/negative) id criteria.
+
+        A link is named in :attr:`link_ids` (bare ``L1`` or the unified
+        ``Link:L1``), or — for the unified spelling — qualified as ``Link:L1``
+        in :attr:`element_ids`.  A bare label in :attr:`element_ids` does **not**
+        name a link (that field is frames and areas only), and when
+        :attr:`element_ids` carries no ``Link:`` qualifier it leaves links
+        unconstrained — :meth:`get_link_ids` is permissive, exactly as
+        :meth:`get_node_ids` is; the display resolution gates links separately
+        via :meth:`_selects_links_explicitly`.
+        """
+        qualified = f"Link:{lid}"
+
+        # Positive criterion.
+        if self.link_ids is not None:
+            if lid not in self.link_ids and qualified not in self.link_ids:
+                return False
+        elif (
+            self.element_ids is not None
+            and any(str(ref).startswith("Link:") for ref in self.element_ids)
+            and qualified not in self.element_ids
+        ):
+            # element_ids carries link-qualified ids — narrow to exactly those.
+            return False
+
+        # Negative criterion.
+        if self.exclude_link_ids is not None and (
+            lid in self.exclude_link_ids or qualified in self.exclude_link_ids
+        ):
+            return False
+        return not (self.exclude_element_ids is not None and qualified in self.exclude_element_ids)
 
     def _selects_nodes_explicitly(self) -> bool:
         """Whether the node criterion selects joints in its own right,
@@ -837,13 +905,19 @@ class Selection:
         node trivially (nodes ignore those criteria), which would drag the
         whole node set into :meth:`filter_model` subsets.
         """
-        if self.element_types is not None and "Node" in self.element_types:
+        if self.element_types is not None and (
+            "Node" in self.element_types or "Spring" in self.element_types
+        ):
             return True
         if self.constraints is not None or self.exclude_constraints is not None:
             return True
         if self.node_ids is not None or self.exclude_node_ids is not None:
             return True
-        return self.exclude_element_types is not None and "Node" not in self.exclude_element_types
+        return (
+            self.exclude_element_types is not None
+            and "Node" not in self.exclude_element_types
+            and "Spring" not in self.exclude_element_types
+        )
 
     def selects_nodes_explicitly(self) -> bool:
         """Public form of :meth:`_selects_nodes_explicitly`.
@@ -856,6 +930,24 @@ class Selection:
         every node).
         """
         return self._selects_nodes_explicitly()
+
+    def _selects_links_explicitly(self) -> bool:
+        """Whether the link criterion opts into links in its own right.
+
+        ``True`` when links are opted into (``element_types`` names ``Link``),
+        a link-only id criterion is set (``link_ids`` / ``exclude_link_ids``),
+        or the unified ``Link:`` qualified form appears in ``element_ids`` /
+        ``exclude_element_ids``.  A section / material / elevation criterion
+        names no link, so it leaves links out — the same gating
+        :meth:`_selects_nodes_explicitly` applies to joints.
+        """
+        if self.element_types is not None and "Link" in self.element_types:
+            return True
+        if self.link_ids is not None or self.exclude_link_ids is not None:
+            return True
+        if any(str(ref).startswith("Link:") for ref in (self.element_ids or ())):
+            return True
+        return any(str(ref).startswith("Link:") for ref in (self.exclude_element_ids or ()))
 
     def _require_resolved(self) -> None:
         """Raise when named-selection references are still unresolved.
@@ -958,12 +1050,44 @@ class Selection:
                 return False
         return True
 
+    def _node_kind_eligible(self) -> bool:
+        """Whether a node can match this selection's *kind* criterion.
+
+        ``element_types`` of ``None`` (all eligible), ``"Node"``, or
+        ``"Spring"`` (a node carrying a spring) admit nodes; any other set
+        excludes them.  ``exclude_element_types`` naming ``Node`` or ``Spring``
+        excludes them.
+        """
+        types = self.element_types
+        if types is not None and "Node" not in types and "Spring" not in types:
+            return False
+        excluded = self.exclude_element_types or ()
+        return "Node" not in excluded and "Spring" not in excluded
+
+    def _requires_spring(self) -> bool:
+        """Whether ``type=Spring`` demands a spring (and not plain ``Node``)."""
+        types = self.element_types
+        return types is not None and "Spring" in types and "Node" not in types
+
+    @staticmethod
+    def _node_has_spring(model: Union["SAPModelData", "MeshModel"], nid: str) -> bool:
+        """Whether *nid* carries a support spring (resolved or raw)."""
+        resolved = getattr(model, "point_springs", None)
+        if isinstance(resolved, list):
+            return any(getattr(s, "node_id", "") == nid for s in resolved)
+        for js in getattr(model, "joint_springs", ()) or ():
+            if getattr(js, "node_id", "") == nid:
+                return True
+        return nid in (getattr(model, "point_spring_assignments", None) or {})
+
     def _node_matches(
         self,
         model: Union["SAPModelData", "MeshModel"],
         eid: str,
     ) -> bool:
-        if not self._match_element_type("Node"):
+        if not self._node_kind_eligible():
+            return False
+        if self._requires_spring() and not self._node_has_spring(model, eid):
             return False
         if not self._match_node_id(eid):
             return False
@@ -971,6 +1095,26 @@ class Selection:
         if not self._match_groups(model, "Joint", eid):
             return False
         return self._match_constraints(model, eid)
+
+    def _link_matches(
+        self,
+        model: Union["SAPModelData", "MeshModel"],
+        lid: str,
+    ) -> bool:
+        """Check all selection criteria against a link element.
+
+        Links are *elements* but carry a property, not a section, so they
+        ignore ``sections`` / ``materials`` (like nodes); ``constraints`` are
+        joint-only, so a link can never carry one and the criterion excludes
+        them.  Group membership is tested as ``"Link:<id>"``.
+        """
+        if not self._match_element_type("Link"):
+            return False
+        if self.constraints is not None:
+            return False
+        if not self._match_link_id(lid):
+            return False
+        return self._match_groups(model, "Link", lid)
 
     # ── Public query methods ─────────────────────────────────────────────────
 
@@ -1029,6 +1173,41 @@ class Selection:
         self._require_resolved()
         return [nid for nid in model.nodes if self._node_matches(model, nid)]
 
+    def get_link_ids(self, model: Union["SAPModelData", "MeshModel"]) -> list[str]:
+        """Return link (connection / isolator) IDs matching this selection.
+
+        Reads the parsed model's ``link_connectivity`` or the preprocessed
+        mesh's ``links`` (two spellings of the same list).  Only
+        :attr:`link_ids` / :attr:`element_types` / :attr:`groups` criteria
+        apply — links ignore section, material and joint-constraint filters.
+
+        Raises:
+            ValueError: If :attr:`selections` / :attr:`exclude_selections` are
+                still set (unresolved named-selection references).
+        """
+        self._require_resolved()
+        records = getattr(model, "links", None) or getattr(model, "link_connectivity", None) or []
+        return [
+            lid
+            for lid in (getattr(rec, "link_id", "") for rec in records)
+            if lid and self._link_matches(model, lid)
+        ]
+
+    def get_excluded_spring_node_ids(self) -> set[str]:
+        """Node ids whose spring is excluded via ``Spring:<node>`` refs.
+
+        Springs are node-scoped, so their exclusion is spelled as a qualified
+        ``Spring:<node_id>`` reference (in ``exclude_element_ids`` — the field
+        the GUI's hide / isolate writes into).  This returns the node ids, so a
+        renderer can skip exactly those springs without hiding the nodes
+        themselves.
+        """
+        return {
+            ref.split(":", 1)[1]
+            for ref in (self.exclude_element_ids or ())
+            if isinstance(ref, str) and ref.startswith("Spring:")
+        }
+
     # ── Dict filters ─────────────────────────────────────────────────────────
 
     def filter_frames(self, model: Union["SAPModelData", "MeshModel"]) -> dict[str, "FrameElement"]:
@@ -1059,19 +1238,20 @@ class Selection:
 
     def resolve_connected(
         self, model: Union["SAPModelData", "MeshModel"], include_parents: bool = False
-    ) -> tuple[set[str], set[str], set[str]]:
-        """Resolve this selection for **display**: ``(frames, areas, nodes)``.
+    ) -> tuple[set[str], set[str], set[str], set[str]]:
+        """Resolve this selection for **display**: ``(frames, areas, nodes, links)``.
 
         Unlike :meth:`get_frame_ids` / :meth:`get_area_ids` / :meth:`get_node_ids`
         — which return exactly what matches a criterion, and are what the
         analysis callers want — this is the *view* semantics: **a joint selection
-        shows the members framing into it**, as FEA preprocessors do.  A lone node
-        marker is not a useful thing to look at; the connection is.
+        shows the members and links framing into it**, as FEA preprocessors do.
+        A lone node marker is not a useful thing to look at; the connection is.
 
         The node set is the joints of the elements shown, plus any nodes selected
         in their own right.  Expansion is **one hop**: selecting a joint on a
         three-member chain shows that joint and the one member incident on it,
-        never the whole chain.
+        never the whole chain.  A link incident on a selected joint joins the
+        same one-hop expansion.
 
         Expansion happens **only** when the selection opts into nodes
         (:attr:`element_types` names ``Node``, or :attr:`constraints` is set), so
@@ -1089,7 +1269,8 @@ class Selection:
                 shows.
 
         Returns:
-            ``(frame_ids, area_ids, node_ids)`` as sets of SAP labels.
+            ``(frame_ids, area_ids, node_ids, link_ids)`` as sets of SAP labels.
+            Links expand one hop onto a selected joint exactly as members do.
         """
         frames = getattr(model, "frame_elements", None) or {}
         areas = getattr(model, "area_elements", None) or {}
@@ -1142,7 +1323,34 @@ class Selection:
             area_ids.add(aid)
             node_ids.update(corners)
 
-        return frame_ids, area_ids, node_ids
+        # Links — the same one-hop expansion as members: a selected joint shows
+        # the links incident on it.  Links have no ``inactive`` / ``parent_id``
+        # topology, so there is no visibility gate to apply.
+        link_records = (
+            getattr(model, "links", None) or getattr(model, "link_connectivity", None) or []
+        )
+        link_ids = (
+            {
+                getattr(link, "link_id", "")
+                for link in link_records
+                if self._link_matches(model, getattr(link, "link_id", ""))
+            }
+            if self._selects_links_explicitly()
+            else set()
+        )
+        for link in link_records:
+            lid = getattr(link, "link_id", "")
+            node_i = getattr(link, "node_i", None)
+            node_j = getattr(link, "node_j", None) or None
+            incident = seeds is not None and (
+                (node_i in seeds) or (node_j is not None and node_j in seeds)
+            )
+            if not (lid in link_ids or (incident and "Link" not in excluded_types)):
+                continue
+            link_ids.add(lid)
+            node_ids.update(nid for nid in (node_i, node_j) if nid)
+
+        return frame_ids, area_ids, node_ids, link_ids
 
     # ── Load filters ─────────────────────────────────────────────────────────
 
@@ -1218,6 +1426,11 @@ class Selection:
         # 1. Collect element IDs that match
         frame_ids = set(self.get_frame_ids(model))
         area_ids = set(self.get_area_ids(model))
+        link_ids = set(self.get_link_ids(model)) if self._selects_links_explicitly() else set()
+        link_records = (
+            getattr(model, "links", None) or getattr(model, "link_connectivity", None) or []
+        )
+        link_by_id = {getattr(rec, "link_id", ""): rec for rec in link_records}
 
         # 2. Collect referenced node IDs — every joint the selection names
         #    in its own right (a node-scoped selection) plus the endpoints
@@ -1234,6 +1447,12 @@ class Selection:
             ae = model.area_elements.get(aid)
             if ae is not None:
                 node_ids.update(ae.node_ids)
+        for lid in link_ids:
+            le = link_by_id.get(lid)
+            if le is not None:
+                node_ids.add(le.node_i)
+                if le.node_j:
+                    node_ids.add(le.node_j)
 
         # 3. Collect section names referenced by selected elements
         sec_names: set[str] = set()
@@ -1300,7 +1519,7 @@ class Selection:
             },
             # Groups — keep those that contain selected elements, with only
             # the matching references
-            groups=self._filter_groups(model, frame_ids, area_ids, node_ids),
+            groups=self._filter_groups(model, frame_ids, area_ids, node_ids, link_ids),
             # Load definitions — keep all (harmless)
             load_cases=model.load_cases,
             load_patterns=model.load_patterns,
@@ -1325,6 +1544,27 @@ class Selection:
             constraints=constraints,
             constraint_assignments=constraint_assignments,
             area_edge_constraints=area_edge_constraints,
+            # Links (connection / isolator) and their assigned properties, so a
+            # link-scoped subset stays self-contained.
+            link_connectivity=[link_by_id[lid] for lid in sorted(link_ids) if lid in link_by_id],
+            link_assignments={
+                lid: model.link_assignments[lid]
+                for lid in link_ids
+                if lid in model.link_assignments
+            },
+            link_properties={
+                name: model.link_properties[name]
+                for name in {
+                    model.link_assignments[lid] for lid in link_ids if lid in model.link_assignments
+                }
+                if name in model.link_properties
+            },
+            # Joint springs on the selected nodes (a spring is node-scoped).
+            joint_springs=[
+                js
+                for js in (getattr(model, "joint_springs", None) or [])
+                if getattr(js, "node_id", "") in node_ids
+            ],
             # Units
             units=dict(model.units),
         )
@@ -1336,6 +1576,7 @@ class Selection:
         frame_ids: set[str],
         area_ids: set[str],
         node_ids: set[str],
+        link_ids: set[str],
     ) -> dict[str, "Group"]:
         """Return groups that have at least one selected element, pruned
         to only those references.
@@ -1349,7 +1590,8 @@ class Selection:
         for gname, grp in model.groups.items():
             kept: list[str] = []
             for obj in grp.objects:
-                # Object references are "Frame:123", "Area:456", "Joint:1"
+                # Object references are "Frame:123", "Area:456", "Joint:1",
+                # "Link:L1"
                 if obj.startswith("Frame:"):
                     eid = obj.split(":", 1)[1]
                     if eid in frame_ids:
@@ -1361,6 +1603,10 @@ class Selection:
                 elif obj.startswith("Joint:"):
                     nid = obj.split(":", 1)[1]
                     if nid in node_ids:
+                        kept.append(obj)
+                elif obj.startswith("Link:"):
+                    lid = obj.split(":", 1)[1]
+                    if lid in link_ids:
                         kept.append(obj)
                 else:
                     # Unknown type — keep it (conservative)
