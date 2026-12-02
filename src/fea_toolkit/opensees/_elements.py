@@ -679,7 +679,13 @@ class ElementMixin:
                         _master_tag, _slave_tag = nj_tag, ni_tag
                     elif _off_j and not _off_i:
                         _master_tag, _slave_tag = ni_tag, nj_tag
-                    else:  # defensive: neither id is an offset node
+                    else:
+                        # Neither id carries a frame ``_off_i``/``_off_j``
+                        # suffix.  Area-offset links are ordered
+                        # ``(joint, offset_node)`` and their ``{joint}_off``
+                        # node does not match that suffix either, so treating
+                        # node_i as the master and node_j as the slave is the
+                        # correct fallback for both conventions.
                         _master_tag, _slave_tag = ni_tag, nj_tag
                     ops.rigidLink("beam", _master_tag, _slave_tag)
                     self._rigid_link_elems[_link_id] = _slave_tag

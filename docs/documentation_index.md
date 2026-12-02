@@ -135,6 +135,11 @@ for automated cross-referencing.
 
 ## ⚙️ Model Features
 
+- [Area Joint Offsets (Shell Insertion Point)](area_offsets.md) — ✅ Complete
+  > How SAP2000 AREA OVERWRITES - JOINT OFFSETS are carried onto the OpenSees shell — offset nodes + rigid links (no native shell offset), the shared area_offset_vectors helper, and the non-uniform/OffsetOver caveat.
+  Tags: `offsets`, `shells`, `areas`, `rigid-links`, `sap2000`
+  Related: [Member End Offsets & Cardinal Points (Insertion Point)](member_offsets.md) · [SAP2000 Parser — Table & Keyword Coverage](parser_coverage.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Shell openings — exact cut-out and shell element-family selection](shell_openings.md)
+
 - [Code-Specific Member Capacity Modules](capacity.md) — ✅ Complete
   > Naming convention for statutory-code capacity modules plus the GB 50010-2010 implementation (flexural, axial, shear and wall checks). The module-per-code layout allows additional codes (ASCE 41, Eurocode 2/8, ACI 318, ...) to be added without name clashes.
   Tags: `capacity`, `gb50010`, `asce41`, `design`, `dcr`, `codes`, `unit-aware`
@@ -578,6 +583,7 @@ Tags across all documentation files:
 - **`app-name`** — [build_nuitka.md](build_nuitka.md)
 - **`architecture`** — [analysis.md](analysis.md), [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [builder_reference.md](builder_reference.md), [dev_notes.md](dev_notes.md), [gui_roadmap.md](gui_roadmap.md), [layered_analysis_workflow.md](layered_analysis_workflow.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [workflow.md](workflow.md), [workflow_authoring.md](workflow_authoring.md)
 - **`area-elements`** — [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
+- **`areas`** — [area_offsets.md](area_offsets.md)
 - **`asce41`** — [capacity.md](capacity.md)
 - **`attributes`** — [rhino_attributes.md](rhino_attributes.md)
 - **`audit`** — [system_identification.md](system_identification.md)
@@ -760,7 +766,7 @@ Tags across all documentation files:
 - **`notes`** — [dev_notes.md](dev_notes.md)
 - **`npz`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [recipe_cli.md](recipe_cli.md), [results_schema.md](results_schema.md)
 - **`nuitka`** — [build_nuitka.md](build_nuitka.md)
-- **`offsets`** — [member_offsets.md](member_offsets.md)
+- **`offsets`** — [area_offsets.md](area_offsets.md), [member_offsets.md](member_offsets.md)
 - **`openings`** — [shell_openings.md](shell_openings.md)
 - **`opensees`** — [build_nuitka.md](build_nuitka.md), [licence.md](licence.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [tcl_export.md](tcl_export.md)
 - **`openseespy`** — [licence.md](licence.md), [openseespy_local_build.md](openseespy_local_build.md)
@@ -809,6 +815,7 @@ Tags across all documentation files:
 - **`review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [model_review.md](model_review.md)
 - **`rhino`** — [model_stage_file.md](model_stage_file.md), [rhino_attributes.md](rhino_attributes.md), [rhino_export.md](rhino_export.md)
 - **`rigid-end-offset`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`rigid-links`** — [area_offsets.md](area_offsets.md)
 - **`rigid-zones`** — [member_offsets.md](member_offsets.md)
 - **`rigidDiaphragm`** — [diaphragm_constraints.md](diaphragm_constraints.md)
 - **`roadmap`** — [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [sd_sections.md](sd_sections.md)
@@ -817,7 +824,7 @@ Tags across all documentation files:
 - **`s2k`** — [model_review.md](model_review.md), [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`sac`** — [benchmark_roadmap.md](benchmark_roadmap.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_member_classification.md](imk_member_classification.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [tcl_import.md](tcl_import.md)
 - **`safe`** — [safe_import.md](safe_import.md)
-- **`sap2000`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [member_offsets.md](member_offsets.md), [member_releases.md](member_releases.md), [model_review.md](model_review.md), [parser_coverage.md](parser_coverage.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md)
+- **`sap2000`** — [area_offsets.md](area_offsets.md), [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [member_offsets.md](member_offsets.md), [member_releases.md](member_releases.md), [model_review.md](model_review.md), [parser_coverage.md](parser_coverage.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md)
 - **`schema`** — [results_schema.md](results_schema.md)
 - **`scripting`** — [tcl_export.md](tcl_export.md)
 - **`sd-section`** — [sd_sections.md](sd_sections.md)
@@ -839,6 +846,7 @@ Tags across all documentation files:
 - **`shear-critical`** — [duong_benchmark.md](duong_benchmark.md)
 - **`shear-wall`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md)
 - **`shell`** — [constraint_detection.md](constraint_detection.md), [element_properties_config.md](element_properties_config.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
+- **`shells`** — [area_offsets.md](area_offsets.md)
 - **`si`** — [units_conversion.md](units_conversion.md)
 - **`slabs`** — [element_classification.md](element_classification.md)
 - **`solver`** — [modal_analysis.md](modal_analysis.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)

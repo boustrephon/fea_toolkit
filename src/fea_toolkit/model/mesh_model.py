@@ -216,6 +216,22 @@ class NodalSpring:
 
 
 @dataclass
+class AreaOffset:
+    """Resolved joint offsets for one area (presentation metadata).
+
+    ``vectors`` holds the per-corner global offset vectors (``offset · local3``,
+    one ``[x, y, z]`` per corner) that move the shell mid-surface off the corner
+    joints.  ``offset_over`` is the raw ``OffsetOver`` column.  The analysis
+    geometry is already baked into ``MeshModel.nodes`` / ``area_elements``; this
+    record is retained so a consumer (viewer / Rhino) can draw the reference
+    surface at the joints distinct from the offset mid-surface.
+    """
+
+    offset_over: str = ""
+    vectors: list[list[float]] = field(default_factory=list)
+
+
+@dataclass
 class MeshModel:
     """Prepared model topology — the bridge between preprocessor and analysis.
 
@@ -247,6 +263,11 @@ class MeshModel:
     # ── Loads (redistributed to split children) ───────────────────
     frame_dist_loads: list[FrameDistributedLoad]
     edge_loads_from_areas: list = field(default_factory=list)
+    #: Per-area resolved joint offsets (``AREA OVERWRITES - JOINT OFFSETS``),
+    #: retained as presentation metadata so the viewer can draw the reference
+    #: surface at the joints distinct from the offset mid-surface.  The geometry
+    #: itself is already baked into ``area_elements`` / ``nodes``.
+    area_offsets: dict[str, AreaOffset] = field(default_factory=dict)
 
     # ── Link (connection / isolator) elements ─────────────────────
     # Carried through from the parsed model; the builder emits them per the

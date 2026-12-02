@@ -155,6 +155,7 @@ mesh_model = preprocessor.run(md, selection=sel)
 | 2 | `_classify_element_type()` | Classifies frames (beam/column/brace) and areas (slab/wall) |
 | 3 | `_split_elements()` | Splits frames at intermediate joints; redistributes distributed loads |
 | 4 | `_apply_frame_end_offsets()` | Creates offset nodes and rigid‑link records |
+| 4a | `_apply_area_offsets()` | Resolves ``AREA OVERWRITES - JOINT OFFSETS`` into offset nodes + rigid links (before area split/mesh) |
 | 5 | `_convert_area_loads()` | Converts area uniform loads to equivalent frame edge loads |
 | 6a | `_mesh_areas()` — wall‑slab detection | Finds wall‑edge nodes that lie inside slab areas — controlled by ``detect_wall_slab_intersections`` (default ``True``) |
 | 6b | `_mesh_areas()` — wall‑slab split | Subdivides slabs at wall intersection lines so shell meshes share nodes — controlled by ``split_slabs_at_walls`` (default ``False``) |

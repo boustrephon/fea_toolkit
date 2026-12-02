@@ -22,6 +22,7 @@ from ..io.log import PipelineLog, coerce_log
 from ..model.frame_segments import segment_members
 from ..model.geometry import (
     apply_frame_end_offsets,
+    area_offset_vectors,
     compute_t_location,
     convert_area_loads_to_edge_loads,
     derive_rigid_end_offsets,
@@ -42,7 +43,7 @@ from ..model.geometry_frames import (
     _warn_split_in_rigid_zone,
 )
 from ..model.gravity_axial import fill_column_gravity_axial
-from ..model.mesh_model import MeshModel, NodalSpring, PanelZoneSpec, WallElement
+from ..model.mesh_model import AreaOffset, MeshModel, NodalSpring, PanelZoneSpec, WallElement
 from ..model.openings import collect_opening_areas
 from ..model.sap_data import (
     AreaElementProperties,
@@ -836,6 +837,13 @@ class Preprocessor:
         # edge loads in step 4.  Unconditional splitting would create
         # orphan _af_ nodes with no element connectivity → singular matrix.
         create_shells = self.config.get("create_shells", False)
+        # ── 3a. Resolve area joint offsets before any area split/mesh ──
+        # Rewires area corners to offset nodes and records one rigid link per
+        # corner, so the split/mesh passes below operate on the true offset
+        # surface.  Gated on create_shells: loads-only areas never become shells.
+        area_offsets: dict[str, AreaOffset] = {}
+        if create_shells:
+            area_offsets = self._apply_area_offsets(md, offset_rigid_links, load_shell_selection)
         if create_shells and self.config.get("split_areas_at_frame_edges", True):
             from ..model.geometry import split_areas_at_frame_edges
 
@@ -1268,6 +1276,7 @@ class Preprocessor:
             frame_releases=frame_releases,
             area_elements=md.area_elements,
             area_assignments=md.area_assignments,
+            area_offsets=area_offsets,
             links=getattr(md, "link_connectivity", []),
             link_assignments=getattr(md, "link_assignments", {}),
             link_properties=getattr(md, "link_properties", {}),
@@ -1613,6 +1622,114 @@ class Preprocessor:
             frame_elements,
             area_loads,
         )
+
+    def _apply_area_offsets(self, md, offset_rigid_links, load_shell_selection=None):
+        """Resolve ``AREA OVERWRITES - JOINT OFFSETS`` into offset nodes + rigid links.
+
+        For each active, non-null, non-opening area carrying a (uniform) joint
+        offset, create offset corner nodes at ``joint + offset·local3`` —
+        deduplicated by coordinate so co-planar same-offset neighbours share
+        them — rewire the area's corner ``node_ids`` to them, and record one
+        rigid link per corner (``joint → offset node``, deduplicated by node
+        pair).  The links are appended to *offset_rigid_links* and emitted by
+        the builder's existing offset-link loop (stiff ``elasticBeamColumn`` by
+        default; ``rigidLink`` MPC under ``rigid_offset_method="mpc"``).  The
+        link order is always ``(joint, offset node)``, which the builder's MPC
+        branch reads as ``(master, slave)``.
+
+        Pure data operation — no OpenSees calls.  Copy-on-write: areas are
+        replaced, never mutated in place.  Runs before area splitting/meshing
+        so both operate on the true offset surface.
+
+        Args:
+            md: The working model — ``area_elements`` / ``nodes`` are updated.
+            offset_rigid_links: The running ``(link_id, node_i, node_j, tag)``
+                list, appended to in place.
+            load_shell_selection: Optional :class:`Selection` whose areas are
+                loads-only (no shell, hence no offset).
+
+        Returns:
+            ``{area_id: AreaOffset}`` presentation metadata for the offset areas.
+        """
+        loads_only = (
+            set(load_shell_selection.get_area_ids(md))
+            if load_shell_selection is not None
+            else set()
+        )
+
+        # Dedicated offset-node registry: dedups the *offset* nodes among
+        # themselves (co-planar same-offset neighbours share an edge) without
+        # reusing an arbitrary pre-existing node at the same coordinate.
+        coord_to_off: dict[tuple, str] = {}
+        seen_links: set[tuple[str, str]] = {(li, lj) for (_lid, li, lj, _tag) in offset_rigid_links}
+        max_ntag = max((nd.node_tag for nd in md.nodes.values()), default=0)
+        next_ntag = max_ntag + 1
+        max_ltag = max((r[3] for r in offset_rigid_links), default=0)
+        next_ltag = max_ltag + 1
+
+        area_offsets: dict[str, AreaOffset] = {}
+        for aid, area in list(md.area_elements.items()):
+            if getattr(area, "inactive", False):
+                continue
+            if getattr(area, "null", False) or getattr(area, "opening", False):
+                continue
+            if aid in loads_only:
+                continue
+            vectors = area_offset_vectors(area, md.nodes)
+            if not vectors:
+                continue
+            if all(all(abs(v) < 1e-12 for v in vec) for vec in vectors):
+                continue  # zero offset — nothing to do
+            mags = {tuple(round(v, 6) for v in vec) for vec in vectors}
+            if len(mags) > 1:
+                warnings.warn(
+                    f"Area {aid}: non-uniform joint offsets {area.joint_offsets} — "
+                    "only the uniform (equal per-corner) offset is applied to the "
+                    "shell; per-corner differences are ignored.",
+                    NotImplementedWarning,
+                    stacklevel=2,
+                )
+            new_corners: list[str] = []
+            for k, nid in enumerate(area.node_ids):
+                nd = md.nodes.get(nid)
+                if nd is None:
+                    new_corners.append(nid)
+                    continue
+                vec = vectors[k]
+                key = (
+                    round(nd.x + vec[0], 6),
+                    round(nd.y + vec[1], 6),
+                    round(nd.z + vec[2], 6),
+                )
+                off_id = coord_to_off.get(key)
+                if off_id is None:
+                    base = f"{nid}_off"
+                    off_id = base
+                    n = 1
+                    while off_id in md.nodes:
+                        off_id = f"{base}_{n}"
+                        n += 1
+                    md.nodes[off_id] = Node(
+                        node_id=off_id,
+                        node_tag=next_ntag,
+                        x=float(nd.x + vec[0]),
+                        y=float(nd.y + vec[1]),
+                        z=float(nd.z + vec[2]),
+                    )
+                    next_ntag += 1
+                    coord_to_off[key] = off_id
+                new_corners.append(off_id)
+                pair = (nid, off_id)
+                if pair not in seen_links:
+                    offset_rigid_links.append((f"{aid}_off_{k}", nid, off_id, next_ltag))
+                    seen_links.add(pair)
+                    next_ltag += 1
+            md.area_elements[aid] = replace(area, node_ids=new_corners)
+            area_offsets[aid] = AreaOffset(
+                offset_over=getattr(area, "offset_over", ""),
+                vectors=[list(map(float, v)) for v in vectors],
+            )
+        return area_offsets
 
     def _mesh_areas(self, md, selection=None):
         """Subdivide area elements for shell creation.

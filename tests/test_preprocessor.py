@@ -459,3 +459,80 @@ def test_merge_coincident_nodes_remaps_joint_springs_without_mutating_source():
     assert md.joint_springs[0].node_id == "1"
     # The caller's JointSpring object is untouched (the copy is shallow).
     assert source_spring.node_id == "m1_mesh_"
+
+
+# ============================================================================
+# Area joint offsets (AREA OVERWRITES - JOINT OFFSETS)
+# ============================================================================
+
+
+def _area_offset_model():
+    """A horizontal slab with a uniform -1.25 joint offset (top at the joints)."""
+    from fea_toolkit.model.sap_data import ShellSection
+
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 4.0, 0.0, 0.0),
+        "3": Node("3", 3, 4.0, 4.0, 0.0),
+        "4": Node("4", 4, 0.0, 4.0, 0.0),
+    }
+    area = AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"])
+    area.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+    area.offset_over = "Object"
+    return SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={"M": _steel()},
+        sections={"S": ShellSection(name="S", shape="Shell", material="M", thickness=0.25)},
+        frame_elements={},
+        area_elements={"A1": area},
+        frame_assignments={},
+        area_assignments={"A1": "S"},
+        groups={},
+        frame_auto_mesh={},
+    )
+
+
+def test_area_offset_creates_offset_nodes_links_and_metadata():
+    import pytest
+
+    md = _area_offset_model()
+    source = md.area_elements["A1"]
+    mm = Preprocessor({"create_shells": True}).run(md)
+
+    # Copy-on-write: the caller's area keeps its original corners.
+    assert source.node_ids == ["1", "2", "3", "4"]
+
+    # Presentation metadata retained.
+    assert set(mm.area_offsets) == {"A1"}
+    assert mm.area_offsets["A1"].offset_over == "Object"
+    assert mm.area_offsets["A1"].vectors == [[0.0, 0.0, -1.25]] * 4
+
+    # Four offset nodes, one rigid link per corner.
+    assert len(mm.offset_rigid_links) == 4
+    ae = mm.area_elements["A1"]
+    assert all(nid.endswith("_off") for nid in ae.node_ids)
+    assert all(mm.nodes[nid].z == pytest.approx(-1.25) for nid in ae.node_ids)
+    # The original joints survive (referenced by the rigid links).
+    assert all(nid in mm.nodes for nid in ["1", "2", "3", "4"])
+
+
+def test_coincident_same_offset_neighbours_share_offset_nodes():
+    md = _area_offset_model()
+    # A second, adjacent slab sharing the 2–3 edge (same uniform offset).
+    md.nodes["5"] = Node("5", 5, 0.0, 8.0, 0.0)
+    md.nodes["6"] = Node("6", 6, 4.0, 8.0, 0.0)
+    area_b = AreaElement(area_id="A2", area_tag=2, node_ids=["2", "3", "6", "5"])
+    area_b.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+    area_b.offset_over = "Object"
+    md.area_elements["A2"] = area_b
+    md.area_assignments["A2"] = "S"
+
+    mm = Preprocessor({"create_shells": True}).run(md)
+
+    # Six unique joints → six offset nodes, six rigid links, no duplicates.
+    off_ids = {nid for nid in mm.nodes if nid.endswith("_off")}
+    assert len(off_ids) == 6
+    assert len(mm.offset_rigid_links) == 6
+    pairs = {(li, lj) for (_lid, li, lj, _tag) in mm.offset_rigid_links}
+    assert len(pairs) == 6

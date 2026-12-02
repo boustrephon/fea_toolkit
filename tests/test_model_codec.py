@@ -360,3 +360,15 @@ class TestSchemaVersioning:
         payload[SCHEMA_KEY] = "2"
         with pytest.raises(ValueError, match="invalid"):
             dict_to_model(payload)
+
+
+def test_area_offsets_round_trip():
+    """``MeshModel.area_offsets`` (dict of ``AreaOffset``) survives the codec."""
+    from fea_toolkit.io.model_codec import dict_to_model, model_to_dict
+    from fea_toolkit.model.mesh_model import AreaOffset
+
+    mesh = _tricky_mesh()
+    mesh.area_offsets = {"A1": AreaOffset(offset_over="Object", vectors=[[0.0, 0.0, -1.25]] * 4)}
+    restored = dict_to_model(model_to_dict(mesh))
+    assert restored.area_offsets == mesh.area_offsets
+    assert isinstance(restored.area_offsets["A1"], AreaOffset)
