@@ -1317,7 +1317,16 @@ class SAP2000Parser:
                 springs[node_id] = spring
             return spring
 
-        has_joint_local_axes = any(t.startswith("JOINT LOCAL AXES") for t in self._raw_tables)
+        # Joints carrying an advanced local-axes assignment (``2 - ADVANCED``) —
+        # a ``Local`` spring on such a joint is actually rotated, so it is
+        # flagged rather than silently treated as global.  This per-joint lookup
+        # replaces the old file-wide flag: a ``1 - GENERAL`` / ``1 - TYPICAL``
+        # (angle-only) table, or an empty ``2 - ADVANCED`` table, must not warn.
+        advanced_joint_axes = {
+            str(rec.get("Joint", "")).strip()
+            for rec in self._raw_tables.get("JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED", [])
+            if str(rec.get("Joint", "")).strip()
+        }
         _warned_rotation: set[str] = set()
 
         def _flag_rotated(spring: JointSpring) -> None:
@@ -1325,7 +1334,7 @@ class SAP2000Parser:
             reason = ""
             if coord and coord.upper() not in ("GLOBAL", "LOCAL"):
                 reason = f"named coordinate system {coord!r}"
-            elif coord.upper() == "LOCAL" and has_joint_local_axes:
+            elif coord.upper() == "LOCAL" and spring.node_id in advanced_joint_axes:
                 reason = "a joint with an advanced local-axes assignment"
             if not reason or reason in _warned_rotation:
                 return

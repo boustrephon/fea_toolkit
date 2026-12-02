@@ -88,9 +88,13 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED",
         "JOINT SPRING ASSIGNMENTS 2 - COUPLED",
         # Joint local axes are not rotated into the spring stiffness yet — the
-        # parser *detects* them (to warn when a "Local" spring is actually
-        # rotated) but does not apply the rotation.
+        # parser reads the ``2 - ADVANCED`` table to detect, per joint, when a
+        # "Local" spring is actually rotated (so it can warn rather than treat
+        # the stiffness as global), but does not apply the rotation.  The
+        # ``1 - GENERAL`` / ``1 - TYPICAL`` angle-only spellings are registered
+        # so they classify as handled rather than unhandled.
         "JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL",
+        "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL",
         "JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED",
         "COORDINATE SYSTEMS",
         "STORY DATA",  # ETABS story table, read by model.stories (not the parser)
