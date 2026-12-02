@@ -205,7 +205,8 @@ def spring_display_box(
     Returns:
         A :class:`LinkDisplayBox` with positive half-extents.
     """
-    vec = (list(stiffness or []) + [0.0] * 6)[:6]
+    vec = list(stiffness) if stiffness is not None else []
+    vec = (vec + [0.0] * 6)[:6]
     return link_display_box(
         SimpleNamespace(stiffness=vec),
         node_size=node_size,
