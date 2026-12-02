@@ -152,4 +152,3 @@ def test_a_link_reports_its_property_and_per_dof_stiffness():
         ("  U2", "ke=2000, ce=50"),
         ("  U3", "fixed"),
     ]
-
