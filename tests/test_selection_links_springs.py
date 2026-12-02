@@ -7,7 +7,7 @@ the selection-language spelling and the display/analysis resolution.
 """
 
 from examples.sample_model import make_sample_model
-from fea_toolkit.model.sap_data import JointSpring, LinkElement, LinkProperty
+from fea_toolkit.model.sap_data import JointSpring, LinkElement, LinkProperty, PointSpring
 from fea_toolkit.model.selection import Selection
 
 
@@ -90,3 +90,40 @@ def test_filter_model_carries_links_and_their_properties():
     assert subset.link_assignments == {"L1": "ISO"}
     assert set(subset.link_properties) == {"ISO"}
     assert "1" in subset.nodes and "2" in subset.nodes
+
+
+def test_spring_qualified_node_id_names_a_joint():
+    md = _model_with_links_springs()
+    # ``Spring:2`` scopes the node by the spring it carries, alongside the bare
+    # and ``Node:`` / ``Joint:`` spellings.
+    assert Selection(node_ids=["Spring:2"]).get_node_ids(md) == ["2"]
+    assert Selection(node_ids=["Node:2"]).get_node_ids(md) == ["2"]
+    assert Selection(node_ids=["2"]).get_node_ids(md) == ["2"]
+
+
+def test_link_elevation_filter_uses_mid_height():
+    md = make_sample_model()  # nodes: 1 → z=0, 2 → z=10
+    md.link_connectivity = [
+        LinkElement(link_id="L1", node_i="1", node_j="2"),  # mid z = 5
+        LinkElement(link_id="L2", node_i="2", node_j=""),  # grounded at z=10
+    ]
+    md.link_assignments = {"L1": "ISO", "L2": "ISO"}
+    md.link_properties = {"ISO": LinkProperty(name="ISO", link_type="Linear", ke=[1.0] * 6)}
+
+    assert Selection(element_types=["Link"], elevation_range=(4.0, 6.0)).get_link_ids(md) == ["L1"]
+    assert Selection(element_types=["Link"], elevation_range=(0.0, 3.0)).get_link_ids(md) == []
+    assert Selection(element_types=["Link"], exclude_elevation_range=(4.0, 6.0)).get_link_ids(
+        md
+    ) == ["L2"]
+
+
+def test_filter_model_retains_safe_point_springs():
+    md = make_sample_model()
+    md.point_springs = {"PS": PointSpring(name="PS", stiffness={"UZ": 100.0})}
+    md.point_spring_assignments = {"1": "PS"}
+    subset = Selection(element_types=["Spring"]).filter_model(md)
+    assert subset.point_spring_assignments == {"1": "PS"}
+    assert set(subset.point_springs) == {"PS"}
+    # ``type=Spring`` still resolves on the subset (a SAFE model has no
+    # ``joint_springs`` — the point-spring path is the only signal).
+    assert Selection(element_types=["Spring"]).get_node_ids(subset) == ["1"]

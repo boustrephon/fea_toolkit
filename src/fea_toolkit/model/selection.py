@@ -394,8 +394,8 @@ class Selection:
     Any id-bearing field accepts the unified ``Type:Label`` qualified form in
     addition to a bare label: ``id=Frame:1`` / ``id=Area:2`` disambiguate a
     frame/area label collision (a bare ``id=1`` still means "frame OR area
-    labelled 1"), ``node=Node:3`` (or ``Joint:3``) names a joint, and
-    ``link=Link:L1`` (or ``id=Link:L1``) names a link.  ``Type`` is one of
+    labelled 1"), ``node=Node:3`` (or ``Joint:3`` / ``Spring:3``) names a joint,
+    and ``link=Link:L1`` (or ``id=Link:L1``) names a link.  ``Type`` is one of
     ``Frame`` / ``Area`` / ``Node`` / ``Link`` / ``Spring``.  Elements and
     joints remain **distinct kinds** with their own fields (``element_ids`` vs
     ``node_ids`` vs ``link_ids``): a member carries a section/material, a joint
@@ -478,7 +478,9 @@ class Selection:
             element is included if its **mid-height Z** coordinate falls
             within ``[z_min, z_max]``.  For frame elements, mid-height =
             ``(z_i + z_j) / 2``.  For area elements, mid-height = centroid Z
-            of all vertex nodes.  Mid-height (not top) is deliberate: this is
+            of all vertex nodes.  For link elements, mid-height = the average
+            of the endpoint Zs (the single joint's Z for a grounded link).
+            Mid-height (not top) is deliberate: this is
             a *geometric position* filter — "where is the element, vertically"
             — whereas :attr:`story` is the storey-*designation* filter and
             uses **top** Z under the ETABS rule.  ``None`` (default) means no
@@ -851,10 +853,11 @@ class Selection:
         """Whether node *nid* passes the (positive/negative) id criteria.
 
         A bare id names a joint directly; the unified ``Type:Label`` spelling
-        (``Node:3`` / ``Joint:3``) is also accepted, matching the ``Joint:``
-        reference form stored in groups.
+        (``Node:3`` / ``Joint:3`` / ``Spring:3``) is also accepted, matching the
+        ``Joint:`` reference form stored in groups and the ``Spring:<node_id>``
+        form used to scope springs.
         """
-        qualified = {nid, f"Node:{nid}", f"Joint:{nid}"}
+        qualified = {nid, f"Node:{nid}", f"Joint:{nid}", f"Spring:{nid}"}
         if self.node_ids is not None and not qualified.intersection(self.node_ids):
             return False
         return self.exclude_node_ids is None or not qualified.intersection(self.exclude_node_ids)
@@ -1136,7 +1139,9 @@ class Selection:
         Links are *elements* but carry a property, not a section, so they
         ignore ``sections`` / ``materials`` (like nodes); ``constraints`` are
         joint-only, so a link can never carry one and the criterion excludes
-        them.  Group membership is tested as ``"Link:<id>"``.
+        them.  Group membership is tested as ``"Link:<id>"``.  When
+        :attr:`elevation_range` / :attr:`exclude_elevation_range` are set they
+        filter on the link's mid-height Z (like frames and areas).
         """
         if not self._match_element_type("Link"):
             return False
@@ -1144,7 +1149,20 @@ class Selection:
             return False
         if not self._match_link_id(lid):
             return False
-        return self._match_groups(model, "Link", lid)
+        if not self._match_groups(model, "Link", lid):
+            return False
+        # Elevation filter (positive and excluded) on the link's mid-height Z,
+        # mirroring _frame_matches / _area_matches.  Links are only in scope when
+        # another criterion names them, so the filter narrows an already-link
+        # selection rather than dragging links in.
+        if self.elevation_range is not None or self.exclude_elevation_range is not None:
+            z_mid = self._get_link_z_mid(model, lid)
+            if z_mid is None:
+                if self.elevation_range is not None:
+                    return False
+            elif not self._match_elevation(z_mid):
+                return False
+        return True
 
     # ── Public query methods ─────────────────────────────────────────────────
 
@@ -1208,7 +1226,8 @@ class Selection:
 
         Reads the parsed model's ``link_connectivity`` or the preprocessed
         mesh's ``links`` (two spellings of the same list).  Only
-        :attr:`link_ids` / :attr:`element_types` / :attr:`groups` criteria
+        :attr:`link_ids` / :attr:`element_types` / :attr:`groups` /
+        :attr:`elevation_range` criteria (and their ``exclude_*`` counterparts)
         apply — links ignore section, material and joint-constraint filters.
 
         Raises:
@@ -1525,6 +1544,22 @@ class Selection:
         edge_in = getattr(model, "area_edge_constraints", None) or {}
         area_edge_constraints = {aid: edge_in[aid] for aid in area_ids if aid in edge_in}
 
+        # SAFE point springs — the node-scoped sibling of the SAP2000 joint
+        # springs.  A subset must keep the assignments on the selected joints
+        # and the definitions they reference, or ``type=Spring`` matching
+        # (``_node_has_spring`` reads ``point_spring_assignments``) silently
+        # loses the springs when the source model has no ``joint_springs``.
+        point_spring_assignments = {
+            nid: name
+            for nid, name in (getattr(model, "point_spring_assignments", None) or {}).items()
+            if nid in node_ids
+        }
+        point_springs = {
+            name: model.point_springs[name]
+            for name in point_spring_assignments.values()
+            if name in (getattr(model, "point_springs", None) or {})
+        }
+
         # 6. Build filtered dicts
         subset = SAPModelData(
             # Nodes
@@ -1605,6 +1640,9 @@ class Selection:
                 for js in (getattr(model, "joint_springs", None) or [])
                 if getattr(js, "node_id", "") in node_ids
             ],
+            # SAFE point springs on the selected nodes, with their definitions.
+            point_spring_assignments=point_spring_assignments,
+            point_springs=point_springs,
             # Units
             units=dict(model.units),
         )
@@ -1863,6 +1901,31 @@ class Selection:
             return None
         z_vals = [model.nodes[nid].z for nid in ae.node_ids if nid in model.nodes]
         return max(z_vals) if z_vals else None
+
+    @staticmethod
+    def _get_link_z_mid(model: Union["SAPModelData", "MeshModel"], lid: str) -> Optional[float]:
+        """Return the mid-height Z of a link element, or None.
+
+        A link is a two-joint connection (``node_i`` / ``node_j``) or a grounded
+        one-joint connection (``node_j`` empty).  Mid-height is the average of
+        the resolvable endpoint Zs, collapsing to the single joint's Z for a
+        grounded link.
+        """
+        records = getattr(model, "links", None) or getattr(model, "link_connectivity", None) or []
+        for rec in records:
+            if getattr(rec, "link_id", "") != lid:
+                continue
+            z_vals = []
+            for nid in (getattr(rec, "node_i", None), getattr(rec, "node_j", None)):
+                if not nid:
+                    continue
+                nd = model.nodes.get(nid)
+                if nd is not None:
+                    z_vals.append(nd.z)
+            if not z_vals:
+                return None
+            return sum(z_vals) / len(z_vals)
+        return None
 
     # ── Brace detection ──────────────────────────────────────────────────────
 
