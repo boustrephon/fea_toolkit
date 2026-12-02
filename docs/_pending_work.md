@@ -1361,6 +1361,39 @@ available: add a K-NET ASCII reader to `io/ground_motion.py`, add bidirectional
 replace the stand-in with the real Iwanuma case pinned to the published
 347 mm / 0.224 W targets.
 
+#### P57 — Rhino link (connection / isolator / damper) export
+
+Source: `src/fea_toolkit/model/link_display.py` module docstring (corrected
+2026-12-02 to drop a false claim that the Rhino export shared the link-sizing
+spelling); `.clinerules` §1.2 (`rhino/` — geometry export, layers, colouring).
+
+**What.** The Rhino export (`rhino/geometry.py`) writes joints
+(`create_joint_points`), frames (lines + extrusions) and shells (breps +
+extrusions), and attaches springs / loads as user-string metadata
+(`joint_spring_user_strings`, `joint_load_user_strings`, …), but **links are
+never exported** — a link (connection / isolator / damper) disappears from the
+Rhino model.  `link_display_box()` already computes the display dimensions
+(`axial_half` / `depth_half` / `breadth_half`) that the PyVista viewer and the
+GUI selection cue share, so Rhino should reuse that same spelling rather than
+grow a second one.
+
+**Design (when pursued).** Mirror the frame path: read the link records
+(`SAPModelData.link_connectivity` / a `MeshModel`'s `links`), resolve the
+endpoint nodes and the assigned `LinkProperty`, size each link with
+`link_display_box` (a length link's box caps at `LINK_LENGTH_FRACTION` of its
+span; a zero-length link uses the node-size floor; a fully-rigid link draws as
+a thin tie), and emit an oriented box/tube on a link layer (naming/colouring in
+`rhino/layers.py` / `rhino/colors.py`) with per-link user strings (property
+name, per-DOF `ke`/`ce`/`fixed`), matching the spring/load user-string
+precedent.
+
+**Where.** `rhino/geometry.py` (a `create_link_*` function), `rhino/layers.py`
++ `rhino/colors.py`, and `tests/test_rhino_links.py` (mirroring
+`tests/test_rhino_springs_loads.py`).
+
+**Status.** 🚧 Planned — no demand yet.  Tracked so the viewport / GUI / Rhino
+parity gap for links is not mistaken for an oversight.
+
 #### P56 — Soil / foundation support springs (import, analysis, visualisation)
 
 Source: Dolphin_2 mooring-dolphin `.$2k` review (2026-12-02); `docs/soil_springs.md`.
