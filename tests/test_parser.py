@@ -281,6 +281,55 @@ TABLE:  "LINK PROPERTY DEFINITIONS 02 - LINEAR"
     assert prop.fixed[:3] == [False, False, True]
 
 
+def test_parse_joint_springs_uncoupled(tmp_path):
+    """``JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED`` becomes node-level springs."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+   Joint=118   CoordSys=Local   U1=2675   U2=2675   U3=0   R1=0   R2=0   R3=0
+   Joint=119   CoordSys=Local   U1=9630   U2=9630   U3=0   R1=0   R2=0   R3=0
+"""
+    s2k = tmp_path / "joint_springs.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    assert len(md.joint_springs) == 2
+    s = md.joint_springs[0]
+    assert (s.node_id, s.coord_sys, s.coupled) == ("118", "Local", False)
+    assert s.stiffness == [2675.0, 2675.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def test_parse_joint_springs_coupled_keeps_off_diagonal(tmp_path):
+    """``2 - COUPLED`` imports the diagonal and retains the off-diagonal terms."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT SPRING ASSIGNMENTS 2 - COUPLED"
+   Joint=1   CoordSys=Global   U1=1000   U2=2000   U3=0   R1=0   R2=0   R3=0   U1U2=500
+"""
+    s2k = tmp_path / "joint_springs_coupled.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    assert len(md.joint_springs) == 1
+    s = md.joint_springs[0]
+    assert s.coupled is True
+    assert s.stiffness[:2] == [1000.0, 2000.0]
+    assert s.off_diagonal == {"U1U2": 500.0}
+
+
+def test_parse_joint_springs_rotated_coordsys_warns(tmp_path):
+    """A spring in a named coordinate system is flagged, not silently global."""
+    from fea_toolkit._warnings import NotImplementedWarning
+
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "COORDINATE SYSTEMS"
+   Name=CSYS1   Type=Cartesian   X=0   Y=0   Z=0   AboutZ=30   AboutY=0   AboutX=0
+TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+   Joint=1   CoordSys=CSYS1   U1=1000   U2=0   U3=0   R1=0   R2=0   R3=0
+"""
+    s2k = tmp_path / "joint_springs_rotated.s2k"
+    s2k.write_text(content)
+    with pytest.warns(NotImplementedWarning, match="named coordinate system"):
+        md = SAP2000Parser(s2k).parse().get_model_data()
+    assert len(md.joint_springs) == 1
+
+
 def test_parse_nonlinear_link_property_tables(tmp_path):
     """LINK PROPERTY DEFINITIONS 04/05/06/07/08/09/10 populate nonlinear_params."""
     from fea_toolkit.model.sap_data import (

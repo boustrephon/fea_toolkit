@@ -155,6 +155,156 @@ class TestRenderExtrudedFrames:
         assert renderer._actors == []
 
 
+def _link(link_id="L1", start=(0.0, 0.0, 0.0), end=(1.0, 0.0, 0.0), zero_length=False):
+    """Build a minimal :class:`LinkGeom` for renderer tests."""
+    from fea_toolkit.plotting.renderers.base import LinkGeom
+
+    return LinkGeom(
+        link_id=link_id,
+        property="ISO",
+        node_i="1",
+        node_j="" if zero_length else "2",
+        start=np.array(start, dtype=float),
+        end=np.array(end, dtype=float),
+        zero_length=zero_length,
+        vx=np.array([1.0, 0.0, 0.0]),
+        vy=np.array([0.0, 1.0, 0.0]),
+        vz=np.array([0.0, 0.0, 1.0]),
+        axial_half=0.05,
+        depth_half=0.1,
+        breadth_half=0.06,
+    )
+
+
+class TestRenderLinks:
+    """``PyVistaRenderer.render_links`` builds a box plus a pickable centreline."""
+
+    def test_render_links_builds_box_and_one_cell_per_link(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            links = [
+                _link("L1"),
+                _link("L2", start=(2.0, 0.0, 0.0), end=(2.0, 0.0, 0.0), zero_length=True),
+            ]
+            renderer.render_links(links, {"ISO": (0.5, 0.5, 0.5)})
+            actors = renderer.actors("links")
+            assert len(actors) == 2
+            box = [a for a in actors if not a.GetPickable()]
+            centre = [a for a in actors if a.GetPickable()]
+            # One non-pickable box (decoration) + one pickable centreline.
+            assert len(box) == 1 and len(centre) == 1
+            # The pickable layer has exactly one cell per link.
+            assert centre[0].mapper.dataset.n_cells == 2
+            assert box[0].mapper.dataset.n_cells > 0
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        assert renderer._actors == []
+
+
+def _spring(node_id="118", pos=(0.0, 0.0, 0.0)):
+    """Build a minimal :class:`SpringGeom` for renderer tests."""
+    from fea_toolkit.plotting.renderers.base import SpringGeom
+
+    return SpringGeom(
+        node_id=node_id,
+        position=np.array(pos, dtype=float),
+        stiffness=(2675.0, 2675.0, 0.0, 0.0, 0.0, 0.0),
+        axial_half=0.1,
+        depth_half=0.1,
+        breadth_half=0.025,
+    )
+
+
+def test_link_highlight_radius_is_at_least_ten_percent_over_the_box():
+    """The selection tube must not hide inside the link's own box."""
+    from fea_toolkit.plotting.viewer import ModelViewer
+
+    link = _link("L1")  # depth_half=0.1, breadth_half=0.06
+    (radius,) = ModelViewer._link_highlight_radii([link], fallback=0.05)
+    assert radius == 1.1 * 0.1  # the larger cross-section half-extent, + 10 %
+
+    thin = _link("L2")
+    thin.depth_half = 0.01
+    thin.breadth_half = 0.01
+    (radius,) = ModelViewer._link_highlight_radii([thin], fallback=0.05)
+    assert radius == 0.05  # the model-scaled fallback is already larger
+
+
+def test_selection_spring_point_size_is_ten_percent_over_the_marker():
+    from fea_toolkit.plotting.renderers.pyvista import (
+        selection_node_point_size,
+        selection_spring_point_size,
+    )
+
+    assert selection_spring_point_size(0.02) == 1.1 * selection_node_point_size(0.02)
+
+
+class TestRenderSprings:
+    """``PyVistaRenderer.render_springs`` builds a glyph plus a pickable marker."""
+
+    def test_render_springs_coil_builds_glyph_and_one_point_per_spring(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_springs([_spring("118"), _spring("119", (1.0, 0.0, 0.0))], style="coil")
+            actors = renderer.actors("springs")
+            assert len(actors) == 2
+            deco = [a for a in actors if not a.GetPickable()]
+            mark = [a for a in actors if a.GetPickable()]
+            assert len(deco) == 1 and len(mark) == 1
+            assert mark[0].mapper.dataset.n_points == 2  # one point per spring
+            assert deco[0].mapper.dataset.n_cells > 0  # the coil polyline
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        assert renderer._actors == []
+
+    def test_render_springs_box_builds_glyph_and_one_point_per_spring(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_springs([_spring("118")], style="box")
+            actors = renderer.actors("springs")
+            assert len(actors) == 2
+            deco = [a for a in actors if not a.GetPickable()]
+            mark = [a for a in actors if a.GetPickable()]
+            assert len(deco) == 1 and len(mark) == 1
+            assert mark[0].mapper.dataset.n_points == 1
+            assert deco[0].mapper.dataset.n_cells == 6  # a cuboid has six faces
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        assert renderer._actors == []
+
+
+class TestRenderRigidLinks:
+    """A fully-Fixed link draws a thin rigid tie, not a stiffness box."""
+
+    def test_render_links_rigid_link_draws_a_tie(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            link = _link("L1")
+            link.rigid = True
+            renderer.render_links([link], {"ISO": (0.5, 0.5, 0.5)})
+            actors = renderer.actors("links")
+            # The pickable centreline plus one non-pickable rigid-tie tube.
+            assert len(actors) == 2
+            assert sum(1 for a in actors if a.GetPickable()) == 1
+            deco = next(a for a in actors if not a.GetPickable())
+            assert deco.mapper.dataset.n_cells > 0
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        assert renderer._actors == []
+
+
 class TestModelViewerOverlayForces:
     """``ModelViewer.overlay_forces`` reaches the fixed renderer path."""
 
@@ -708,6 +858,59 @@ class TestShellFaces:
             assert slab.n_cells == 6  # two caps and four rim faces
             # The 2 x 1 quad lies in z = 0, so the slab straddles it.
             assert slab.bounds[4] < 0.0 < slab.bounds[5]
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+
+    def test_a_highlighted_link_is_a_tube_along_its_centreline(self):
+        """Links join the highlight cue as tubes, larger than the link's box."""
+        from fea_toolkit.plotting.renderers.base import HighlightDef
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        link = _link("L1")  # depth_half=0.1, breadth_half=0.06
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_highlights(
+                [
+                    HighlightDef(
+                        link_ids=["L1"],
+                        links=[link],
+                        link_radii=[0.11],  # 1.1 × depth_half, so it reads over the box
+                        color=(1.0, 0.0, 0.0),
+                        radius=0.05,
+                    )
+                ]
+            )
+            actors = renderer.actors("highlights")
+            assert len(actors) == 1
+            tube = actors[0].mapper.dataset
+            assert tube.n_cells > 0
+            # The tube's cross-section (Y extent) is 2 × 0.11 > the box's 2 × 0.1.
+            assert tube.bounds[3] - tube.bounds[2] > 2 * link.depth_half
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+
+    def test_a_highlighted_spring_is_a_marker_at_its_node(self):
+        """Springs highlight as a node-sized marker at their anchor point."""
+        from fea_toolkit.plotting.renderers.base import HighlightDef
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_highlights(
+                [
+                    HighlightDef(
+                        spring_ids=["118"],
+                        springs=[_spring("118")],
+                        color=(0.0, 1.0, 0.0),
+                        node_radius=0.02,
+                    )
+                ]
+            )
+            actors = renderer.actors("highlights")
+            assert len(actors) == 1
+            assert actors[0].mapper.dataset.n_points == 1
         finally:
             renderer.clear()
             renderer.plotter.close()

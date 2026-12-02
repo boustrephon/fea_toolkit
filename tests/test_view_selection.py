@@ -153,21 +153,22 @@ class TestResolveConnected:
         """A lone marker is useless to look at; the connection is the point."""
         from fea_toolkit.model.selection import Selection
 
-        frames, areas, nodes = Selection(element_types=["Node"], node_ids=["1"]).resolve_connected(
-            _chain_model()
-        )
+        frames, areas, nodes, links = Selection(
+            element_types=["Node"], node_ids=["1"]
+        ).resolve_connected(_chain_model())
 
         assert frames == {"1"}  # the member on joint 1 ...
         assert nodes == {"1", "2"}  # ... and its far end, so it draws complete
         assert areas == set()
+        assert links == set()
 
     def test_the_expansion_is_one_hop_only(self):
         """Joint 2 shows members 1 and 2 — member 3 is two hops away."""
         from fea_toolkit.model.selection import Selection
 
-        frames, _areas, nodes = Selection(element_types=["Node"], node_ids=["2"]).resolve_connected(
-            _chain_model()
-        )
+        frames, _areas, nodes, _links = Selection(
+            element_types=["Node"], node_ids=["2"]
+        ).resolve_connected(_chain_model())
 
         assert frames == {"1", "2"}
         assert nodes == {"1", "2", "3"}
@@ -176,7 +177,9 @@ class TestResolveConnected:
         """An element filter shows the joints of its members, not every node."""
         from fea_toolkit.model.selection import Selection
 
-        frames, _areas, nodes = Selection(sections=["UB300"]).resolve_connected(_chain_model())
+        frames, _areas, nodes, _links = Selection(sections=["UB300"]).resolve_connected(
+            _chain_model()
+        )
 
         assert frames == {"1", "2", "3"}
         assert nodes == {"1", "2", "3", "4"}
@@ -186,6 +189,7 @@ class TestResolveConnected:
         from fea_toolkit.model.selection import Selection
 
         assert Selection(sections=["NOT-A-SECTION"]).resolve_connected(_chain_model()) == (
+            set(),
             set(),
             set(),
             set(),
@@ -200,9 +204,9 @@ class TestResolveConnected:
         md.area_elements["A1"] = AreaElement(area_id="A1", area_tag=101, node_ids=["3", "4", "9"])
         md.area_assignments["A1"] = "UB300"
 
-        frames, areas, nodes = Selection(element_types=["Node"], node_ids=["3"]).resolve_connected(
-            md
-        )
+        frames, areas, nodes, _links = Selection(
+            element_types=["Node"], node_ids=["3"]
+        ).resolve_connected(md)
 
         assert areas == {"A1"}  # the panel on joint 3 ...
         assert nodes == {"2", "3", "4", "9"}  # ... drawn closed, plus member 2's far end
@@ -218,7 +222,9 @@ class TestResolveConnected:
         md.area_elements["A1"] = AreaElement(area_id="A1", area_tag=101, node_ids=["3", "4", "9"])
         md.area_assignments["A1"] = "UB300"
 
-        frames, areas, nodes = Selection(exclude_element_types=["Area"]).resolve_connected(md)
+        frames, areas, nodes, _links = Selection(exclude_element_types=["Area"]).resolve_connected(
+            md
+        )
 
         assert frames == {"1", "2", "3"}  # frames are not excluded
         assert areas == set()  # the excluded area is not reintroduced as connected
@@ -230,7 +236,7 @@ class TestResolveConnected:
         from fea_toolkit.opensees.preprocessor import preprocess_model
 
         mesh = preprocess_model(_branched_model(), {"split_elements": True})
-        frames, _areas, _nodes = Selection(sections=["UB300"]).resolve_connected(mesh)
+        frames, _areas, _nodes, _links = Selection(sections=["UB300"]).resolve_connected(mesh)
 
         assert "2" not in frames  # the superseded parent
         assert {"2-0", "2-1"} <= frames  # its active sub-elements
@@ -244,10 +250,10 @@ class TestResolveConnected:
         md.area_elements["1"] = AreaElement(area_id="1", area_tag=101, node_ids=["1", "2", "3"])
         md.area_assignments["1"] = "UB300"
 
-        frames, areas, _ = Selection(exclude_element_ids=["1"]).resolve_connected(md)
+        frames, areas, _, _ = Selection(exclude_element_ids=["1"]).resolve_connected(md)
         assert "1" not in frames and "1" not in areas  # a bare id excludes both
 
-        frames, areas, _ = Selection(exclude_element_ids=["Frame:1"]).resolve_connected(md)
+        frames, areas, _, _ = Selection(exclude_element_ids=["Frame:1"]).resolve_connected(md)
         assert "1" not in frames
         assert "1" in areas
 

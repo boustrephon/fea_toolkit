@@ -372,20 +372,20 @@ def test_direction_vector_parsing():
     """Axis-aligned tokens and arbitrary coordinate triples parse to unit vectors."""
     import numpy as np
 
-    from fea_toolkit.opensees._links import _direction_vector
+    from fea_toolkit.model.geometry import link_direction_vector
 
-    assert np.allclose(_direction_vector("+X"), [1.0, 0.0, 0.0])
-    assert np.allclose(_direction_vector("-Z"), [0.0, 0.0, -1.0])
-    v = _direction_vector("(0.707, 0, 0.707)")
+    assert np.allclose(link_direction_vector("+X"), [1.0, 0.0, 0.0])
+    assert np.allclose(link_direction_vector("-Z"), [0.0, 0.0, -1.0])
+    v = link_direction_vector("(0.707, 0, 0.707)")
     assert v is not None
     assert np.linalg.norm(v) == pytest.approx(1.0)
     assert v[0] == pytest.approx(v[2])  # symmetric (45° in X–Z)
     assert v[1] == pytest.approx(0.0)
-    v = _direction_vector("0 1 0")
+    v = link_direction_vector("0 1 0")
     assert v is not None and np.allclose(v, [0.0, 1.0, 0.0])
-    assert _direction_vector("") is None
-    assert _direction_vector("garbage") is None
-    assert _direction_vector("1 2") is None  # wrong arity
+    assert link_direction_vector("") is None
+    assert link_direction_vector("garbage") is None
+    assert link_direction_vector("1 2") is None  # wrong arity
 
 
 def test_nonlinear_per_dof_links_build():

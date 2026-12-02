@@ -16,8 +16,10 @@ from fea_toolkit.gui.controllers.selection import (
 )
 from fea_toolkit.plotting.renderers.base import (
     FrameGeom,
+    LinkGeom,
     NodeGeom,
     ShellGeom,
+    SpringGeom,
     polygon_face_count,
 )
 
@@ -31,6 +33,22 @@ def _frame(elem_id: str) -> FrameGeom:
         start=np.zeros(3),
         end=np.array([1.0, 0.0, 0.0]),
     )
+
+
+def _link(link_id: str) -> LinkGeom:
+    return LinkGeom(
+        link_id=link_id,
+        property="ISO",
+        node_i="1",
+        node_j="2",
+        start=np.zeros(3),
+        end=np.array([1.0, 0.0, 0.0]),
+        zero_length=False,
+    )
+
+
+def _spring(node_id: str) -> SpringGeom:
+    return SpringGeom(node_id=node_id, position=np.array([1.0, 2.0, 3.0]))
 
 
 def _shell(area_id: str, n_vertices: int) -> ShellGeom:
@@ -54,6 +72,22 @@ def test_nodes_resolve_by_cell_order():
     assert index.label("nodes", 1) == "4"
 
 
+def test_links_resolve_by_cell_order():
+    """A link centreline has one cell per link, so the index is a plain list."""
+    index = SelectionIndex(links=[_link("L1"), _link("L2")])
+    assert index.label("links", 0) == "L1"
+    assert index.label("links", 1) == "L2"
+    assert index.label("links", 2) is None
+
+
+def test_springs_resolve_by_cell_order():
+    """A spring marker has one point per spring, so the index is a plain list."""
+    index = SelectionIndex(springs=[_spring("118"), _spring("119")])
+    assert index.label("springs", 0) == "118"
+    assert index.label("springs", 1) == "119"
+    assert index.label("springs", 2) is None
+
+
 def test_every_render_category_has_a_group_and_a_noun():
     """The category maps must cover the same keys.
 
@@ -67,6 +101,8 @@ def test_every_render_category_has_a_group_and_a_noun():
     assert CATEGORY_NOUNS["frames"] == "frame element"
     assert CATEGORY_NOUNS["shells"] == "area element"
     assert CATEGORY_NOUNS["nodes"] == "node"
+    assert CATEGORY_NOUNS["links"] == "link"
+    assert CATEGORY_NOUNS["springs"] == "spring"
 
 
 def test_shell_cells_follow_the_renderers_own_faces():
@@ -109,33 +145,41 @@ def test_group_keys_are_the_model_tree_group_names():
     assert index.group_key("frames") == "frame_elements"
     assert index.group_key("shells") == "area_elements"
     assert index.group_key("nodes") == "nodes"
+    assert index.group_key("links") == "links"
+    assert index.group_key("springs") == "springs"
     assert index.group_key("force_flags") is None
-    assert set(CATEGORY_GROUPS.values()) == {"frame_elements", "area_elements", "nodes"}
+    assert set(CATEGORY_GROUPS.values()) == {
+        "frame_elements",
+        "area_elements",
+        "nodes",
+        "links",
+        "springs",
+    }
 
 
-def _triple(frames="", areas="", nodes=""):
-    return set(frames), set(areas), set(nodes)
+def _quad(frames="", areas="", nodes="", links=""):
+    return set(frames), set(areas), set(nodes), set(links)
 
 
 def test_selection_set_op_replace():
-    current = _triple("1", "2", "3")
-    incoming = _triple("4", "5", "6")
-    assert selection_set_op(current, incoming, "replace") == _triple("4", "5", "6")
+    current = _quad("1", "2", "3", "9")
+    incoming = _quad("4", "5", "6", "7")
+    assert selection_set_op(current, incoming, "replace") == _quad("4", "5", "6", "7")
 
 
 def test_selection_set_op_union():
-    current = _triple("1", "2", "3")
-    incoming = _triple("1", "4", "3")
-    assert selection_set_op(current, incoming, "union") == _triple("1", "24", "3")
+    current = _quad("1", "2", "3", "9")
+    incoming = _quad("1", "4", "3", "7")
+    assert selection_set_op(current, incoming, "union") == _quad("1", "24", "3", "79")
 
 
 def test_selection_set_op_difference():
-    current = _triple("12", "23", "34")
-    incoming = _triple("2", "3", "4")
-    assert selection_set_op(current, incoming, "difference") == _triple("1", "2", "3")
+    current = _quad("12", "23", "34", "89")
+    incoming = _quad("2", "3", "4", "9")
+    assert selection_set_op(current, incoming, "difference") == _quad("1", "2", "3", "8")
 
 
 def test_selection_set_op_toggle_is_symmetric_difference():
-    current = _triple("12", "23", "34")
-    incoming = _triple("2", "3", "4")
-    assert selection_set_op(current, incoming, "toggle") == _triple("1", "2", "3")
+    current = _quad("12", "23", "34", "89")
+    incoming = _quad("2", "3", "4", "9")
+    assert selection_set_op(current, incoming, "toggle") == _quad("1", "2", "3", "8")

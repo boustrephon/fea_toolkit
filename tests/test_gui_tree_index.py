@@ -167,3 +167,45 @@ def test_stories_group_falls_back_to_detected_levels():
     items = group.load_items()
     assert [name for name, _ in items] == ["Storey 1", "Roof"]
     assert dict(items)["Roof"].method == "node_clustering"
+
+
+def test_links_group_lists_links_by_id():
+    from fea_toolkit.model.sap_data import LinkElement
+
+    md = make_sample_model()
+    md.link_connectivity = [
+        LinkElement(link_id="ISO_1", node_i="1", node_j="2"),
+        LinkElement(link_id="ISO_2", node_i="1", node_j="", coord_dir1="+Z"),
+    ]
+    group = _by_label(md)["Links"]
+    assert group.count == 2
+    items = group.load_items()
+    assert [label for label, _ in items] == ["ISO_1", "ISO_2"]
+    assert dict(items)["ISO_1"].node_i == "1"
+
+
+def test_links_group_omitted_when_empty():
+    md = make_sample_model()
+    assert not md.link_connectivity
+    assert "Links" not in _by_label(md)
+
+
+def test_springs_group_lists_joint_springs_by_node_id():
+    from fea_toolkit.model.sap_data import JointSpring
+
+    md = make_sample_model()
+    md.joint_springs = [
+        JointSpring(node_id="118", stiffness=[2675.0, 2675.0, 0.0, 0.0, 0.0, 0.0]),
+        JointSpring(node_id="119", stiffness=[9630.0, 9630.0, 0.0, 0.0, 0.0, 0.0]),
+    ]
+    group = _by_label(md)["Springs"]
+    assert group.count == 2
+    items = group.load_items()
+    assert [label for label, _ in items] == ["118", "119"]
+    assert dict(items)["118"].stiffness[0] == 2675.0
+
+
+def test_springs_group_omitted_when_empty():
+    md = make_sample_model()
+    assert not md.joint_springs
+    assert "Springs" not in _by_label(md)

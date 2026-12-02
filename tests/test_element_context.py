@@ -127,3 +127,29 @@ def test_material_label_omits_a_redundant_type():
     # ``Steel`` material has type ``Steel``, so the row is just the name.
     rows = element_rows(model, model.frame_elements["1"])
     assert ("Material", "Steel") in rows
+
+
+def test_a_link_reports_its_property_and_per_dof_stiffness():
+    """A link carries a *property*, not a section — name, type, and DOF rows."""
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    model = _model()
+    model.link_connectivity = [LinkElement(link_id="L1", node_i="1", node_j="2")]
+    model.link_assignments = {"L1": "ISO"}
+    model.link_properties = {
+        "ISO": LinkProperty(
+            name="ISO",
+            link_type="Rubber Isolator",
+            ke=[1000.0, 2000.0, 3000.0, 0.0, 0.0, 0.0],
+            ce=[0.0, 50.0, 0.0, 0.0, 0.0, 0.0],
+            fixed=[False, False, True, False, False, False],
+        )
+    }
+    assert element_rows(model, model.link_connectivity[0]) == [
+        ("Property", "ISO"),
+        ("Type", "Rubber Isolator"),
+        ("  U1", "ke=1000"),
+        ("  U2", "ke=2000, ce=50"),
+        ("  U3", "fixed"),
+    ]
+
