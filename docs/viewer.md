@@ -169,8 +169,12 @@ itself is never modified:
   cross-section is sized from the link's transverse directional stiffnesses
   (compressed with ``log1p``, floored at a quarter of the stiffest direction and
   at twice the node size) and oriented along its local axes — see
-  :mod:`fea_toolkit.model.link_display`.  A fully-rigid link (all six DOFs
-  ``Fixed``) draws as a thin "rigid tie" instead.
+  :mod:`fea_toolkit.model.link_display`.  For a length link the box is additionally
+  capped at ``LINK_LENGTH_FRACTION`` (5 %) of the link's own span per
+  half-extent, so the size tracks the *element* rather than the whole model (a
+  725 m tower no longer draws a 20 mm rod link as a tens-of-metres box).
+  A fully-rigid link (all six DOFs ``Fixed``) draws as a thin "rigid tie"
+  instead.
 * ``show_springs`` draws each soil/foundation support spring as a support glyph
   sized from its directional stiffnesses.  ``spring_style`` picks ``"coil"`` (a
   coiled spring, the default) or ``"box"`` (an oriented cuboid) — see

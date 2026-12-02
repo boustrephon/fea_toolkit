@@ -552,7 +552,7 @@ grey.
 | **View ▸ Display ▸ Show beams** | Live — show or hide frame elements |
 | **View ▸ Display ▸ Extruded shapes** | Live — draw each frame as an extruded solid (its cross-section swept along the member) instead of a thin line; off by default.  The detail level (`plates` or `solid`) is a display setting |
 | **View ▸ Display ▸ Show shells** | Live — show or hide area elements |
-| **View ▸ Display ▸ Show links** | Live — show or hide link (connection / isolator / damper) elements, drawn as oriented boxes sized from their directional stiffnesses (a length link spans its joints; a zero-length link is a short box bigger than a node) |
+| **View ▸ Display ▸ Show links** | Live — show or hide link (connection / isolator / damper) elements, drawn as oriented boxes sized from their directional stiffnesses (a length link spans its joints, with its box capped at 10 % of its own length — 5 % half-extent — so a very tall building doesn't blow it up; a zero-length link is a short box bigger than a node) |
 | **View ▸ Display ▸ Show springs** | Live — show or hide soil/foundation support springs, drawn as support glyphs (a coil, or an oriented box via `spring_style`) sized from their directional stiffnesses |
 | **View ▸ Display ▸ Show restraints** | Live — support symbols at restrained nodes (style via the **Support** selector) |
 | **View ▸ Display ▸ Clear highlights** | Live — drop the selection highlight |
