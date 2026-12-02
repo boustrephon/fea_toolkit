@@ -334,6 +334,10 @@ class ModelViewer:
         self._shell_opacity: float = 1.0
         self._load_scale_fraction: float = _LOAD_SIZE_FRACTION
         self._geom_extracted = False
+        #: The ``node_size`` the extracted geometry was sized with, so a later
+        #: ``show_model(node_size=…)`` can refresh the size-dependent link/spring
+        #: boxes without re-running the append-based extraction.
+        self._geom_node_size: Optional[float] = None
         self._model_diag: Optional[float] = None
         self._node_size: float = 0.02
 
@@ -350,6 +354,13 @@ class ModelViewer:
         resolves to are extracted; the model itself is untouched.
         """
         if self._geom_extracted:
+            if self._geom_node_size == self._node_size:
+                return
+            # The node size changed after extraction — refresh the size-dependent
+            # link/spring boxes in place rather than re-running the append-based
+            # extraction (which would duplicate every geometry list).
+            self._refresh_link_spring_sizes()
+            self._geom_node_size = self._node_size
             return
 
         md = self._model
@@ -600,6 +611,59 @@ class ModelViewer:
                 )
 
         self._geom_extracted = True
+        self._geom_node_size = self._node_size
+
+    def _refresh_link_spring_sizes(self) -> None:
+        """Re-size link boxes and spring glyphs for the current ``_node_size``.
+
+        The link/spring half-extents are the only extracted geometry that depends
+        on ``node_size`` (their absolute floor is ``2×`` it).  The extraction
+        *appends*, so it cannot simply re-run; a node-size change on cached
+        geometry re-sizes these fields in place instead, exactly as the initial
+        extraction did.
+        """
+        md = self._model
+        diag_pts = [f.start for f in self._frames] + [f.end for f in self._frames]
+        diag_pts += [n.position for n in self._nodes]
+        for shell in self._shells:
+            diag_pts.extend(shell.vertices)
+        diag = (
+            float(np.linalg.norm(np.ptp(np.asarray(diag_pts, dtype=float), axis=0)))
+            if diag_pts
+            else 0.0
+        )
+
+        link_assignments = getattr(md, "link_assignments", None) or {}
+        link_properties = getattr(md, "link_properties", None) or {}
+        k_ref = max_link_translational_stiffness(link_properties)
+        for link in self._links:
+            if link.rigid:
+                # A rigid tie's size is stiffness-independent — nothing to update.
+                continue
+            prop_name = link_assignments.get(link.link_id, "") or ""
+            box = link_display_box(
+                link_properties.get(prop_name),
+                node_size=self._node_size,
+                model_diag=diag,
+                k_ref=k_ref,
+            )
+            link.axial_half = box.axial_half
+            link.depth_half = box.depth_half
+            link.breadth_half = box.breadth_half
+
+        spring_k_ref = max(
+            (k for s in self._springs for k in s.stiffness[:3] if k > 0.0), default=0.0
+        )
+        for spring in self._springs:
+            box = spring_display_box(
+                spring.stiffness,
+                node_size=self._node_size,
+                model_diag=diag,
+                k_ref=spring_k_ref,
+            )
+            spring.axial_half = box.axial_half
+            spring.depth_half = box.depth_half
+            spring.breadth_half = box.breadth_half
 
     # ── Model display ────────────────────────────────────────────────
 
@@ -608,9 +672,6 @@ class ModelViewer:
         show_nodes: bool = True,
         show_frames: bool = True,
         show_shells: bool = True,
-        show_links: bool = True,
-        show_springs: bool = True,
-        spring_style: str = "coil",
         color_by_section: bool = True,
         opacity: float = 1.0,
         node_size: float = 0.02,
@@ -627,6 +688,9 @@ class ModelViewer:
         show_extruded: bool = False,
         extruded_detail: str = "plates",
         *,
+        show_links: bool = True,
+        show_springs: bool = True,
+        spring_style: str = "coil",
         show_load_values: bool = False,
         frame_colors: Optional[dict[str, tuple[float, float, float]]] = None,
         shell_colors: Optional[dict[str, tuple[float, float, float]]] = None,
@@ -637,11 +701,6 @@ class ModelViewer:
             show_nodes: If True, draw node markers.
             show_frames: If True, draw the frame line skeleton.
             show_shells: If True, draw shell elements.
-            show_links: If True, draw link (connection / isolator) elements as
-                oriented boxes sized from their directional stiffnesses.
-            show_springs: If True, draw soil/foundation support springs as
-                support glyphs sized from their directional stiffnesses.
-            spring_style: Spring glyph — ``"coil"`` (default) or ``"box"``.
             color_by_section: If True, colour elements by section name.
             opacity: Element opacity.
             node_size: Node marker size.
@@ -690,6 +749,14 @@ class ModelViewer:
                 line skeleton, which remains the pickable layer.
             extruded_detail: ``"plates"`` (the efficient open-surface
                 representation) or ``"solid"`` (the closed perimeter with caps).
+            show_links: If True, draw link (connection / isolator) elements as
+                oriented boxes sized from their directional stiffnesses.
+                Keyword-only.
+            show_springs: If True, draw soil/foundation support springs as
+                support glyphs sized from their directional stiffnesses.
+                Keyword-only.
+            spring_style: Spring glyph — ``"coil"`` (default) or ``"box"``.
+                Keyword-only.
             frame_colors: Optional ``{frame_elem_id: (r, g, b)}`` recolouring
                 each frame by its own id instead of by section — the GUI's
                 colour-by-material / -story path.  ``None`` uses the section
@@ -700,6 +767,10 @@ class ModelViewer:
         Returns:
             ``self`` for chaining.
         """
+        # ``node_size`` must be set *before* extraction so the link-box and
+        # spring-glyph sizing use the requested value (and the cached geometry is
+        # refreshed when it differs — see :meth:`_extract_geometry`).
+        self._node_size = node_size
         self._extract_geometry()
 
         if color_by_section:
@@ -711,7 +782,6 @@ class ModelViewer:
         self._shell_opacity = opacity if shell_opacity is None else shell_opacity
         self._restraint_style = restraint_style
         self._load_scale_fraction = load_scale
-        self._node_size = node_size
 
         if show_extruded:
             # The extruded solids are pure decoration (non-pickable); the line
@@ -1243,10 +1313,11 @@ class ModelViewer:
         self,
         frame_ids: Optional[list[str]] = None,
         area_ids: Optional[list[str]] = None,
-        link_ids: Optional[list[str]] = None,
         color: tuple[float, float, float] = (1.0, 0.0, 0.0),
         label: Optional[str] = None,
         radius: Optional[float] = None,
+        *,
+        link_ids: Optional[list[str]] = None,
     ) -> "ModelViewer":
         """Highlight specific elements.
 
@@ -1259,11 +1330,11 @@ class ModelViewer:
         Args:
             frame_ids: Frame element IDs to highlight.
             area_ids: Area element IDs to highlight.
-            link_ids: Link element IDs to highlight.
             color: Highlight colour (RGB 0..1).
             label: Optional text label near the highlighted group.
             radius: Fallback tube radius.  Defaults to :meth:`highlight_radius`
                 — a model-scaled width.
+            link_ids: Link element IDs to highlight.  Keyword-only.
 
         Returns:
             ``self`` for chaining.

@@ -111,8 +111,13 @@ def max_link_translational_stiffness(properties: Optional[dict]) -> float:
 
 
 def _absolute_floor(node_size: float, model_diag: float) -> float:
-    """The per-direction floor: ``≈ 2×`` the node size, scaled to the model."""
-    return max(2.0 * float(node_size), LINK_MIN_FRACTION * float(model_diag))
+    """The per-direction floor: ``≈ 2×`` the node size, scaled to the model.
+
+    ``LINK_MIN_ABS`` backs the floor so a zero node size and zero model
+    diagonal still yield positive half-extents — an empty / rotational-only
+    link on a degenerate model must still read as present.
+    """
+    return max(2.0 * float(node_size), LINK_MIN_FRACTION * float(model_diag), LINK_MIN_ABS)
 
 
 def link_display_box(
@@ -127,8 +132,10 @@ def link_display_box(
     Args:
         prop: A :class:`~fea_toolkit.model.sap_data.LinkProperty`, or ``None``
             for an unassigned link (which renders as a minimum cube).
-        node_size: The model-relative node-marker radius — the absolute floor is
-            ``2×`` this, so a link box is unambiguously bigger than a node.
+        node_size: The model-relative node-marker radius.  The absolute floor is
+            ``max(2×`` this, ``LINK_MIN_FRACTION×`` the model diagonal,
+            ``LINK_MIN_ABS`` ``)``, so a link box is unambiguously bigger than a
+            node — and stays positive on a degenerate (zero-size) model.
         model_diag: The model's bounding-box diagonal (model length units).
         k_ref: The reference translational stiffness
             (:func:`max_link_translational_stiffness`); ``0.0`` falls back to a
@@ -155,7 +162,7 @@ def link_display_box(
     f3 = math.log1p(k3 / ref)
 
     f_sect_max = max(f2, f3)
-    if f_sect_max <= 0.0:
+    if max(f1, f2, f3) <= 0.0:
         # No translational stiffness at all (a rotational-only / empty link):
         # a minimum cube so the link still reads as present.
         h = _absolute_floor(node_size, model_diag)
@@ -167,7 +174,7 @@ def link_display_box(
     f3 = max(f3, f_floor)
 
     h_ref = max(LINK_SIZE_FRACTION * float(model_diag), LINK_MIN_ABS)
-    scale = h_ref / f_sect_max
+    scale = h_ref / max(f1, f2, f3)
     h_min = _absolute_floor(node_size, model_diag)
 
     return LinkDisplayBox(

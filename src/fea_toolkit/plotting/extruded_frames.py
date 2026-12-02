@@ -523,6 +523,7 @@ def _link_axes(link: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
 def build_link_mesh(
     links: list[Any],
     colors: dict[str, tuple[float, float, float]],
+    shrink: float = 1.0,
 ) -> ExtrudedMesh:
     """Build one combined mesh for every link's oriented box.
 
@@ -537,6 +538,9 @@ def build_link_mesh(
             ``zero_length``, ``vx``/``vy``/``vz``, ``axial_half``,
             ``depth_half``, ``breadth_half`` and ``property``).
         colors: ``{property_name: (r, g, b)}`` — RGB in 0..1.
+        shrink: Display shrink toward each link's midpoint (``1.0`` = true
+            geometry), matching the pickable centreline's shrink so the box
+            lines up with it and with the selection highlight.
 
     Returns:
         An :class:`ExtrudedMesh`, or an empty mesh when nothing can be drawn.
@@ -568,6 +572,7 @@ def build_link_mesh(
         else:
             s0 = start[None, :]
             s1 = np.asarray(link.end, dtype=float)[None, :]
+        s0, s1 = _shrunk_segment_batch(s0, s1, shrink)
 
         # The rectangle in the local 2/3 plane: column 0 is local-2 (depth),
         # column 1 is local-3 (breadth), matching ``_sweep_mesh``'s mapping.

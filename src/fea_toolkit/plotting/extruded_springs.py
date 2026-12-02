@@ -105,12 +105,12 @@ def _box_faces(center, hx, hy, hz) -> tuple[np.ndarray, np.ndarray]:
         + c
     )
     faces = [
-        [0, 1, 2, 3],  # -z
-        [4, 7, 6, 5],  # +z
-        [0, 4, 5, 1],  # -y
-        [2, 6, 7, 3],  # +y
-        [0, 3, 7, 4],  # -x
-        [1, 5, 6, 2],  # +x
+        [3, 2, 1, 0],  # -z
+        [5, 6, 7, 4],  # +z
+        [1, 5, 4, 0],  # -y
+        [3, 7, 6, 2],  # +y
+        [4, 7, 3, 0],  # -x
+        [2, 6, 5, 1],  # +x
     ]
     return pts, np.array(faces, dtype=np.int64)
 

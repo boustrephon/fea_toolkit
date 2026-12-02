@@ -814,7 +814,7 @@ class PyVistaRenderer(RenderBackend):
         from ..extruded_frames import build_link_mesh
 
         normal_links = [link for link in links if not link.rigid]
-        mesh = build_link_mesh(normal_links, colors)
+        mesh = build_link_mesh(normal_links, colors, shrink=shrink)
         if mesh.points.size:
             pv_mesh = pv.PolyData(mesh.points, faces=mesh.faces)
             pv_mesh.cell_data["rgb"] = mesh.face_colors
@@ -866,6 +866,7 @@ class PyVistaRenderer(RenderBackend):
             centre_mesh,
             color=(0.5, 0.5, 0.5),
             line_width=2,
+            opacity=opacity,
             show_scalar_bar=False,
         )
         self._add_actor(centre_actor, "links")
@@ -935,6 +936,7 @@ class PyVistaRenderer(RenderBackend):
             point_size=selection_node_point_size(node_size),
             style="points",
             render_points_as_spheres=True,
+            opacity=opacity,
             show_scalar_bar=False,
         )
         self._add_actor(marker, "springs")
