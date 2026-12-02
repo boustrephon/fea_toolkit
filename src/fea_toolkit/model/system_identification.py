@@ -12,12 +12,13 @@ structural FEA model asks:
   walls, braced frames, moment frames, or a combination, by ruling the
   candidate systems out in turn (walls → braces → moment frames).
 
-The classification reuses the element roles the Preprocessor stores on the
-``MeshModel`` (``frame_element_types`` / ``area_element_types``) when a
-``MeshModel`` is supplied, and falls back to the same geometric rules
-otherwise.  No ``ops`` and no Qt are imported — the solver-confirmed
-counterpart (base-shear tributary partition, rigid-vs-flexible diaphragm
-fit) lives in ``fea-audit --solver`` / the report pipeline.
+The classification reuses the element roles stored on the ``MeshModel``
+(``frame_element_types`` / ``area_element_types``) when one is supplied — or,
+for a ``MeshModel`` passed directly as *model*, the roles stored on the model
+itself — and falls back to the same geometric rules otherwise.  No ``ops``
+and no Qt are imported — the solver-confirmed counterpart (base-shear
+tributary partition, rigid-vs-flexible diaphragm fit) lives in
+``fea-audit --solver`` / the report pipeline.
 """
 
 from __future__ import annotations
@@ -52,7 +53,8 @@ class MaterialBreakdown:
         type: Material type (``"Steel"``, ``"Concrete"`` …).
         weight: Total weight in model force units.
         volume: Total volume in model length³ units.
-        count: Number of weighed elements using this material.
+        count: Number of elements using this material (zero-``unit_weight``
+            materials are included, with zero weight).
         share: Fraction of the model's total weight (0..1).
     """
 
@@ -119,6 +121,10 @@ class LateralSystem:
             ``"moment_frame"`` | ``"wall_and_braced_frame"`` |
             ``"wall_and_moment_frame"`` | ``"frame"`` | ``"none"``.
         has_walls / has_braces / has_moment_frames: Presence flags.
+            ``has_moment_frames`` is true only when a column and a beam are
+            connected at a shared node with no bending (M2/M3) release on
+            either end; otherwise the column/beam assembly is reported as
+            ``"frame"``.
         wall_count / brace_count / column_count / beam_count: Element counts
             by role.
         wall_weight / brace_weight / column_weight / beam_weight: Element
@@ -173,6 +179,19 @@ class SystemReport:
 
 def _bounds(model) -> dict[str, float]:
     """Node bounding box of *model* (``x_min`` … ``z_span``)."""
+    if not model.nodes:
+        return {
+            "x_min": 0.0,
+            "x_max": 0.0,
+            "x_span": 0.0,
+            "y_min": 0.0,
+            "y_max": 0.0,
+            "y_span": 0.0,
+            "z_min": 0.0,
+            "z_max": 0.0,
+            "z_span": 0.0,
+            "n_nodes": 0,
+        }
     xs = [n.x for n in model.nodes.values()]
     ys = [n.y for n in model.nodes.values()]
     zs = [n.z for n in model.nodes.values()]
@@ -219,14 +238,25 @@ def _element_roles(
     classification_span_floor: float,
     slab_z_tolerance: float,
 ) -> tuple[dict[str, str], dict[str, str]]:
-    """Frame and area role maps, preferring the precomputed mesh roles.
+    """Frame and area role maps, preferring the stored role maps.
 
     The Preprocessor's always-on classification (``frame_element_types`` /
-    ``area_element_types``) wins when a ``MeshModel`` is supplied; otherwise
-    the same geometric rules are applied directly to the parsed model.
+    ``area_element_types``) wins when a ``MeshModel`` is supplied.  A
+    ``MeshModel`` passed directly as *model* contributes the same maps, so its
+    stored roles are reused rather than recomputed from geometry.  When
+    neither is available the same geometric rules are applied directly to the
+    parsed model.
     """
-    mesh_frame = getattr(mesh_model, "frame_element_types", None) or {}
-    mesh_area = getattr(mesh_model, "area_element_types", None) or {}
+    mesh_frame = (
+        getattr(mesh_model, "frame_element_types", None)
+        or getattr(model, "frame_element_types", None)
+        or {}
+    )
+    mesh_area = (
+        getattr(mesh_model, "area_element_types", None)
+        or getattr(model, "area_element_types", None)
+        or {}
+    )
 
     frame_roles: dict[str, str] = {}
     for eid, elem in model.frame_elements.items():
@@ -413,13 +443,68 @@ def _gravity_system(
     )
 
 
+def _moment_released_at_end(release, end: str) -> bool:
+    """True when *release* frees a bending DOF (M2/M3) at *end*."""
+    flags = release.end_i if end.upper() == "I" else release.end_j
+    return bool(flags[4]) or bool(flags[5])
+
+
+def _has_moment_frame(model, column_ids, beam_ids) -> bool:
+    """True when a beam-column joint transfers bending moment.
+
+    A moment frame needs at least one column and one beam connected at a
+    shared node, with neither member releasing a bending DOF (M2/M3) at that
+    end.  Columns and beams that merely coexist — or that meet only through a
+    released (pinned) end — do not form a moment-resisting lateral path.
+    """
+    if not column_ids or not beam_ids:
+        return False
+    releases = getattr(model, "frame_releases", None) or {}
+    elements = model.frame_elements
+
+    node_columns: dict[str, list[str]] = {}
+    node_beams: dict[str, list[str]] = {}
+    for eid in column_ids:
+        elem = elements.get(eid)
+        if elem is None:
+            continue
+        node_columns.setdefault(elem.node_i, []).append(eid)
+        node_columns.setdefault(elem.node_j, []).append(eid)
+    for eid in beam_ids:
+        elem = elements.get(eid)
+        if elem is None:
+            continue
+        node_beams.setdefault(elem.node_i, []).append(eid)
+        node_beams.setdefault(elem.node_j, []).append(eid)
+
+    def _bending_released(eid: str, node: str) -> bool:
+        rel = releases.get(eid)
+        elem = elements.get(eid)
+        if rel is None or elem is None:
+            return False
+        end = "I" if elem.node_i == node else "J"
+        return _moment_released_at_end(rel, end)
+
+    for node in set(node_columns) & set(node_beams):
+        for cid in node_columns[node]:
+            for bid in node_beams[node]:
+                if not _bending_released(cid, node) and not _bending_released(bid, node):
+                    return True
+    return False
+
+
 def _lateral_system(
     model,
     takeoff,
     frame_roles: dict[str, str],
     area_roles: dict[str, str],
 ) -> LateralSystem:
-    """Rule the lateral system out: walls → braces → moment frames."""
+    """Rule the lateral system out: walls → braces → moment frames.
+
+    A moment frame is confirmed only when at least one column-beam joint
+    transfers bending moment (see :func:`_has_moment_frame`); a column/beam
+    assembly without that continuity is reported as ``"frame"``.
+    """
     from .selection import Selection
 
     brace_section_ids = set(Selection.from_brace_sections(model).get_frame_ids(model))
@@ -450,7 +535,7 @@ def _lateral_system(
 
     has_walls = bool(wall_ids)
     has_braces = bool(brace_ids)
-    has_moment_frames = bool(column_ids) and bool(beam_ids)
+    has_moment_frames = _has_moment_frame(model, column_ids, beam_ids)
 
     if has_walls and has_braces:
         kind = "wall_and_braced_frame"
@@ -513,9 +598,9 @@ def _case_family(lc: LoadCase) -> str:
         return "modal"
     if "respspec" in ctype or "spectrum" in ctype:
         return "response_spectrum"
-    if "history" in ctype:
+    if "history" in ctype or "hist" in ctype:
         return "time_history"
-    if "buckle" in ctype:
+    if "buckle" in ctype or "buckling" in ctype:
         return "buckling"
     if "static" in ctype:
         if dtyp in _LATERAL_DESIGN_TYPES:
@@ -559,13 +644,16 @@ def identify_systems(
 
     A solver-free read over a parsed ``SAPModelData`` (or a ``MeshModel``),
     reusing the shared takeoff for weights and the element-role rules from
-    ``docs/element_classification.md``.
+    ``docs/element_classification.md``.  A moment frame is confirmed only when
+    a column and a beam are connected at a shared node with no bending (M2/M3)
+    release on either end.
 
     Args:
         model: A parsed ``SAPModelData`` (or ``MeshModel``).
         mesh_model: Optional preprocessed ``MeshModel`` whose
             ``frame_element_types`` / ``area_element_types`` are preferred over
-            the geometric fallback.
+            the geometric fallback.  When *model* itself is a ``MeshModel``,
+            its own role maps are used even when *mesh_model* is ``None``.
         slab_z_tolerance: Area horizontality tolerance (slab vs wall).
         column_vertical_ratio: ``dz > ratio × dh`` ⇒ column.
         classification_span_floor: Span floor for the column / brace rules.
@@ -801,12 +889,6 @@ def main(argv: Optional[list[str]] = None) -> int:
     report = identify_systems(model, z_tolerance=args.z_tolerance)
     text = format_system_report(report, fmt=args.format)
 
-    if args.out:
-        Path(args.out).write_text(text + "\n", encoding="utf-8")
-        print(f"Wrote {args.out}")
-    else:
-        print(text)
-
     if args.solver or args.load_verify:
         from .review import review_model
 
@@ -815,13 +897,21 @@ def main(argv: Optional[list[str]] = None) -> int:
             include_analysis=True,
             analysis_config={"num_modes": args.num_modes, "load_verify": args.load_verify},
         ).get("analysis")
-        print(format_solver_confirmation(analysis, report.force_unit))
+        confirmation = format_solver_confirmation(analysis, report.force_unit, report.units)
+        if confirmation:
+            text = text + "\n" + confirmation
+
+    if args.out:
+        Path(args.out).write_text(text + "\n", encoding="utf-8")
+        print(f"Wrote {args.out}")
+    else:
+        print(text)
 
     has_elements = bool(report.frame_roles) or bool(report.area_roles)
     return 0 if has_elements else 1
 
 
-def format_solver_confirmation(analysis, force_unit: str) -> str:
+def format_solver_confirmation(analysis, force_unit: str, units: Optional[dict] = None) -> str:
     """Render a compact solver-confirmed summary from a review analysis dict.
 
     The analysis dict is produced by
@@ -832,6 +922,11 @@ def format_solver_confirmation(analysis, force_unit: str) -> str:
     Args:
         analysis: The ``result["analysis"]`` dict (or ``None``).
         force_unit: Display label for the reported force unit.
+        units: Optional model units dict (``{"F": ..., "L": ...}``).  When
+            given, the seismic mass is converted to tonnes for display
+            (``mass_source.total_mass`` is in the model's consistent mass
+            unit — kg for N·m, tonnes for kN·m).  ``None`` preserves the
+            raw value for callers that pre-scaled it.
 
     Returns:
         A short human-readable block, or ``""`` when *analysis* is ``None``.
@@ -861,8 +956,17 @@ def format_solver_confirmation(analysis, force_unit: str) -> str:
 
     mass = analysis.get("mass_source") or {}
     if mass:
+        total_mass = mass.get("total_mass", 0.0) or 0.0
+        if units:
+            from .._unit_scaling import mass_to_si_factor
+
+            # ``mass_source.total_mass`` is in the model's consistent mass
+            # unit (kg for N·m, tonnes for kN·m).  Report tonnes: convert
+            # SI-mass (kg) → tonnes — a no-op when the payload is already
+            # in tonnes.
+            total_mass = total_mass * mass_to_si_factor(units) / 1000.0
         lines.append(
-            f"  Seismic mass {mass.get('total_mass', 0.0):.1f} t "
+            f"  Seismic mass {total_mass:.1f} t "
             f"(weight {mass.get('total_weight', 0.0):.1f} {force_unit})"
         )
 

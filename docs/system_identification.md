@@ -51,9 +51,10 @@ print(format_system_report(report, fmt="markdown"))
 
 * **Frame role** — `column` (`dz > 4·dh`), `brace` (diagonal), `beam`
   (otherwise) — the same geometric rules as
-  [element classification](element_classification.md).  The Preprocessor's
-  `frame_element_types` / `area_element_types` are preferred when a
-  `MeshModel` is supplied.
+  [element classification](element_classification.md).  The stored role maps
+  (`frame_element_types` / `area_element_types`) are preferred — from the
+  `MeshModel` argument, or from the model itself when a `MeshModel` is passed
+  directly — over the geometric fallback.
 * **Brace** — section is a brace shape (`Pipe`, `Angle`, `DoubleAngle`,
   `Tee`, `Channel` via `Selection.from_brace_sections()`) **and** the
   geometric role is `brace`.
@@ -61,7 +62,9 @@ print(format_system_report(report, fmt="markdown"))
   (Z-span ≤ `slab_z_tolerance`).
 * **Lateral system** — ruled out in turn: walls → braces → moment frames →
   bare frame, with a combined label (`wall_and_braced_frame`, …) and the
-  per-role weights/counts.
+  per-role weights/counts.  A moment frame is confirmed only when a column
+  and a beam meet at a shared node with no bending (M2/M3) release on either
+  end; a pinned or disconnected column/beam assembly is reported as `frame`.
 * **Diaphragm** — `DIAPHRAGM` joint constraints ⇒ `rigid_constraint`;
   horizontal shells ⇒ `shell`; both ⇒ `both`.
 
