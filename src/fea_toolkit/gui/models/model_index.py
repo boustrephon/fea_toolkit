@@ -16,8 +16,10 @@ __all__ = [
     "TreeGroup",
     "build_groups",
     "element_label",
+    "links_group",
     "load_label",
     "shell_uniform_load_sets_group",
+    "springs_group",
     "stories_group",
     "views_group",
 ]
@@ -83,8 +85,8 @@ _LIST_GROUPS = (
 
 
 def element_label(obj: Any) -> str:
-    """Label an identified entity (element, area, node, or named object)."""
-    for attr in ("elem_id", "area_id", "node_id", "name", "id"):
+    """Label an identified entity (element, area, node, link, or named object)."""
+    for attr in ("elem_id", "area_id", "node_id", "link_id", "name", "id"):
         value = getattr(obj, attr, None)
         if value:
             return str(value)
@@ -258,6 +260,59 @@ def stories_group(store: ModelStore) -> Optional[TreeGroup]:
     )
 
 
+def links_group(store: ModelStore) -> Optional[TreeGroup]:
+    """The **Links** group: one row per link (connection / isolator) element.
+
+    Links are list-valued (``link_connectivity`` on the raw model, ``links`` on
+    the preprocessed mesh), so they get their own group rather than riding the
+    dict-valued :data:`_DICT_GROUPS`.  A row's entity is the ``LinkElement``
+    itself, so the inspector shows its connectivity and local-axis fields.
+    """
+    links = store.collection("links") or []
+    if not links:
+        return None
+
+    def load_items() -> list:
+        return [(element_label(obj), obj) for obj in links]
+
+    return TreeGroup(
+        key="links",
+        label="Links",
+        count=len(links),
+        load_items=load_items,
+    )
+
+
+def springs_group(store: ModelStore) -> Optional[TreeGroup]:
+    """The **Springs** group: one row per node-level support spring.
+
+    A soil/foundation spring elastically connects one node to ground.  The
+    preprocessed mesh carries them resolved as ``point_springs`` (a list of
+    :class:`~fea_toolkit.model.mesh_model.NodalSpring`); the raw SAP2000 model
+    carries them as ``joint_springs`` (a list of
+    :class:`~fea_toolkit.model.sap_data.JointSpring`).  Both are labelled by
+    their node id, so the inspector shows the per-DOF stiffnesses.
+    """
+    springs = []
+    processed = store.preprocessed()
+    if processed is not None:
+        springs = getattr(processed, "point_springs", None) or []
+    if not springs:
+        springs = getattr(store.raw(), "joint_springs", None) or []
+    if not springs:
+        return None
+
+    def load_items() -> list:
+        return [(str(getattr(s, "node_id", "")), s) for s in springs]
+
+    return TreeGroup(
+        key="springs",
+        label="Springs",
+        count=len(springs),
+        load_items=load_items,
+    )
+
+
 def build_groups(
     store: Optional[ModelStore], views: Optional[list] = None, selections: Optional[dict] = None
 ) -> list:
@@ -295,6 +350,14 @@ def build_groups(
             groups.append(
                 TreeGroup(key=attr, label=label, count=len(bag), load_items=_dict_loader(bag))
             )
+
+    links_group_ = links_group(store)
+    if links_group_ is not None:
+        groups.append(links_group_)
+
+    springs_group_ = springs_group(store)
+    if springs_group_ is not None:
+        groups.append(springs_group_)
 
     uniform_sets_group = shell_uniform_load_sets_group(store)
     if uniform_sets_group is not None:

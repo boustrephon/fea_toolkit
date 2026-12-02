@@ -465,13 +465,31 @@ class Session:
         """Type-qualified ids of the elements *model* can draw.
 
         Inactive (split/meshed) parents are skipped, so an id that is never
-        drawn cannot leak into the hidden set.
+        drawn cannot leak into the hidden set.  Links and (node-scoped)
+        springs contribute ``Link:<id>`` / ``Spring:<node_id>`` refs too.
         """
         ids: set[str] = set()
         for etype, attr in (("Frame", "frame_elements"), ("Area", "area_elements")):
             for key, elem in (getattr(model, attr, {}) or {}).items():
                 if not getattr(elem, "inactive", False):
                     ids.add(f"{etype}:{key}")
+        for link in (
+            getattr(model, "links", None) or getattr(model, "link_connectivity", None) or []
+        ):
+            lid = getattr(link, "link_id", "")
+            if lid:
+                ids.add(f"Link:{lid}")
+        springs = getattr(model, "point_springs", None)
+        if isinstance(springs, list):
+            for s in springs:
+                nid = getattr(s, "node_id", "")
+                if nid:
+                    ids.add(f"Spring:{nid}")
+        else:
+            for js in getattr(model, "joint_springs", None) or []:
+                nid = getattr(js, "node_id", "")
+                if nid:
+                    ids.add(f"Spring:{nid}")
         return ids
 
     def _project_results_arrays(self, collected: dict) -> dict:

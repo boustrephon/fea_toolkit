@@ -215,7 +215,7 @@ class ViewRegistry:
             # both resolve through resolve_connected — the counts the Inspector
             # reports are then the filtered ones in either case.
             resolved = selection if selection is not None else Selection()
-            frames, areas, nodes = resolved.resolve_connected(source)
+            frames, areas, nodes, _links = resolved.resolve_connected(source)
             header = replace(
                 header,
                 n_nodes=len(nodes),

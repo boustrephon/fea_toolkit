@@ -78,6 +78,9 @@ _DISPLAY_RANGES = {
 #: Support-symbol styles ``restraint_style`` may name.
 RESTRAINT_STYLES = ("block", "arrow", "standard")
 
+#: Spring-glyph styles ``spring_style`` may name (``"coil"`` is the default).
+SPRING_STYLES = ("coil", "box")
+
 #: Extruded-frame detail levels ``extruded_detail`` may name.
 EXTRUDED_DETAILS = ("plates", "solid")
 
@@ -97,11 +100,14 @@ DISPLAY_FIELDS = frozenset(
         "force_quantity",
         "shell_quantity",
         "restraint_style",
+        "spring_style",
         "show_extruded",
         "extruded_detail",
         "show_nodes",
         "show_frames",
         "show_shells",
+        "show_links",
+        "show_springs",
         "show_restraints",
         "show_loads",
         "load_source",
@@ -117,6 +123,8 @@ _DISPLAY_BOOL_FIELDS = (
     "show_nodes",
     "show_frames",
     "show_shells",
+    "show_links",
+    "show_springs",
     "show_restraints",
     "show_loads",
     "show_load_colours",
@@ -152,6 +160,11 @@ class DisplaySettings:
         show_nodes: Draw node markers.
         show_frames: Draw the frame line skeleton.
         show_shells: Draw area elements.
+        show_links: Draw link (connection / isolator) elements as oriented
+            boxes sized from their directional stiffnesses.
+        show_springs: Draw soil/foundation support springs as support glyphs
+            sized from their directional stiffnesses.
+        spring_style: Spring glyph — ``"coil"`` (the default) or ``"box"``.
         show_restraints: Draw support symbols.
         show_loads: Draw applied-load glyphs (flags and arrows).
         load_source: Name of the load source drawn when ``show_loads`` is on —
@@ -174,11 +187,14 @@ class DisplaySettings:
     force_quantity: str = "M3"
     shell_quantity: str = "Nxy"
     restraint_style: str = "block"
+    spring_style: str = "coil"
     show_extruded: bool = False
     extruded_detail: str = "plates"
     show_nodes: bool = True
     show_frames: bool = True
     show_shells: bool = True
+    show_links: bool = True
+    show_springs: bool = True
     show_restraints: bool = True
     show_loads: bool = False
     load_source: str = ""
@@ -278,6 +294,16 @@ def resolve_display(config: Any = None) -> "tuple[DisplaySettings, list[str]]":
             )
         else:
             overrides["restraint_style"] = style
+
+    if "spring_style" in settings:
+        style = str(settings["spring_style"])
+        if style not in SPRING_STYLES:
+            notes.append(
+                f"display setting 'spring_style' {style!r} is not one of "
+                f"{SPRING_STYLES}; using {DISPLAY_DEFAULTS.spring_style!r}"
+            )
+        else:
+            overrides["spring_style"] = style
 
     if "show_extruded" in settings:
         value = settings["show_extruded"]

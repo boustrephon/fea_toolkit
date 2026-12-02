@@ -198,7 +198,7 @@ def _entity_identity(entity: Any) -> tuple[Optional[str], Optional[str]]:
     sections, load definitions) has no geometry of its own, so it returns
     ``(None, None)`` and is not highlighted.
     """
-    for attr in ("elem_id", "area_id", "node_id"):
+    for attr in ("elem_id", "area_id", "node_id", "link_id"):
         value = getattr(entity, attr, None)
         if value:
             return attr, str(value)
@@ -660,30 +660,34 @@ class MainWindow(QMainWindow):
         if abs(x1 - x0) < 3 or abs(y1 - y0) < 3:
             return  # a click-sized box is a pick, not a marquee
         window = x1 >= x0  # left-to-right -> window, right-to-left -> crossing
-        frames, areas, nodes = self._marquee_entities(x0, y0, x1, y1, window)
+        frames, areas, nodes, links = self._marquee_entities(x0, y0, x1, y1, window)
 
         mode = marquee_mode(self._policy, modifiers)
         if mode in ("union", "difference"):
-            current_frames, current_areas, current_nodes = self._selected_entities()
+            current_frames, current_areas, current_nodes, current_links = self._selected_entities()
             if mode == "union":
                 frames = current_frames | frames
                 areas = current_areas | areas
                 nodes = current_nodes | nodes
+                links = current_links | links
             else:
                 frames = current_frames - frames
                 areas = current_areas - areas
                 nodes = current_nodes - nodes
-        self._select_many(frames, areas, nodes)
-        total = len(frames) + len(areas) + len(nodes)
+                links = current_links - links
+        self._select_many(frames, areas, nodes, links)
+        total = len(frames) + len(areas) + len(nodes) + len(links)
         kind = "window" if window else "crossing"
         verb = {"replace": "selected", "union": "added", "difference": "removed"}[mode]
         self.log(f"Marquee ({kind}) {verb} {total} entit{'y' if total == 1 else 'ies'}.")
 
     def _marquee_entities(self, x0: float, y0: float, x1: float, y1: float, window: bool) -> tuple:
-        """``(frame_ids, area_ids, node_ids)`` sets inside the drag rectangle.
+        """``(frame_ids, area_ids, node_ids, link_ids)`` sets inside the rectangle.
 
         A *window* marquee keeps only what is fully enclosed; a *crossing* marquee
-        keeps whatever the rectangle touches.
+        keeps whatever the rectangle touches.  A link is tested by its drawn
+        centreline (a zero-length link's stub degenerates to a point); a spring
+        rides its node's position.
         """
         import vtk
 
@@ -712,10 +716,24 @@ class MainWindow(QMainWindow):
         nodes = {
             n.node_id for n in index.nodes if point_in_rect(*project(n.position), x0, y0, x1, y1)
         }
-        return frames, areas, nodes
+        links = set()
+        for link in index.links:
+            a = project(link.start)
+            if link.zero_length:
+                hit = point_in_rect(*a, x0, y0, x1, y1)
+            else:
+                b = project(link.end)
+                hit = frame_test(*a, *b, x0, y0, x1, y1)
+            if hit:
+                links.add(link.link_id)
+        # Springs are node-scoped: a marquee that touches a spring selects its node.
+        nodes |= {
+            s.node_id for s in index.springs if point_in_rect(*project(s.position), x0, y0, x1, y1)
+        }
+        return frames, areas, nodes, links
 
-    def _select_many(self, frames: set, areas: set, nodes: set) -> None:
-        """Replace the tree selection with *frames* / *areas* / *nodes*."""
+    def _select_many(self, frames: set, areas: set, nodes: set, links: set) -> None:
+        """Replace the tree selection with *frames* / *areas* / *nodes* / *links*."""
         model = self._tree_view.selectionModel()
         if model is None:
             return
@@ -724,7 +742,12 @@ class MainWindow(QMainWindow):
             [("frame_elements", label) for label in sorted(frames)]
             + [("area_elements", label) for label in sorted(areas)]
             + [("nodes", label) for label in sorted(nodes)]
+            + [("links", label) for label in sorted(links)]
         )
+        # A selected node also selects its spring row — a spring is node-scoped.
+        if self._selection_index is not None:
+            spring_nodes = {s.node_id for s in self._selection_index.springs}
+            entities += [("springs", nid) for nid in sorted(nodes) if nid in spring_nodes]
         selection = QItemSelection()
         last_index = None
         for group_key, label in entities:
@@ -739,13 +762,18 @@ class MainWindow(QMainWindow):
         model.select(selection, QItemSelectionModel.SelectionFlag.Select)
 
     def _selected_entities(self) -> tuple:
-        """``(frame_ids, area_ids, node_ids)`` sets for the current selection."""
+        """``(frame_ids, area_ids, node_ids, link_ids)`` sets for the selection.
+
+        A spring row (category ``"springs"``) contributes its node id, so a
+        selected spring is scoped as its node — a spring is a node condition.
+        """
         frames: set = set()
         areas: set = set()
         nodes: set = set()
+        links: set = set()
         model = self._tree_view.selectionModel()
         if model is None:
-            return frames, areas, nodes
+            return frames, areas, nodes, links
         for index in model.selectedIndexes():
             if index.column() != 0:
                 continue
@@ -760,24 +788,33 @@ class MainWindow(QMainWindow):
                 getattr(entity, "elem_id", None)
                 or getattr(entity, "area_id", None)
                 or getattr(entity, "node_id", None)
+                or getattr(entity, "link_id", None)
             )
             if label is None:
                 continue
-            ({"frames": frames, "shells": areas, "nodes": nodes})[category].add(str(label))
-        return frames, areas, nodes
+            ({"frames": frames, "shells": areas, "nodes": nodes, "links": links, "springs": nodes})[
+                category
+            ].add(str(label))
+        return frames, areas, nodes, links
 
     def _refresh_selection_highlight(self) -> None:
         """Re-highlight the viewport to match the full tree selection."""
         if self._viewer is None:
             return
-        frames, areas, nodes = self._selected_entities()
+        frames, areas, nodes, links = self._selected_entities()
         self._viewer.clear_highlights()
-        if frames or areas:
+        if frames or areas or links:
             self._viewer.highlight_elements(
-                frame_ids=sorted(frames), area_ids=sorted(areas), color=_SELECT_COLOR
+                frame_ids=sorted(frames),
+                area_ids=sorted(areas),
+                link_ids=sorted(links),
+                color=_SELECT_COLOR,
             )
         if nodes:
             self._viewer.highlight_nodes(sorted(nodes), color=_SELECT_NODE_COLOR)
+            # Also highlight the spring glyphs on the selected nodes (a spring is
+            # node-scoped); this no-ops for nodes without a spring.
+            self._viewer.highlight_springs(sorted(nodes), color=_SELECT_NODE_COLOR)
 
     def _on_selection_changed(self, *_args) -> None:
         """Keep the viewport highlight and a live object report in step."""
@@ -791,10 +828,11 @@ class MainWindow(QMainWindow):
         step (or a duplicate view) can take.  Best-effort: ``element_ids`` is
         shared between frames and areas, so a frame id that collides with an
         area id cannot be told apart once collapsed -- the same ambiguity the
-        expression grammar has.
+        expression grammar has.  Links go to ``link_ids``; a selected spring
+        contributes its node to ``node_ids`` (a spring is node-scoped).
         """
-        frames, areas, nodes = self._selected_entities()
-        if not (frames or areas or nodes):
+        frames, areas, nodes, links = self._selected_entities()
+        if not (frames or areas or nodes or links):
             return None
         from ..model.selection import Selection
 
@@ -805,10 +843,13 @@ class MainWindow(QMainWindow):
             types.append("Area")
         if nodes:
             types.append("Node")
+        if links:
+            types.append("Link")
         return Selection(
             element_types=types,
             element_ids=sorted(frames | areas) or None,
             node_ids=sorted(nodes) or None,
+            link_ids=sorted(links) or None,
         )
 
     # ── Tree context menu (colour-by + entity set arithmetic) ─────────
@@ -874,8 +915,12 @@ class MainWindow(QMainWindow):
         scope = self._entity_scope(group, entity)
         if scope is None:
             return
-        frames, areas, nodes = scope
-        refs = {f"Frame:{fid}" for fid in frames} | {f"Area:{aid}" for aid in areas}
+        frames, areas, nodes, links = scope
+        refs = (
+            {f"Frame:{fid}" for fid in frames}
+            | {f"Area:{aid}" for aid in areas}
+            | {f"Link:{lid}" for lid in links}
+        )
 
         menu = QMenu(self)
         hide = menu.addAction("Hide")
@@ -886,37 +931,42 @@ class MainWindow(QMainWindow):
         isolate.triggered.connect(lambda: self._isolate_scope(refs))
         menu.addSeparator()
         add = menu.addAction("Add to selection")
-        add.setEnabled(bool(frames or areas or nodes))
-        add.triggered.connect(lambda: self._tree_selection_op("union", frames, areas, nodes))
+        add.setEnabled(bool(frames or areas or nodes or links))
+        add.triggered.connect(lambda: self._tree_selection_op("union", frames, areas, nodes, links))
         remove = menu.addAction("Remove from selection")
-        remove.setEnabled(bool(frames or areas or nodes))
+        remove.setEnabled(bool(frames or areas or nodes or links))
         remove.triggered.connect(
-            lambda: self._tree_selection_op("difference", frames, areas, nodes)
+            lambda: self._tree_selection_op("difference", frames, areas, nodes, links)
         )
         invert = menu.addAction("Invert in selection")
-        invert.setEnabled(bool(frames or areas or nodes))
-        invert.triggered.connect(lambda: self._tree_selection_op("toggle", frames, areas, nodes))
+        invert.setEnabled(bool(frames or areas or nodes or links))
+        invert.triggered.connect(
+            lambda: self._tree_selection_op("toggle", frames, areas, nodes, links)
+        )
         menu.addSeparator()
         show_all = menu.addAction("Show all")
         show_all.triggered.connect(self._on_show_all)
         menu.exec(self._tree_view.viewport().mapToGlobal(pos))
 
-    def _entity_scope(self, group, entity) -> Optional[tuple[set, set, set]]:
-        """``(frame_ids, area_ids, node_ids)`` the *entity* names, or ``None``.
+    def _entity_scope(self, group, entity) -> Optional[tuple[set, set, set, set]]:
+        """``(frame_ids, area_ids, node_ids, link_ids)`` the *entity* names, or ``None``.
 
-        A frame / area / node row names a single element; a material, section
-        or story row names every drawable element carrying that attribute.
+        A frame / area / node / link / spring row names a single entity; a
+        material, section or story row names every drawable element carrying
+        that attribute.  A spring row contributes its node (node-scoped).
         """
         key = group.key
-        if key in ("frame_elements", "area_elements", "nodes"):
+        if key in ("frame_elements", "area_elements", "nodes", "links", "springs"):
             attr, value = _entity_identity(entity)
             if attr is None or value is None:
                 return None
             if attr == "elem_id":
-                return {str(value)}, set(), set()
+                return {str(value)}, set(), set(), set()
             if attr == "area_id":
-                return set(), {str(value)}, set()
-            return set(), set(), {str(value)}
+                return set(), {str(value)}, set(), set()
+            if attr == "link_id":
+                return set(), set(), set(), {str(value)}
+            return set(), set(), {str(value)}, set()  # node_id — node or spring
         field = {"materials": "material", "sections": "section", "stories": "story"}.get(key)
         if field is None:
             return None
@@ -926,12 +976,12 @@ class MainWindow(QMainWindow):
         name = str(name)
         frames = {eid for eid, label in frame_labels(self._model, field).items() if label == name}
         areas = {aid for aid, label in shell_labels(self._model, field).items() if label == name}
-        return frames, areas, set()
+        return frames, areas, set(), set()
 
-    def _tree_selection_op(self, op: str, frames: set, areas: set, nodes: set) -> None:
+    def _tree_selection_op(self, op: str, frames: set, areas: set, nodes: set, links: set) -> None:
         """Apply a set operation between the selection and the named entities."""
         current = self._selected_entities()
-        self._select_many(*selection_set_op(current, (frames, areas, nodes), op))
+        self._select_many(*selection_set_op(current, (frames, areas, nodes, links), op))
         verbs = {
             "union": "Added",
             "difference": "Removed",
@@ -1200,7 +1250,7 @@ class MainWindow(QMainWindow):
         dialog = self._object_report_dialog
         if dialog is None or not dialog.isVisible() or self._object_report_resolver is None:
             return
-        frames, areas, nodes = self._selected_entities()
+        frames, areas, nodes, _links = self._selected_entities()
         if len(frames) == 1 and not areas and not nodes:
             label = next(iter(frames))
         else:
@@ -1403,6 +1453,16 @@ class MainWindow(QMainWindow):
         )
         a["view.show_frames"] = self._toggle_action(
             "Show beams", self._on_show_frames, tip="Show or hide frame elements"
+        )
+        a["view.show_links"] = self._toggle_action(
+            "Show links",
+            self._on_show_links,
+            tip="Show or hide link (connection / isolator / damper) elements",
+        )
+        a["view.show_springs"] = self._toggle_action(
+            "Show springs",
+            self._on_show_springs,
+            tip="Show or hide soil/foundation support springs",
         )
         a["view.show_extruded"] = self._toggle_action(
             "Extruded shapes",
@@ -1683,6 +1743,8 @@ class MainWindow(QMainWindow):
             "view.show_nodes",
             "view.show_shells",
             "view.show_frames",
+            "view.show_links",
+            "view.show_springs",
             "view.show_extruded",
             "view.show_restraints",
             "view.show_labels",
@@ -1835,7 +1897,7 @@ class MainWindow(QMainWindow):
         # How a support restraint is drawn — per-DOF plates and discs, the
         # earlier arrows/curls, or the textbook fixed/pin/roller symbols.  The
         # combo holds the style name as user data, mirroring the area-style combo.
-        from .controllers.settings import RESTRAINT_STYLES
+        from .controllers.settings import RESTRAINT_STYLES, SPRING_STYLES
 
         self._restraint_style = QComboBox(self)
         self._restraint_style.setObjectName("restraint_style")
@@ -1849,6 +1911,18 @@ class MainWindow(QMainWindow):
         )
         self._restraint_style.setStatusTip("How support restraints are drawn")
         self._restraint_style.currentIndexChanged.connect(self._on_restraint_style_changed)
+
+        # How a support spring is drawn — a coil (default) or an oriented box.
+        self._spring_style = QComboBox(self)
+        self._spring_style.setObjectName("spring_style")
+        for style in SPRING_STYLES:
+            self._spring_style.addItem(style.title(), style)
+        self._spring_style.setCurrentIndex(
+            max(0, self._spring_style.findData(self._display.spring_style))
+        )
+        self._spring_style.setToolTip("How support springs are drawn (coil or box)")
+        self._spring_style.setStatusTip("How support springs are drawn")
+        self._spring_style.currentIndexChanged.connect(self._on_spring_style_changed)
 
         # Which end-force component a flag diagram shows.  The SAP local-DOF
         # names read better than the schema's x/y/z keys and are the same six
@@ -1964,6 +2038,8 @@ class MainWindow(QMainWindow):
             "view.show_nodes",
             "view.show_frames",
             "view.show_shells",
+            "view.show_links",
+            "view.show_springs",
             "view.show_restraints",
             "view.show_labels",
         ):
@@ -2027,15 +2103,19 @@ class MainWindow(QMainWindow):
         grid.addWidget(self._load_source, 5, 1, 1, 2)
         grid.addWidget(QLabel("Area"), 6, 0)
         grid.addWidget(self._area_style, 6, 1, 1, 2)
-        grid.addWidget(QLabel("Support"), 7, 0)
-        grid.addWidget(self._restraint_style, 7, 1, 1, 2)
-        grid.addWidget(QLabel("Shells"), 8, 0)
-        grid.addWidget(self._shell_opacity, 8, 1, 1, 2)
-        grid.addWidget(QLabel("Shrink"), 9, 0)
-        grid.addWidget(self._shrink, 9, 1, 1, 2)
+        grid.addWidget(QLabel("Shells"), 7, 0)
+        grid.addWidget(self._shell_opacity, 7, 1, 1, 2)
+        grid.addWidget(QLabel("Shrink"), 8, 0)
+        grid.addWidget(self._shrink, 8, 1, 1, 2)
+        # Support / spring glyph styles live at the bottom, under the numeric
+        # knobs, so the two "how a support is drawn" selectors sit together.
+        grid.addWidget(QLabel("Support"), 9, 0)
+        grid.addWidget(self._restraint_style, 9, 1, 1, 2)
+        grid.addWidget(QLabel("Spring"), 10, 0)
+        grid.addWidget(self._spring_style, 10, 1, 1, 2)
         reset = QPushButton("Reset to defaults")
         reset.clicked.connect(self._on_reset_display)
-        grid.addWidget(reset, 10, 0, 1, 3)
+        grid.addWidget(reset, 11, 0, 1, 3)
 
     def _bind_log_slider(
         self, spin: QDoubleSpinBox, low: float, high: float, steps: int = 1000
@@ -2447,6 +2527,9 @@ class MainWindow(QMainWindow):
             show_nodes=self._actions["view.show_nodes"].isChecked(),
             show_frames=self._actions["view.show_frames"].isChecked(),
             show_shells=self._actions["view.show_shells"].isChecked(),
+            show_links=self._actions["view.show_links"].isChecked(),
+            show_springs=self._actions["view.show_springs"].isChecked(),
+            spring_style=self._display.spring_style,
             color_by_section=color_by_section,
             shell_opacity=float(self._shell_opacity.value()),
             shrink=float(self._shrink.value()),
@@ -2544,6 +2627,8 @@ class MainWindow(QMainWindow):
             "view.show_nodes",
             "view.show_frames",
             "view.show_shells",
+            "view.show_links",
+            "view.show_springs",
             "view.show_restraints",
         ):
             self._set_toggle_checked(key, True)
@@ -3528,8 +3613,8 @@ class MainWindow(QMainWindow):
         """Apply *visible* to a skeleton category and its load glyphs in one batch.
 
         Args:
-            category: The skeleton render category (``"nodes"``, ``"frames"`` or
-                ``"shells"``).
+            category: The skeleton render category (``"nodes"``, ``"frames"``,
+                ``"shells"``, ``"links"`` or ``"springs"``).
             visible: The visibility to apply to both the skeleton and its load
                 glyphs.
         """
@@ -3551,6 +3636,14 @@ class MainWindow(QMainWindow):
         """Show or hide the frame-element overlay (and the loads on those frames)."""
         self._apply_skeleton_visibility("frames", checked)
 
+    def _on_show_links(self, checked: bool) -> None:
+        """Show or hide the link (connection / isolator / damper) overlay."""
+        self._apply_skeleton_visibility("links", checked)
+
+    def _on_show_springs(self, checked: bool) -> None:
+        """Show or hide the soil/foundation support-spring overlay."""
+        self._apply_skeleton_visibility("springs", checked)
+
     def _sync_display_toggles(self) -> None:
         """Force the model-skeleton categories to match the display buttons.
 
@@ -3559,21 +3652,25 @@ class MainWindow(QMainWindow):
         draws (or skips) them from that state, but a re-render can be followed
         by other work — the results overlays, or a re-shown category — so this
         re-applies the button state to whatever actors exist, guaranteeing the
-        viewport cannot show a layer whose button is off.  All seven categories
-        (the three skeletons plus their load glyphs, and the supports) are
-        applied in one batch, so the pass renders once rather than once per
-        category.
+        viewport cannot show a layer whose button is off.  All the skeleton
+        categories (nodes, frames, shells, links, their load glyphs, and the
+        supports) are applied in one batch, so the pass renders once rather than
+        once per category.
         """
         if self._backend is None:
             return
         show_nodes = self._actions["view.show_nodes"].isChecked()
         show_frames = self._actions["view.show_frames"].isChecked()
         show_shells = self._actions["view.show_shells"].isChecked()
+        show_links = self._actions["view.show_links"].isChecked()
+        show_springs = self._actions["view.show_springs"].isChecked()
         show_restraints = self._actions["view.show_restraints"].isChecked()
         visible: dict[str, bool] = {
             "nodes": show_nodes,
             "frames": show_frames,
             "shells": show_shells,
+            "links": show_links,
+            "springs": show_springs,
             "restraints": show_restraints,
         }
         for skeleton, glyph in _SKELETON_LOAD_GLYPHS.items():
@@ -3637,6 +3734,15 @@ class MainWindow(QMainWindow):
             # Supports are hidden: remember the change so re-showing them
             # rebuilds the glyphs in the new style.
             self._restraint_style_dirty = True
+
+    def _on_spring_style_changed(self, _index: int) -> None:
+        """Re-draw support springs in the chosen glyph style (never starts drawing)."""
+        from dataclasses import replace
+
+        style = self._spring_style.currentData() or "coil"
+        self._display = replace(self._display, spring_style=style)
+        if self._actions["view.show_springs"].isChecked():
+            self._refresh_display()
 
     def _on_load_scale_changed(self, _value: float) -> None:
         """Re-size the load glyphs when shown (same rule: the knob never starts)."""
@@ -3702,15 +3808,18 @@ class MainWindow(QMainWindow):
     def _on_hide_selected(self) -> None:
         """**View ▸ Display ▸ Hide selected**: hide the selected elements.
 
-        Folds the selected frame/area ids into the persistent hidden set, then
-        re-renders in place.  A node-only selection is a no-op — a lone joint has
-        no surface to hide, and ``Selection.resolve_connected`` drops its nodes
-        automatically once their elements are hidden.
+        Folds the selected element ids (frames, areas, links, and any spring on
+        a selected node) into the persistent hidden set, then re-renders in
+        place.  A node-only selection is a no-op unless the node carries a
+        support spring — a lone joint has no surface to hide, and
+        ``Selection.resolve_connected`` drops its nodes automatically once their
+        elements are hidden.
         """
         self._hide_scope(self._selected_element_refs())
 
     def _hide_scope(self, refs: set[str]) -> None:
-        """Hide the type-qualified *refs* (``"Frame:1"`` / ``"Area:2"``)."""
+        """Hide the type-qualified *refs* (``"Frame:1"`` / ``"Area:2"`` /
+        ``"Link:L1"`` / ``"Spring:118"``)."""
         if not refs:
             self.log("Nothing selected to hide.", "warn")
             return
@@ -3752,12 +3861,14 @@ class MainWindow(QMainWindow):
         self.log("Reset the view to defaults.")
 
     def _all_element_ids(self) -> set[str]:
-        """Every ``Frame:``/``Area:`` id the displayed model can draw.
+        """Every drawable id the displayed model can draw — ``Frame:`` /
+        ``Area:`` / ``Link:`` / ``Spring:``.
 
-        Ids are type-qualified so a frame and an area sharing a SAP label stay
-        distinct — ``Selection.exclude_element_ids`` is a flat list that cannot
-        tell them apart on its own.  Inactive (split/meshed) parents are
-        skipped, so an id that is never drawn cannot leak into the hidden set.
+        Ids are type-qualified so a frame and an area (or a link and a spring)
+        sharing a SAP label stay distinct — ``Selection.exclude_element_ids`` is
+        a flat list that cannot tell them apart on its own.  Inactive
+        (split/meshed) parents are skipped, so an id that is never drawn cannot
+        leak into the hidden set.
         """
         return self._session._drawable_element_ids(self._model)
 
@@ -3788,10 +3899,20 @@ class MainWindow(QMainWindow):
 
         Unlike :meth:`current_selection` — which collapses frames and areas into
         one ``element_ids`` list — this keeps the type, so a frame and an area
-        that share a SAP label are hidden/isolated independently.
+        that share a SAP label are hidden/isolated independently.  A selected
+        link adds ``Link:<id>``; a selected node adds ``Spring:<node_id>`` when
+        it carries a support spring (a spring is node-scoped).
         """
-        frames, areas, _nodes = self._selected_entities()
-        return {f"Frame:{fid}" for fid in frames} | {f"Area:{aid}" for aid in areas}
+        frames, areas, nodes, links = self._selected_entities()
+        refs = (
+            {f"Frame:{fid}" for fid in frames}
+            | {f"Area:{aid}" for aid in areas}
+            | {f"Link:{lid}" for lid in links}
+        )
+        if self._selection_index is not None:
+            spring_nodes = {s.node_id for s in self._selection_index.springs}
+            refs |= {f"Spring:{nid}" for nid in nodes if nid in spring_nodes}
+        return refs
 
     def _on_isolate_selected(self) -> None:
         """**View ▸ Display ▸ Isolate selected**: hide everything but the selection.
@@ -5093,11 +5214,14 @@ class MainWindow(QMainWindow):
             "force_quantity": self._force_quantity.currentText(),
             "shell_quantity": self._shell_quantity.currentText(),
             "restraint_style": self._restraint_style.currentData(),
+            "spring_style": self._spring_style.currentData(),
             "show_extruded": self._display.show_extruded,
             "extruded_detail": self._display.extruded_detail,
             "show_nodes": self._actions["view.show_nodes"].isChecked(),
             "show_frames": self._actions["view.show_frames"].isChecked(),
             "show_shells": self._actions["view.show_shells"].isChecked(),
+            "show_links": self._actions["view.show_links"].isChecked(),
+            "show_springs": self._actions["view.show_springs"].isChecked(),
             "show_restraints": self._actions["view.show_restraints"].isChecked(),
             "show_loads": self._actions["view.show_loads"].isChecked(),
             "load_source": self._display.load_source,
@@ -5151,10 +5275,14 @@ class MainWindow(QMainWindow):
         idx = self._restraint_style.findData(resolved.restraint_style)
         if idx >= 0:
             self._restraint_style.setCurrentIndex(idx)
+        idx = self._spring_style.findData(resolved.spring_style)
+        if idx >= 0:
+            self._spring_style.setCurrentIndex(idx)
 
         self._display = replace(
             self._display,
             restraint_style=resolved.restraint_style,
+            spring_style=resolved.spring_style,
             show_extruded=resolved.show_extruded,
             extruded_detail=resolved.extruded_detail,
             load_source=resolved.load_source,
@@ -5163,6 +5291,8 @@ class MainWindow(QMainWindow):
         self._set_toggle_checked("view.show_nodes", resolved.show_nodes)
         self._set_toggle_checked("view.show_frames", resolved.show_frames)
         self._set_toggle_checked("view.show_shells", resolved.show_shells)
+        self._set_toggle_checked("view.show_links", resolved.show_links)
+        self._set_toggle_checked("view.show_springs", resolved.show_springs)
         self._set_toggle_checked("view.show_restraints", resolved.show_restraints)
         self._set_toggle_checked("view.show_load_colours", resolved.show_load_colours)
         self._set_toggle_checked("view.show_load_values", resolved.show_load_values)

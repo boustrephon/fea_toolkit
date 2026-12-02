@@ -35,6 +35,8 @@ CATEGORY_GROUPS = {
     "frames": "frame_elements",
     "shells": "area_elements",
     "nodes": "nodes",
+    "links": "links",
+    "springs": "springs",
 }
 
 #: Render category -> the singular noun the message log uses for it.
@@ -47,6 +49,8 @@ CATEGORY_NOUNS = {
     "frames": "frame element",
     "shells": "area element",
     "nodes": "node",
+    "links": "link",
+    "springs": "spring",
 }
 
 #: Render category -> the identity attribute its entities carry.
@@ -54,6 +58,8 @@ _LABEL_ATTRS = {
     "frames": "elem_id",
     "shells": "area_id",
     "nodes": "node_id",
+    "links": "link_id",
+    "springs": "node_id",
 }
 
 
@@ -70,6 +76,8 @@ class SelectionIndex:
     frames: list = field(default_factory=list)
     shells: list = field(default_factory=list)
     nodes: list = field(default_factory=list)
+    links: list = field(default_factory=list)
+    springs: list = field(default_factory=list)
 
     @classmethod
     def from_viewer(cls, viewer: Any) -> "SelectionIndex":
@@ -82,7 +90,15 @@ class SelectionIndex:
             An index matching the batches the backend rendered.
         """
         frames, shells, nodes = viewer.geometry()
-        return cls(frames=list(frames), shells=list(shells), nodes=list(nodes))
+        links = viewer.link_geometry()
+        springs = viewer.spring_geometry()
+        return cls(
+            frames=list(frames),
+            shells=list(shells),
+            nodes=list(nodes),
+            links=list(links),
+            springs=list(springs),
+        )
 
     # ── Lookup ──────────────────────────────────────────────────────
 
@@ -105,7 +121,12 @@ class SelectionIndex:
             return None
         if category == "shells":
             return self._shell_label(cell_id)
-        geometries = {"frames": self.frames, "nodes": self.nodes}.get(category)
+        geometries = {
+            "frames": self.frames,
+            "nodes": self.nodes,
+            "links": self.links,
+            "springs": self.springs,
+        }.get(category)
         if geometries is None or cell_id >= len(geometries):
             return None
         return self._identify(geometries[cell_id], category)
@@ -141,31 +162,32 @@ class SelectionIndex:
 
 
 def selection_set_op(
-    current: tuple[set, set, set],
-    incoming: tuple[set, set, set],
+    current: tuple[set, set, set, set],
+    incoming: tuple[set, set, set, set],
     op: str,
-) -> tuple[set, set, set]:
-    """Combine ``(frames, areas, nodes)`` set triples under *op*.
+) -> tuple[set, set, set, set]:
+    """Combine ``(frames, areas, nodes, links)`` set quadruples under *op*.
 
     The set-arithmetic core shared by the marquee modifiers and the tree's
     right-click **Add / Remove / Invert in selection** — one spelling, so the
     viewport and the tree can never disagree on what "add" means.
 
     Args:
-        current: ``(frame_ids, area_ids, node_ids)`` already selected.
-        incoming: ``(frame_ids, area_ids, node_ids)`` the operation names.
+        current: ``(frame_ids, area_ids, node_ids, link_ids)`` already selected.
+        incoming: ``(frame_ids, area_ids, node_ids, link_ids)`` the operation
+            names.
         op: ``"replace"``, ``"union"``, ``"difference"`` or ``"toggle"``
             (toggle = symmetric difference, i.e. invert membership).
 
     Returns:
-        The new ``(frame_ids, area_ids, node_ids)`` triple.
+        The new ``(frame_ids, area_ids, node_ids, link_ids)`` quadruple.
     """
-    cf, ca, cn = current
-    nf, na, nn = incoming
+    cf, ca, cn, cl = current
+    nf, na, nn, nl = incoming
     if op == "union":
-        return cf | nf, ca | na, cn | nn
+        return cf | nf, ca | na, cn | nn, cl | nl
     if op == "difference":
-        return cf - nf, ca - na, cn - nn
+        return cf - nf, ca - na, cn - nn, cl - nl
     if op == "toggle":
-        return cf ^ nf, ca ^ na, cn ^ nn
-    return nf, na, nn  # replace
+        return cf ^ nf, ca ^ na, cn ^ nn, cl ^ nl
+    return nf, na, nn, nl  # replace
