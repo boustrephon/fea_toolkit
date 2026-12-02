@@ -7,6 +7,8 @@ Modules
 sap_data — All dataclass types: SAPModelData, Node, FrameElement, Section, etc.
 selection — Composable element filtering (:class:`Selection`).
 mesh_model — Frozen topology after preprocessing (:class:`MeshModel`).
+quantities — Physical takeoff (count/length/area/volume/weight) by material,
+    section and group (:func:`model_quantities`).
 geometry — Re-export facade for the geometry helpers:
     geometry_core — Vector/orientation math (local axes, interpolation,
         :class:`SpatialGrid`, polygon area).
@@ -17,6 +19,8 @@ geometry — Re-export facade for the geometry helpers:
 sections — Manufacturer section library (:class:`SectionLibrary`).
 stories — Storey identification and summarisation (:func:`identify_stories`).
 storey_response — Storey displacements, drifts, shears, modal drifts.
+system_identification — Solver-free structural-system audit
+    (:func:`identify_systems`).
 units — Unit-system conversion (:func:`convert_mesh_units`), kip-in enabler.
 checks — Connectivity diagnostics, brace buckling check, self-weight check.
 csm — Capacity Spectrum Method (ADRS conversion, performance point).
@@ -99,6 +103,7 @@ from .load_glyphs import (
 from .load_queries import load_rows
 from .mesh_model import MeshModel
 from .model_builder import ModelBuilder, new_model
+from .quantities import QuantitiesReport, QuantityGroup, QuantityRow, model_quantities
 from .sap_data import (
     AngleSection,
     AreaEdgeConstraint,
@@ -204,9 +209,26 @@ _REVIEW_NAMES = frozenset(
     }
 )
 
+# ``system_identification`` is likewise the ``python -m fea_toolkit.model.
+# system_identification`` / ``fea-audit`` entry point, so it is resolved
+# lazily for the same reason (and to keep the eager ``model`` import light).
+_SYSTEM_IDENTIFICATION_NAMES = frozenset(
+    {
+        "GravitySystem",
+        "LateralSystem",
+        "LoadCaseFamily",
+        "MaterialBreakdown",
+        "OrientationMix",
+        "OrientationTotals",
+        "SystemReport",
+        "format_system_report",
+        "identify_systems",
+    }
+)
+
 
 def __getattr__(name: str):
-    """PEP 562 lazy resolution for the storey-response and review APIs."""
+    """PEP 562 lazy resolution for the storey-response, review and audit APIs."""
     if name in _STOREY_RESPONSE_NAMES:
         from . import storey_response
 
@@ -215,11 +237,20 @@ def __getattr__(name: str):
         from . import review
 
         return getattr(review, name)
+    if name in _SYSTEM_IDENTIFICATION_NAMES:
+        from . import system_identification
+
+        return getattr(system_identification, name)
     raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 def __dir__():
-    return sorted(set(globals()) | set(_STOREY_RESPONSE_NAMES) | set(_REVIEW_NAMES))
+    return sorted(
+        set(globals())
+        | set(_STOREY_RESPONSE_NAMES)
+        | set(_REVIEW_NAMES)
+        | set(_SYSTEM_IDENTIFICATION_NAMES)
+    )
 
 
 from .section_display import (
@@ -263,12 +294,16 @@ __all__ = [
     "FramePointLoad",
     "GeneralSection",
     "GravityLoad",
+    # System identification & quantities (added with fea-audit)
+    "GravitySystem",
     "Group",
     "ISection",
     "JointLoad",
+    "LateralSystem",
     "LayeredShellSection",
     # Loads
     "LoadCase",
+    "LoadCaseFamily",
     "LoadCombination",
     "LoadCombinationEntry",
     "LoadGeom",
@@ -277,12 +312,18 @@ __all__ = [
     "MassSource",
     # Materials & shells
     "Material",
+    "MaterialBreakdown",
     # Mesh model
     "MeshModel",
     "ModelBuilder",
     "NDMaterial",
     "Node",
+    "OrientationMix",
+    "OrientationTotals",
     "PipeSection",
+    "QuantitiesReport",
+    "QuantityGroup",
+    "QuantityRow",
     "RectangularSection",
     # Source resolution
     "ResolvedSource",
@@ -304,6 +345,7 @@ __all__ = [
     "SpatialGrid",
     "StoreyRigidBody",
     "StoryLevel",
+    "SystemReport",
     "TeeSection",
     "apply_composite_load_case",
     "apply_frame_end_offsets",
@@ -343,6 +385,7 @@ __all__ = [
     "find_wall_nodes_inside_slabs",
     "format_review_markdown",
     "format_review_report",
+    "format_system_report",
     "frame_end_offsets_global",
     "frame_split_summary",
     "generate_combination_results",
@@ -355,6 +398,7 @@ __all__ = [
     "group_shell_forces_by_section",
     # Stories
     "identify_stories",
+    "identify_systems",
     "is_steel_section",
     "list_load_sources",
     "load_rows",
@@ -363,6 +407,7 @@ __all__ = [
     "merge_combination_sets",
     "mesh_area_elements",
     "modal_storey_drifts",
+    "model_quantities",
     "new_model",
     "peak_displacement",
     "plot_stories",

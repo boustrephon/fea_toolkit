@@ -5,12 +5,12 @@ status: "draft"
 tags: [planning, work-log, internal]
 category: [planning]
 ---
-# Pending work — fea_toolkit (2026-11-28)
+# Pending work — fea_toolkit (2026-12-02)
 
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-11-28).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-02).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -389,12 +389,16 @@ multi-selection work (see [`history/_done_log.md`](history/_done_log.md)).  Thre
    Quantities / Takeoff panel** — aggregated totals (length, volume, weight,
    with a grand-total weight row) per material, per section and per group — the
    "Bill of Materials" feature MIDAS / SACS / SCIA / CYPE all ship.  Qt-free
-   aggregation in `model/` (beside `load_queries.py`), presented as a lazy
-   tree/table in `gui/views/`; weight = Σ volume × material `unit_weight`
-   (force per volume — no `g_from_units`, matching `check_self_weight_consistency`);
-   a `unit_mass` (mass density) material would instead need `g_from_units(units)`
-   (see §4.6 — no hardcoded densities).  Supersedes the §1.1 "object-kind groups"
-   sketch.  Full plan: `docs/model_quantities_plan.md`.
+   aggregation landed 2026-12-02 as `model/quantities.py` (`model_quantities()`
+   → `QuantitiesReport`), and `check_self_weight_consistency`,
+   `selection_weight` and `io.report.material_summary` now share it — one
+   weight computation.  Remaining: the GUI view (`gui/views/quantities_panel.py`)
+   and tab wiring; weight = Σ volume × material `unit_weight`
+   (force per volume, model units — no `g_from_units`, matching
+   `check_self_weight_consistency`); a `unit_mass` (mass density) material
+   would instead need `g_from_units(units)` (see §4.6 — no hardcoded
+   densities).  Supersedes the §1.1 "object-kind groups" sketch.  Full plan:
+   `docs/model_quantities_plan.md`.
 
 #### P6 — Section fiber patches (P6a done — Channel/Angle/DoubleAngle/Tee; P6b deferred)
 Source: repo-root `README.md` §5 "Section Types and Properties" table.

@@ -29,6 +29,7 @@ dependencies = [
 
 [project.scripts]
 fea-review = "fea_toolkit.model.review:main"
+fea-audit = "fea_toolkit.model.system_identification:main"
 fea-tables = "fea_toolkit.io.table_registry:main"
 fea-gui = "fea_toolkit.gui.app:main"
 

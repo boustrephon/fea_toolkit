@@ -230,6 +230,11 @@ for automated cross-referencing.
   Tags: `stiffness`, `cracked-section`, `aci-318`, `modifiers`
   Related: [Element Classification](element_classification.md) · [Pushover (Non-linear Static) Analysis](pushover_analysis.md) · [Modal Analysis Options](modal_analysis.md)
 
+- [Structural System Identification](system_identification.md) — ✅ Complete
+  > Solver-free classification of a parsed model's principal materials, gravity system (diaphragms: rigid constraint vs shell), and lateral system (walls / braced frames / moment frames), plus the shared material takeoff and a solver-confirmed pass.
+  Tags: `audit`, `system`, `materials`, `gravity`, `lateral`, `diaphragm`, `walls`, `braces`, `takeoff`, `cli`
+  Related: [Model Quantities (Takeoff) Panel](model_quantities_plan.md) · [SAP2000 Model Review & Checks](model_review.md) · [Element Classification](element_classification.md) · [Storey Identification & Diaphragm Constraints](diaphragm_constraints.md)
+
 - [Units Workflow (kN·m·s → kip·in Limit-State Analysis)](units_conversion.md) — ✅ Complete
   > Unit-system conversion for MeshModel objects (convert_mesh_units), the kip-in-ksi enabler behind the Elwood column limit-state (Phase 3) analysis of SI models. Round-trip exact, with the full kN·m·s workflow, conversion factors and results back-conversion.
   Tags: `units`, `conversion`, `kip-in`, `si`, `elwood`, `limit-state`
@@ -454,10 +459,10 @@ for automated cross-referencing.
   > Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store).
   Tags: `planning`, `results`, `plotting`, `member-forces`
 
-- [Model Quantities (Takeoff) Panel](model_quantities_plan.md) — 🚧 Draft
+- [Model Quantities (Takeoff) Panel](model_quantities_plan.md) — ⚠️ Partial
   > Design for the repurposed Property Tree: a Quantities/Takeoff panel aggregating count, length, area, volume and weight by material, section and group, with unit handling.
   Tags: `gui`, `quantities`, `takeoff`, `materials`, `sections`, `groups`, `weight`, `planning`
-  Related: [Desktop GUI Roadmap](gui_roadmap.md) · [Desktop GUI](gui.md) · [_pending_work.md](_pending_work.md)
+  Related: [Desktop GUI Roadmap](gui_roadmap.md) · [Desktop GUI](gui.md) · [_pending_work.md](_pending_work.md) · [Structural System Identification](system_identification.md)
 
 - [NGA-West2 Waveform Download — Guidance](nga_west2_download_guidance.md) — 🚧 Draft
   > How to fetch the 7 PEER NGA-West2-only IK-2005 LMSR-N records (and, later, the full 40-record set) into data/ground_motion/local/: the login flow, component selection by PGA, the download quota, credentials, and the fallback paths.
@@ -548,6 +553,11 @@ for automated cross-referencing.
   Related: [Custom OpenSeesPy local build — swap recipe](openseespy_local_build.md) · [Rhino 3-D Export](rhino_export.md) · [Analysis Workflow](workflow.md)
 
 
+## 📦 Uncategorised
+
+- [Soil Springs](soil_springs.md)
+
+
 ---
 
 ## Tag Index
@@ -570,6 +580,7 @@ Tags across all documentation files:
 - **`area-elements`** — [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
 - **`asce41`** — [capacity.md](capacity.md)
 - **`attributes`** — [rhino_attributes.md](rhino_attributes.md)
+- **`audit`** — [system_identification.md](system_identification.md)
 - **`authoring`** — [model_authoring.md](model_authoring.md)
 - **`backbone`** — [shear_failure_modelling.md](shear_failure_modelling.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`base-isolation`** — [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
@@ -584,7 +595,7 @@ Tags across all documentation files:
 - **`boolean`** — [shell_openings.md](shell_openings.md)
 - **`brace`** — [pushover_analysis.md](pushover_analysis.md)
 - **`braced-frame`** — [benchmark_register.md](benchmark_register.md)
-- **`braces`** — [element_classification.md](element_classification.md)
+- **`braces`** — [element_classification.md](element_classification.md), [system_identification.md](system_identification.md)
 - **`buckling`** — [model_review.md](model_review.md)
 - **`build`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`builder`** — [model_authoring.md](model_authoring.md)
@@ -598,7 +609,7 @@ Tags across all documentation files:
 - **`ci`** — [ground_motion_data.md](ground_motion_data.md)
 - **`classification`** — [element_classification.md](element_classification.md)
 - **`cleanup`** — [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md)
-- **`cli`** — [model_review.md](model_review.md), [recipe_cli.md](recipe_cli.md)
+- **`cli`** — [model_review.md](model_review.md), [recipe_cli.md](recipe_cli.md), [system_identification.md](system_identification.md)
 - **`closed-form`** — [cantilever_benchmark.md](cantilever_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`clough`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`codes`** — [capacity.md](capacity.md)
@@ -632,7 +643,7 @@ Tags across all documentation files:
 - **`deterioration`** — [imk_deterioration_model.md](imk_deterioration_model.md), [imk_member_classification.md](imk_member_classification.md)
 - **`development`** — [dev_notes.md](dev_notes.md)
 - **`diagnostics`** — [model_review.md](model_review.md), [pipeline_logging.md](pipeline_logging.md)
-- **`diaphragm`** — [diaphragm_constraints.md](diaphragm_constraints.md)
+- **`diaphragm`** — [diaphragm_constraints.md](diaphragm_constraints.md), [system_identification.md](system_identification.md)
 - **`disclaimer`** — [licence.md](licence.md)
 - **`displacement`** — [storey_response.md](storey_response.md)
 - **`distribution`** — [build_nuitka.md](build_nuitka.md), [licence.md](licence.md)
@@ -672,7 +683,7 @@ Tags across all documentation files:
 - **`geometry`** — [rhino_export.md](rhino_export.md), [shell_openings.md](shell_openings.md)
 - **`gmsh`** — [safe_import.md](safe_import.md)
 - **`gpl`** — [licence.md](licence.md)
-- **`gravity`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
+- **`gravity`** — [system_identification.md](system_identification.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
 - **`groups`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`gui`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md), [model_quantities_plan.md](model_quantities_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [project_bundle.md](project_bundle.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
@@ -705,6 +716,7 @@ Tags across all documentation files:
 - **`joint`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`json`** — [json_serialization.md](json_serialization.md)
 - **`kip-in`** — [units_conversion.md](units_conversion.md)
+- **`lateral`** — [system_identification.md](system_identification.md)
 - **`legal`** — [licence.md](licence.md)
 - **`lessons-learned`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`licence`** — [licence.md](licence.md)
@@ -722,7 +734,7 @@ Tags across all documentation files:
 - **`macos`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`mander`** — [mander_confinement_validation.md](mander_confinement_validation.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
 - **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [philosophy.md](philosophy.md)
-- **`materials`** — [model_quantities_plan.md](model_quantities_plan.md)
+- **`materials`** — [model_quantities_plan.md](model_quantities_plan.md), [system_identification.md](system_identification.md)
 - **`mcft`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`medina`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
@@ -844,7 +856,8 @@ Tags across all documentation files:
 - **`storage`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`storey`** — [diaphragm_constraints.md](diaphragm_constraints.md), [storey_response.md](storey_response.md)
 - **`survey`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
-- **`takeoff`** — [model_quantities_plan.md](model_quantities_plan.md)
+- **`system`** — [system_identification.md](system_identification.md)
+- **`takeoff`** — [model_quantities_plan.md](model_quantities_plan.md), [system_identification.md](system_identification.md)
 - **`tcl`** — [member_releases.md](member_releases.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_benchmark.md](sac_benchmark.md), [tcl_export.md](tcl_export.md), [tcl_import.md](tcl_import.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`teaching`** — [teaching.md](teaching.md)
 - **`test-model`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md)
@@ -867,7 +880,7 @@ Tags across all documentation files:
 - **`visualisation`** — [rhino_export.md](rhino_export.md), [teaching.md](teaching.md), [viewer.md](viewer.md)
 - **`visualization`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`wall`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
-- **`walls`** — [element_classification.md](element_classification.md)
+- **`walls`** — [element_classification.md](element_classification.md), [system_identification.md](system_identification.md)
 - **`warranty`** — [licence.md](licence.md)
 - **`weight`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`wind`** — [model_review.md](model_review.md)
