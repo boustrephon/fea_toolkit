@@ -9,6 +9,7 @@ stiffness still shows a visible side.
 import pytest
 
 from fea_toolkit.model.link_display import (
+    LINK_LENGTH_FRACTION,
     link_display_box,
     link_is_rigid,
     max_link_translational_stiffness,
@@ -87,3 +88,66 @@ def test_spring_display_box_sizes_from_translational_stiffness():
     # A zero-stiffness vector still yields positive half-extents (the floor).
     box = spring_display_box([0.0] * 6, node_size=0.02, model_diag=1.0, k_ref=0.0)
     assert box.axial_half > 0.0 and box.depth_half > 0.0 and box.breadth_half > 0.0
+
+
+def test_length_cap_bounds_the_model_diagonal_ceiling():
+    # A tall model (diag 730 m) would size the stiffest direction at
+    # LINK_SIZE_FRACTION × diag ≈ 29 m; the cap anchors it to its own length.
+    cap = LINK_LENGTH_FRACTION * 11.0
+    box = link_display_box(
+        _prop(ke=(0.0, 1e10, 1e10)),
+        node_size=0.02,
+        model_diag=730.0,
+        k_ref=1e10,
+        max_half=cap,
+    )
+    assert box.depth_half == pytest.approx(cap)
+    assert box.breadth_half == pytest.approx(cap)
+    # The softer axial direction stays inside the cap too.
+    assert box.axial_half <= cap
+
+
+def test_length_cap_also_bounds_the_floor():
+    # A soft link's transverse size would otherwise sit at the
+    # LINK_MIN_FRACTION × diag floor (0.005 × 730 = 3.65 m); the cap pulls it
+    # down to the element's own scale.
+    cap = LINK_LENGTH_FRACTION * 11.0
+    box = link_display_box(
+        _prop(ke=(25556.0, 0.0, 0.0)),
+        node_size=0.02,
+        model_diag=730.0,
+        k_ref=1e10,
+        max_half=cap,
+    )
+    assert box.depth_half == pytest.approx(cap)
+    assert box.breadth_half == pytest.approx(cap)
+
+
+def test_length_cap_bounds_the_minimal_cube():
+    cap = LINK_LENGTH_FRACTION * 11.0
+    box = link_display_box(
+        _prop(ke=(0.0, 0.0, 0.0)),
+        node_size=0.02,
+        model_diag=730.0,
+        k_ref=0.0,
+        max_half=cap,
+    )
+    assert box.source == "minimal"
+    assert box.depth_half == pytest.approx(cap)
+
+
+def test_a_zero_max_half_leaves_the_diagonal_behaviour_uncapped():
+    box = link_display_box(
+        _prop(ke=(0.0, 1e6, 0.0)),
+        node_size=0.02,
+        model_diag=10.0,
+        k_ref=1e6,
+        max_half=0.0,
+    )
+    uncapped = link_display_box(
+        _prop(ke=(0.0, 1e6, 0.0)),
+        node_size=0.02,
+        model_diag=10.0,
+        k_ref=1e6,
+    )
+    assert box.depth_half == pytest.approx(uncapped.depth_half)

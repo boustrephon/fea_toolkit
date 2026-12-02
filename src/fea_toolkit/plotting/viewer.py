@@ -32,6 +32,7 @@ import numpy as np
 
 from ..model.geometry import frame_end_offsets_global, link_orientation
 from ..model.link_display import (
+    LINK_LENGTH_FRACTION,
     RIGID_TIE_FRACTION,
     LinkDisplayBox,
     link_display_box,
@@ -541,8 +542,15 @@ class ModelViewer:
                     half = max(RIGID_TIE_FRACTION * diag, 0.02)
                     box = LinkDisplayBox(half, half, half, source="rigid")
                 else:
+                    max_half = None
+                    if not zero_length:
+                        max_half = LINK_LENGTH_FRACTION * float(np.linalg.norm(end - start))
                     box = link_display_box(
-                        prop, node_size=self._node_size, model_diag=diag, k_ref=k_ref
+                        prop,
+                        node_size=self._node_size,
+                        model_diag=diag,
+                        k_ref=k_ref,
+                        max_half=max_half,
                     )
                 self._links.append(
                     LinkGeom(
@@ -641,11 +649,15 @@ class ModelViewer:
                 # A rigid tie's size is stiffness-independent — nothing to update.
                 continue
             prop_name = link_assignments.get(link.link_id, "") or ""
+            max_half = None
+            if not link.zero_length:
+                max_half = LINK_LENGTH_FRACTION * float(np.linalg.norm(link.end - link.start))
             box = link_display_box(
                 link_properties.get(prop_name),
                 node_size=self._node_size,
                 model_diag=diag,
                 k_ref=k_ref,
+                max_half=max_half,
             )
             link.axial_half = box.axial_half
             link.depth_half = box.depth_half

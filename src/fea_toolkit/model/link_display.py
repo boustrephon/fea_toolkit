@@ -9,7 +9,9 @@ role I33 / I22 do for a frame — **depth on local-2 (major), breadth on local-3
 (minor)** — while the axial stiffness (``ke[U1]``) sets the local-1 extent of a
 zero-length link's box.  Stiffnesses span many decades and cannot be inverted
 geometrically, so each direction is compressed with ``log1p`` before the
-relative and absolute floors are applied.
+relative and absolute floors are applied.  A length link's box is additionally
+capped at :data:`LINK_LENGTH_FRACTION` of the link's own span, so the size
+tracks the element rather than the whole model.
 
 Everything here is pure geometry (no OpenSees, no Qt, no backend), so the
 PyVista viewer, the GUI selection cue and the Rhino export share one spelling,
@@ -24,6 +26,7 @@ from types import SimpleNamespace
 from typing import Any, Optional
 
 __all__ = [
+    "LINK_LENGTH_FRACTION",
     "LINK_MIN_ABS",
     "LINK_MIN_FRACTION",
     "LINK_SIZE_FRACTION",
@@ -46,6 +49,16 @@ LINK_MIN_FRACTION = 0.005
 
 #: Backstop half-extent (model units) when the model diagonal is zero/unknown.
 LINK_MIN_ABS = 0.02
+
+#: Upper cap on a *length* link's per-direction half-extent, as a fraction of
+#: the link's own span.  The model-diagonal self-scaling
+#: (:data:`LINK_SIZE_FRACTION`) would otherwise grow every link in step with the
+#: whole building, so a very tall model (e.g. a 725 m spire) would draw a 20 mm
+#: rod as a tens-of-metres box.  This cap anchors the box to the *element*
+#: instead: a length link never draws larger than this fraction of its own
+#: length (its full cross-section is twice this half-extent).  Zero-length
+#: links have no span and keep the model-diagonal behaviour.
+LINK_LENGTH_FRACTION = 0.05
 
 #: Relative floor: every direction is at least this fraction of the largest
 #: transverse direction's compressed feature, so a near-zero stiffness still
@@ -126,6 +139,7 @@ def link_display_box(
     node_size: float,
     model_diag: float,
     k_ref: float = 0.0,
+    max_half: Optional[float] = None,
 ) -> LinkDisplayBox:
     """The display box for *prop*, sized from its directional elastic stiffnesses.
 
@@ -140,6 +154,12 @@ def link_display_box(
         k_ref: The reference translational stiffness
             (:func:`max_link_translational_stiffness`); ``0.0`` falls back to a
             dimensionless ``1.0``.
+        max_half: Optional per-direction upper bound (model units), e.g.
+            :data:`LINK_LENGTH_FRACTION` × a length link's span.  When positive it
+            caps both the ceiling (:data:`LINK_SIZE_FRACTION` × the model
+            diagonal) and the absolute floor, so a very tall model cannot blow a
+            link up past its own length.  ``None`` / ``0`` keeps the uncapped,
+            model-diagonal behaviour (zero-length links have no span).
 
     Returns:
         A :class:`LinkDisplayBox` with positive half-extents.
@@ -166,6 +186,8 @@ def link_display_box(
         # No translational stiffness at all (a rotational-only / empty link):
         # a minimum cube so the link still reads as present.
         h = _absolute_floor(node_size, model_diag)
+        if max_half is not None and max_half > 0.0:
+            h = min(h, max_half)
         return LinkDisplayBox(h, h, h, source="minimal")
 
     f_floor = f_sect_max * RELATIVE_FLOOR
@@ -174,8 +196,12 @@ def link_display_box(
     f3 = max(f3, f_floor)
 
     h_ref = max(LINK_SIZE_FRACTION * float(model_diag), LINK_MIN_ABS)
+    if max_half is not None and max_half > 0.0:
+        h_ref = min(h_ref, max_half)
     scale = h_ref / max(f1, f2, f3)
     h_min = _absolute_floor(node_size, model_diag)
+    if max_half is not None and max_half > 0.0:
+        h_min = min(h_min, max_half)
 
     return LinkDisplayBox(
         axial_half=max(f1 * scale, h_min),
