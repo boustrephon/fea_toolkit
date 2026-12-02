@@ -358,6 +358,9 @@ class MainWindow(QMainWindow):
         #: A support-style change made while supports are hidden — re-showing
         #: them must rebuild (not just re-show stale glyphs).
         self._restraint_style_dirty = False
+        #: A spring-style change made while springs are hidden — re-showing
+        #: them must rebuild (not just re-show stale glyphs).
+        self._spring_style_dirty = False
         self._cursor_timer: Optional[QTimer] = None
         self._interaction_enabled = False
         self._actions: dict = {}
@@ -921,6 +924,12 @@ class MainWindow(QMainWindow):
             | {f"Area:{aid}" for aid in areas}
             | {f"Link:{lid}" for lid in links}
         )
+        if self._selection_index is not None:
+            # A scoped node that carries a spring hides/isolates as
+            # ``Spring:<node_id>`` — the same spelling the global selection
+            # actions use.  Ordinary (spring-less) nodes stay nodes.
+            spring_nodes = {s.node_id for s in self._selection_index.springs}
+            refs |= {f"Spring:{nid}" for nid in nodes if nid in spring_nodes}
 
         menu = QMenu(self)
         hide = menu.addAction("Hide")
@@ -3642,6 +3651,13 @@ class MainWindow(QMainWindow):
 
     def _on_show_springs(self, checked: bool) -> None:
         """Show or hide the soil/foundation support-spring overlay."""
+        if checked and self._spring_style_dirty:
+            # The style changed while the springs were hidden, so the existing
+            # glyph actors are stale — rebuild them in the new style rather than
+            # re-showing the old ones.
+            self._spring_style_dirty = False
+            self._refresh_display()
+            return
         self._apply_skeleton_visibility("springs", checked)
 
     def _sync_display_toggles(self) -> None:
@@ -3743,6 +3759,10 @@ class MainWindow(QMainWindow):
         self._display = replace(self._display, spring_style=style)
         if self._actions["view.show_springs"].isChecked():
             self._refresh_display()
+        else:
+            # Springs are hidden: remember the change so re-showing them
+            # rebuilds the glyphs in the new style.
+            self._spring_style_dirty = True
 
     def _on_load_scale_changed(self, _value: float) -> None:
         """Re-size the load glyphs when shown (same rule: the knob never starts)."""
