@@ -202,7 +202,7 @@ def model_quantities(
             volume=volume,
             weight=volume * unit_weight,
         )
-        if abs(unit_weight) < 1e-12:
+        if unit_weight == 0.0:
             # Zero unit weight: keep the geometric quantities (count, volume)
             # for the material summary without weighing the element.
             row.weight = 0.0
@@ -245,7 +245,7 @@ def model_quantities(
             volume=volume,
             weight=volume * unit_weight,
         )
-        if abs(unit_weight) < 1e-12:
+        if unit_weight == 0.0:
             # Zero unit weight: keep the geometric quantities (count, volume)
             # for the material summary without weighing the element.
             row.weight = 0.0
