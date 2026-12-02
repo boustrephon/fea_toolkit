@@ -57,6 +57,16 @@ MESH_PARAMS: dict[str, ParamSpec] = {
             "slab meshes are independent, so the two are not tied at the interface."
         ),
     ),
+    "mesh_method": ParamSpec(
+        default="structured",
+        type=str,
+        choices=("structured", "gmsh"),
+        help=(
+            "How to mesh areas into shells: 'structured' (regular grid per AREA "
+            "MESH ASSIGNMENTS) or 'gmsh' (quad-dominant conforming mesh with "
+            "embedded frame-edge line constraints and support points)."
+        ),
+    ),
     "panel_zone_model": ParamSpec(
         default=None,
         type=str,

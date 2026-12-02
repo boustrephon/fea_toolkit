@@ -265,6 +265,93 @@ class TestMeshRemesh:
         sub_ids = [aid for aid in out_assign if aid != "1"]
         assert all(out_assign[sid] == "Slab200" for sid in sub_ids)
 
+    def test_remesh_parent_child_tracking(self, quad_area, quad_nodes):
+        """Sub-elements carry ``parent_id``; the parent records ``child_ids``."""
+        from fea_toolkit.mesh.remesh import remesh_areas
+
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=2.0)}
+        areas, _assign, _nodes, _ntag = remesh_areas(
+            quad_area, {}, quad_nodes, mesh, target_length=2.0, recombine=True
+        )
+        parent = areas["1"]
+        assert parent.inactive is True
+        child_ids = [aid for aid in areas if aid != "1"]
+        assert child_ids, "expected at least one sub-element"
+        assert parent.child_ids == child_ids
+        for cid in child_ids:
+            assert areas[cid].parent_id == "1"
+            assert areas[cid].thickness == pytest.approx(0.2)
+
+    def test_remesh_propagates_groups(self, quad_area, quad_nodes):
+        """Group membership of the parent propagates to each sub-element."""
+        from fea_toolkit.mesh.remesh import remesh_areas
+        from fea_toolkit.model.sap_data import Group
+
+        groups = {"SLABS": Group(name="SLABS", objects=["Area:1"])}
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=2.0)}
+        areas, _assign, _nodes, _ntag = remesh_areas(
+            quad_area, {}, quad_nodes, mesh, groups=groups, target_length=2.0
+        )
+        sub_ids = [aid for aid in areas if aid != "1"]
+        assert sub_ids
+        for cid in sub_ids:
+            assert f"Area:{cid}" in groups["SLABS"].objects
+
+    def test_remesh_embeds_support_point(self, quad_area, quad_nodes):
+        """A restrained interior node is embedded and reused by the mesh."""
+        from fea_toolkit.mesh.remesh import remesh_areas
+        from fea_toolkit.model.sap_data import Node, Restraint
+
+        nodes = dict(quad_nodes)
+        nodes["5"] = Node("5", 5, 3.0, 4.0, 0.0)  # interior of the 6×8 quad
+        restraints = {"5": Restraint(dofs=[1, 1, 1, 0, 0, 0])}
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=2.0)}
+        areas, _assign, _out_nodes, _ntag = remesh_areas(
+            quad_area, {}, nodes, mesh, restraints=restraints, target_length=2.0
+        )
+        # The sub-elements must reference the *original* interior node "5",
+        # not a duplicate created at the same coordinate.
+        sub_ids = [aid for aid in areas if aid != "1"]
+        referenced = {nid for aid in sub_ids for nid in areas[aid].node_ids}
+        assert "5" in referenced, "support point must be a shared mesh node"
+
+    def test_remesh_propagates_edge_restraints(self, quad_area, quad_nodes):
+        """New boundary nodes on a restrained edge inherit the corner restraints."""
+        from fea_toolkit.mesh.remesh import remesh_areas
+        from fea_toolkit.model.sap_data import Restraint
+
+        fixed = [1, 1, 1, 1, 1, 1]
+        # Restrain the whole bottom edge (nodes "1" and "2").
+        restraints = {"1": Restraint(dofs=list(fixed)), "2": Restraint(dofs=list(fixed))}
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=2.0)}
+        _areas, _assign, _nodes, _ntag = remesh_areas(
+            quad_area, {}, quad_nodes, mesh, restraints=restraints, target_length=2.0
+        )
+        new_restrained = {nid for nid in restraints if nid not in ("1", "2")}
+        assert new_restrained, "expected propagated edge restraints"
+        for nid in new_restrained:
+            assert restraints[nid].dofs == fixed
+
+    def test_remesh_embeds_line_constraint(self, quad_area, quad_nodes):
+        """A corner-to-corner frame edge is embedded as a conforming mesh line."""
+        from fea_toolkit.mesh.remesh import constrain_line, remesh_areas
+
+        # A diagonal frame edge from corner "1"(0,0,0) to corner "3"(6,8,0).
+        constraints = {}
+        constrain_line("1", "F1", "1", "3", quad_nodes, constraints)
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=2.0)}
+        _areas, _assign, out_nodes, _ntag = remesh_areas(
+            quad_area, {}, quad_nodes, mesh, line_constraints=constraints, target_length=2.0
+        )
+        # The mesh must contain nodes strictly along the diagonal y = (4/3) x,
+        # beyond the two corner endpoints.
+        on_line = [
+            nd
+            for nd in out_nodes.values()
+            if abs(nd.y - (4.0 / 3.0) * nd.x) < 0.01 and 0.0 < nd.x < 6.0
+        ]
+        assert on_line, "expected mesh nodes along the constrained diagonal"
+
 
 def test_constrain_line_builds_dict(quad_nodes):
     """constrain_line() populates the constraints dict."""

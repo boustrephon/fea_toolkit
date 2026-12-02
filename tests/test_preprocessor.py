@@ -16,6 +16,8 @@ deepcopy*.
 
 import copy
 
+import pytest
+
 from fea_toolkit.model.geometry import mesh_area_elements
 from fea_toolkit.model.sap_data import (
     AreaElement,
@@ -180,7 +182,11 @@ class TestSourceModelIsUntouched:
 
         mesh = Preprocessor({"create_shells": True, "split_elements": False}).run(model)
 
-        assert mesh.groups["G"].objects == ["Area:S1"]
+        # Sub-areas inherit the parent's group membership …
+        assert mesh.groups["G"].objects[0] == "Area:S1"
+        assert len(mesh.groups["G"].objects) > 1
+        # … while the source group is untouched.
+        assert model.groups["G"].objects == ["Area:S1"]
         assert model == snapshot
 
 
@@ -299,6 +305,34 @@ class TestGeometryHelpersDoNotMutateTheirInputs:
         assert parent.child_ids == []
         assert areas["S1"].inactive is True
         assert areas["S1"].child_ids
+
+
+def test_mesh_method_gmsh_routes_through_remesh_areas():
+    """``mesh_method="gmsh"`` meshes via Gmsh with parent/child provenance."""
+    pytest.importorskip("gmsh")
+
+    model = _meshed_slab_model()
+    mesh = Preprocessor(
+        {"create_shells": True, "split_elements": False, "mesh_method": "gmsh"}
+    ).run(model)
+
+    parent = mesh.area_elements["S1"]
+    assert parent.inactive
+    assert parent.child_ids
+    for cid in parent.child_ids:
+        assert mesh.area_elements[cid].parent_id == "S1"
+    # Group membership propagates to the Gmsh sub-areas.
+    child_refs = {f"Area:{cid}" for cid in parent.child_ids}
+    assert set(mesh.groups["G"].objects) == {"Area:S1", *child_refs}
+
+
+def test_mesh_method_unknown_raises():
+    """An unknown ``mesh_method`` is rejected with a clear error."""
+    model = _meshed_slab_model()
+    with pytest.raises(ValueError, match="Unknown mesh_method"):
+        Preprocessor({"create_shells": True, "split_elements": False, "mesh_method": "bogus"}).run(
+            model
+        )
 
 
 class TestLoadDefinitionsCarryThrough:

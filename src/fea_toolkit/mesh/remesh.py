@@ -11,6 +11,7 @@ Requires ``gmsh`` (``pip install fea_toolkit[mesh-remesh]``).
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any, Optional
 
 import numpy as np
@@ -28,6 +29,68 @@ def _check_gmsh() -> bool:
         return False
 
 
+def _propagate_gmsh_edge_restraints(
+    corner_ids: list[str],
+    corners: list[tuple[float, float, float]],
+    new_nodes: list[tuple[str, np.ndarray]],
+    restraints: dict[str, Any],
+) -> None:
+    """Propagate corner restraints onto Gmsh-created boundary/interior nodes.
+
+    A new node lying strictly between the two corner nodes of a parent edge
+    inherits the bitwise AND of those corners' restraints; a new interior node
+    inherits any DOF common to all four corners.  Mirrors
+    :func:`~fea_toolkit.model.geometry_mesh._propagate_edge_restraints` for
+    the unstructured Gmsh mesh (whose nodes have no regular grid to index).
+    """
+    if not restraints or not new_nodes:
+        return
+
+    from ..model.sap_data import Restraint
+
+    def _and(r1, r2):
+        return [a & b for a, b in zip(r1.dofs, r2.dofs)]
+
+    edges = [(0, 1), (1, 2), (2, 3), (3, 0)]
+    for nid, p in new_nodes:
+        if nid in restraints:
+            continue
+        on_edge = False
+        for ci, cj in edges:
+            a = np.array(corners[ci], dtype=float)
+            b = np.array(corners[cj], dtype=float)
+            ab = b - a
+            denom = float(np.dot(ab, ab))
+            if denom < 1e-12:
+                continue
+            cross = float(np.linalg.norm(np.cross(ab, p - a)))
+            edge_len = float(np.linalg.norm(ab))
+            if cross / max(edge_len, 1e-12) > 1e-3:
+                continue  # not collinear with this edge
+            t = float(np.dot(p - a, ab) / denom)
+            if not (0.0 <= t <= 1.0):
+                continue  # beyond the edge segment
+            on_edge = True
+            if 1e-6 < t < 1.0 - 1e-6:  # intermediate node only
+                r1 = restraints.get(corner_ids[ci])
+                r2 = restraints.get(corner_ids[cj])
+                if r1 is not None and r2 is not None:
+                    dofs = _and(r1, r2)
+                    if any(dofs):
+                        restraints[nid] = Restraint(dofs=dofs)
+            break
+        if on_edge:
+            continue
+        # Interior node: DOFs common to all four corners.
+        rs = [restraints.get(cid) for cid in corner_ids]
+        if all(r is not None for r in rs):
+            common = [
+                rs[0].dofs[k] & rs[1].dofs[k] & rs[2].dofs[k] & rs[3].dofs[k] for k in range(6)
+            ]
+            if any(common):
+                restraints[nid] = Restraint(dofs=list(common))
+
+
 # ========================================================================
 # Public API
 # ========================================================================
@@ -39,17 +102,23 @@ def remesh_areas(
     nodes: dict[str, Any],
     area_mesh: dict[str, Any],
     line_constraints: Optional[dict[str, list[tuple[str, str, str]]]] = None,
+    groups: Optional[dict[str, Any]] = None,
+    restraints: Optional[dict[str, Any]] = None,
+    next_tag: int = 1,
     target_length: float = 0.5,
     recombine: bool = True,
     verbose: bool = False,
 ) -> tuple[dict[str, Any], dict[str, str], dict[str, Any], int]:
-    """Remesh quadrilateral areas via Gmsh, optionally preserving frame-
-    element edges as line constraints.
+    """Remesh quadrilateral areas via Gmsh, preserving frame edges and
+    restrained support points as embedded constraints.
 
-    Each area marked for meshing is sent to Gmsh as a surface.  Any frame
-    edges whose endpoints lie on the area's boundary (``line_constraints``)
-    are embedded as 1-D curves so the mesh conforms to them — no post-hoc
-    ``equationConstraint`` is needed.
+    Each area marked for meshing is sent to Gmsh as a surface.  Frame edges
+    whose endpoints lie on the area's boundary (``line_constraints``) are
+    embedded as 1-D curves and restrained nodes on the area as 0-D points, so
+    the mesh conforms to them — no post-hoc ``equationConstraint`` is needed.
+    Sub-elements inherit the parent's section, thickness and group membership
+    and carry ``parent_id`` with the parent recorded (inactive, copy-on-write)
+    in ``child_ids`` — the same contract as ``mesh_area_elements()``.
 
     Args:
         area_elements: ``{area_id: AreaElement}`` with ``.node_ids``,
@@ -65,6 +134,15 @@ def remesh_areas(
             coordinates are resolved from the *nodes* dict and embedded as
             1D curves in the Gmsh surface.  Build this with
             :func:`constrain_line`.
+        groups: Optional ``{group_name: Group}`` — group memberships are
+            propagated to sub-elements (each child is appended to every
+            group that contained the parent area ID).
+        restraints: Optional ``{node_id: Restraint}`` — restrained nodes on
+            the area are embedded as 0-D mesh points, and corner restraints
+            are propagated to new boundary nodes (bitwise AND of the two
+            edge corners; interior nodes take the common DOFs).
+        next_tag: First free numeric tag for new nodes and sub-elements
+            (seeded above every existing tag).
         target_length: Target mesh element edge length (same units as
             model).  Overridden by ``max_size`` from ``area_mesh`` when
             available.
@@ -107,13 +185,13 @@ def remesh_areas(
 
         _coord_to_id: dict[tuple, str] = {}
 
-        # Seed next_tag from the highest area tag to avoid collisions.
-        existing_tags = {nd.node_tag for nd in nodes.values()}
-        next_node_tag = max(existing_tags) + 1 if existing_tags else 1
-
-        next_tag = 1
-        if area_elements:
-            next_tag = max((ae.area_tag for ae in area_elements.values()), default=0) + 1
+        # Seed both counters above every existing tag (the parser uses a
+        # shared node/element tag namespace) and the caller's hint, so new
+        # Gmsh nodes and sub-elements never collide with existing tags.
+        max_node_tag = max((nd.node_tag for nd in nodes.values()), default=0)
+        max_area_tag = max((ae.area_tag for ae in area_elements.values()), default=0)
+        next_node_tag = max(max_node_tag, max_area_tag, next_tag - 1) + 1
+        next_tag = next_node_tag
 
         for aid, mesh in area_mesh.items():
             if not getattr(mesh, "auto_mesh", False):
@@ -169,8 +247,16 @@ def remesh_areas(
             surf = gmsh.model.occ.add_surface_filling(loop)
 
             # --- Embed line constraints (frame edges) ---
+            # A constraint endpoint that is an area corner must reuse the
+            # corner's existing OCC point — creating a fresh OCC point at the
+            # same coordinate leaves the curve floating off the surface and the
+            # mesh cannot be generated.  Mid-edge endpoints are not surface
+            # vertices, so they are skipped: preserve those by splitting the
+            # area at the frame edge first (``split_areas_at_frame_edges`` /
+            # ``split_slabs_at_walls``) or via the GEO-based ``mesh_floors``.
             frame_constraints = line_constraints.get(aid, [])
             if frame_constraints:
+                corner_by_coord = {_coord_key(*pt): tag for pt, tag in zip(pts, point_tags)}
                 constraint_curves: list[int] = []
                 for fid, nid_a, nid_b in frame_constraints:
                     nd_a = nodes.get(nid_a)
@@ -179,36 +265,57 @@ def remesh_areas(
                         continue
                     pta = (nd_a.x, nd_a.y, nd_a.z)
                     ptb = (nd_b.x, nd_b.y, nd_b.z)
-
-                    # Skip constraints whose endpoints are not within
-                    # tolerance of the area boundary (1‑mm check).
-                    def _on_boundary(p, corners, tol=1e-3):
-                        for k in range(4):
-                            a, b = corners[k], corners[(k + 1) % 4]
-                            ab = np.array(b) - np.array(a)
-                            ap = np.array(p) - np.array(a)
-                            cross = np.linalg.norm(np.cross(ab, ap))
-                            edge_len = max(np.linalg.norm(ab), 1e-12)
-                            if (
-                                cross / edge_len < tol
-                                and 0 <= np.dot(ap, ab) / max(np.dot(ab, ab), 1e-12) <= 1
-                            ):
-                                return True
-                        return False
-
-                    if not (_on_boundary(pta, pts) and _on_boundary(ptb, pts)):
-                        continue
-                    ta = gmsh.model.occ.add_point(*pta, lc)
-                    tb = gmsh.model.occ.add_point(*ptb, lc)
+                    ta = corner_by_coord.get(_coord_key(*pta))
+                    tb = corner_by_coord.get(_coord_key(*ptb))
+                    if ta is None or tb is None:
+                        continue  # mid-edge endpoint — not a surface vertex
                     curve = gmsh.model.occ.add_line(ta, tb)
                     constraint_curves.append(curve)
-                # Synchronise OCC model BEFORE embedding so the mesh
-                # module sees the newly created points and curves.
+                    # Seed the registry so the mesh node at each endpoint reuses
+                    # the frame's existing node rather than creating a duplicate.
+                    _coord_to_id[_coord_key(*pta)] = nid_a
+                    _coord_to_id[_coord_key(*ptb)] = nid_b
                 gmsh.model.occ.synchronize()
                 if constraint_curves:
                     gmsh.model.mesh.embed(1, constraint_curves, 2, surf)
 
             gmsh.model.occ.synchronize()
+
+            # ── Embed support points (restrained nodes on this area) ──
+            # Restrained nodes lying on the area surface are embedded as 0-D
+            # mesh points so columns/walls land on mesh nodes (the same intent
+            # as mesh_floors' embedded support points).
+            if restraints:
+                support_pts: list[int] = []
+                diag1 = np.array(pts[2]) - np.array(pts[0])
+                diag2 = np.array(pts[3]) - np.array(pts[1])
+                n_face = np.cross(diag1, diag2)
+                n_len = float(np.linalg.norm(n_face))
+                if n_len > 1e-12:
+                    n_face = n_face / n_len
+                    dom = int(np.argmax(np.abs(n_face)))
+                    ia, ib = [(1, 2), (2, 0), (0, 1)][dom]
+                    poly2d = [(float(p[ia]), float(p[ib])) for p in pts]
+                    from ..model.openings import point_in_polygon_2d
+
+                    for nid in restraints:
+                        if nid in nids:
+                            continue
+                        nd = nodes.get(nid)
+                        if nd is None:
+                            continue
+                        p = np.array([nd.x, nd.y, nd.z], dtype=float)
+                        if abs(float(np.dot(p - np.array(pts[0]), n_face))) > 1e-3:
+                            continue  # off this area's plane
+                        if point_in_polygon_2d((float(p[ia]), float(p[ib])), poly2d):
+                            support_pts.append(gmsh.model.occ.add_point(nd.x, nd.y, nd.z, lc))
+                            # Seed the registry so the mapped mesh node reuses this
+                            # existing node id (the shell must connect to the
+                            # restrained node, not a duplicate at the same point).
+                            _coord_to_id.setdefault(_coord_key(nd.x, nd.y, nd.z), nid)
+                if support_pts:
+                    gmsh.model.occ.synchronize()
+                    gmsh.model.mesh.embed(0, support_pts, 2, surf)
 
             # --- Mesh settings ---
             gmsh.option.set_number("Mesh.CharacteristicLengthMin", lc * 0.5)
@@ -245,6 +352,7 @@ def remesh_areas(
             # --- Map Gmsh nodes back to fea_toolkit nodes,
             # reusing any previously-created node at the same coordinate. ---
             sub_node_map: dict[int, str] = {}  # gmsh_tag → fea_toolkit_id
+            new_gmsh_nodes: list[tuple[str, np.ndarray]] = []
             for gmsh_tag in node_tags_local:
                 coord = coord_map[gmsh_tag]
                 key = (round(coord[0], 6), round(coord[1], 6), round(coord[2], 6))
@@ -267,7 +375,18 @@ def remesh_areas(
                 )
                 _coord_to_id[key] = nid
                 sub_node_map[gmsh_tag] = nid
+                new_gmsh_nodes.append((nid, coord))
                 next_tag = max(next_tag, ntag + 1)
+
+            # Propagate corner restraints onto new boundary/interior nodes
+            # (mirrors mesh_area_elements' _propagate_edge_restraints).
+            if restraints and new_gmsh_nodes:
+                _propagate_gmsh_edge_restraints(
+                    corner_ids=nids,
+                    corners=pts,
+                    new_nodes=new_gmsh_nodes,
+                    restraints=restraints,
+                )
 
             # --- Create sub-area elements from Gmsh quads ---
             sec_name = area_assignments.get(aid, "")
@@ -284,6 +403,16 @@ def remesh_areas(
                         sub_count = max(sub_count, int(existing_id[len(prefix) :]) + 1)
                     except ValueError:
                         continue
+            # Parent is deactivated on a copy (copy-on-write, matching
+            # mesh_area_elements); ``child_ids`` is a fresh list for appends.
+            parent = replace(elem, inactive=True, child_ids=list(elem.child_ids))
+            # Groups containing the parent propagate to each child.
+            parent_groups: list[str] = []
+            if groups is not None:
+                parent_ref = f"Area:{aid}"
+                for gname, g in groups.items():
+                    if parent_ref in g.objects:
+                        parent_groups.append(gname)
             created_sub_count = 0
             for row in quad_conn:
                 sub_id = f"{aid}_gmsh_{sub_count}"
@@ -297,9 +426,15 @@ def remesh_areas(
                     area_tag=sub_tag,
                     node_ids=sub_nodes,
                     thickness=getattr(elem, "thickness", 0.0),
+                    parent_id=aid,
                 )
+                parent.child_ids.append(sub_id)
                 if sec_name:
                     area_assignments[sub_id] = sec_name
+                if parent_groups:
+                    sub_ref = f"Area:{sub_id}"
+                    for gname in parent_groups:
+                        groups[gname].objects.append(sub_ref)
                 sub_count += 1
                 created_sub_count += 1
 
@@ -307,7 +442,7 @@ def remesh_areas(
             # 4-node quad element was actually created in this call
             # (pre-existing sub-areas from earlier calls don't count).
             if created_sub_count > 0:
-                elem.inactive = True
+                area_elements[aid] = parent
 
             # Remove this area's Gmsh model so the next iteration
             # starts fresh (no node-tag carryover).

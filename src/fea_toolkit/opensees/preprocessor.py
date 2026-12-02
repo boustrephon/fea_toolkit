@@ -898,7 +898,12 @@ class Preprocessor:
 
         # ── 5. Mesh area elements ─────────────────────────────────
         if create_shells:
-            self._mesh_areas(md, selection=load_shell_selection)
+            self._mesh_areas(
+                md,
+                selection=load_shell_selection,
+                frame_elements=new_elems,
+                frame_assignments=new_assigns,
+            )
             self._merge_coincident_nodes(md)
 
             # Split frames at shell mesh nodes.
@@ -1731,16 +1736,21 @@ class Preprocessor:
             )
         return area_offsets
 
-    def _mesh_areas(self, md, selection=None):
+    def _mesh_areas(self, md, selection=None, frame_elements=None, frame_assignments=None):
         """Subdivide area elements for shell creation.
 
-        Handles two mutually-exclusive meshing paths:
+        Handles three meshing paths:
 
         * **SAFE** — when ``md.floor_mesh_options`` is present, the floor
           areas are meshed with gmsh
           (:func:`~fea_toolkit.mesh.floors.mesh_floors`).
-        * **SAP2000** — otherwise, areas are subdivided per AREA MESH
-          ASSIGNMENTS (``md.area_mesh``).
+        * **SAP2000 ``mesh_method="structured"``** (default) — areas are
+          subdivided per AREA MESH ASSIGNMENTS (``md.area_mesh``) via
+          :func:`~fea_toolkit.model.geometry_mesh.mesh_area_elements`.
+        * **SAP2000 ``mesh_method="gmsh"``** — areas are remeshed via
+          :func:`~fea_toolkit.mesh.remesh.remesh_areas`, embedding frame
+          edges on area boundaries (*frame_elements*) as line constraints
+          and restrained nodes as support points.
 
         Also handles wall-slab intersection detection and optional
         splitting (mirrors the legacy builder's behaviour).
@@ -1814,14 +1824,56 @@ class Preprocessor:
         max_node_tag = max((nd.node_tag for nd in md.nodes.values()), default=0)
         next_tag = max(max_elem_tag, max_node_tag) + 1
 
-        areas, assignments, nodes, _ = mesh_area_elements(
-            md.area_elements,
-            md.area_assignments,
-            md.nodes,
-            mesh_filtered,
-            next_tag=next_tag,
-            restraints=getattr(md, "restraints", None),
-        )
+        mesh_method = self.config.get("mesh_method", "structured")
+        if mesh_method == "gmsh":
+            from ..mesh.remesh import constrain_line, remesh_areas
+
+            # Frame edges lying on an area boundary are preserved as embedded
+            # line constraints (after ``split_areas_at_frame_edges`` a boundary
+            # frame edge's endpoints are area corner nodes).
+            line_constraints: dict[str, list[tuple[str, str, str]]] = {}
+            if frame_elements:
+                node_areas: dict[str, set[str]] = {}
+                for aid, a in md.area_elements.items():
+                    if (
+                        getattr(a, "inactive", False)
+                        or getattr(a, "opening", False)
+                        or getattr(a, "null", False)
+                    ):
+                        continue
+                    for nid in a.node_ids:
+                        node_areas.setdefault(nid, set()).add(aid)
+                for fid, fe in frame_elements.items():
+                    if getattr(fe, "inactive", False):
+                        continue
+                    if frame_assignments is not None and not frame_assignments.get(fid):
+                        continue  # unassigned (construction) frames carry no constraint
+                    common = node_areas.get(fe.node_i, set()) & node_areas.get(fe.node_j, set())
+                    for aid in common:
+                        constrain_line(aid, fid, fe.node_i, fe.node_j, md.nodes, line_constraints)
+
+            areas, assignments, nodes, _ = remesh_areas(
+                md.area_elements,
+                md.area_assignments,
+                md.nodes,
+                mesh_filtered,
+                line_constraints=line_constraints or None,
+                groups=getattr(md, "groups", None),
+                restraints=getattr(md, "restraints", None),
+                next_tag=next_tag,
+            )
+        elif mesh_method == "structured":
+            areas, assignments, nodes, _ = mesh_area_elements(
+                md.area_elements,
+                md.area_assignments,
+                md.nodes,
+                mesh_filtered,
+                next_tag=next_tag,
+                groups=getattr(md, "groups", None),
+                restraints=getattr(md, "restraints", None),
+            )
+        else:
+            raise ValueError(f"Unknown mesh_method '{mesh_method}'. Choose 'structured' or 'gmsh'.")
         md.area_elements = areas
         md.area_assignments = assignments
         md.nodes = nodes

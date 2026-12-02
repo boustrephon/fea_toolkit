@@ -368,8 +368,18 @@ the AnalysisBuilder, matching SAP's Uniform-(Shell) semantics.
 
 #### 2j — `_mesh_areas()`  *(Connectivity Check C)*
 
-Calls `geometry.mesh_area_elements()` to subdivide area elements
-per the `AreaMesh` settings (`max_size`, `MeshType`).
+Meshes area elements into shells, selected by the ``mesh_method`` config
+(default ``"structured"``):
+
+- **``structured``** calls `geometry.mesh_area_elements()` to subdivide area
+  elements per the `AreaMesh` settings (`max_size`, `MeshType`).
+- **``gmsh``** calls `mesh.remesh.remesh_areas()` for a quad-dominant conforming
+  mesh, embedding frame edges on area boundaries as line constraints and
+  restrained nodes as support points (requires the ``[mesh-remesh]`` extra).
+
+Both paths mark the parent inactive (copy-on-write) and record
+``parent_id`` / ``child_ids`` on the sub-elements, and propagate group
+membership.
 
 - Creates sub‑area elements with unique IDs (e.g. `"3_sub_1"`)
 - Creates mesh nodes at subdivision points (unique tags)
