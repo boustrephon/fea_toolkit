@@ -131,7 +131,8 @@ ModelViewer(builder=None, model_data=None, mesh_model=None, backend="pyvista", *
 ### 1.4 Model display
 
 ```python
-viewer.show_model(show_nodes=True, show_shells=True,
+viewer.show_model(show_nodes=True, show_shells=True, show_links=True,
+                  show_springs=True, spring_style="coil",
                   color_by_section=True, opacity=1.0, node_size=0.02,
                   shrink=1.0, shell_opacity=None, show_restraints=True,
                   show_loads=False, load_factors=None, load_scale=0.05,
@@ -142,7 +143,9 @@ viewer.show_model(show_nodes=True, show_shells=True,
 Draws the structural model — frame elements as coloured lines, shell
 elements as polygon faces (**quads stay quads**, so no fan diagonal is drawn
 across a slab; triangles stay triangles and only 5+ sided elements are fanned),
-nodes as points.  Elements are coloured by section name by default.
+link (connection / isolator) elements as oriented boxes, and nodes as points.
+Elements are coloured by section name by default (links by their assigned
+property name).
 
 Three display options are available, all applied while drawing so the model
 itself is never modified:
@@ -160,6 +163,18 @@ itself is never modified:
   plate per translation, a disc per rotation), ``"arrow"`` (an arrow per
   translation, a curl per rotation), or ``"standard"`` (the textbook
   fixed/pin/roller symbols).  See :mod:`fea_toolkit.plotting.restraint_glyphs`.
+* ``show_links`` draws each link element as an oriented box.  A length link is a
+  box swept between its two joints; a zero-length (grounded or coincident) link
+  is a short box centred on its node, bigger than a node marker.  The box's
+  cross-section is sized from the link's transverse directional stiffnesses
+  (compressed with ``log1p``, floored at a quarter of the stiffest direction and
+  at twice the node size) and oriented along its local axes — see
+  :mod:`fea_toolkit.model.link_display`.  A fully-rigid link (all six DOFs
+  ``Fixed``) draws as a thin "rigid tie" instead.
+* ``show_springs`` draws each soil/foundation support spring as a support glyph
+  sized from its directional stiffnesses.  ``spring_style`` picks ``"coil"`` (a
+  coiled spring, the default) or ``"box"`` (an oriented cuboid) — see
+  `docs/soil_springs.md`.
 * ``show_loads`` draws applied-load glyphs — a **rectangular flag** for a uniform
   distributed load, a **trapezoidal flag** for a linear/trapezoidal one (read
   as-authored, before the builder decomposes them), an **arrow** for joint and
@@ -350,7 +365,8 @@ plot_mesh(
 
 ``highlight_selection`` **overdraws** (never hides) the elements a
 :class:`~fea_toolkit.model.selection.Selection` matches — thick half-opaque
-lines over frames, large dots over nodes, translucent faces over areas.  Pass
+lines over frames, large dots over nodes, translucent faces over areas, tubes
+over links, and markers over springs.  Pass
 a single ``Selection``, a list of them, or explicit IDs
 (``highlight_selection={"frames": ["1"], "nodes": ["5"]}``) for a model-less
 NPZ source.  The ``constraints`` criterion — e.g.
@@ -361,6 +377,13 @@ constraint group (BODY / DIAPHRAGM / EQUAL / WELD alike); it needs a
 ``examples/view_model.py``.  A ``NOT``-prefixed clause negates a criterion —
 ``Selection.from_string("NOT section=2xR3")`` highlights everything *except*
 the ``2xR3`` members.
+
+Links and support springs are selectable too: ``type=Link`` / ``link=L1,L2``
+name link (connection / isolator) elements, and ``type=Spring`` names the nodes
+carrying a support spring (a spring is node-scoped, so it is keyed by its node).
+Any id-bearing field accepts the qualified ``Type:Label`` form — ``Frame:1`` /
+``Area:2`` / ``Node:3`` / ``Link:L1`` / ``Spring:118`` — the same spelling
+groups and hide/isolate use.  See `docs/soil_springs.md` §5.
 
 ### 2.2 Deformed shape (unified)
 

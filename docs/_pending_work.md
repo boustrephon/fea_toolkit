@@ -1361,6 +1361,58 @@ available: add a K-NET ASCII reader to `io/ground_motion.py`, add bidirectional
 replace the stand-in with the real Iwanuma case pinned to the published
 347 mm / 0.224 W targets.
 
+#### P56 — Soil / foundation support springs (import, analysis, visualisation)
+
+Source: Dolphin_2 mooring-dolphin `.$2k` review (2026-12-02); `docs/soil_springs.md`.
+
+**Done.**  SAP2000 **joint springs** (`JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED` /
+`2 - COUPLED`) are now parsed (`s2k_parser._get_joint_springs` →
+`SAPModelData.joint_springs`), folded into the existing `NodalSpring` →
+`MeshModel.point_springs` path (`preprocessor._resolve_springs`), emitted as
+`zeroLength` ground springs, and drawn as support glyphs (`SpringGeom` +
+`render_springs`, `spring_style` = `coil` / `box`, `show_springs` toggle).
+Fully-rigid links (all six DOFs `Fixed`) now draw as a thin "rigid tie"
+(`link_is_rigid` / `RIGID_TIE_FRACTION`) rather than a stiffness box.  See
+`docs/soil_springs.md` for the Links-vs-Springs distinction and the
+`CoordSys=Local` semantics.
+
+**Phase 2 (representation parity) ✅ done.**  Links and springs are now
+first-class in selection: `Selection` gained `link_ids` / `type=Link` /
+`type=Spring` and the unified `Type:Label` reference spelling (`link=`,
+`id=Link:L1`, `node=Node:3`, `Spring:<node_id>` exclusions); `resolve_connected`
+returns `(frames, areas, nodes, links)` and the GUI's selection triple became a
+4-tuple through marquee, tree↔viewport sync, hide/isolate + select-all-visible
+(`Link:<id>` / `Spring:<node_id>` in `_drawable_element_ids`), and highlight
+(links as a centreline tube, springs as a node-sized marker).  The Inspector
+reports a link's assigned property (name, type, per-DOF `ke`/`ce`/`fixed`).
+See `docs/soil_springs.md` §5 and `tests/test_selection_links_springs.py`.
+
+**Decision — elements and joints remain distinct kinds.**  `element_ids`,
+`node_ids` and `link_ids` are kept as separate `Selection` fields (not merged
+into one id list) — the split is load-bearing for the type-specific criteria
+(`section=` / `material=` / `constraint=`).  Merging them was considered and
+rejected; do not re-litigate without a concrete bug.
+
+**Future follow-ups (open):**
+
+* **Colour-by for links** — deferred from Phase 2.  `_COLOURABLE_GROUPS` /
+  `colour_by_field` still return only `(frame_colors, shell_colors)`; colouring
+  links by their assigned property needs a `render_links(element_colors=…)`
+  path mirroring `render_frames`/`render_shells`.
+
+
+* **Coupled 6×6 → `zeroLengthND`** — the toolkit diagonalises coupled joint
+  springs with a `NotImplementedWarning` (relative threshold ε = 1e-3, dropped
+  terms named).  OpenSees has no arbitrary 6×6 spring element; preserving the
+  3×3 *translational* block via `zeroLengthND` + a 3D `NDMaterial` is the
+  natural next step (still excludes lateral-rocking translation↔rotation
+  coupling).
+* **Rotated `CoordSys` → `-orient`** — springs authored in a named coordinate
+  system (or `Local` on a joint with advanced local axes) are warned and
+  treated as global.  The correct fix is to keep the diagonal stiffness in the
+  spring's own axes and orient the `zeroLength` element with `-orient`, rather
+  than rotating into global (which manufactures off-diagonal coupling).
+
 #### P50 — Recover member-force / fiber demands for the dispBeamColumn distributed-load fallback
 Source: review of `opensees/_loads.py` / `opensees/_runner_pushover.py`
 (2026-11-20).

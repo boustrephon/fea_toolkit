@@ -378,14 +378,17 @@ identity index (`gui/controllers/selection.py`), so they cannot drift apart:
 * **Clicking empty space clears** the selection (highlight and Inspector).
 
 Selectable entities are the ones with geometry of their own: **frames, area
-elements and nodes**.  Materials, sections and load definitions have no
-geometry, so selecting them clears the highlight.
+elements, nodes, links and support springs**.  A spring is node-scoped — it is
+selected (and hidden) through the node it supports.  Materials, sections and
+load definitions have no geometry, so selecting them clears the highlight.
 
-What the highlight looks like depends on the entity: a frame gets a **tube**, a
-node a **blue sphere**, and an area element a **thin orange slab straddling it**.
-The slab carries volume rather than lying on the element, for the same reason the
-frame cue is a tube: a highlight drawn coincident with a translucent slab can wash
-out or z-fight, and a selection cue has to read.
+What the highlight looks like depends on the entity: a frame or a link gets a
+**tube** (a link's tube is drawn at least 10 % larger than its box), a node a
+**blue sphere**, a spring a **green marker 10 % larger than the spring glyph**,
+and an area element a **thin orange slab straddling it**.  The slab carries
+volume rather than lying on the element, for the same reason the frame cue is a
+tube: a highlight drawn coincident with a translucent slab can wash out or
+z-fight, and a selection cue has to read.
 
 ## 7. Mouse interaction is configurable
 
@@ -549,6 +552,8 @@ grey.
 | **View ▸ Display ▸ Show beams** | Live — show or hide frame elements |
 | **View ▸ Display ▸ Extruded shapes** | Live — draw each frame as an extruded solid (its cross-section swept along the member) instead of a thin line; off by default.  The detail level (`plates` or `solid`) is a display setting |
 | **View ▸ Display ▸ Show shells** | Live — show or hide area elements |
+| **View ▸ Display ▸ Show links** | Live — show or hide link (connection / isolator / damper) elements, drawn as oriented boxes sized from their directional stiffnesses (a length link spans its joints; a zero-length link is a short box bigger than a node) |
+| **View ▸ Display ▸ Show springs** | Live — show or hide soil/foundation support springs, drawn as support glyphs (a coil, or an oriented box via `spring_style`) sized from their directional stiffnesses |
 | **View ▸ Display ▸ Show restraints** | Live — support symbols at restrained nodes (style via the **Support** selector) |
 | **View ▸ Display ▸ Clear highlights** | Live — drop the selection highlight |
 | **View ▸ Display ▸ Show element labels** | Not yet — nothing draws labels, so the toggle waits for that renderer ([P23](_pending_work.md)) |
@@ -759,7 +764,7 @@ jarring than a greyed-out one.
 |---|---|---|
 | **File** | Open (`Ctrl+O`), Open results…, Save model…, Save results…, Export S2K…, Quit | Export Tcl, Export screenshot |
 | **Edit** | Duplicate view, Edit view selection… | Copy, Preferences |
-| **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
+| **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show links, Show springs, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
 | **Model** | Mesh… (composes a `mesh` step in a dialog and runs it on OK), Combinations (Edit… / Open… / Save…), Name selection… | Units |
 | **Analysis** | Static (`Ctrl+R`), Modal analysis, Response spectrum, Seismic inputs… (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
 | **Recipe** | Run recipe (`Ctrl+Shift+R`), Open recipe…, Save recipe…, Export as Python…, Import script…, Command… (`Ctrl+K`), Clear recipe | — |
