@@ -306,21 +306,26 @@ def load_pattern_totals(md) -> pd.DataFrame:
 
 
 def material_summary(md) -> pd.DataFrame:
-    """Return a DataFrame of material quantities (volume, weight).
+    """Return a DataFrame of material quantities (count, volume, weight).
 
     Aggregates **both** frames and shells via the shared takeoff
     (:func:`fea_toolkit.model.quantities.model_quantities`), so the totals
     here agree with ``check_self_weight_consistency`` and the GUI quantities
-    panel.
+    panel.  Materials with a zero ``unit_weight`` are still listed with their
+    count and volume (weight shown as ``—``).  The volume column is labelled
+    with the model's length unit (``m³``, ``mm³`` …) so the value and its
+    displayed unit always agree.
     """
     from ..model.quantities import model_quantities
 
     takeoff = model_quantities(md)
+    length_unit = takeoff.length_unit
+    volume_col = f"Total volume ({length_unit}\u00b3)"
     rows = [
         {
             "material": name,
             "count": group.count,
-            "total_volume_m3": group.volume,
+            "total_volume": group.volume,
             "total_weight": group.weight,
         }
         for name, group in takeoff.by_material.items()
@@ -337,7 +342,7 @@ def material_summary(md) -> pd.DataFrame:
             {
                 "material": "<strong>Total</strong>",
                 "count": summary["count"].sum(),
-                "total_volume_m3": summary["total_volume_m3"].sum(),
+                "total_volume": summary["total_volume"].sum(),
                 "total_weight": summary["total_weight"].sum(),
             }
         ]
@@ -346,10 +351,10 @@ def material_summary(md) -> pd.DataFrame:
     summary.columns = [
         "Material",
         "Element count",
-        "Total volume (m\u00b3)",
+        volume_col,
         f"Total weight ({force_unit})",
     ]
-    for col in ["Total volume (m\u00b3)", f"Total weight ({force_unit})"]:
+    for col in [volume_col, f"Total weight ({force_unit})"]:
         summary[col] = summary[col].apply(lambda v: f"{v:.1f}" if v > 0 else "\u2014")
     summary["Element count"] = summary["Element count"].apply(
         lambda v: f"{v}" if v > 0 else "\u2014"

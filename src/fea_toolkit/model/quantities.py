@@ -92,7 +92,9 @@ class QuantitiesReport:
 
     Attributes:
         rows: One :class:`QuantityRow` per weighed element, in model order.
-        by_material: Totals grouped by material name.
+        by_material: Totals grouped by material name.  Unlike the other
+            aggregates, this includes elements whose material carries a zero
+            ``unit_weight`` (their geometry is recorded, their weight is 0).
         by_section: Totals grouped by section name.
         by_group: Totals grouped by group name (an element in several groups
             is counted under each).
@@ -140,7 +142,11 @@ def model_quantities(
     the same guards
     :func:`fea_toolkit.model.checks.check_self_weight_consistency` and
     :func:`fea_toolkit.model.self_weight.selection_weight` apply, so the
-    three computations cannot disagree.
+    three computations cannot disagree.  An element whose material carries a
+    zero ``unit_weight`` is not weighed (its weight is zero) but still
+    contributes its geometric quantities (count, length, area and volume) to
+    ``by_material``, so a material summary can report a material's geometry
+    even when it weighs nothing.
 
     Args:
         model: A ``SAPModelData`` or ``MeshModel``.
@@ -176,7 +182,7 @@ def model_quantities(
         if sec is None or isinstance(sec, ShellSection):
             continue
         mat = model.materials.get(sec.material)
-        if mat is None or abs(mat.unit_weight) < 1e-12:
+        if mat is None:
             continue
         ni = model.nodes.get(elem.node_i)
         nj = model.nodes.get(elem.node_j)
@@ -185,21 +191,23 @@ def model_quantities(
         length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
         area = sec.A or 0.0
         volume = area * length
-        weight = volume * mat.unit_weight
-        _accumulate(
-            report,
-            QuantityRow(
-                element_id=eid,
-                kind="frame",
-                section=sec_name,
-                material=sec.material,
-                length=length,
-                area=area,
-                volume=volume,
-                weight=weight,
-            ),
-            groups_of(model, "Frame", eid),
+        unit_weight = mat.unit_weight
+        row = QuantityRow(
+            element_id=eid,
+            kind="frame",
+            section=sec_name,
+            material=sec.material,
+            length=length,
+            area=area,
+            volume=volume,
+            weight=volume * unit_weight,
         )
+        if abs(unit_weight) < 1e-12:
+            # Zero unit weight: keep the geometric quantities (count, volume)
+            # for the material summary without weighing the element.
+            report.by_material.setdefault(sec.material, QuantityGroup()).add(row)
+            continue
+        _accumulate(report, row, groups_of(model, "Frame", eid))
 
     # ── Areas ──────────────────────────────────────────────────────
     for aid in area_ids:
@@ -211,7 +219,7 @@ def model_quantities(
         if not isinstance(sec, ShellSection):
             continue
         mat = model.materials.get(sec.material)
-        if mat is None or abs(mat.unit_weight) < 1e-12:
+        if mat is None:
             continue
         thickness = sec.thickness
         if thickness < 1e-12:
@@ -225,20 +233,22 @@ def model_quantities(
             continue
         area = net_area(model, area_elem, openings=openings)
         volume = area * thickness
-        weight = volume * mat.unit_weight
-        _accumulate(
-            report,
-            QuantityRow(
-                element_id=aid,
-                kind="area",
-                section=sec_name,
-                material=sec.material,
-                length=0.0,
-                area=area,
-                volume=volume,
-                weight=weight,
-            ),
-            groups_of(model, "Area", aid),
+        unit_weight = mat.unit_weight
+        row = QuantityRow(
+            element_id=aid,
+            kind="area",
+            section=sec_name,
+            material=sec.material,
+            length=0.0,
+            area=area,
+            volume=volume,
+            weight=volume * unit_weight,
         )
+        if abs(unit_weight) < 1e-12:
+            # Zero unit weight: keep the geometric quantities (count, volume)
+            # for the material summary without weighing the element.
+            report.by_material.setdefault(sec.material, QuantityGroup()).add(row)
+            continue
+        _accumulate(report, row, groups_of(model, "Area", aid))
 
     return report
