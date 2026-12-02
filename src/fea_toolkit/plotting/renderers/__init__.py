@@ -13,10 +13,12 @@ from .base import (
     AnnotationDef,
     FrameGeom,
     HighlightDef,
+    LinkGeom,
     NodeGeom,
     RenderBackend,
     RestraintGeom,
     ShellGeom,
+    SpringGeom,
     polygon_face_count,
 )
 
@@ -24,9 +26,11 @@ __all__ = [
     "AnnotationDef",
     "FrameGeom",
     "HighlightDef",
+    "LinkGeom",
     "NodeGeom",
     "RenderBackend",
     "RestraintGeom",
     "ShellGeom",
+    "SpringGeom",
     "polygon_face_count",
 ]

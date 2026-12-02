@@ -23,9 +23,10 @@ from typing import Any, Optional
 
 import numpy as np
 
+from ..model.geometry import get_local_axes
 from ..model.section_profiles import section_plates, section_profile_outline
 
-__all__ = ["ExtrudedMesh", "build_extruded_frame_mesh", "local_axes_batch"]
+__all__ = ["ExtrudedMesh", "build_extruded_frame_mesh", "build_link_mesh", "local_axes_batch"]
 
 
 @dataclass
@@ -485,6 +486,127 @@ def build_extruded_frame_mesh(
             faces_parts.append(np.concatenate([f.ravel() for f in faces]))
             color_parts.append(np.tile(rgb, (n_faces, 1)))
             vertex_offset += len(points)
+
+    if not points_parts:
+        return empty
+    return ExtrudedMesh(
+        points=np.concatenate(points_parts, axis=0),
+        faces=np.concatenate(faces_parts, axis=0),
+        face_colors=np.concatenate(color_parts, axis=0),
+    )
+
+
+def _link_axes(link: Any) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """Resolved local ``(vx, vy, vz)`` axes for *link*, with a safe fallback.
+
+    Prefers the link's own resolved axes; falls back to the I→J geometry (via
+    :func:`~fea_toolkit.model.geometry.get_local_axes`), and finally to the
+    global axes for a zero-length link that could not be oriented.
+    """
+    vx, vy, vz = link.vx, link.vy, link.vz
+    if vx is not None and vy is not None and vz is not None:
+        return (
+            np.asarray(vx, dtype=float),
+            np.asarray(vy, dtype=float),
+            np.asarray(vz, dtype=float),
+        )
+    axis = np.asarray(link.end, dtype=float) - np.asarray(link.start, dtype=float)
+    if float(np.linalg.norm(axis)) > 1e-12:
+        return get_local_axes(axis, 0.0)
+    return (
+        np.array([1.0, 0.0, 0.0]),
+        np.array([0.0, 1.0, 0.0]),
+        np.array([0.0, 0.0, 1.0]),
+    )
+
+
+def build_link_mesh(
+    links: list[Any],
+    colors: dict[str, tuple[float, float, float]],
+) -> ExtrudedMesh:
+    """Build one combined mesh for every link's oriented box.
+
+    Each link becomes a rectangular box swept along its local-1 axis: a length
+    link sweeps from its I to J joint, a zero-length link sweeps a short box
+    centred on its node.  The cross-section is ``2·depth_half`` ×
+    ``2·breadth_half`` in the local 2/3 plane, so the box's proportions reflect
+    the link's directional stiffnesses and its orientation the local axes.
+
+    Args:
+        links: The links to draw (each exposes ``start``, ``end``,
+            ``zero_length``, ``vx``/``vy``/``vz``, ``axial_half``,
+            ``depth_half``, ``breadth_half`` and ``property``).
+        colors: ``{property_name: (r, g, b)}`` — RGB in 0..1.
+
+    Returns:
+        An :class:`ExtrudedMesh`, or an empty mesh when nothing can be drawn.
+    """
+    empty = ExtrudedMesh(
+        points=np.zeros((0, 3)),
+        faces=np.zeros(0, dtype=np.int64),
+        face_colors=np.zeros((0, 3)),
+    )
+    if not links:
+        return empty
+
+    points_parts: list[np.ndarray] = []
+    faces_parts: list[np.ndarray] = []
+    color_parts: list[np.ndarray] = []
+    vertex_offset = 0
+
+    for link in links:
+        depth_half = float(link.depth_half or 0.0)
+        breadth_half = float(link.breadth_half or 0.0)
+        if depth_half <= 0.0 or breadth_half <= 0.0:
+            continue
+        vx, vy, vz = _link_axes(link)
+        start = np.asarray(link.start, dtype=float)
+        if link.zero_length:
+            half = float(link.axial_half or 0.0)
+            s0 = (start - vx * half)[None, :]
+            s1 = (start + vx * half)[None, :]
+        else:
+            s0 = start[None, :]
+            s1 = np.asarray(link.end, dtype=float)[None, :]
+
+        # The rectangle in the local 2/3 plane: column 0 is local-2 (depth),
+        # column 1 is local-3 (breadth), matching ``_sweep_mesh``'s mapping.
+        pts2d = np.array(
+            [
+                (-depth_half, -breadth_half),
+                (depth_half, -breadth_half),
+                (depth_half, breadth_half),
+                (-depth_half, breadth_half),
+            ],
+            dtype=float,
+        )
+        points, quads, caps_arr = _sweep_mesh(
+            pts2d, True, True, s0, s1, vy[None, :], vz[None, :], inners=None
+        )
+        if len(points) == 0:
+            continue
+
+        q = quads + vertex_offset
+        faces: list[np.ndarray] = []
+        n_faces = q.shape[0]
+        if n_faces:
+            quad_faces = np.empty((n_faces, 5), dtype=np.int64)
+            quad_faces[:, 0] = 4
+            quad_faces[:, 1:] = q
+            faces.append(quad_faces)
+        if caps_arr is not None and caps_arr.shape[0]:
+            c = caps_arr + vertex_offset
+            cap_faces = np.empty((c.shape[0], c.shape[1] + 1), dtype=np.int64)
+            cap_faces[:, 0] = c.shape[1]
+            cap_faces[:, 1:] = c
+            faces.append(cap_faces)
+            n_faces += c.shape[0]
+
+        rgb = colors.get(link.property, (0.5, 0.5, 0.5))
+        points_parts.append(points)
+        faces_parts.append(np.concatenate([f.ravel() for f in faces]))
+        color_parts.append(np.tile(rgb, (n_faces, 1)))
+        vertex_offset += len(points)
 
     if not points_parts:
         return empty

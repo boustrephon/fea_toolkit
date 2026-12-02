@@ -30,9 +30,26 @@ from typing import Any, Optional, Union
 
 import numpy as np
 
-from ..model.geometry import frame_end_offsets_global
+from ..model.geometry import frame_end_offsets_global, link_orientation
+from ..model.link_display import (
+    RIGID_TIE_FRACTION,
+    LinkDisplayBox,
+    link_display_box,
+    link_is_rigid,
+    max_link_translational_stiffness,
+    spring_display_box,
+)
 from ..model.load_glyphs import area_load_values, extract_load_glyphs
-from .renderers import AnnotationDef, FrameGeom, HighlightDef, NodeGeom, RenderBackend, ShellGeom
+from .renderers import (
+    AnnotationDef,
+    FrameGeom,
+    HighlightDef,
+    LinkGeom,
+    NodeGeom,
+    RenderBackend,
+    ShellGeom,
+    SpringGeom,
+)
 from .renderers.base import RestraintGeom
 from .viz_common import categorical_palette
 
@@ -74,6 +91,19 @@ def _section_palette(
     — one spelling of the palette, shared with the GUI's colour-by resolver.
     """
     return categorical_palette(names)
+
+
+def _link_property_names(model: Any) -> set[str]:
+    """Every link property name *model* references — definitions plus assignments.
+
+    A link is coloured by its assigned property rather than by section, so the
+    palette must cover the properties actually assigned (and any defined but
+    unassigned ones, so a definition still has a stable colour).
+    """
+    names = set(getattr(model, "link_properties", {}) or {})
+    names.update((getattr(model, "link_assignments", {}) or {}).values())
+    names.discard("")
+    return names
 
 
 def _end_force_values(entry: dict, quantity: str, use_local: bool) -> Optional[tuple[float, float]]:
@@ -155,6 +185,12 @@ def _local_end_tuple(entry: dict) -> Optional[tuple]:
 #: sleeve, so the default is now 0.75 %.
 _HIGHLIGHT_RADIUS_FRACTION = 0.0075
 _HIGHLIGHT_RADIUS_MIN = 0.01
+
+#: A link's selection cue is a tube along its centreline that must read as
+#: *larger* than the link's own box, or the selection disappears inside it.
+#: The tube radius is therefore at least this margin over the link's larger
+#: cross-section half-extent (``max(depth_half, breadth_half)``).
+_LINK_HIGHLIGHT_MARGIN = 1.1
 
 #: Support-glyph length, as a fraction of the model's bounding-box diagonal and
 #: floored in model units — the same self-scaling approach as the highlight, but
@@ -286,9 +322,12 @@ class ModelViewer:
         self._frames: list[FrameGeom] = []
         self._shells: list[ShellGeom] = []
         self._nodes: list[NodeGeom] = []
+        self._links: list[LinkGeom] = []
+        self._springs: list[SpringGeom] = []
         self._restraints: list[RestraintGeom] = []
         self._loads: list = []
         self._section_colors: dict[str, tuple[float, float, float]] = {}
+        self._link_colors: dict[str, tuple[float, float, float]] = {}
         # Display transforms — applied when drawing, never to the geometry above,
         # so the model itself stays the source of truth for results and selection.
         self._shrink: float = 1.0
@@ -315,6 +354,7 @@ class ModelViewer:
 
         md = self._model
         self._section_colors = _section_palette(_section_names(md))
+        self._link_colors = _section_palette(_link_property_names(md))
 
         # Collapse-to-parents: include inactive parents and unsplit
         # elements (those without a parent); skip active children.
@@ -322,19 +362,29 @@ class ModelViewer:
         collapse = self._collapse_to_parents
 
         # A selection is a filter over the *same* model: resolve it once to
-        # (frames, areas, nodes) and keep only those.  ``resolve_connected``
-        # brings the members framing into a selected joint with it.
-        frame_sel = area_sel = node_sel = None
+        # (frames, areas, nodes, links) and keep only those.
+        # ``resolve_connected`` brings the members framing into a selected joint
+        # with it (and a link incident on a selected joint).
+        frame_sel = area_sel = node_sel = link_sel = None
         if self._selection is not None:
             # Collapsed mode draws the parents, so it must resolve with them.
-            selected_frames, selected_areas, selected_nodes = self._selection.resolve_connected(
-                md, include_parents=collapse
-            )
-            frame_sel, area_sel, node_sel = (
+            (
+                selected_frames,
+                selected_areas,
+                selected_nodes,
+                selected_links,
+            ) = self._selection.resolve_connected(md, include_parents=collapse)
+            frame_sel, area_sel, node_sel, link_sel = (
                 set(selected_frames),
                 set(selected_areas),
                 set(selected_nodes),
+                set(selected_links),
             )
+        # A spring is node-scoped, so hide/isolate spells its exclusion as a
+        # ``Spring:<node_id>`` reference; the node itself stays visible.
+        excluded_springs = (
+            self._selection.get_excluded_spring_node_ids() if self._selection is not None else set()
+        )
 
         def include(_eid, elem) -> bool:
             inactive = getattr(elem, "inactive", False)
@@ -431,6 +481,124 @@ class ModelViewer:
                 )
             )
 
+        # The model diagonal, from the geometry already extracted.  The cached
+        # ``_model_diagonal()`` path re-enters this method (it calls
+        # ``_extract_geometry``), so compute it inline instead.
+        diag_pts = [f.start for f in self._frames] + [f.end for f in self._frames]
+        diag_pts += [n.position for n in self._nodes]
+        for shell in self._shells:
+            diag_pts.extend(shell.vertices)
+        diag = (
+            float(np.linalg.norm(np.ptp(np.asarray(diag_pts, dtype=float), axis=0)))
+            if diag_pts
+            else 0.0
+        )
+
+        # Links — read from the parsed model's ``link_connectivity`` or the
+        # preprocessed mesh's ``links`` (two spellings of the same list).  Each
+        # link becomes a :class:`LinkGeom` whose box is sized from its assigned
+        # property's directional stiffnesses.
+        link_records = getattr(md, "links", None) or getattr(md, "link_connectivity", None) or []
+        link_assignments = getattr(md, "link_assignments", None) or {}
+        link_properties = getattr(md, "link_properties", None) or {}
+        if link_records:
+            k_ref = max_link_translational_stiffness(link_properties)
+            for link in link_records:
+                ni = md.nodes.get(getattr(link, "node_i", ""))
+                if ni is None:
+                    continue
+                node_j = getattr(link, "node_j", "") or ""
+                nj = md.nodes.get(node_j) if node_j else None
+                start = np.array([ni.x, ni.y, ni.z], dtype=float)
+                if nj is None:
+                    end = start
+                    zero_length = True
+                else:
+                    end = np.array([nj.x, nj.y, nj.z], dtype=float)
+                    zero_length = bool(float(np.linalg.norm(end - start)) < 1e-12)
+                axes = link_orientation(link, md.nodes)
+                vx = vy = vz = None
+                if axes is not None:
+                    vx, vy, vz = axes
+                link_id = getattr(link, "link_id", "") or ""
+                if link_sel is not None and link_id not in link_sel:
+                    continue
+                prop_name = link_assignments.get(link_id, "") or ""
+                prop = link_properties.get(prop_name)
+                rigid = link_is_rigid(prop)
+                if rigid:
+                    half = max(RIGID_TIE_FRACTION * diag, 0.02)
+                    box = LinkDisplayBox(half, half, half, source="rigid")
+                else:
+                    box = link_display_box(
+                        prop, node_size=self._node_size, model_diag=diag, k_ref=k_ref
+                    )
+                self._links.append(
+                    LinkGeom(
+                        link_id=link_id,
+                        property=prop_name,
+                        node_i=getattr(link, "node_i", ""),
+                        node_j=node_j,
+                        start=start,
+                        end=end,
+                        zero_length=zero_length,
+                        vx=vx,
+                        vy=vy,
+                        vz=vz,
+                        axial_half=box.axial_half,
+                        depth_half=box.depth_half,
+                        breadth_half=box.breadth_half,
+                        rigid=rigid,
+                    )
+                )
+
+        # Springs — soil/foundation support springs: either the preprocessor's
+        # resolved ``point_springs`` list (a ``MeshModel``) or the raw model's
+        # joint/point springs (an ``SAPModelData``).  Each becomes a
+        # :class:`SpringGeom` sized from its translational stiffnesses.
+        spring_records: list[tuple[str, list[float]]] = []
+        resolved_springs = getattr(md, "point_springs", None)
+        if isinstance(resolved_springs, list):
+            for s in resolved_springs:
+                spring_records.append((s.node_id, list(s.stiffness)))
+        else:
+            for js in getattr(md, "joint_springs", []):
+                spring_records.append((js.node_id, list(js.stiffness)))
+            point_defs = getattr(md, "point_springs", None) or {}
+            for nid, name in (getattr(md, "point_spring_assignments", None) or {}).items():
+                sp = point_defs.get(name)
+                if sp is None:
+                    continue
+                vec = [
+                    float(sp.stiffness.get(k, 0.0)) for k in ("UX", "UY", "UZ", "RX", "RY", "RZ")
+                ]
+                spring_records.append((nid, vec))
+        if spring_records:
+            spring_k_ref = max(
+                (k for _nid, vec in spring_records for k in vec[:3] if k > 0.0), default=0.0
+            )
+            for node_id, vec in spring_records:
+                if node_sel is not None and node_id not in node_sel:
+                    continue
+                if node_id in excluded_springs:
+                    continue
+                nd = md.nodes.get(node_id)
+                if nd is None:
+                    continue
+                box = spring_display_box(
+                    vec, node_size=self._node_size, model_diag=diag, k_ref=spring_k_ref
+                )
+                self._springs.append(
+                    SpringGeom(
+                        node_id=node_id,
+                        position=np.array([nd.x, nd.y, nd.z], dtype=float),
+                        stiffness=tuple(vec),
+                        axial_half=box.axial_half,
+                        depth_half=box.depth_half,
+                        breadth_half=box.breadth_half,
+                    )
+                )
+
         self._geom_extracted = True
 
     # ── Model display ────────────────────────────────────────────────
@@ -440,6 +608,9 @@ class ModelViewer:
         show_nodes: bool = True,
         show_frames: bool = True,
         show_shells: bool = True,
+        show_links: bool = True,
+        show_springs: bool = True,
+        spring_style: str = "coil",
         color_by_section: bool = True,
         opacity: float = 1.0,
         node_size: float = 0.02,
@@ -466,6 +637,11 @@ class ModelViewer:
             show_nodes: If True, draw node markers.
             show_frames: If True, draw the frame line skeleton.
             show_shells: If True, draw shell elements.
+            show_links: If True, draw link (connection / isolator) elements as
+                oriented boxes sized from their directional stiffnesses.
+            show_springs: If True, draw soil/foundation support springs as
+                support glyphs sized from their directional stiffnesses.
+            spring_style: Spring glyph — ``"coil"`` (default) or ``"box"``.
             color_by_section: If True, colour elements by section name.
             opacity: Element opacity.
             node_size: Node marker size.
@@ -573,6 +749,16 @@ class ModelViewer:
                 scalar_field=load_values or None,
                 scalar_bar_title="Area load (pressure)" if load_values else None,
                 element_colors=shell_colors,
+            )
+
+        if show_links:
+            self._backend.render_links(
+                self._links, self._link_colors, opacity=opacity, shrink=shrink
+            )
+
+        if show_springs:
+            self._backend.render_springs(
+                self._springs, style=spring_style, opacity=opacity, node_size=node_size
             )
 
         if show_nodes:
@@ -993,6 +1179,25 @@ class ModelViewer:
         self._extract_geometry()
         return self._frames, self._shells, self._nodes
 
+    def link_geometry(self) -> list[LinkGeom]:
+        """The extracted link geometry, in render order.
+
+        The pickable link centreline has **one cell per link** in this order, so
+        an index into a rendered link cell maps straight back to a link id (see
+        :class:`fea_toolkit.gui.controllers.selection.SelectionIndex`).
+        """
+        self._extract_geometry()
+        return self._links
+
+    def spring_geometry(self) -> list[SpringGeom]:
+        """The extracted spring geometry, in render order.
+
+        The pickable spring marker has **one point per spring** in this order, so
+        an index into a rendered spring cell maps straight back to a node id.
+        """
+        self._extract_geometry()
+        return self._springs
+
     def highlight_radius(self) -> float:
         """Tube radius used for element highlights on this model.
 
@@ -1038,6 +1243,7 @@ class ModelViewer:
         self,
         frame_ids: Optional[list[str]] = None,
         area_ids: Optional[list[str]] = None,
+        link_ids: Optional[list[str]] = None,
         color: tuple[float, float, float] = (1.0, 0.0, 0.0),
         label: Optional[str] = None,
         radius: Optional[float] = None,
@@ -1046,11 +1252,14 @@ class ModelViewer:
 
         Each member's selection tube is sized from its own section (the section
         envelope's diagonal, or the section's outer diameter); a member whose
-        section has no display dimensions falls back to *radius*.
+        section has no display dimensions falls back to *radius*.  A link is
+        highlighted as a tube along its drawn centreline (or a marker for a
+        zero-length link).
 
         Args:
             frame_ids: Frame element IDs to highlight.
             area_ids: Area element IDs to highlight.
+            link_ids: Link element IDs to highlight.
             color: Highlight colour (RGB 0..1).
             label: Optional text label near the highlighted group.
             radius: Fallback tube radius.  Defaults to :meth:`highlight_radius`
@@ -1066,17 +1275,22 @@ class ModelViewer:
         id_set = set(frame_ids or [])
         matched_frames = [f for f in self._frames if f.elem_id in id_set]
         matched_shells = [s for s in self._shells if s.area_id in (area_ids or [])]
+        link_set = set(link_ids or [])
+        matched_links = [lk for lk in self._links if lk.link_id in link_set]
 
         h = HighlightDef(
             frame_ids=frame_ids or [],
             area_ids=area_ids or [],
+            link_ids=link_ids or [],
             color=color,
             label=label,
             radius=radius,
             frame_radii=self._frame_highlight_radii(matched_frames, radius),
             shell_halves=self._shell_highlight_halves(matched_shells),
+            link_radii=self._link_highlight_radii(matched_links, radius),
             frames=matched_frames,
             shells=matched_shells,
+            links=matched_links,
         )
 
         self._backend.render_highlights([h], shrink=self._shrink)
@@ -1113,6 +1327,39 @@ class ModelViewer:
             label=label,
             node_radius=self._node_size,
             nodes=matched_nodes,
+        )
+        self._backend.render_highlights([h], shrink=self._shrink)
+        return self
+
+    def highlight_springs(
+        self,
+        spring_node_ids: list[str],
+        color: tuple[float, float, float] = (0.0, 1.0, 0.0),
+        label: Optional[str] = None,
+    ) -> "ModelViewer":
+        """Highlight specific support springs, named by their node id.
+
+        A spring is a node-scoped condition, so it is keyed by the joint it
+        attaches to rather than an id of its own.
+
+        Args:
+            spring_node_ids: Node ids of the springs to highlight.
+            color: Highlight colour (RGB 0..1).
+            label: Optional text label.
+
+        Returns:
+            ``self`` for chaining.
+        """
+        self._extract_geometry()
+
+        id_set = set(spring_node_ids)
+        matched_springs = [s for s in self._springs if s.node_id in id_set]
+        h = HighlightDef(
+            spring_ids=spring_node_ids,
+            color=color,
+            label=label,
+            node_radius=self._node_size,
+            springs=matched_springs,
         )
         self._backend.render_highlights([h], shrink=self._shrink)
         return self
@@ -1157,8 +1404,25 @@ class ModelViewer:
             halves.append(0.75 * thickness)
         return halves
 
+    @staticmethod
+    def _link_highlight_radii(links: list["LinkGeom"], fallback: float) -> Optional[list[float]]:
+        """Per-link selection-tube radii, at least a 10 % margin over the box.
+
+        A link's box cross-section is sized from its directional stiffnesses, so
+        the model-scaled fallback tube can be *thinner* than the box and the
+        selection cue would hide inside it.  Each link therefore gets
+        ``max(fallback, _LINK_HIGHLIGHT_MARGIN × half)``, where ``half`` is the
+        larger cross-section half-extent (``max(depth_half, breadth_half)``).
+        """
+        radii: list[float] = []
+        for link in links:
+            half = max(float(link.depth_half or 0.0), float(link.breadth_half or 0.0))
+            radii.append(max(fallback, _LINK_HIGHLIGHT_MARGIN * half))
+        return radii
+
     def clear_highlights(self) -> "ModelViewer":
-        """Remove highlights added by :meth:`highlight_elements` / :meth:`highlight_nodes`.
+        """Remove highlights added by :meth:`highlight_elements` /
+        :meth:`highlight_nodes` / :meth:`highlight_springs`.
 
         Selection highlighting is re-issued on every change, so this is what
         keeps successive selections from stacking up in the scene.

@@ -36,6 +36,52 @@ class ShellGeom:
 
 
 @dataclass
+class LinkGeom:
+    """A single link (connection / isolator / damper) element ready for rendering.
+
+    The drawn box's cross-section (``depth_half`` × ``breadth_half``) reflects
+    the link's transverse directional stiffnesses and is oriented along the
+    local axes; a length link uses ``start → end`` as its local-1 axis, while a
+    zero-length link draws a short box centred on its node (``axial_half`` sets
+    its local-1 extent).
+    """
+
+    link_id: str
+    property: str  # assigned LinkProperty name ("" when unassigned)
+    node_i: str
+    node_j: str
+    start: np.ndarray  # shape (3,) — I-end position
+    end: np.ndarray  # shape (3,) — J-end (== start for a grounded link)
+    zero_length: bool
+    vx: Optional[np.ndarray] = None  # local-1 axis (unit); None if unresolved
+    vy: Optional[np.ndarray] = None  # local-2 axis (unit)
+    vz: Optional[np.ndarray] = None  # local-3 axis (unit)
+    axial_half: float = 0.0  # local-1 half-extent (zero-length links only)
+    depth_half: float = 0.0  # local-2 (major) half-extent — from ke[U2]
+    breadth_half: float = 0.0  # local-3 (minor) half-extent — from ke[U3]
+    rigid: bool = False  # fully-Fixed link → drawn as a thin tie, not a box
+
+
+@dataclass
+class SpringGeom:
+    """A single soil/foundation support spring ready for rendering.
+
+    A spring elastically connects one node to ground.  It is drawn as a support
+    glyph (a coil, or an oriented box) sized from its directional stiffnesses
+    and anchored at its node.  Springs are global-axes for now — the importer
+    warns (and keeps the raw record) when a spring is authored in a rotated
+    coordinate system.
+    """
+
+    node_id: str
+    position: np.ndarray  # shape (3,)
+    stiffness: tuple[float, ...] = ()  # [UX, UY, UZ, RX, RY, RZ]
+    axial_half: float = 0.0  # global-X half-extent — from UX stiffness
+    depth_half: float = 0.0  # global-Y half-extent — from UY stiffness
+    breadth_half: float = 0.0  # global-Z half-extent — from UZ stiffness
+
+
+@dataclass
 class NodeGeom:
     """A single node ready for rendering."""
 
@@ -78,31 +124,36 @@ class RestraintGeom:
 
 @dataclass
 class HighlightDef:
-    """A set of elements or nodes to highlight.
+    """A set of elements, nodes, links or springs to highlight.
 
-    The ``frames``, ``shells``, and ``nodes`` fields carry resolved
-    geometry so the backend can render them directly without needing
-    to look up data from the model.
+    The ``frames``, ``shells``, ``nodes``, ``links`` and ``springs`` fields
+    carry resolved geometry so the backend can render them directly without
+    needing to look up data from the model.
     """
 
     frame_ids: list[str] = field(default_factory=list)
     area_ids: list[str] = field(default_factory=list)
     node_ids: list[str] = field(default_factory=list)
+    link_ids: list[str] = field(default_factory=list)
+    spring_ids: list[str] = field(default_factory=list)  # node ids of highlighted springs
     color: tuple[float, float, float] = (1.0, 0.0, 0.0)  # RGB 0..1
     label: Optional[str] = None
     radius: Optional[float] = None  # fallback tube radius for frames
-    # Per-entity cue sizes (optional, aligned with ``frames`` / ``shells``);
-    # when ``None`` the backend falls back to ``radius``.  ``frame_radii`` are
-    # tube radii, ``shell_halves`` are slab half-thicknesses, ``node_radius`` is
-    # a node-marker radius (the backend renders the selection cue at twice the
-    # marker's displayed size).
+    # Per-entity cue sizes (optional, aligned with ``frames`` / ``shells`` /
+    # ``links``); when ``None`` the backend falls back to ``radius``.
+    # ``frame_radii`` / ``link_radii`` are tube radii, ``shell_halves`` are slab
+    # half-thicknesses, ``node_radius`` is a node-marker radius (the backend
+    # renders the selection cue at twice the marker's displayed size).
     frame_radii: Optional[list[float]] = None
     shell_halves: Optional[list[float]] = None
+    link_radii: Optional[list[float]] = None
     node_radius: Optional[float] = None
     # Resolved geometry payloads (populated by ModelViewer)
     frames: list["FrameGeom"] = field(default_factory=list)
     shells: list["ShellGeom"] = field(default_factory=list)
     nodes: list["NodeGeom"] = field(default_factory=list)
+    links: list["LinkGeom"] = field(default_factory=list)
+    springs: list["SpringGeom"] = field(default_factory=list)
 
 
 @dataclass
@@ -212,6 +263,56 @@ class RenderBackend(ABC):
                 value — used by the applied-load colour-fill.
             element_colors: Optional ``{area_elem_id: (r, g, b)}`` recolouring
                 each shell by its own id instead of its section colour.
+        """
+        ...
+
+    @abstractmethod
+    def render_links(
+        self,
+        links: list[LinkGeom],
+        colors: dict[str, tuple[float, float, float]],
+        opacity: float = 1.0,
+        shrink: float = 1.0,
+    ) -> None:
+        """Draw link (connection / isolator / damper) elements as oriented boxes.
+
+        A length link is a box swept between its two joints; a zero-length link
+        is a short box centred on its node, bigger than a node marker.  Each
+        box's cross-section is sized from the link's directional stiffnesses and
+        oriented along its local axes.
+
+        Args:
+            links: List of link geometries.
+            colors: ``{property_name: (r, g, b)}`` — RGB in 0..1 range.
+            opacity: Opacity (0 = transparent, 1 = opaque).
+            shrink: Display shrink factor toward each link's midpoint — ``1.0``
+                draws true geometry.
+        """
+        ...
+
+    @abstractmethod
+    def render_springs(
+        self,
+        springs: list[SpringGeom],
+        style: str = "coil",
+        color: tuple[float, float, float] = (0.35, 0.6, 0.25),
+        opacity: float = 1.0,
+        node_size: float = 0.02,
+    ) -> None:
+        """Draw soil/foundation support springs as support glyphs.
+
+        Each spring is anchored at its node and sized from its directional
+        stiffnesses; ``style`` picks the glyph (``"coil"``, a coiled spring, or
+        ``"box"``, an oriented box), and the pickable layer is one marker per
+        spring.
+
+        Args:
+            springs: List of spring geometries.
+            style: ``"coil"`` (default) or ``"box"``.
+            color: Glyph colour, RGB in 0..1.
+            opacity: Opacity (0 = transparent, 1 = opaque).
+            node_size: The model-relative node-marker radius; the spring marker
+                is drawn at twice this, so it reads as a distinct support ball.
         """
         ...
 

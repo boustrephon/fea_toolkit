@@ -11,10 +11,12 @@ from .base import (
     AnnotationDef,
     FrameGeom,
     HighlightDef,
+    LinkGeom,
     NodeGeom,
     RenderBackend,
     RestraintGeom,
     ShellGeom,
+    SpringGeom,
     polygon_face_count,
 )
 
@@ -90,6 +92,24 @@ def _shrunk_segment(
         return a, b
     mid = (a + b) * 0.5
     return mid + (a - mid) * shrink, mid + (b - mid) * shrink
+
+
+def _link_endpoints(link: Any, shrink: float) -> tuple[np.ndarray, np.ndarray]:
+    """Drawn ``(start, end)`` for a link's centreline / rigid tie, shrunk.
+
+    A zero-length link gets a short stub along its local-1 axis (centred on its
+    node), so the centreline is non-degenerate and picks reliably.
+    """
+    start = np.asarray(link.start, dtype=float)
+    if link.zero_length:
+        half = float(link.axial_half or 0.0)
+        vx = np.asarray(link.vx, dtype=float) if link.vx is not None else np.array([1.0, 0.0, 0.0])
+        a = start - vx * half
+        b = start + vx * half
+    else:
+        a = start
+        b = np.asarray(link.end, dtype=float)
+    return _shrunk_segment(a, b, shrink)
 
 
 def _shrunk_polygon(vertices: np.ndarray, shrink: float) -> np.ndarray:
@@ -200,6 +220,11 @@ def _flag_direction(
 _NODE_POINT_SCALE = 600.0
 _MIN_NODE_POINT_SIZE = 6.0
 
+#: A selected-spring cue is drawn at least this margin over the spring's own
+#: pickable marker (which is already twice the node-marker size), so the
+#: selection reads as larger than the spring it selects.
+_SPRING_HIGHLIGHT_MARGIN = 1.1
+
 #: Opacity of a selection cue (a highlighted frame / node / shell).  A single
 #: translucent yellow is the project's selection convention: translucent enough
 #: to read the member it covers, opaque enough to read as "selected" over any
@@ -228,6 +253,17 @@ def selection_node_point_size(radius: float) -> float:
     the marker it sits in even when :func:`node_point_size` is floored.
     """
     return 2.0 * node_point_size(radius)
+
+
+def selection_spring_point_size(radius: float) -> float:
+    """Pixel size of a selected-spring cue — 10 % over the spring marker.
+
+    A spring's own pickable marker already uses :func:`selection_node_point_size`
+    (twice the node size), so a selection cue drawn at that same size would be
+    indistinguishable from the unselected spring.  This adds the
+    :data:`_SPRING_HIGHLIGHT_MARGIN` margin on top.
+    """
+    return _SPRING_HIGHLIGHT_MARGIN * selection_node_point_size(radius)
 
 
 def _flag_rgb(col_val: float, max_abs: float) -> tuple[float, float, float]:
@@ -749,6 +785,160 @@ class PyVistaRenderer(RenderBackend):
             self._scalar_bar_title = scalar_bar_title
             _add_load_colour_legend(p, max_abs, title=scalar_bar_title)
 
+    # ── Links ─────────────────────────────────────────────────────────
+
+    def render_links(
+        self,
+        links: list[LinkGeom],
+        colors: dict[str, tuple[float, float, float]],
+        opacity: float = 1.0,
+        shrink: float = 1.0,
+    ) -> None:
+        """Draw link elements as oriented boxes, plus a pickable centreline.
+
+        The box — a rectangular prism swept along the link's local-1 axis and
+        sized from its directional stiffnesses — is pure decoration (non-
+        pickable), exactly as the extruded frame solids are; the centreline is
+        the pickable layer, with **one cell per link** so ``SelectionIndex``
+        maps a picked cell straight back to a link id.  A length link's
+        centreline is its I→J segment; a zero-length link's is a short stub
+        along its local-1 axis (centred on the node), so it is non-degenerate
+        and picks reliably.
+        """
+        if not links:
+            return
+        p = self.plotter
+        import pyvista as pv
+
+        # ── Oriented boxes (non-pickable decoration, non-rigid links) ──
+        from ..extruded_frames import build_link_mesh
+
+        normal_links = [link for link in links if not link.rigid]
+        mesh = build_link_mesh(normal_links, colors)
+        if mesh.points.size:
+            pv_mesh = pv.PolyData(mesh.points, faces=mesh.faces)
+            pv_mesh.cell_data["rgb"] = mesh.face_colors
+            actor = p.add_mesh(
+                pv_mesh,
+                scalars="rgb",
+                rgb=True,
+                opacity=opacity,
+                lighting=False,  # unlit: no normal/orientation ambiguity
+                show_scalar_bar=False,
+            )
+            actor.SetPickable(False)
+            self._add_actor(actor, "links")
+
+        # ── Rigid ties (non-pickable decoration, fully-Fixed links) ──
+        rigid_links = [link for link in links if link.rigid]
+        if rigid_links:
+            n_r = len(rigid_links)
+            r_pts = np.zeros((n_r * 2, 3))
+            r_lines = np.zeros((n_r, 3), dtype=int)
+            for idx, link in enumerate(rigid_links):
+                a, b = _link_endpoints(link, shrink)
+                r_pts[idx * 2] = a
+                r_pts[idx * 2 + 1] = b
+                r_lines[idx] = [2, idx * 2, idx * 2 + 1]
+            line_mesh = pv.PolyData(r_pts, lines=r_lines)
+            radius = float(rigid_links[0].depth_half or 0.02)
+            tie = line_mesh.tube(radius=radius)
+            tie_actor = p.add_mesh(
+                tie,
+                color=(0.4, 0.4, 0.45),
+                opacity=opacity,
+                show_scalar_bar=False,
+            )
+            tie_actor.SetPickable(False)
+            self._add_actor(tie_actor, "links")
+
+        # ── Pickable centreline (one cell per link) ──
+        n = len(links)
+        pts = np.zeros((n * 2, 3))
+        lines = np.zeros((n, 3), dtype=int)
+        for idx, link in enumerate(links):
+            a, b = _link_endpoints(link, shrink)
+            pts[idx * 2] = a
+            pts[idx * 2 + 1] = b
+            lines[idx] = [2, idx * 2, idx * 2 + 1]
+        centre_mesh = pv.PolyData(pts, lines=lines)
+        centre_actor = p.add_mesh(
+            centre_mesh,
+            color=(0.5, 0.5, 0.5),
+            line_width=2,
+            show_scalar_bar=False,
+        )
+        self._add_actor(centre_actor, "links")
+
+    # ── Springs ───────────────────────────────────────────────────────
+
+    def render_springs(
+        self,
+        springs: list[SpringGeom],
+        style: str = "coil",
+        color: tuple[float, float, float] = (0.35, 0.6, 0.25),
+        opacity: float = 1.0,
+        node_size: float = 0.02,
+    ) -> None:
+        """Draw soil/foundation support springs as support glyphs.
+
+        The coil / box glyph is pure decoration (non-pickable); the pickable
+        layer is one point marker per spring (one cell per spring), so
+        ``SelectionIndex`` maps a picked cell straight back to a spring's node
+        id.  The marker is drawn at **twice** the normal node-marker size (the
+        same doubling the selection node cue uses), so a spring's support point
+        reads as a distinct, larger ball.
+        """
+        if not springs:
+            return
+        p = self.plotter
+        import pyvista as pv
+
+        # ── Decoration (coil or box) ──
+        from ..extruded_springs import build_spring_mesh
+
+        mesh = build_spring_mesh(springs, style, color)
+        if mesh.points.size:
+            if style == "box" and mesh.faces.size:
+                pv_mesh = pv.PolyData(mesh.points, faces=mesh.faces)
+                pv_mesh.cell_data["rgb"] = mesh.face_colors
+                actor = p.add_mesh(
+                    pv_mesh,
+                    scalars="rgb",
+                    rgb=True,
+                    opacity=opacity,
+                    lighting=False,
+                    show_scalar_bar=False,
+                )
+                actor.SetPickable(False)
+                self._add_actor(actor, "springs")
+            elif mesh.lines.size:
+                pv_mesh = pv.PolyData(mesh.points, lines=mesh.lines)
+                pv_mesh.cell_data["rgb"] = mesh.line_colors
+                actor = p.add_mesh(
+                    pv_mesh,
+                    scalars="rgb",
+                    rgb=True,
+                    opacity=opacity,
+                    line_width=3,
+                    show_scalar_bar=False,
+                )
+                actor.SetPickable(False)
+                self._add_actor(actor, "springs")
+
+        # ── Pickable marker (one point per spring, double the node size) ──
+        pts = np.array([s.position for s in springs])
+        cloud = pv.PolyData(pts)
+        marker = p.add_mesh(
+            cloud,
+            color=color,
+            point_size=selection_node_point_size(node_size),
+            style="points",
+            render_points_as_spheres=True,
+            show_scalar_bar=False,
+        )
+        self._add_actor(marker, "springs")
+
     # ── Nodes ────────────────────────────────────────────────────────
 
     def render_nodes(
@@ -854,6 +1044,35 @@ class PyVistaRenderer(RenderBackend):
                     )
                     self._add_overlay(actor, "highlights")
 
+            # ── Highlighted links ──
+            if h.links:
+                radii = (
+                    h.link_radii if h.link_radii is not None else [h.radius or 0.03] * len(h.links)
+                )
+                # A tube has one radius for the whole polyline, so group links
+                # by their cue radius and build one tube per distinct radius.
+                groups: dict[float, list] = {}
+                for link, r in zip(h.links, radii):
+                    groups.setdefault(round(float(r), 9), []).append(link)
+                for r, members in groups.items():
+                    n = len(members)
+                    pts = np.zeros((n * 2, 3))
+                    lines = np.zeros((n, 3), dtype=int)
+                    for idx, link in enumerate(members):
+                        a, b = _link_endpoints(link, shrink)
+                        pts[idx * 2] = a
+                        pts[idx * 2 + 1] = b
+                        lines[idx] = [2, idx * 2, idx * 2 + 1]
+                    mesh = pv.PolyData(pts, lines=lines)
+                    tube = mesh.tube(radius=r)
+                    actor = p.add_mesh(
+                        tube,
+                        color=h.color,
+                        opacity=_HIGHLIGHT_OPACITY,
+                        show_scalar_bar=False,
+                    )
+                    self._add_overlay(actor, "highlights")
+
             # ── Highlighted nodes ──
             if h.nodes:
                 pts = np.array([n.position for n in h.nodes])
@@ -863,6 +1082,22 @@ class PyVistaRenderer(RenderBackend):
                     cloud,
                     color=h.color,
                     point_size=selection_node_point_size(radius),
+                    style="points",
+                    render_points_as_spheres=True,
+                    opacity=_HIGHLIGHT_OPACITY,
+                    show_scalar_bar=False,
+                )
+                self._add_overlay(actor, "highlights")
+
+            # ── Highlighted springs ──
+            if h.springs:
+                pts = np.array([s.position for s in h.springs])
+                cloud = pv.PolyData(pts)
+                radius = h.node_radius if h.node_radius is not None else 0.02
+                actor = p.add_mesh(
+                    cloud,
+                    color=h.color,
+                    point_size=selection_spring_point_size(radius),
                     style="points",
                     render_points_as_spheres=True,
                     opacity=_HIGHLIGHT_OPACITY,
@@ -909,6 +1144,14 @@ class PyVistaRenderer(RenderBackend):
                 if h.nodes:
                     for n in h.nodes:
                         centroid += n.position
+                        count += 1
+                if h.links:
+                    for link in h.links:
+                        centroid += link.start + link.end
+                        count += 2
+                if h.springs:
+                    for s in h.springs:
+                        centroid += s.position
                         count += 1
                 if h.shells:
                     for s in h.shells:

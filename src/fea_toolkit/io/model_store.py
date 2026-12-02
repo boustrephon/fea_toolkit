@@ -42,6 +42,7 @@ _COLLECTIONS = frozenset(
         "shell_uniform_load_set_assignments",
         "units",
         # list-valued
+        "links",
         "joint_loads",
         "frame_dist_loads",
         "area_uniform_loads",
@@ -239,7 +240,12 @@ class InMemoryModelStore(ModelStore):
         if name not in _COLLECTIONS:
             raise KeyError(f"unknown model collection: {name!r}")
         source = self.preprocessed() or self.raw()
-        return getattr(source, name, None)
+        value = getattr(source, name, None)
+        if value is None and name == "links":
+            # The raw SAPModelData spells the link list ``link_connectivity``;
+            # the preprocessed MeshModel spells it ``links``.  Answer either.
+            value = getattr(source, "link_connectivity", None)
+        return value
 
     def mesh(self, config: Optional[dict] = None) -> Any:
         """Preprocess the raw model with *config*.
