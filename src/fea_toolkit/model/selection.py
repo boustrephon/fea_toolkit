@@ -873,11 +873,16 @@ class Selection:
         """
         qualified = f"Link:{lid}"
 
-        # Positive criterion.
-        if self.link_ids is not None:
-            if lid not in self.link_ids and qualified not in self.link_ids:
-                return False
-        elif (
+        # Positive criteria — each applicable one is validated independently,
+        # so a link must satisfy *every* supplied criterion (``link=L1 id=Link:L1``
+        # matches, while ``link=L1 id=Link:L2`` does not).
+        if (
+            self.link_ids is not None
+            and lid not in self.link_ids
+            and qualified not in self.link_ids
+        ):
+            return False
+        if (
             self.element_ids is not None
             and any(str(ref).startswith("Link:") for ref in self.element_ids)
             and qualified not in self.element_ids
@@ -913,11 +918,7 @@ class Selection:
             return True
         if self.node_ids is not None or self.exclude_node_ids is not None:
             return True
-        return (
-            self.exclude_element_types is not None
-            and "Node" not in self.exclude_element_types
-            and "Spring" not in self.exclude_element_types
-        )
+        return self.exclude_element_types is not None and "Node" not in self.exclude_element_types
 
     def selects_nodes_explicitly(self) -> bool:
         """Public form of :meth:`_selects_nodes_explicitly`.
@@ -932,13 +933,16 @@ class Selection:
         return self._selects_nodes_explicitly()
 
     def _selects_links_explicitly(self) -> bool:
-        """Whether the link criterion opts into links in its own right.
+        """Whether links are in scope for a link resolution (display/subset).
 
         ``True`` when links are opted into (``element_types`` names ``Link``),
         a link-only id criterion is set (``link_ids`` / ``exclude_link_ids``),
         or the unified ``Link:`` qualified form appears in ``element_ids`` /
-        ``exclude_element_ids``.  A section / material / elevation criterion
-        names no link, so it leaves links out — the same gating
+        ``exclude_element_ids``.  A group criterion can name a link
+        (``Group.objects`` carries ``"Link:<id>"``), and a *default* selection
+        (no element-narrowing criterion at all) names every element — links
+        included.  A section / material / elevation / story / node / constraint
+        criterion names no link, so those leave links out — the same gating
         :meth:`_selects_nodes_explicitly` applies to joints.
         """
         if self.element_types is not None and "Link" in self.element_types:
@@ -947,7 +951,20 @@ class Selection:
             return True
         if any(str(ref).startswith("Link:") for ref in (self.element_ids or ())):
             return True
-        return any(str(ref).startswith("Link:") for ref in (self.exclude_element_ids or ()))
+        if any(str(ref).startswith("Link:") for ref in (self.exclude_element_ids or ())):
+            return True
+        if self.groups is not None:
+            return True
+        return (
+            self.element_types is None
+            and self.sections is None
+            and self.materials is None
+            and self.constraints is None
+            and self.element_ids is None
+            and self.node_ids is None
+            and self.elevation_range is None
+            and self.story is None
+        )
 
     def _require_resolved(self) -> None:
         """Raise when named-selection references are still unresolved.
@@ -987,6 +1004,10 @@ class Selection:
             # one, so this criterion *excludes* every frame.  Ignoring it
             # instead would select the whole model when the constraint set
             # is the only criterion.
+            return False
+        if self.link_ids is not None:
+            # A positive link criterion names links only — no frame can
+            # satisfy it, so it excludes every frame (AND-across-criteria).
             return False
         if not self._match_id(eid, "Frame"):
             return False
@@ -1028,6 +1049,9 @@ class Selection:
         if self.constraints is not None:
             # See _frame_matches — a joint constraint excludes every area.
             return False
+        if self.link_ids is not None:
+            # See _frame_matches — a positive link criterion excludes areas.
+            return False
         if not self._match_id(eid, "Area"):
             return False
         sec_name = model.area_assignments.get(eid)
@@ -1055,14 +1079,16 @@ class Selection:
 
         ``element_types`` of ``None`` (all eligible), ``"Node"``, or
         ``"Spring"`` (a node carrying a spring) admit nodes; any other set
-        excludes them.  ``exclude_element_types`` naming ``Node`` or ``Spring``
-        excludes them.
+        excludes them.  ``exclude_element_types`` naming ``Node`` excludes
+        every node unconditionally; naming ``Spring`` excludes only the nodes
+        that actually carry a spring — that per-node check lives in
+        :meth:`_node_matches`, which has the model.
         """
         types = self.element_types
         if types is not None and "Node" not in types and "Spring" not in types:
             return False
         excluded = self.exclude_element_types or ()
-        return "Node" not in excluded and "Spring" not in excluded
+        return "Node" not in excluded
 
     def _requires_spring(self) -> bool:
         """Whether ``type=Spring`` demands a spring (and not plain ``Node``)."""
@@ -1086,6 +1112,10 @@ class Selection:
         eid: str,
     ) -> bool:
         if not self._node_kind_eligible():
+            return False
+        if "Spring" in (self.exclude_element_types or ()) and self._node_has_spring(model, eid):
+            # ``NOT type=Spring`` excludes only the nodes that carry a spring,
+            # so ``type=Node NOT type=Spring`` still selects ordinary joints.
             return False
         if self._requires_spring() and not self._node_has_spring(model, eid):
             return False
@@ -1258,7 +1288,10 @@ class Selection:
         a pure ``section=`` / ``material=`` / ``z=`` filter never drags the node
         set in.  A member is never reintroduced through that expansion when its
         type is excluded (:attr:`exclude_element_types`) — a retained node does
-        not make an excluded area eligible.
+        not make an excluded area eligible.  A link excluded through
+        :attr:`exclude_link_ids` (``NOT link=L1``) or a ``Link:``-qualified
+        :attr:`exclude_element_ids` (``NOT id=Link:L1``) is likewise never
+        reintroduced, even when it is incident on a retained joint.
 
         Args:
             model: The ``SAPModelData`` or ``MeshModel`` to resolve against.
@@ -1345,7 +1378,14 @@ class Selection:
             incident = seeds is not None and (
                 (node_i in seeds) or (node_j is not None and node_j in seeds)
             )
-            if not (lid in link_ids or (incident and "Link" not in excluded_types)):
+            qualified = f"Link:{lid}"
+            excluded = (
+                self.exclude_link_ids is not None
+                and (lid in self.exclude_link_ids or qualified in self.exclude_link_ids)
+            ) or (self.exclude_element_ids is not None and qualified in self.exclude_element_ids)
+            if not (
+                lid in link_ids or (incident and "Link" not in excluded_types and not excluded)
+            ):
                 continue
             link_ids.add(lid)
             node_ids.update(nid for nid in (node_i, node_j) if nid)
