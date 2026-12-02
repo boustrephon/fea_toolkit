@@ -142,6 +142,7 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "AREA MESH ASSIGNMENTS",
         "AREA AUTO MESH ASSIGNMENTS",
         "AREA EDGE CONSTRAINT ASSIGNMENTS",
+        "AREA OVERWRITES - JOINT OFFSETS",
         # ── loads ──
         "LOAD PATTERN DEFINITIONS",
         "LOAD CASE DEFINITIONS",

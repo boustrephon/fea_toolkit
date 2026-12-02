@@ -126,7 +126,7 @@ registry below.  Three things about how they are matched:
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### Handled (67 exact names)
+### Handled (68 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -134,6 +134,7 @@ registry below.  Three things about how they are matched:
 - `AREA LOADS - UNIFORM`
 - `AREA LOADS - UNIFORM TO FRAME`
 - `AREA MESH ASSIGNMENTS`
+- `AREA OVERWRITES - JOINT OFFSETS`
 - `AREA SECTION ASSIGNMENTS`
 - `AREA SECTION PROPERTIES`
 - `AREA SECTION PROPERTY DESIGN PARAMETERS`
@@ -251,6 +252,8 @@ registry below.  Three things about how they are matched:
 | Rigid-zone factor | `FRAME END OFFSET ASSIGNMENTS` — `RigidFactor` (also `FRAME END LENGTH OFFSETS` / `FRAME OFFSET ALONG LENGTH ASSIGNMENTS`) | `FrameEndOffset.rigid_factor` | The builder treats every end offset as **fully rigid** (native `-jntOffset` by default; stiff elastic links / `rigid_link_mpc` as opt-in fallbacks). Partial rigidity (`0 < RigidFactor < 1`) is not applied. |
 | Area edge constraints | `AREA EDGE CONSTRAINT ASSIGNMENTS` | `SAPModelData.area_edge_constraints` | Parsed and stored, but nothing reads it: the preprocessor derives its own edge pairs via `find_constraint_edges()` instead. |
 | Area auto-mesh flags | `AREA AUTO MESH ASSIGNMENTS` — `NoAutoMeshAtEdges`, `NoSubMesh`, `MinSize` | `AreaMesh.no_auto_mesh_at_edges`, `AreaMesh.no_sub_mesh`, `AreaMesh.min_size` | `AreaMesh.auto_mesh` and `AreaMesh.max_size` **are** consumed (`mesh/remesh.py`); the other three are not. |
+| Area joint offsets (non-uniform / `OffsetOver`) | `AREA OVERWRITES - JOINT OFFSETS` — `OffsetOver`, non-uniform `Offset1..Offset4` | `AreaElement.offset_over`, `AreaElement.joint_offsets` | The **uniform** offset is applied (Preprocessor → offset nodes + rigid links; see `docs/area_offsets.md`).  A non-uniform per-corner set and the `OffsetOver` distinction are parsed but only the uniform case is modelled (warned). |
+| Link deformation length / area | `LINK PROPERTY DEFINITIONS 01 - GENERAL` — `DefLength`, `DefArea` | `LinkProperty.def_length`, `LinkProperty.def_area` | Parsed for provenance; the toolkit reads the effective stiffness `ke` directly, so these geometric normalisations are not consumed. |
 | Encased-section data | `FRAME SECTION PROPERTIES 01 - GENERAL` | `EncasedSection.embedded_section`, `.encasement_material`, `.encasement_depth`, `.encasement_bf` | Encased composite sections are not modelled. |
 | Circular concrete bar count | `FRAME SECTION PROPERTIES 02 - CONCRETE COLUMN` / `03 - CONCRETE BEAM` | `ConcreteCircularSection.bar_count` | Parsed; circular-column reinforcement is not yet built. |
 | Double-angle spacing | `FRAME SECTION PROPERTIES 01 - GENERAL` — `DIS` | `DoubleAngleSection.dis` | Parsed; the double-angle fibre mesh is deferred (`_pending_work.md` P6b). |

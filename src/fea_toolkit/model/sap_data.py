@@ -112,6 +112,13 @@ class LinkProperty:
     ke: list[float] = field(default_factory=lambda: [0.0] * 6)  # U1..R3 effective stiffness
     ce: list[float] = field(default_factory=lambda: [0.0] * 6)  # U1..R3 effective damping
     fixed: list[bool] = field(default_factory=lambda: [False] * 6)  # U1..R3 rigidly connected
+    #: Reference deformation length / area (``LINK PROPERTY DEFINITIONS 01 -
+    #: GENERAL`` ``DefLength`` / ``DefArea``) — the geometric normalisation of a
+    #: link whose stiffness is authored as a material modulus.  Recorded for
+    #: provenance; the toolkit reads the effective stiffness ``ke`` directly, so
+    #: these are not consumed.  Zero when the table does not carry them.
+    def_length: float = 0.0
+    def_area: float = 0.0
     #: Raw per-DOF nonlinear tokens (ETABS ``$ LINK PROPERTIES`` grammar —
     #: ``K``/``OPEN``/``F``/``YIELD``/``R``/``MU``/``RADIUS``).  Interpreted
     #: into :attr:`nonlinear_params` by the parser (P49 Phase 2).
@@ -2584,6 +2591,10 @@ class AreaElement:
     (mirroring :class:`FrameElement`).  The parent is the original
     super-element; children are the mesh sub-elements created by
     :func:`~fea_toolkit.model.geometry.mesh_area_elements`.
+
+    ``joint_offsets`` / ``offset_over`` carry the ``AREA OVERWRITES - JOINT
+    OFFSETS`` data — the shell reference surface is offset from the corner
+    joints along the face normal (see ``docs/area_offsets.md``).
     """
 
     area_id: str
@@ -2592,6 +2603,12 @@ class AreaElement:
     thickness: float = 0.0
     opening: bool = False  # True when this area is an explicit opening (void)
     null: bool = False  # True when this area is the built-in "NONE" (geometric) object
+    #: Per-corner joint offsets from ``AREA OVERWRITES - JOINT OFFSETS``
+    #: (``Offset1..Offset4``, model length units) — ``None`` when the area has no
+    #: such row.  Parsed for provenance; the builder does not yet apply them.
+    joint_offsets: Optional[list[float]] = None
+    #: The ``OffsetOver`` column ("Object" / "Joint") alongside ``joint_offsets``.
+    offset_over: str = ""
     inactive: bool = False  # True when superseded by mesh sub‑elements
     parent_id: Optional[str] = None
     child_ids: list[str] = field(default_factory=list)

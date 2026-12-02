@@ -178,3 +178,42 @@ class TestRemoveFloatingNodes:
             ("1", "DEAD"),
             ("2", "LIVE"),
         }
+
+
+# ============================================================================
+# area_offset_vectors
+# ============================================================================
+
+
+class TestAreaOffsetVectors:
+    """Tests for geometry.area_offset_vectors()."""
+
+    def test_uniform_offset_along_face_normal(self):
+        from fea_toolkit.model.geometry import area_offset_vectors
+        from fea_toolkit.model.sap_data import AreaElement
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+        }
+        area = AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        area.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+
+        # Raw corner order (1→2→3→4) gives a +Z face normal, so a negative
+        # offset translates the reference surface downward.
+        assert area_offset_vectors(area, nodes) == [[0.0, 0.0, -1.25]] * 4
+
+    def test_missing_offsets_returns_empty(self):
+        from fea_toolkit.model.geometry import area_offset_vectors
+        from fea_toolkit.model.sap_data import AreaElement
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+        }
+        area = AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        assert area_offset_vectors(area, nodes) == []

@@ -3184,3 +3184,49 @@ def test_response_spectrum_functions_parsed():
     assert function.periods == [0.0, 1.0]
     assert function.accels == [1.0, 1.0]
     assert function.damping == pytest.approx(0.05)
+
+
+def test_area_joint_offsets_parsed(tmp_path):
+    """``AREA OVERWRITES - JOINT OFFSETS`` lands on ``AreaElement.joint_offsets``."""
+    data = {
+        "PROGRAM CONTROL": [{"CurrUnits": "kN, m, C"}],
+        "JOINT COORDINATES": [
+            {"Joint": 1, "XorR": 0.0, "Y": 0.0, "Z": 0.0},
+            {"Joint": 2, "XorR": 4.0, "Y": 0.0, "Z": 0.0},
+            {"Joint": 3, "XorR": 4.0, "Y": 4.0, "Z": 0.0},
+            {"Joint": 4, "XorR": 0.0, "Y": 4.0, "Z": 0.0},
+        ],
+        "AREA SECTION ASSIGNMENTS": [{"Area": "A1", "Section": "SLAB"}],
+        "AREA OVERWRITES - JOINT OFFSETS": [
+            {
+                "Area": "A1",
+                "OffsetOver": "Object",
+                "Offset1": -1.25,
+                "Offset2": -1.25,
+                "Offset3": -1.25,
+                "Offset4": -1.25,
+            }
+        ],
+        "CONNECTIVITY - AREA": [{"Area": "A1", "Joint1": 1, "Joint2": 2, "Joint3": 3, "Joint4": 4}],
+    }
+    json_path = tmp_path / "area_offset.json"
+    json_path.write_text(json.dumps(data))
+    md = SAP2000Parser.from_json(json_path).get_model_data()
+
+    area = md.area_elements["A1"]
+    assert area.joint_offsets == [-1.25, -1.25, -1.25, -1.25]
+    assert area.offset_over == "Object"
+
+
+def test_link_property_def_length_and_def_area_parsed(tmp_path):
+    """``DefLength`` / ``DefArea`` in ``01 - GENERAL`` land on ``LinkProperty``."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "LINK PROPERTY DEFINITIONS 01 - GENERAL"
+   Link=Rigid   LinkType=Linear   DefLength=1.5   DefArea=2.5
+"""
+    s2k = tmp_path / "test_link_def.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    prop = md.link_properties["Rigid"]
+    assert prop.def_length == 1.5
+    assert prop.def_area == 2.5

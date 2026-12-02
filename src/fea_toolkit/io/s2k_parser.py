@@ -435,6 +435,13 @@ class SAP2000Parser:
                 if is_null_section(sec_name):
                     a_elem.null = True
 
+        # ── Populate area joint offsets (AREA OVERWRITES - JOINT OFFSETS) ──
+        for aid, (offset_over, offsets) in self._get_area_joint_offsets().items():
+            elem = area_elements.get(aid)
+            if elem is not None:
+                elem.joint_offsets = offsets
+                elem.offset_over = offset_over
+
         # ── Apply cardinal points to frame elements ──
         frame_cardinal = self._get_frame_cardinal_points()
         for eid, fe in frame_elements.items():
@@ -841,6 +848,24 @@ class SAP2000Parser:
             constraints.setdefault(aid, []).append(c)
         return constraints
 
+    def _get_area_joint_offsets(self) -> dict[str, tuple[str, list[float]]]:
+        """Parse ``AREA OVERWRITES - JOINT OFFSETS``.
+
+        Each row carries an ``OffsetOver`` column (``"Object"`` / ``"Joint"``)
+        and up to four per-corner ``Offset1..Offset4`` values (model length
+        units).  Returns ``{area_id: (offset_over, [o1, o2, o3, o4])}``; a
+        missing offset column reads as ``0.0`` so the list always has four
+        entries.
+        """
+        offsets: dict[str, tuple[str, list[float]]] = {}
+        for rec in self._raw_tables.get("AREA OVERWRITES - JOINT OFFSETS", []):
+            aid = str(rec.get("Area", "0"))
+            if aid == "0":
+                continue
+            vals = [self._to_float(rec.get(f"Offset{k}", 0.0)) or 0.0 for k in range(1, 5)]
+            offsets[aid] = (str(rec.get("OffsetOver", "")), vals)
+        return offsets
+
     def _get_constraints(self) -> dict[str, Constraint]:
         """Parse joint constraint definitions from ``CONSTRAINT DEFINITIONS - *``.
 
@@ -929,7 +954,8 @@ class SAP2000Parser:
     def _get_link_properties(self) -> dict[str, LinkProperty]:
         """Parse ``LINK PROPERTY DEFINITIONS`` tables into link properties.
 
-        ``01 - GENERAL`` gives the link type; ``02 - LINEAR`` gives the six
+        ``01 - GENERAL`` gives the link type and the reference ``DefLength`` /
+        ``DefArea`` (recorded for provenance); ``02 - LINEAR`` gives the six
         directional properties (effective stiffness ``Ke``, effective damping
         ``Ce`` and a ``Fixed`` flag) that every link type carries.  For the
         nonlinear types (Rubber/Friction Isolator, Gap, Hook, Wen, …) these
@@ -940,17 +966,26 @@ class SAP2000Parser:
         """
         props: dict[str, LinkProperty] = {}
         types: dict[str, str] = {}
+        def_lengths: dict[str, float] = {}
+        def_areas: dict[str, float] = {}
         for rec in self._raw_tables.get("LINK PROPERTY DEFINITIONS 01 - GENERAL", []):
             name = str(rec.get("Link", "")).strip()
             if name:
                 types[name] = str(rec.get("LinkType", "Linear")).strip()
+                def_lengths[name] = self._num(rec, "DefLength", 0.0)
+                def_areas[name] = self._num(rec, "DefArea", 0.0)
         for rec in self._raw_tables.get("LINK PROPERTY DEFINITIONS 02 - LINEAR", []):
             name = str(rec.get("Link", "")).strip()
             if not name:
                 continue
             prop = props.get(name)
             if prop is None:
-                prop = LinkProperty(name=name, link_type=types.get(name, "Linear"))
+                prop = LinkProperty(
+                    name=name,
+                    link_type=types.get(name, "Linear"),
+                    def_length=def_lengths.get(name, 0.0),
+                    def_area=def_areas.get(name, 0.0),
+                )
                 props[name] = prop
             dof = str(rec.get("DOF", "")).strip().upper()
             if dof not in LINK_DOF_ORDER:
@@ -979,7 +1014,13 @@ class SAP2000Parser:
         # A property defined in 01 - GENERAL but with no 02 - LINEAR rows (e.g.
         # an all-fixed linear link) still needs an entry.
         for name, link_type in types.items():
-            props.setdefault(name, LinkProperty(name=name, link_type=link_type))
+            if name not in props:
+                props[name] = LinkProperty(
+                    name=name,
+                    link_type=link_type,
+                    def_length=def_lengths.get(name, 0.0),
+                    def_area=def_areas.get(name, 0.0),
+                )
         self._parse_nonlinear_link_tables(props)
         self._warn_uncovered_link_types(props)
         self._warn_unparsed_link_fields()

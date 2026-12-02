@@ -1576,3 +1576,114 @@ class TestNpzExport:
         assert code == 0
         assert npz_path.exists()
         assert "**NPZ:**" in out_file.read_text(encoding="utf-8")
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Connectivity — link awareness, non-structural patches, plane nodes
+# ═══════════════════════════════════════════════════════════════════
+
+
+class TestConnectivityLinksAndPatches:
+    def test_links_join_otherwise_separate_frame_components(self):
+        from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "3": Node("3", 3, 0.0, 0.0, 5.0),
+            "4": Node("4", 4, 1.0, 0.0, 5.0),
+        }
+        frames = {
+            "1": FrameElement("1", 1, "1", "2"),
+            "2": FrameElement("2", 2, "3", "4"),
+        }
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        md.link_connectivity = [LinkElement(link_id="L1", node_i="2", node_j="3")]
+        md.link_assignments = {"L1": "RIGID"}
+        md.link_properties = {
+            "RIGID": LinkProperty(name="RIGID", link_type="Linear", fixed=[True] * 6)
+        }
+        result = review_model(md)
+        conn = result["connectivity"]
+        assert conn["n_components"] == 1
+        assert conn["n_structural_components"] == 1
+        assert conn["floating_components"] == []
+
+    def test_null_area_is_a_patch_not_a_structural_component(self):
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {
+            "WAVE": AreaElement(
+                area_id="WAVE", area_tag=1, node_ids=["1", "2", "3", "4"], null=True
+            )
+        }
+        md.area_assignments = {}
+        result = review_model(md)
+        conn = result["connectivity"]
+        assert conn["n_structural_components"] == 0
+        assert [row["area_id"] for row in conn["nonstructural_areas"]] == ["WAVE"]
+        assert conn["nonstructural_areas"][0]["kind"] == "null"
+
+
+class TestUnconnectedPlaneNodes:
+    def test_interior_node_is_flagged_off_plane_node_is_not(self):
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "mid": Node("mid", 5, 2.0, 2.0, 0.0),
+            "far": Node("far", 6, 2.0, 2.0, 9.0),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {
+            "S1": AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        }
+        md.area_assignments = {"S1": "S"}
+        result = review_model(md)
+        rows = result["connectivity"]["unconnected_plane_nodes"]
+        ids = {row["node_id"] for row in rows}
+        assert "mid" in ids
+        assert "far" not in ids
+        mid = next(row for row in rows if row["node_id"] == "mid")
+        assert mid["location"] == "interior"
+        assert mid["area_id"] == "S1"
+
+    def test_corner_nodes_of_the_area_are_not_flagged(self):
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {
+            "S1": AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        }
+        md.area_assignments = {"S1": "S"}
+        result = review_model(md)
+        assert result["connectivity"]["unconnected_plane_nodes"] == []
+
+
+def test_unconnected_plane_nodes_uses_the_offset_surface():
+    """A node on the *offset* mid-surface (not the joint plane) is flagged."""
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 4.0, 0.0, 0.0),
+        "3": Node("3", 3, 4.0, 4.0, 0.0),
+        "4": Node("4", 4, 0.0, 4.0, 0.0),
+        "mid": Node("mid", 5, 2.0, 2.0, -1.25),  # on the offset surface, not the joints
+    }
+    md = _synthetic(nodes, {}, {})
+    area = AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+    area.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+    md.area_elements = {"S1": area}
+    md.area_assignments = {"S1": "S"}
+    result = review_model(md)
+    ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
+    assert "mid" in ids

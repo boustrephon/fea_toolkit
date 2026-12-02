@@ -221,6 +221,52 @@ def _point_uv_on_quad(
     return u, v
 
 
+def area_offset_vectors(
+    area: AreaElement,
+    nodes: dict[str, Node],
+) -> list[list[float]]:
+    """Per-corner global offset vectors for an area's joint offsets.
+
+    Each ``Offset1..Offset4`` is a signed translation along the area's local 3
+    axis — the face normal from the **raw** corner order (SAP2000's right-hand-
+    rule local 3, not the mesh's CCW shell normal) — so the shell reference
+    surface sits ``offset · local3`` from each corner joint.  Returns one
+    ``[x, y, z]`` vector per corner in the area's node order.
+
+    A degenerate (collinear) area, a missing corner node, or an absent
+    ``joint_offsets`` yields an empty list so callers can skip the area.  The
+    ``OffsetOver`` column is not interpreted here — ``"Object"`` and ``"Joint"``
+    both collapse to a per-corner normal translation (the common case is a
+    uniform offset, all four equal).
+
+    Args:
+        area: The area element (``.node_ids``, ``.joint_offsets``).
+        nodes: ``{node_id: Node}``.
+
+    Returns:
+        ``[[x, y, z], ...]`` per corner, or ``[]`` when it cannot be resolved.
+    """
+    offsets = getattr(area, "joint_offsets", None)
+    if not offsets:
+        return []
+    corner_nodes = [nodes.get(nid) for nid in area.node_ids]
+    if len(corner_nodes) < 3 or any(nd is None for nd in corner_nodes):
+        return []
+    pts = [np.array([nd.x, nd.y, nd.z], dtype=float) for nd in corner_nodes]
+    v1 = pts[1] - pts[0]
+    v2 = pts[-1] - pts[0]
+    normal = np.cross(v1, v2)
+    n_len = float(np.linalg.norm(normal))
+    if n_len <= 1e-12:
+        return []
+    normal = normal / n_len
+    vecs: list[list[float]] = []
+    for k in range(len(pts)):
+        s = float(offsets[k]) if k < len(offsets) else 0.0
+        vecs.append([s * float(normal[0]), s * float(normal[1]), s * float(normal[2])])
+    return vecs
+
+
 def _propagate_edge_restraints(
     node_grid: Sequence[Sequence[Optional[str]]],
     n_u: int,

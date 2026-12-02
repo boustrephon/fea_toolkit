@@ -85,18 +85,21 @@ class _DisjointSet:
 def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
     """Group nodes into connected components and characterise each one.
 
-    Nodes are connected through (i) active frame/area elements and
-    (ii) joint constraints (rigid bodies / diaphragms tie joints
-    together).  Each returned component records its node/element counts
-    and whether it reaches a support (restraint).
+    Nodes are connected through (i) active **structural** frame/area elements,
+    (ii) link elements (a two-joint link ties its end I to its end J) and
+    (iii) joint constraints (rigid bodies / diaphragms tie joints together).
+    Null (``"NONE"``) and opening (void) areas carry no stiffness and are
+    therefore **not** used to merge nodes — they are surfaced separately by
+    :func:`_nonstructural_areas`.  Each returned component records its
+    node/element counts, a ``kind`` label and whether it reaches a support.
 
     Args:
         md: Parsed model data.
 
     Returns:
-        Component dicts sorted largest-first, each with keys ``n_nodes``,
-        ``n_frames``, ``n_areas``, ``n_restrained_nodes``, ``is_supported``,
-        ``nodes`` and ``frames``.
+        Component dicts sorted largest-first, each with keys ``kind``,
+        ``n_nodes``, ``n_frames``, ``n_areas``, ``n_restrained_nodes``,
+        ``is_supported``, ``nodes`` and ``frames``.
     """
     node_ids = list(md.nodes.keys())
     dsu = _DisjointSet(node_ids)
@@ -110,6 +113,11 @@ def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
     for area in md.area_elements.values():
         if getattr(area, "inactive", False):
             continue
+        # Null ("NONE") and opening (void) areas carry no stiffness, so they
+        # never tie their nodes into a structural component.  They are surfaced
+        # separately by :func:`_nonstructural_areas`.
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
         present = [nid for nid in area.node_ids if nid in dsu._parent]
         for nid in present[1:]:
             dsu.union(present[0], nid)
@@ -121,6 +129,12 @@ def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
     for group in constraint_groups.values():
         for nid in group[1:]:
             dsu.union(group[0], nid)
+
+    # A two-joint link ties its end I to its end J (a grounded link has an
+    # empty ``node_j`` and is skipped by the ``in dsu._parent`` guard).
+    for link in getattr(md, "link_connectivity", None) or []:
+        if link.node_i in dsu._parent and link.node_j in dsu._parent:
+            dsu.union(link.node_i, link.node_j)
 
     buckets: dict[Any, list[str]] = defaultdict(list)
     for nid in node_ids:
@@ -137,11 +151,15 @@ def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
         areas = [
             aid
             for aid, area in md.area_elements.items()
-            if not getattr(area, "inactive", False) and all(n in nset for n in area.node_ids)
+            if not getattr(area, "inactive", False)
+            and not getattr(area, "null", False)
+            and not getattr(area, "opening", False)
+            and all(n in nset for n in area.node_ids)
         ]
         restrained = [nid for nid in nids if nid in md.restraints]
         components.append(
             {
+                "kind": _component_kind(len(frames), len(areas)),
                 "n_nodes": len(nids),
                 "n_frames": len(frames),
                 "n_areas": len(areas),
@@ -154,6 +172,158 @@ def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
 
     components.sort(key=lambda c: (c["n_nodes"], c["n_frames"]), reverse=True)
     return components
+
+
+def _component_kind(n_frames: int, n_areas: int) -> str:
+    """Label a connected component by the element types it spans."""
+    if n_frames and n_areas:
+        return "mixed"
+    if n_frames:
+        return "frame"
+    if n_areas:
+        return "shell"
+    return "nodes"  # joints tied only by links/constraints, or isolated
+
+
+def _nonstructural_areas(md: SAPModelData) -> list[dict[str, Any]]:
+    """List null (``"NONE"``) and opening (void) areas — non-structural patches.
+
+    These areas carry no shell stiffness and are excluded from the domain, but
+    they are not holes: a null patch's uniform load is meant to transfer to an
+    enclosing slab, and its boundary is a meshing constraint.  Surfacing them
+    here lets a reviewer confirm each one has somewhere to hand its load to.
+
+    Args:
+        md: Parsed model data.
+
+    Returns:
+        List of ``{area_id, kind, section, nodes, n_uniform_loads}`` dicts,
+        sorted by area id.
+    """
+    rows: list[dict[str, Any]] = []
+    for aid, area in md.area_elements.items():
+        if getattr(area, "inactive", False):
+            continue
+        kind = (
+            "opening"
+            if getattr(area, "opening", False)
+            else ("null" if getattr(area, "null", False) else None)
+        )
+        if kind is None:
+            continue
+        n_loads = sum(1 for ld in md.area_uniform_loads if getattr(ld, "area_id", "") == aid)
+        rows.append(
+            {
+                "area_id": aid,
+                "kind": kind,
+                "section": md.area_assignments.get(aid, ""),
+                "nodes": list(area.node_ids),
+                "n_uniform_loads": n_loads,
+            }
+        )
+    rows.sort(key=lambda r: _natural_key(r["area_id"]))
+    return rows
+
+
+def _plane_location(u: float, v: float) -> str:
+    """Classify a parametric quad position as ``interior`` / ``edge`` / ``corner``."""
+    eps = 1e-6
+    on_u = u <= eps or u >= 1.0 - eps
+    on_v = v <= eps or v >= 1.0 - eps
+    if on_u and on_v:
+        return "corner"
+    if on_u or on_v:
+        return "edge"
+    return "interior"
+
+
+def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
+    """Find nodes lying in/on a structural shell but not connected to it.
+
+    For each active, non-null, non-opening area, every model node that is
+    **not** one of the area's own corner nodes is projected onto the area's
+    surface — its offset mid-surface when the area carries joint offsets — via
+    a bilinear-quad projection (see
+    :func:`~fea_toolkit.model.geometry_mesh._point_uv_on_quad`).  A node whose
+    projection lands on the surface — interior, on an edge, or coincident with
+    a corner — but whose id is absent from the area's node list is a gap: any
+    load or stiffness applied at that node does not reach the shell.
+
+    This is *informational*, not blocking: a node deliberately placed in a
+    shell's plane (e.g. a load-application point that a later mesh will tie in)
+    is a legitimate finding for the reviewer to confirm, not necessarily an
+    error.  The cheap plane pre-filter uses a scale-aware tolerance (a fraction
+    of the area's corner-to-corner span), so it never rejects a node the
+    projection would accept, regardless of the model's unit system.
+
+    Args:
+        md: Parsed model data.
+
+    Returns:
+        List of ``{area_id, section, node_id, u, v, location}`` dicts, sorted
+        by area id then node id.
+    """
+    import numpy as np
+
+    from .geometry_mesh import _point_uv_on_quad, area_offset_vectors
+
+    findings: list[dict[str, Any]] = []
+    for aid, area in md.area_elements.items():
+        if getattr(area, "inactive", False):
+            continue
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
+        corner_nodes = [md.nodes.get(nid) for nid in area.node_ids]
+        if len(corner_nodes) < 3 or any(nd is None for nd in corner_nodes):
+            continue
+        corner_set = set(area.node_ids)
+        pts = [np.array([nd.x, nd.y, nd.z], dtype=float) for nd in corner_nodes]
+        # Project onto the *offset* mid-surface when the area carries joint
+        # offsets — otherwise the "node in the shell's plane" test uses the
+        # joint plane and misses the true reference surface.
+        _offsets = area_offset_vectors(area, md.nodes)
+        if len(_offsets) == len(pts):
+            pts = [pts[k] + np.array(_offsets[k], dtype=float) for k in range(len(pts))]
+
+        # Plane normal from the first two edges; a degenerate (collinear) area
+        # has no well-defined plane and is skipped.
+        v1 = pts[1] - pts[0]
+        v2 = pts[-1] - pts[0]
+        n_plane = np.cross(v1, v2)
+        n_len = float(np.linalg.norm(n_plane))
+        if n_len <= 1e-12:
+            continue
+        n_plane /= n_len
+        plane_offset = float(np.dot(n_plane, pts[0]))
+
+        # Scale-aware plane tolerance: 5% of the area's corner-to-corner span,
+        # looser than the projection's own 1%-of-diagonal residual test.
+        span = max(float(np.linalg.norm(pts[i] - pts[0])) for i in range(1, len(pts)))
+        plane_tol = 0.05 * span
+
+        for nid, nd in md.nodes.items():
+            if nid in corner_set:
+                continue
+            pos = np.array([nd.x, nd.y, nd.z], dtype=float)
+            if abs(float(np.dot(n_plane, pos)) - plane_offset) > plane_tol:
+                continue
+            uv = _point_uv_on_quad(pos, pts)
+            if uv is None:
+                continue
+            u, v = uv
+            findings.append(
+                {
+                    "area_id": aid,
+                    "section": md.area_assignments.get(aid, ""),
+                    "node_id": nid,
+                    "u": round(float(u), 4),
+                    "v": round(float(v), 4),
+                    "location": _plane_location(u, v),
+                }
+            )
+
+    findings.sort(key=lambda f: (_natural_key(f["area_id"]), _natural_key(f["node_id"])))
+    return findings
 
 
 # ═══════════════════════════════════════════════════════════════════
@@ -820,6 +990,9 @@ def review_model(
         for comp in components
         if not comp["is_supported"] and (comp["n_frames"] + comp["n_areas"]) > 0
     ]
+    structural = [comp for comp in components if comp["n_frames"] + comp["n_areas"] > 0]
+    nonstructural_areas = _nonstructural_areas(md)
+    unconnected = _unconnected_plane_nodes(md)
 
     result: dict[str, Any] = {
         "file": str(file) if file is not None else None,
@@ -836,6 +1009,10 @@ def review_model(
             "n_components": len(components),
             "components": components,
             "floating_components": floating,
+            "n_structural_components": len(structural),
+            "structural_components": structural,
+            "nonstructural_areas": nonstructural_areas,
+            "unconnected_plane_nodes": unconnected,
         },
         "releases": _release_summary(md),
         "constraints": _constraint_summary(md),
@@ -1546,6 +1723,20 @@ def format_review_report(
     add(f"  Floating sub-structures (unsupported):{len(conn['floating_components']):>7}")
     for comp in conn["floating_components"]:
         add(f"      - nodes={comp['n_nodes']} frames={comp['n_frames']} areas={comp['n_areas']}")
+    add(f"  Independent structural assemblies:  {conn.get('n_structural_components', 0):>8}")
+    for row in conn.get("nonstructural_areas", []):
+        add(
+            f"      - non-structural patch {row['area_id']} ({row['kind']}, "
+            f"{len(row['nodes'])} nodes, {row['n_uniform_loads']} uniform load(s))"
+        )
+    unconnected = conn.get("unconnected_plane_nodes", [])
+    if unconnected:
+        add(f"  Nodes on a shell plane, not connected:{len(unconnected):>6}")
+        for row in unconnected:
+            add(
+                f"      - node {row['node_id']} ({row['location']}) on area {row['area_id']} "
+                f"u={row['u']:.3f} v={row['v']:.3f}"
+            )
 
     add("")
     add("-- Element releases " + "-" * 50)
@@ -1891,6 +2082,20 @@ def format_review_markdown(
     add(f"- Orphan (loose) nodes: **{len(conn['orphan_nodes'])}**")
     add(f"- Duplicate coordinates: **{len(conn['duplicate_coords'])}**")
     add(f"- Floating sub-structures (no support): **{len(conn['floating_components'])}**")
+    add(f"- Independent structural assemblies: **{conn.get('n_structural_components', 0)}**")
+    for row in conn.get("nonstructural_areas", []):
+        add(
+            f"- Non-structural patch `{row['area_id']}` ({row['kind']}): "
+            f"{len(row['nodes'])} nodes, {row['n_uniform_loads']} uniform load(s)"
+        )
+    unconnected = conn.get("unconnected_plane_nodes", [])
+    if unconnected:
+        add(f"- Nodes on a shell plane but not connected: **{len(unconnected)}**")
+        for row in unconnected:
+            add(
+                f"  - node `{row['node_id']}` ({row['location']}) on area `{row['area_id']}` "
+                f"at u={row['u']}, v={row['v']}"
+            )
     add("")
 
     add("## Element releases")

@@ -46,6 +46,7 @@ from .geometry_frames import (
 from .geometry_mesh import (
     _point_uv_on_quad,
     _propagate_edge_restraints,
+    area_offset_vectors,
     find_constraint_edges,
     find_wall_nodes_inside_slabs,
     mesh_area_elements,
@@ -65,6 +66,7 @@ __all__ = [
     "apply_frame_end_offsets",
     "area_load_direction",
     "area_local_axes",
+    "area_offset_vectors",
     "beam_load_to_nodal_loads",
     "beam_moment_to_nodal_moments",
     "child_length",
