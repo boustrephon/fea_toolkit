@@ -160,14 +160,14 @@ def test_entity_scope_resolves_material_and_section(window):
         return TreeGroup(key=key, label=key, count=1, load_items=list)
 
     material = window._model.materials["Steel"]
-    frames, areas, nodes = window._entity_scope(group("materials"), material)
+    frames, areas, nodes, links = window._entity_scope(group("materials"), material)
     assert frames == {"1"}
-    assert not areas and not nodes
+    assert not areas and not nodes and not links
 
     section = window._model.sections["UB300"]
-    frames, areas, nodes = window._entity_scope(group("sections"), section)
+    frames, areas, nodes, links = window._entity_scope(group("sections"), section)
     assert frames == {"1"}
-    assert not areas and not nodes
+    assert not areas and not nodes and not links
 
 
 def test_entity_scope_resolves_a_single_frame(window):
@@ -175,9 +175,9 @@ def test_entity_scope_resolves_a_single_frame(window):
 
     group = TreeGroup(key="frame_elements", label="Frames", count=1, load_items=list)
     frame = window._model.frame_elements["1"]
-    frames, areas, nodes = window._entity_scope(group, frame)
+    frames, areas, nodes, links = window._entity_scope(group, frame)
     assert frames == {"1"}
-    assert not areas and not nodes
+    assert not areas and not nodes and not links
 
 
 def test_colour_by_field_recolours_without_error(window):

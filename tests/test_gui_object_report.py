@@ -389,7 +389,7 @@ def test_the_modeless_dialog_refreshes_for_a_new_selection(window, monkeypatch):
     assert isinstance(dialog, ObjectReportDialog)
     assert dialog.isVisible()  # modeless — shown, not exec()'d
 
-    monkeypatch.setattr(window, "_selected_entities", lambda: ({"F1"}, set(), set()))
+    monkeypatch.setattr(window, "_selected_entities", lambda: ({"F1"}, set(), set(), set()))
     window._refresh_object_report()
 
     assert calls == ["F1"]
