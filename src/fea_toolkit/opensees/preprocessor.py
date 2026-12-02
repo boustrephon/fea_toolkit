@@ -12,10 +12,12 @@ consumes (element roles, wall elements, panel-zone springs).
 
 import copy
 import math
+import re
 import warnings
 from dataclasses import fields, replace
 from typing import Any, Optional
 
+from .._warnings import REPORT_URL, NotImplementedWarning
 from ..io.log import PipelineLog, coerce_log
 from ..model.frame_segments import segment_members
 from ..model.geometry import (
@@ -566,6 +568,33 @@ def _redistribute_span_load_to_children(
 # ── SAFE spring DOF maps (SAFE label → OpenSees local DOF 1..6) ──
 _POINT_SPRING_DOF = {"UX": 1, "UY": 2, "UZ": 3, "RX": 4, "RY": 5, "RZ": 6}
 _AREA_SPRING_DOF = {"U1": 1, "U2": 2, "U3": 3}
+
+#: SAP2000 joint-spring DOF tokens → OpenSees local DOF 1..6 (``U1..R3``).
+_JOINT_SPRING_DOF = {"U1": 1, "U2": 2, "U3": 3, "R1": 4, "R2": 5, "R3": 6}
+
+#: Relative threshold below which a coupled joint spring's off-diagonal term is
+#: dropped silently (and above which it is named in the diagonalisation
+#: warning): ``|K_ij| > ε·√(K_ii·K_jj)``.  Scale-invariant, so one value serves
+#: any unit system.
+_COUPLED_SPRING_DIAG_RATIO = 1e-3
+
+
+def _offdiag_spring_dofs(col: str) -> Optional[tuple[int, int]]:
+    """Map a coupled-spring off-diagonal column name to ``(dof_i, dof_j)``.
+
+    The coupled 6×6 table names each off-diagonal term by its two DOF tokens
+    (e.g. ``U1U2``, ``U1R2``).  Returns ``None`` when the name does not carry
+    exactly two recognisable DOF tokens, so the caller falls back to reporting
+    the raw value without a ratio.
+    """
+    tokens = re.findall(r"[UR]\d", (col or "").upper())
+    if len(tokens) != 2:
+        return None
+    i = _JOINT_SPRING_DOF.get(tokens[0])
+    j = _JOINT_SPRING_DOF.get(tokens[1])
+    if i is None or j is None:
+        return None
+    return i, j
 
 
 def _line_rot_dof(a: "Node", b: "Node") -> int:
@@ -1838,10 +1867,60 @@ class Preprocessor:
                     for nid in nids:
                         _add(nid, dof, k * per_node, compression)
 
+        # ── SAP2000 joint springs (uncoupled / coupled → diagonalised) ──
+        # Uncoupled springs map 1:1 onto their node.  A coupled 6×6 spring is
+        # reduced to its diagonal here — OpenSees has no native element for an
+        # arbitrary 6×6 stiffness matrix — with an honest warning naming the
+        # dropped off-diagonal terms (see ``docs/soil_springs.md``).
+        for js in getattr(md, "joint_springs", []):
+            for dof in range(1, 7):
+                k = js.stiffness[dof - 1] if dof - 1 < len(js.stiffness) else 0.0
+                if k:
+                    _add(js.node_id, dof, k, False)
+            if js.coupled and js.off_diagonal:
+                self._warn_coupled_spring_diagonalised(js)
+
         return [
             NodalSpring(node_id=nid, stiffness=vec, compression_only=comp_only.get(nid, set()))
             for nid, vec in sorted(acc.items())
         ]
+
+    def _warn_coupled_spring_diagonalised(self, spring: Any) -> None:
+        """Warn that a coupled 6×6 joint spring was reduced to its diagonal.
+
+        Each off-diagonal term whose magnitude exceeds the relative threshold
+        ``ε·√(K_ii·K_jj)`` (``ε = _COUPLED_SPRING_DIAG_RATIO``) is named with
+        its ratio; a sub-threshold term is dropped silently (it is retained on
+        the raw :class:`~fea_toolkit.model.sap_data.JointSpring` record, so
+        nothing is irrecoverably lost).
+        """
+        diag = spring.stiffness
+        significant: list[tuple[str, float, Optional[float]]] = []
+        for col, value in spring.off_diagonal.items():
+            pair = _offdiag_spring_dofs(col)
+            if pair is None:
+                significant.append((col, float(value), None))
+                continue
+            i, j = pair
+            kii = diag[i - 1] if i - 1 < len(diag) else 0.0
+            kjj = diag[j - 1] if j - 1 < len(diag) else 0.0
+            denom = math.sqrt(abs(kii * kjj))
+            ratio = abs(float(value)) / denom if denom > 0.0 else float("inf")
+            if ratio >= _COUPLED_SPRING_DIAG_RATIO:
+                significant.append((col, float(value), ratio))
+        if not significant:
+            return
+        detail = "; ".join(
+            (f"{col}={value:g} (ratio {ratio:.3g})" if ratio is not None else f"{col}={value:g}")
+            for col, value, ratio in significant
+        )
+        warnings.warn(
+            f"joint spring {spring.node_id!r} is a coupled 6×6 spring; its "
+            f"off-diagonal coupling was diagonalised away (dropped): {detail}. "
+            f"See docs/soil_springs.md ({REPORT_URL}).",
+            NotImplementedWarning,
+            stacklevel=2,
+        )
 
     def _merge_coincident_nodes(self, md):
         """Merge mesh-created nodes at the same coordinates.

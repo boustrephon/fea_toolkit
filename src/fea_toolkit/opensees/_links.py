@@ -26,15 +26,13 @@ backbone).
 """
 
 import logging
-import math
 import warnings
-from typing import Optional
 
 import numpy as np
 import openseespy.opensees as ops
 
 from .._warnings import REPORT_URL, NotImplementedWarning
-from ..model.geometry import get_local_axes, rotate_about_axis
+from ..model.geometry import link_orientation
 from ..model.sap_data import (
     DamperParams,
     GapParams,
@@ -49,47 +47,6 @@ logger = logging.getLogger(__name__)
 #: Material tag block for link springs, distinct from the hinge+release
 #: (500000) and soil-spring (600000) blocks.
 _LINK_MAT_BASE = 700000
-
-#: Global-axis direction tokens accepted by ``LINK LOCAL AXES ASSIGNMENTS
-#: 2 - ADVANCED`` (``CoordDir1`` / ``CoordDir2``), mapped to unit vectors.
-_DIRECTION_VECTORS: dict[str, np.ndarray] = {
-    "+X": np.array([1.0, 0.0, 0.0]),
-    "-X": np.array([-1.0, 0.0, 0.0]),
-    "+Y": np.array([0.0, 1.0, 0.0]),
-    "-Y": np.array([0.0, -1.0, 0.0]),
-    "+Z": np.array([0.0, 0.0, 1.0]),
-    "-Z": np.array([0.0, 0.0, -1.0]),
-}
-
-
-def _direction_vector(token: str) -> Optional[np.ndarray]:
-    """Parse an axis-aligned or arbitrary direction token into a unit vector.
-
-    ``LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED`` writes ``CoordDir1`` /
-    ``CoordDir2`` as global-axis tokens (``+X``, ``-Y``, …) or, for a general
-    direction, as a coordinate triple (``(0.707, 0, 0.707)`` — comma- or
-    whitespace-separated, optionally parenthesised).  Returns ``None`` for an
-    empty or unparseable token.
-    """
-    tok = token.strip()
-    if not tok:
-        return None
-    v = _DIRECTION_VECTORS.get(tok.upper())
-    if v is not None:
-        return v.copy()
-    s = tok.strip("()[]{}")
-    parts = s.replace(",", " ").split()
-    if len(parts) != 3:
-        return None
-    try:
-        vec = np.array([float(x) for x in parts], dtype=float)
-    except ValueError:
-        return None
-    norm = np.linalg.norm(vec)
-    if norm < 1e-12:
-        return None
-    return vec / norm
-
 
 # ═══════════════════════════════════════════════════════════════════
 # Nonlinear link material backbones (pure — no ops, unit-testable)
@@ -830,48 +787,17 @@ class LinkMixin:
     def _link_orient(self, link):
         """Return ``(vx, vy)`` orientation vectors, or ``None`` for zero length.
 
-        ``vx`` is the local-1 axis and ``vy`` the local-2 axis.  Reference-vector
-        axes (``coord_dir1`` / ``coord_dir2`` from ``LINK LOCAL AXES ASSIGNMENTS
-        2 - ADVANCED``) take precedence — they are the only way to orient a
-        zero-length link (e.g. a vertical base isolator whose U1 must be
-        vertical).  A ``coord_dir2`` that is not exactly perpendicular to
-        ``coord_dir1`` is projected onto the plane normal to it before the
-        ``angle`` rotation is applied.  Otherwise the I→J geometry and the
-        ``angle`` rotation (``1 - TYPICAL``, degrees about local 1) define the
-        axes.
+        Delegates to :func:`fea_toolkit.model.geometry.link_orientation` — the
+        shared spelling — so the drawn link and the emitted element agree on the
+        local frame.  ``vx`` is the local-1 axis and ``vy`` the local-2 axis.
 
         Returns:
             ``(vx, vy)`` as unit vectors, or ``None`` when the orientation could
             not be resolved (a zero-length/coincident link with no reference
             vectors) — distinct from a resolved default orientation.
         """
-        vx = _direction_vector(link.coord_dir1)
-        if vx is not None:
-            vy = _direction_vector(link.coord_dir2)
-            if vy is not None:
-                # coord_dir2 may not be exactly perpendicular to vx: project it
-                # onto the plane normal to vx, then apply the TYPICAL ``angle``
-                # about vx.  For an already-orthogonal reference with angle 0
-                # this reproduces the previous result exactly.
-                proj = vy - np.dot(vy, vx) * vx
-                norm = float(np.linalg.norm(proj))
-                if norm < 1e-12:
-                    # coord_dir2 is (anti)parallel to vx — no usable local-2
-                    # reference; fall back to the CSI default axes.
-                    vx_o, vy_o, _vz = get_local_axes(vx, link.angle)
-                    return vx_o, vy_o
-                vy2 = proj / norm
-                if link.angle != 0.0:
-                    vy2 = rotate_about_axis(vy2, vx, math.radians(link.angle))
-                return vx, vy2
-            vx_o, vy_o, _vz = get_local_axes(vx, link.angle)
-            return vx_o, vy_o
-        ni = self.mesh_model.nodes.get(link.node_i)
-        nj = self.mesh_model.nodes.get(link.node_j)
-        if ni is None or nj is None:
+        axes = link_orientation(link, self.mesh_model.nodes)
+        if axes is None:
             return None
-        axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z])
-        if np.linalg.norm(axis) < 1e-12:
-            return None
-        vx_o, vy_o, _vz = get_local_axes(axis, link.angle)
-        return vx_o, vy_o
+        vx, vy, _vz = axes
+        return vx, vy
