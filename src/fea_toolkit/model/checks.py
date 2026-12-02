@@ -412,71 +412,18 @@ def check_self_weight_consistency(
         section) and ``by_material`` (the same weight grouped by each
         section's material).
     """
-    from fea_toolkit.model.sap_data import ShellSection
-
-    from .openings import collect_opening_areas, net_area
-
     # ── Compute expected self-weight from geometry ──
-    # Accumulated both by section (resolved assignment) and by material
-    # (the section's material), so a report can group the weight either way.
-    expected = 0.0
-    by_section: dict[str, float] = {}
-    by_material: dict[str, float] = {}
+    # Derived from the shared takeoff aggregator (``model/quantities.py``),
+    # which uses the same weight convention as ``self_weight.py`` and the
+    # report pipeline — a frame weighs ``A·unit_weight·L``, an area weighs
+    # ``net_area·thickness·unit_weight`` (true 3-D polygon area, so a
+    # vertical wall is not silently dropped as a ~0 x/y projection).
+    from .quantities import model_quantities
 
-    for eid, elem in md.frame_elements.items():
-        if getattr(elem, "inactive", False):
-            continue
-        sec_name = md.frame_assignments.get(eid)
-        if not sec_name or sec_name not in md.sections:
-            continue
-        sec = md.sections[sec_name]
-        mat = md.materials.get(sec.material)
-        if mat is None or abs(mat.unit_weight) < 1e-12:
-            continue
-        ni = md.nodes.get(elem.node_i)
-        nj = md.nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            continue
-        L = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        w = sec.A * mat.unit_weight * L
-        expected += w
-        by_section[sec_name] = by_section.get(sec_name, 0.0) + w
-        by_material[sec.material] = by_material.get(sec.material, 0.0) + w
-
-    openings = collect_opening_areas(md.area_elements)
-    for aid, area in md.area_elements.items():
-        if getattr(area, "inactive", False):
-            continue
-        sec_name = md.area_assignments.get(aid)
-        if not sec_name or sec_name not in md.sections:
-            continue
-        sec = md.sections[sec_name]
-        if not isinstance(sec, ShellSection):
-            continue
-        mat = md.materials.get(sec.material)
-        if mat is None or abs(mat.unit_weight) < 1e-12:
-            continue
-        thickness = sec.thickness
-        if thickness < 1e-12:
-            continue
-        # True 3-D polygon area.  A shoelace on x/y alone projects a **vertical**
-        # panel to ~0, so every wall was silently dropped from the expected
-        # weight — a false "self-weight inconsistency" of −21.7 % on a real
-        # building model.  ``polygon_area_3d`` is the same helper the load
-        # *application* path uses (``opensees/_loads.py``), so the two cannot
-        # disagree about what a panel weighs.
-        verts = [
-            (md.nodes[nid].x, md.nodes[nid].y, md.nodes[nid].z)
-            for nid in area.node_ids
-            if nid in md.nodes
-        ]
-        if len(verts) < 3:
-            continue
-        area_val = net_area(md, area, openings=openings)
-        w = area_val * thickness * mat.unit_weight
-        expected += w
-        by_section[sec_name] = by_section.get(sec_name, 0.0) + w
-        by_material[sec.material] = by_material.get(sec.material, 0.0) + w
+    takeoff = model_quantities(md)
+    expected = takeoff.total.weight
+    by_section = {name: group.weight for name, group in takeoff.by_section.items()}
+    by_material = {name: group.weight for name, group in takeoff.by_material.items()}
 
     # ── Applied load from load_totals ──
     applied = 0.0

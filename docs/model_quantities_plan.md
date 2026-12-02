@@ -1,16 +1,21 @@
 ---
 title: "Model Quantities (Takeoff) Panel"
 description: "Design for the repurposed Property Tree: a Quantities/Takeoff panel aggregating count, length, area, volume and weight by material, section and group, with unit handling."
-status: "draft"
+status: "partial"
 tags: [gui, quantities, takeoff, materials, sections, groups, weight, planning]
 category: [planning]
-related: [gui_roadmap.md, gui.md, _pending_work.md]
+related: [gui_roadmap.md, gui.md, _pending_work.md, system_identification.md]
 ---
 # Model Quantities (Takeoff) Panel
 
-## Status: 🚧 Draft — design only; not implemented
+## Status: ⚠️ Partial — Qt-free aggregator implemented; GUI panel not yet wired
 
-Tracked as follow-up item 3 of **P23** in `docs/_pending_work.md`.
+Tracked as follow-up item 3 of **P23** in `docs/_pending_work.md`.  The
+Qt-free aggregator (`model/quantities.py`, `model_quantities()` →
+`QuantitiesReport`) and the shared-weight refactor of
+`check_self_weight_consistency` / `selection_weight` /
+`io.report.material_summary` landed 2026-12-02; the GUI view
+(`gui/views/quantities_panel.py`) and tab wiring remain.
 
 ## 1. Goal
 
@@ -50,15 +55,10 @@ parallel cut.  A **totals** row sums weight (and optionally mass).
 
 ## 4. Unit handling (the critical part)
 
-`Material.unit_weight` is documented as SI (`N/m³`), yet
-`check_self_weight_consistency` consumes it directly against model-unit `A`/`L`
-to produce a weight in **model force units**.  **The takeoff must agree with
-`check_self_weight_consistency` on every panel** — they must share one weight
-computation, not two.
-
-Decision to resolve during implementation: is `unit_weight` already
-model-scaled by the parser, or should it be scaled once via
-`force_scale_factor(units) / length_scale_factor(units)³`?  Either way the
+**Resolved (2026-12-02):** `Material.unit_weight` is a **weight density
+(force / volume) in the model's own units** — the parser and
+`apply_material_defaults` scale SI-authored values exactly once, so the
+takeoff consumes it directly against model-unit `A`/`L`/`thickness`.  The
 takeoff reports **model units** (labelled via `force_unit_label(units)` /
 `length_unit_label(units)`) and scales **exactly once** — never hardcode a
 density (see the unit-handling guardrails).
@@ -67,12 +67,12 @@ Mass (if shown) = weight / `g_from_units(units)`.
 
 ## 5. Implementation shape
 
-1. **Qt-free aggregator** `model/quantities.py` — `model_quantities(model) ->
-   QuantitiesReport` (a small dataclass of grouped rows plus a totals row).
-   Extract the geometry→weight loop out of `check_self_weight_consistency`
-   into a shared helper so the two can never disagree.  Accepts `SAPModelData`
-   or `MeshModel` (same collections); skip `inactive` elements, matching the
-   check and the displayed model.
+1. ~~**Qt-free aggregator** `model/quantities.py` — `model_quantities(model) ->
+   QuantitiesReport` (a small dataclass of grouped rows plus a totals row).~~
+   ✅ **Done** — `model_quantities()` landed, and `check_self_weight_consistency`,
+   `selection_weight` and `io.report.material_summary` now delegate to it (one
+   weight computation).  Accepts `SAPModelData` or `MeshModel` (same
+   collections); skips `inactive` elements.
 2. **GUI view** `gui/views/quantities_panel.py` — a read-only `QTableWidget`
    (like `PropertyInspector`); **not** lazy, because the aggregation is small.
    Populated from the same `ModelStore` seam the Model Tree uses.

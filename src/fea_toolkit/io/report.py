@@ -306,52 +306,32 @@ def load_pattern_totals(md) -> pd.DataFrame:
 
 
 def material_summary(md) -> pd.DataFrame:
-    """Return a DataFrame of material quantities (volume, weight)."""
-    rows = []
-    for eid, elem in md.frame_elements.items():
-        if getattr(elem, "inactive", False):
-            continue
-        sec_name = md.frame_assignments.get(eid)
-        if not sec_name or sec_name not in md.sections:
-            continue
-        sec = md.sections[sec_name]
-        if isinstance(sec, ShellSection):
-            continue
-        mat = md.materials.get(sec.material)
-        if mat is None:
-            continue
-        ni = md.nodes.get(elem.node_i)
-        nj = md.nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            continue
-        L = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        volume = sec.A * L
-        weight = volume * mat.unit_weight
-        rows.append(
-            {
-                "material": sec.material,
-                "section": sec_name,
-                "elem_id": eid,
-                "length_m": round(L, 3),
-                "volume_m3": round(volume, 6),
-                "weight": round(weight, 2),
-            }
-        )
+    """Return a DataFrame of material quantities (volume, weight).
+
+    Aggregates **both** frames and shells via the shared takeoff
+    (:func:`fea_toolkit.model.quantities.model_quantities`), so the totals
+    here agree with ``check_self_weight_consistency`` and the GUI quantities
+    panel.
+    """
+    from ..model.quantities import model_quantities
+
+    takeoff = model_quantities(md)
+    rows = [
+        {
+            "material": name,
+            "count": group.count,
+            "total_volume_m3": group.volume,
+            "total_weight": group.weight,
+        }
+        for name, group in takeoff.by_material.items()
+    ]
 
     if not rows:
         return pd.DataFrame()
 
     df = pd.DataFrame(rows)
     force_unit = md.units.get("F", "?")
-    summary = (
-        df.groupby("material")
-        .agg(
-            count=("elem_id", "count"),
-            total_volume_m3=("volume_m3", "sum"),
-            total_weight=("weight", "sum"),
-        )
-        .reset_index()
-    )
+    summary = df.sort_values("total_weight", ascending=False).reset_index(drop=True)
     total_row = pd.DataFrame(
         [
             {

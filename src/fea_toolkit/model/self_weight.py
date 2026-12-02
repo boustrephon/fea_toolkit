@@ -9,18 +9,18 @@ GUI.  The math matches the self-weight *application* path in ``opensees/_loads.p
 * an area weighs ``net_area(area) × thickness × unit_weight`` (openings
   subtracted).
 
+The computation itself lives in :func:`fea_toolkit.model.quantities.
+model_quantities`; this module delegates to it so a selection weighed here
+can never disagree with ``check_self_weight_consistency`` or the report
+pipeline.
+
 ``unit_weight`` is a **weight** density (force / volume) in the model's own
 units, so no ``g`` conversion is involved in reporting weight.  (Mass would be
 ``weight / g_from_units(units)``, which callers can do if they need it.)
 """
 
-import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Optional, Union
-
-from .._unit_scaling import force_unit_label
-from .openings import collect_opening_areas, net_area
-from .sap_data import ShellSection
 
 if TYPE_CHECKING:
     from .mesh_model import MeshModel
@@ -81,65 +81,16 @@ def selection_weight(
     Returns:
         A :class:`SelectionWeight` with the totals and the element counts.
     """
-    if selection is not None:
-        frame_ids = selection.get_frame_ids(model)
-        area_ids = selection.get_area_ids(model)
-    else:
-        frame_ids = list(model.frame_elements)
-        area_ids = list(model.area_elements)
+    # The weight computation is delegated to ``model/quantities.py`` — the
+    # single shared takeoff — so a selection weighed here can never disagree
+    # with ``check_self_weight_consistency`` or the report pipeline.
+    from .quantities import model_quantities
 
-    frame_weight = 0.0
-    frame_count = 0
-    for eid in frame_ids:
-        elem = model.frame_elements.get(eid)
-        if elem is None or getattr(elem, "inactive", False):
-            continue
-        sec_name = model.frame_assignments.get(eid)
-        sec = model.sections.get(sec_name) if sec_name else None
-        mat = model.materials.get(sec.material) if sec is not None else None
-        if mat is None or abs(mat.unit_weight) < 1e-12:
-            continue
-        ni = model.nodes.get(elem.node_i)
-        nj = model.nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            continue
-        length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        frame_weight += sec.A * mat.unit_weight * length
-        frame_count += 1
-
-    area_weight = 0.0
-    area_count = 0
-    openings = collect_opening_areas(model.area_elements)
-    for aid in area_ids:
-        area = model.area_elements.get(aid)
-        if area is None or getattr(area, "inactive", False):
-            continue
-        sec_name = model.area_assignments.get(aid)
-        sec = model.sections.get(sec_name) if sec_name else None
-        if not isinstance(sec, ShellSection):
-            continue
-        mat = model.materials.get(sec.material)
-        if mat is None or abs(mat.unit_weight) < 1e-12:
-            continue
-        if sec.thickness < 1e-12:
-            continue
-        # Net 3-D polygon area: a shoelace on x/y alone would project a
-        # vertical panel to ~0 (see ``checks.check_self_weight_consistency``),
-        # and any overlapping openings are subtracted.
-        verts = [
-            (model.nodes[nid].x, model.nodes[nid].y, model.nodes[nid].z)
-            for nid in area.node_ids
-            if nid in model.nodes
-        ]
-        if len(verts) < 3:
-            continue
-        area_weight += net_area(model, area, openings=openings) * sec.thickness * mat.unit_weight
-        area_count += 1
-
+    takeoff = model_quantities(model, selection=selection)
     return SelectionWeight(
-        frame_weight=frame_weight,
-        area_weight=area_weight,
-        frame_count=frame_count,
-        area_count=area_count,
-        unit=force_unit_label(getattr(model, "units", {}) or {}),
+        frame_weight=takeoff.frame_total.weight,
+        area_weight=takeoff.area_total.weight,
+        frame_count=takeoff.frame_total.count,
+        area_count=takeoff.area_total.count,
+        unit=takeoff.force_unit,
     )
