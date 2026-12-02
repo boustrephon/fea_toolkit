@@ -1143,6 +1143,10 @@ class Preprocessor:
         # Point-spring nodes are supports — retain them even when no frame or
         # area element references them (a standalone soil point support).
         referenced.update(getattr(md, "point_spring_assignments", {}).keys())
+        # Joint springs (SAP2000 ``JOINT SPRING ASSIGNMENTS``) are node-scoped
+        # supports too — retain their nodes even when no frame/area element
+        # references them (e.g. an element-less spring node in a diaphragm).
+        referenced.update(js.node_id for js in getattr(md, "joint_springs", []))
         # Joint nodes referenced only by the rigid links (from frame end
         # offsets) must be retained — the links connect the shortened
         # member ends back to the original joint node, so dropping them
