@@ -126,7 +126,7 @@ registry below.  Three things about how they are matched:
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### Handled (62 exact names)
+### Handled (67 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -142,6 +142,7 @@ registry below.  Three things about how they are matched:
 - `CONNECTIVITY - AREA`
 - `CONNECTIVITY - FRAME`
 - `CONNECTIVITY - LINK`
+- `COORDINATE SYSTEMS`
 - `FRAME AUTO MESH ASSIGNMENTS`
 - `FRAME END LENGTH OFFSETS`
 - `FRAME END OFFSET ASSIGNMENTS`
@@ -165,7 +166,11 @@ registry below.  Three things about how they are matched:
 - `JOINT CONSTRAINT ASSIGNMENTS`
 - `JOINT COORDINATES`
 - `JOINT LOADS - FORCE`
+- `JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL`
+- `JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED`
 - `JOINT RESTRAINT ASSIGNMENTS`
+- `JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED`
+- `JOINT SPRING ASSIGNMENTS 2 - COUPLED`
 - `LINK LOCAL AXES ASSIGNMENTS 1 - TYPICAL`
 - `LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED`
 - `LINK PROPERTY ASSIGNMENTS`
@@ -210,7 +215,7 @@ registry below.  Three things about how they are matched:
 - `SECTION DESIGNER PROPERTIES*` — SD section geometry not parsed
 - `LINK PROPERTY DEFINITIONS*` — remaining nonlinear link tables (03/11/12/14, bridge flags) not yet parsed
 
-### Ignored (14 exact names)
+### Ignored (13 exact names)
 
 - `ACTIVE DEGREES OF FREEDOM` — analysis DOF configuration
 - `ANALYSIS OPTIONS` — solver options
@@ -218,7 +223,6 @@ registry below.  Three things about how they are matched:
 - `AUTO COMBINATION OPTION DATA 01 - GENERAL` — design auto-combination options
 - `AUTO COMBINATION OPTION DATA 02 - USER DATA` — design auto-combination options
 - `AUTO WAVE 3 - WAVE CHARACTERISTICS - GENERAL` — wave loading not supported
-- `COORDINATE SYSTEMS` — named coordinate systems (only GLOBAL is used)
 - `FRAME DESIGN PROCEDURES` — design configuration
 - `FRAME LOAD TRANSFER OPTIONS` — load-transfer settings
 - `FRAME OUTPUT STATION ASSIGNMENTS` — output station locations

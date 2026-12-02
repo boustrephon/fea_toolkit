@@ -5,12 +5,13 @@ import json
 import logging
 import math
 import re
+import warnings
 from pathlib import Path
 from typing import Any, Optional, Union
 
 import numpy as np  # noqa: F401
 
-from .._warnings import LinkCoverageReporter
+from .._warnings import REPORT_URL, LinkCoverageReporter, NotImplementedWarning
 from ..model.load_combinations import classify_combination_refs
 from ..model.sap_data import (
     LINK_DOF_ORDER,
@@ -34,6 +35,7 @@ from ..model.sap_data import (
     Group,
     HookParams,
     JointLoad,
+    JointSpring,
     LinkElement,
     LinkProperty,
     LoadCase,
@@ -376,6 +378,7 @@ class SAP2000Parser:
         link_connectivity = self._get_link_connectivity()
         link_assignments = self._get_link_assignments()
         link_properties = self._get_link_properties()
+        joint_springs = self._get_joint_springs()
         self._field_reporter.summarise()
         frame_assignments = self._get_frame_assignments()
         area_assignments = self._get_area_assignments()
@@ -450,6 +453,7 @@ class SAP2000Parser:
             link_connectivity=link_connectivity,
             link_assignments=link_assignments,
             link_properties=link_properties,
+            joint_springs=joint_springs,
             frame_assignments=frame_assignments,
             area_assignments=area_assignments,
             groups=groups,
@@ -1287,6 +1291,85 @@ class SAP2000Parser:
                 )
             )
         return links
+
+    def _get_joint_springs(self) -> list[JointSpring]:
+        """Parse ``JOINT SPRING ASSIGNMENTS`` into per-joint linear supports.
+
+        ``1 - UNCOUPLED`` carries six diagonal stiffnesses (``U1..R3``);
+        ``2 - COUPLED`` carries a 6×6 symmetric matrix whose diagonal terms are
+        imported and whose off-diagonal terms are retained on
+        :attr:`JointSpring.off_diagonal` (keyed by column name) so the
+        Preprocessor can diagonalise with an honest warning naming the dropped
+        magnitudes.
+
+        A spring whose ``CoordSys`` is a named alternate coordinate system — or
+        a ``Local`` spring on a joint carrying an advanced local-axes assignment
+        — is flagged rather than silently treated as global: its stiffness would
+        otherwise be mis-oriented.
+        """
+        dof_cols = ("U1", "U2", "U3", "R1", "R2", "R3")
+        springs: dict[str, JointSpring] = {}
+
+        def _spring(node_id: str) -> JointSpring:
+            spring = springs.get(node_id)
+            if spring is None:
+                spring = JointSpring(node_id=node_id)
+                springs[node_id] = spring
+            return spring
+
+        has_joint_local_axes = any(t.startswith("JOINT LOCAL AXES") for t in self._raw_tables)
+        _warned_rotation: set[str] = set()
+
+        def _flag_rotated(spring: JointSpring) -> None:
+            coord = spring.coord_sys.strip()
+            reason = ""
+            if coord and coord.upper() not in ("GLOBAL", "LOCAL"):
+                reason = f"named coordinate system {coord!r}"
+            elif coord.upper() == "LOCAL" and has_joint_local_axes:
+                reason = "a joint with an advanced local-axes assignment"
+            if not reason or reason in _warned_rotation:
+                return
+            _warned_rotation.add(reason)
+            warnings.warn(
+                f"joint spring {spring.node_id!r} is specified in {reason}, which the "
+                f"importer does not rotate into global axes yet; its stiffness is "
+                f"treated as global. Please report this model so support can be "
+                f"added: {REPORT_URL}",
+                NotImplementedWarning,
+                stacklevel=3,
+            )
+
+        for rec in self._raw_tables.get("JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED", []):
+            node_id = str(rec.get("Joint", "")).strip()
+            if not node_id:
+                continue
+            spring = _spring(node_id)
+            spring.coord_sys = str(rec.get("CoordSys", "Local")).strip() or "Local"
+            for i, col in enumerate(dof_cols):
+                spring.stiffness[i] = self._num(rec, col)
+            _flag_rotated(spring)
+
+        for rec in self._raw_tables.get("JOINT SPRING ASSIGNMENTS 2 - COUPLED", []):
+            node_id = str(rec.get("Joint", "")).strip()
+            if not node_id:
+                continue
+            spring = _spring(node_id)
+            spring.coord_sys = str(rec.get("CoordSys", "Local")).strip() or "Local"
+            spring.coupled = True
+            for i, col in enumerate(dof_cols):
+                spring.stiffness[i] = self._num(rec, col)
+            for col, value in rec.items():
+                if col in ("Joint", "CoordSys") or col in dof_cols:
+                    continue
+                if _is_benign_cell(value):
+                    continue
+                try:
+                    spring.off_diagonal[str(col)] = float(value)
+                except (TypeError, ValueError):
+                    continue
+            _flag_rotated(spring)
+
+        return list(springs.values())
 
     def _get_frame_elements(self) -> dict[str, FrameElement]:
         elements = {}

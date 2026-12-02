@@ -3006,6 +3006,39 @@ class AreaSpring:
 
 
 @dataclass
+class JointSpring:
+    """A SAP2000 joint spring (``JOINT SPRING ASSIGNMENTS``) — a linear-elastic
+    support connecting one joint to ground.
+
+    SAP2000 has two spellings: ``1 - UNCOUPLED`` (six diagonal stiffnesses) and
+    ``2 - COUPLED`` (a 6×6 symmetric stiffness matrix).  The stiffness is given
+    in the joint's *local* coordinate system when ``coord_sys == "Local"``
+    (which defaults to global unless the joint carries an advanced local-axes
+    assignment), in the global system when ``coord_sys == "Global"``, or in a
+    named alternate coordinate system otherwise.
+
+    Attributes:
+        node_id: The SAP joint the spring attaches to.
+        coord_sys: ``"Global"``, ``"Local"``, or a named coordinate system.
+        stiffness: Six diagonal stiffnesses in ``U1..R3`` order — the uncoupled
+            spelling, or the diagonal of a coupled matrix.  ``0.0`` means no
+            spring in that DOF.
+        coupled: Whether the source was the coupled (6×6) table; ``True`` means
+            off-diagonal terms were present and are diagonalised away on import.
+        off_diagonal: The raw off-diagonal columns of a coupled table, keyed by
+            their column name (e.g. ``"U1U2"``) — retained for honesty so the
+            importer can warn with the real dropped magnitudes rather than
+            discarding them silently.
+    """
+
+    node_id: str
+    coord_sys: str = "Local"
+    stiffness: list[float] = field(default_factory=lambda: [0.0] * 6)
+    coupled: bool = False
+    off_diagonal: dict[str, float] = field(default_factory=dict)
+
+
+@dataclass
 class TendonProperty:
     """SAFE tendon section property (``TENDON SECTION PROPERTIES``)."""
 
@@ -3130,6 +3163,10 @@ class SAPModelData:
     line_spring_assignments: dict[str, str] = field(default_factory=dict)
     area_springs: dict[str, AreaSpring] = field(default_factory=dict)
     area_spring_assignments: dict[str, str] = field(default_factory=dict)
+    # SAP2000 joint springs (``JOINT SPRING ASSIGNMENTS``) — per-joint linear
+    # elastic supports, distinct from the SAFE point/line/area springs above.
+    # A list (not a dict) because each entry is already keyed to a node.
+    joint_springs: list[JointSpring] = field(default_factory=list)
     # Tendon section properties and design strips (SAFE).
     tendons: dict[str, TendonProperty] = field(default_factory=dict)
     design_strips: dict[str, DesignStrip] = field(default_factory=dict)

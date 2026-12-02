@@ -85,6 +85,14 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "JOINT COORDINATES",
         "JOINT RESTRAINT ASSIGNMENTS",
         "JOINT CONSTRAINT ASSIGNMENTS",
+        "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED",
+        "JOINT SPRING ASSIGNMENTS 2 - COUPLED",
+        # Joint local axes are not rotated into the spring stiffness yet — the
+        # parser *detects* them (to warn when a "Local" spring is actually
+        # rotated) but does not apply the rotation.
+        "JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL",
+        "JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED",
+        "COORDINATE SYSTEMS",
         "STORY DATA",  # ETABS story table, read by model.stories (not the parser)
         "STORY",  # legacy ETABS story table, also read by model.stories
         # ── materials, sections, rebar ──
@@ -195,7 +203,6 @@ IGNORED_TABLES: dict[str, str] = {
     "METADATA": "parser-generated for JSON round-trip; never read back",
     "ACTIVE DEGREES OF FREEDOM": "analysis DOF configuration",
     "ANALYSIS OPTIONS": "solver options",
-    "COORDINATE SYSTEMS": "named coordinate systems (only GLOBAL is used)",
     "FRAME DESIGN PROCEDURES": "design configuration",
     "FRAME LOAD TRANSFER OPTIONS": "load-transfer settings",
     "FRAME OUTPUT STATION ASSIGNMENTS": "output station locations",

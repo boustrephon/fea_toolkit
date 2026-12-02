@@ -156,6 +156,115 @@ def rotate_about_axis(v: np.ndarray, axis: np.ndarray, theta_rad: float) -> np.n
     return v_rot / np.linalg.norm(v_rot)
 
 
+# ── Link local axes ──────────────────────────────────────────────────
+# Link (connection / isolator / damper) orientation follows the same
+# ``LINK LOCAL AXES ASSIGNMENTS`` grammar as the builder: reference vectors
+# (``coord_dir1`` / ``coord_dir2``) take precedence, else the I→J geometry and
+# the ``angle`` rotation.  Shared by the AnalysisBuilder and the visualiser so
+# the drawn link and the emitted element agree on the local frame.
+
+#: Global-axis direction tokens accepted by ``LINK LOCAL AXES ASSIGNMENTS
+#: 2 - ADVANCED`` (``CoordDir1`` / ``CoordDir2``), mapped to unit vectors.
+_LINK_DIRECTION_VECTORS: dict[str, np.ndarray] = {
+    "+X": np.array([1.0, 0.0, 0.0]),
+    "-X": np.array([-1.0, 0.0, 0.0]),
+    "+Y": np.array([0.0, 1.0, 0.0]),
+    "-Y": np.array([0.0, -1.0, 0.0]),
+    "+Z": np.array([0.0, 0.0, 1.0]),
+    "-Z": np.array([0.0, 0.0, -1.0]),
+}
+
+
+def link_direction_vector(token: str) -> Optional[np.ndarray]:
+    """Parse an axis-aligned or arbitrary direction token into a unit vector.
+
+    ``LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED`` writes ``CoordDir1`` /
+    ``CoordDir2`` as global-axis tokens (``+X``, ``-Y``, …) or, for a general
+    direction, as a coordinate triple (``(0.707, 0, 0.707)`` — comma- or
+    whitespace-separated, optionally parenthesised).  Returns ``None`` for an
+    empty or unparseable token.
+
+    Args:
+        token: The ``CoordDir`` string to parse.
+
+    Returns:
+        A unit ``(3,)`` vector, or ``None`` when the token is empty or invalid.
+    """
+    tok = (token or "").strip()
+    if not tok:
+        return None
+    v = _LINK_DIRECTION_VECTORS.get(tok.upper())
+    if v is not None:
+        return v.copy()
+    s = tok.strip("()[]{}")
+    parts = s.replace(",", " ").split()
+    if len(parts) != 3:
+        return None
+    try:
+        vec = np.array([float(x) for x in parts], dtype=float)
+    except ValueError:
+        return None
+    norm = np.linalg.norm(vec)
+    if norm < 1e-12:
+        return None
+    return vec / norm
+
+
+def link_orientation(link: Any, nodes: dict) -> Optional[tuple[np.ndarray, np.ndarray, np.ndarray]]:
+    """The local ``(vx, vy, vz)`` axes of *link*, or ``None`` when unresolved.
+
+    ``vx`` is the local-1 axis, ``vy`` the local-2 axis and ``vz`` the local-3
+    axis.  Reference-vector axes (``coord_dir1`` / ``coord_dir2`` from
+    ``LINK LOCAL AXES ASSIGNMENTS 2 - ADVANCED``) take precedence — they are the
+    only way to orient a zero-length link (e.g. a vertical base isolator whose
+    U1 must be vertical).  A ``coord_dir2`` that is not exactly perpendicular to
+    ``coord_dir1`` is projected onto the plane normal to it before the ``angle``
+    rotation is applied.  Otherwise the I→J geometry and the ``angle`` rotation
+    (``1 - TYPICAL``, degrees about local 1) define the axes.
+
+    Args:
+        link: A :class:`~fea_toolkit.model.sap_data.LinkElement` (or any object
+            carrying ``coord_dir1`` / ``coord_dir2`` / ``angle`` / ``node_i`` /
+            ``node_j``).
+        nodes: ``{node_id: Node}`` mapping, used to resolve the I→J axis when no
+            reference vector is given.
+
+    Returns:
+        ``(vx, vy, vz)`` as unit vectors, or ``None`` when the orientation could
+        not be resolved (a zero-length/coincident link with no reference
+        vectors).
+    """
+    vx = link_direction_vector(getattr(link, "coord_dir1", "") or "")
+    angle = float(getattr(link, "angle", 0.0) or 0.0)
+    if vx is not None:
+        vy = link_direction_vector(getattr(link, "coord_dir2", "") or "")
+        if vy is not None:
+            # coord_dir2 may not be exactly perpendicular to vx: project it onto
+            # the plane normal to vx, then apply the TYPICAL ``angle`` about vx.
+            proj = vy - np.dot(vy, vx) * vx
+            norm = float(np.linalg.norm(proj))
+            if norm < 1e-12:
+                # coord_dir2 is (anti)parallel to vx — no usable local-2
+                # reference; fall back to the CSI default axes.
+                vx_o, vy_o, vz_o = get_local_axes(vx, angle)
+                return vx_o, vy_o, vz_o
+            vy2 = proj / norm
+            if angle != 0.0:
+                vy2 = rotate_about_axis(vy2, vx, math.radians(angle))
+            vz2 = np.cross(vx, vy2)
+            return vx, vy2, vz2
+        vx_o, vy_o, vz_o = get_local_axes(vx, angle)
+        return vx_o, vy_o, vz_o
+    ni = nodes.get(getattr(link, "node_i", ""))
+    nj = nodes.get(getattr(link, "node_j", ""))
+    if ni is None or nj is None:
+        return None
+    axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z])
+    if np.linalg.norm(axis) < 1e-12:
+        return None
+    return get_local_axes(axis, angle)
+
+
 def local_to_global(
     axes: tuple[np.ndarray, np.ndarray, np.ndarray],
     vec: Union[Sequence[float], np.ndarray],
