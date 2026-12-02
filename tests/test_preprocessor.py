@@ -23,6 +23,7 @@ from fea_toolkit.model.sap_data import (
     FrameElement,
     FrameEndOffset,
     Group,
+    JointSpring,
     LinkElement,
     LoadCase,
     LoadCombination,
@@ -432,3 +433,29 @@ def test_preprocess_drops_a_restraint_on_a_removed_node():
     mesh = Preprocessor({}).run(md)
     assert "1" in mesh.orphan_nodes
     assert "1" not in mesh.restraints
+
+
+def test_merge_coincident_nodes_remaps_joint_springs_without_mutating_source():
+    """A spring on a merged-away mesh node re-points at the survivor (copy-on-write)."""
+    source_spring = JointSpring(node_id="m1_mesh_", stiffness=[10.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "m1_mesh_": Node(node_id="m1_mesh_", node_tag=2, x=0.0, y=0.0, z=0.0),
+        },
+        restraints={},
+        materials={},
+        sections={},
+        frame_elements={"F": FrameElement(elem_id="F", elem_tag=1, node_i="1", node_j="1")},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        joint_springs=[source_spring],
+    )
+    Preprocessor({})._merge_coincident_nodes(md)
+    # The surviving model points the spring at the protected survivor.
+    assert md.joint_springs[0].node_id == "1"
+    # The caller's JointSpring object is untouched (the copy is shallow).
+    assert source_spring.node_id == "m1_mesh_"

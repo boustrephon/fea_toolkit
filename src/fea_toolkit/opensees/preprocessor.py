@@ -2000,6 +2000,20 @@ class Preprocessor:
                 ae, node_ids=[remap.get(nid, nid) for nid in ae.node_ids]
             )
 
+        # Remap joint-spring references from a removed node to its survivor
+        # before the node is deleted.  The spring objects are shared with the
+        # caller's model (the copy is shallow), so a remapped spring is a
+        # ``replace``d record, never a mutation.  Keeping the survivor's own
+        # spring *and* the remapped duplicate's spring lets ``_resolve_springs``
+        # accumulate (sum) their stiffnesses — e.g. supports originating from a
+        # full BODY constraint on coincident nodes.
+        joint_springs = getattr(md, "joint_springs", None) or []
+        if joint_springs:
+            md.joint_springs = [
+                replace(js, node_id=remap[js.node_id]) if js.node_id in remap else js
+                for js in joint_springs
+            ]
+
         # Remove duplicate nodes
         for dup in remap:
             md.nodes.pop(dup, None)
