@@ -205,6 +205,7 @@ def model_quantities(
         if abs(unit_weight) < 1e-12:
             # Zero unit weight: keep the geometric quantities (count, volume)
             # for the material summary without weighing the element.
+            row.weight = 0.0
             report.by_material.setdefault(sec.material, QuantityGroup()).add(row)
             continue
         _accumulate(report, row, groups_of(model, "Frame", eid))
@@ -247,6 +248,7 @@ def model_quantities(
         if abs(unit_weight) < 1e-12:
             # Zero unit weight: keep the geometric quantities (count, volume)
             # for the material summary without weighing the element.
+            row.weight = 0.0
             report.by_material.setdefault(sec.material, QuantityGroup()).add(row)
             continue
         _accumulate(report, row, groups_of(model, "Area", aid))
