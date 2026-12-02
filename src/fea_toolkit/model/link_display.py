@@ -14,8 +14,8 @@ capped at :data:`LINK_LENGTH_FRACTION` of the link's own span, so the size
 tracks the element rather than the whole model.
 
 Everything here is pure geometry (no OpenSees, no Qt, no backend), so the
-PyVista viewer, the GUI selection cue and the Rhino export share one spelling,
-and it is unit-tested on its own.
+PyVista viewer and the GUI selection cue share one spelling, and it is
+unit-tested on its own.
 """
 
 from __future__ import annotations
