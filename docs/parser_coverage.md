@@ -126,7 +126,7 @@ registry below.  Three things about how they are matched:
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### Handled (68 exact names)
+### Handled (67 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -142,7 +142,6 @@ registry below.  Three things about how they are matched:
 - `CONNECTIVITY - AREA`
 - `CONNECTIVITY - FRAME`
 - `CONNECTIVITY - LINK`
-- `COORDINATE SYSTEMS`
 - `FRAME AUTO MESH ASSIGNMENTS`
 - `FRAME END LENGTH OFFSETS`
 - `FRAME END OFFSET ASSIGNMENTS`
@@ -206,8 +205,9 @@ registry below.  Three things about how they are matched:
 - `AUTO SEISMIC - *`
 - `AUTO WIND - *`
 
-### Known gaps (2 exact names)
+### Known gaps (3 exact names)
 
+- `COORDINATE SYSTEMS` — named coordinate systems not yet parsed
 - `JOINT PATTERN DEFINITIONS` — joint patterns (thickness / offset overwrites) not consumed
 - `SOLID PROPERTY DEFINITIONS` — solid (brick) elements not supported
 

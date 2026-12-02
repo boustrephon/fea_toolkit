@@ -88,15 +88,13 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED",
         "JOINT SPRING ASSIGNMENTS 2 - COUPLED",
         # Joint local axes are not rotated into the spring stiffness yet — the
-        # parser reads the ``2 - ADVANCED`` table to detect, per joint, when a
+        # parser reads the ``2 - ADVANCED`` table and the angle-only
+        # ``1 - GENERAL`` / ``1 - TYPICAL`` tables to detect, per joint, when a
         # "Local" spring is actually rotated (so it can warn rather than treat
-        # the stiffness as global), but does not apply the rotation.  The
-        # ``1 - GENERAL`` / ``1 - TYPICAL`` angle-only spellings are registered
-        # so they classify as handled rather than unhandled.
+        # the stiffness as global), but does not apply the rotation.
         "JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL",
         "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL",
         "JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED",
-        "COORDINATE SYSTEMS",
         "STORY DATA",  # ETABS story table, read by model.stories (not the parser)
         "STORY",  # legacy ETABS story table, also read by model.stories
         # ── materials, sections, rebar ──
@@ -248,6 +246,7 @@ IGNORED_PREFIXES: tuple[tuple[str, str], ...] = (
 KNOWN_GAP_TABLES: dict[str, str] = {
     "SOLID PROPERTY DEFINITIONS": "solid (brick) elements not supported",
     "JOINT PATTERN DEFINITIONS": "joint patterns (thickness / offset overwrites) not consumed",
+    "COORDINATE SYSTEMS": "named coordinate systems not yet parsed",
 }
 
 #: Prefixes for known-gap families.

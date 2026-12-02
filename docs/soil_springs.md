@@ -35,19 +35,21 @@ ground node, one uniaxial `Elastic` material per enabled DOF (see
 
 A joint spring's `CoordSys` is the **joint's** local 1‑2‑3 coordinate system
 (CSI §4.3/§4.4), which **defaults to the global X‑Y‑Z axes** unless the joint
-carries an *advanced joint local axes* assignment (`JOINT LOCAL AXES
-ASSIGNMENTS`).  It is **not** the member/frame local axes — the member-axis
-reading of `Local` belongs to *frame member loads*, and a joint spring is a
-point support with no member to reference.
+carries a joint local-axes assignment that actually rotates it (`JOINT LOCAL
+AXES ASSIGNMENTS` — an *advanced* reference-vector assignment, or a nonzero
+*angle-only* rotation).  It is **not** the member/frame local axes — the
+member-axis reading of `Local` belongs to *frame member loads*, and a joint
+spring is a point support with no member to reference.
 
 The importer therefore:
 
 * reads and retains the `CoordSys` token on each `JointSpring`;
-* resolves `Global` and `Local` (no joint-local-axes table) to global;
+* resolves `Global` and `Local` (no rotated joint-local-axes assignment) to
+  global;
 * emits a `NotImplementedWarning` when a spring is authored in a named
-  coordinate system, or in `Local` on a joint that *does* have an advanced
-  local-axes assignment — treating those as global would silently mis-orient the
-  spring.
+  coordinate system, or in `Local` on a joint whose local axes are actually
+  rotated (an advanced assignment, or a nonzero angle-only rotation) — treating
+  those as global would silently mis-orient the spring.
 
 **Future work (recorded, not implemented):** keep the six diagonal stiffnesses
 in the spring's own axes and orient the OpenSees `zeroLength` element with

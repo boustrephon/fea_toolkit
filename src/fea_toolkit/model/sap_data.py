@@ -3013,9 +3013,10 @@ class JointSpring:
     SAP2000 has two spellings: ``1 - UNCOUPLED`` (six diagonal stiffnesses) and
     ``2 - COUPLED`` (a 6×6 symmetric stiffness matrix).  The stiffness is given
     in the joint's *local* coordinate system when ``coord_sys == "Local"``
-    (which defaults to global unless the joint carries an advanced local-axes
-    assignment), in the global system when ``coord_sys == "Global"``, or in a
-    named alternate coordinate system otherwise.
+    (which defaults to global unless the joint carries a rotated local-axes
+    assignment — an advanced reference-vector assignment, or a nonzero
+    angle-only rotation), in the global system when ``coord_sys == "Global"``,
+    or in a named alternate coordinate system otherwise.
 
     Attributes:
         node_id: The SAP joint the spring attaches to.

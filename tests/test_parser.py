@@ -330,6 +330,38 @@ TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
     assert len(md.joint_springs) == 1
 
 
+def test_parse_joint_springs_angle_only_rotation_warns(tmp_path):
+    """A ``Local`` spring on a joint with a nonzero angle-only rotation warns."""
+    from fea_toolkit._warnings import NotImplementedWarning
+
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL"
+   Joint=1   AngleA=30   AngleB=0   AngleC=0
+TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+   Joint=1   CoordSys=Local   U1=1000   U2=0   U3=0   R1=0   R2=0   R3=0
+"""
+    s2k = tmp_path / "joint_springs_angle.s2k"
+    s2k.write_text(content)
+    with pytest.warns(NotImplementedWarning, match="rotated local axes"):
+        SAP2000Parser(s2k).parse().get_model_data()
+
+
+def test_parse_joint_springs_zero_angle_stays_silent(tmp_path, recwarn):
+    """A zero-angle (global-default) joint-local-axes assignment does not warn."""
+    from fea_toolkit._warnings import NotImplementedWarning
+
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL"
+   Joint=1   AngleA=0   AngleB=0   AngleC=0
+TABLE:  "JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED"
+   Joint=1   CoordSys=Local   U1=1000   U2=0   U3=0   R1=0   R2=0   R3=0
+"""
+    s2k = tmp_path / "joint_springs_zero_angle.s2k"
+    s2k.write_text(content)
+    SAP2000Parser(s2k).parse().get_model_data()
+    assert not [w for w in recwarn if issubclass(w.category, NotImplementedWarning)]
+
+
 def test_parse_nonlinear_link_property_tables(tmp_path):
     """LINK PROPERTY DEFINITIONS 04/05/06/07/08/09/10 populate nonlinear_params."""
     from fea_toolkit.model.sap_data import (

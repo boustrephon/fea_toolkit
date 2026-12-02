@@ -92,6 +92,27 @@ def _normalise_frame_dir(direction: Any) -> str:
     return d
 
 
+def _joint_axes_rotated(rec: dict[str, Any]) -> bool:
+    """Whether a joint-local-axes record carries a nonzero rotation angle.
+
+    The angle-only ``1 - GENERAL`` / ``1 - TYPICAL`` tables express a joint's
+    local orientation as three rotation angles (``AngleA`` / ``AngleB`` /
+    ``AngleC`` about the Z, Y' and X'' axes).  A missing, empty or non-numeric
+    cell is treated as zero, so an angle-only assignment with all-zero angles
+    (the global default) stays silent.
+    """
+    for col in ("AngleA", "AngleB", "AngleC"):
+        raw = rec.get(col)
+        if raw is None:
+            continue
+        try:
+            if float(raw) != 0.0:
+                return True
+        except (TypeError, ValueError):
+            continue
+    return False
+
+
 # ═══════════════════════════════════════════════════════════════════════════
 # Link/support property tables — number-independent dispatch
 # ═══════════════════════════════════════════════════════════════════════════
@@ -1303,9 +1324,10 @@ class SAP2000Parser:
         magnitudes.
 
         A spring whose ``CoordSys`` is a named alternate coordinate system — or
-        a ``Local`` spring on a joint carrying an advanced local-axes assignment
-        — is flagged rather than silently treated as global: its stiffness would
-        otherwise be mis-oriented.
+        a ``Local`` spring on a joint whose local axes are actually rotated (an
+        advanced assignment, or a nonzero angle-only rotation) — is flagged
+        rather than silently treated as global: its stiffness would otherwise be
+        mis-oriented.
         """
         dof_cols = ("U1", "U2", "U3", "R1", "R2", "R3")
         springs: dict[str, JointSpring] = {}
@@ -1317,16 +1339,25 @@ class SAP2000Parser:
                 springs[node_id] = spring
             return spring
 
-        # Joints carrying an advanced local-axes assignment (``2 - ADVANCED``) —
-        # a ``Local`` spring on such a joint is actually rotated, so it is
-        # flagged rather than silently treated as global.  This per-joint lookup
-        # replaces the old file-wide flag: a ``1 - GENERAL`` / ``1 - TYPICAL``
-        # (angle-only) table, or an empty ``2 - ADVANCED`` table, must not warn.
-        advanced_joint_axes = {
+        # Joints whose local axes are actually rotated away from global: any
+        # joint in the ``2 - ADVANCED`` table (reference vectors), plus a joint
+        # carrying a nonzero rotation angle in the angle-only ``1 - GENERAL`` /
+        # ``1 - TYPICAL`` tables.  A ``Local`` spring on such a joint is rotated,
+        # so it is flagged rather than silently treated as global.  Zero-angle
+        # joints (and the global default) stay silent.
+        rotated_joint_axes = {
             str(rec.get("Joint", "")).strip()
             for rec in self._raw_tables.get("JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED", [])
             if str(rec.get("Joint", "")).strip()
         }
+        for table in (
+            "JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL",
+            "JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL",
+        ):
+            for rec in self._raw_tables.get(table, []):
+                nid = str(rec.get("Joint", "")).strip()
+                if nid and _joint_axes_rotated(rec):
+                    rotated_joint_axes.add(nid)
         _warned_rotation: set[str] = set()
 
         def _flag_rotated(spring: JointSpring) -> None:
@@ -1334,8 +1365,8 @@ class SAP2000Parser:
             reason = ""
             if coord and coord.upper() not in ("GLOBAL", "LOCAL"):
                 reason = f"named coordinate system {coord!r}"
-            elif coord.upper() == "LOCAL" and spring.node_id in advanced_joint_axes:
-                reason = "a joint with an advanced local-axes assignment"
+            elif coord.upper() == "LOCAL" and spring.node_id in rotated_joint_axes:
+                reason = "a joint with rotated local axes"
             if not reason or reason in _warned_rotation:
                 return
             _warned_rotation.add(reason)
