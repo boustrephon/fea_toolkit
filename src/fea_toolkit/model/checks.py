@@ -55,6 +55,17 @@ def check_model_connectivity(
     for a in md.area_elements.values():
         area_nodes.update(a.node_ids)
     all_connected = frame_nodes | area_nodes
+    # A node is *not* an orphan when it reaches the structure through a
+    # constraint, a link or a joint spring — a load on a ``BODY`` / diaphragm
+    # member, a link endpoint or a spring node is connected even though no
+    # frame or area references it (the Dolphin mooring-dolphin's bollard /
+    # deck points are tied into ``BODY2`` this way).
+    all_connected.update(getattr(md, "constraint_assignments", None) or {})
+    for link in getattr(md, "link_connectivity", None) or []:
+        all_connected.add(getattr(link, "node_i", ""))
+        all_connected.add(getattr(link, "node_j", ""))
+    for spring in getattr(md, "joint_springs", None) or []:
+        all_connected.add(getattr(spring, "node_id", ""))
     orphans = [
         {"node_id": nid, "coord": (nd.x, nd.y, nd.z)}
         for nid, nd in md.nodes.items()

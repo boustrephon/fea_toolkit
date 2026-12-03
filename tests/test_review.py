@@ -198,6 +198,34 @@ class TestConnectivity:
         assert orphans[0]["node_id"] == "5"
         assert result["ok"] is False
 
+    def test_orphan_node_exempt_in_constraint(self):
+        """A node tied by a BODY constraint is connected, not an orphan."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "9": Node("9", 3, 5.0, 0.0, 0.0),  # tied to node 2 by a rigid body
+        }
+        frames = {"1": FrameElement("1", 1, "1", "2")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        md.constraint_assignments = {"2": "BODY1", "9": "BODY1"}
+        md.constraints = {
+            "BODY1": Constraint(
+                name="BODY1",
+                constraint_type="BODY",
+                constraint_data={
+                    "UX": True,
+                    "UY": True,
+                    "UZ": True,
+                    "RX": True,
+                    "RY": True,
+                    "RZ": True,
+                },
+            )
+        }
+        result = review_model(md)
+        assert result["connectivity"]["orphan_nodes"] == []
+        assert result["ok"] is True
+
     def test_supported_connected_model_is_clean(self):
         nodes = {
             "1": Node("1", 1, 0.0, 0.0, 0.0),
@@ -364,7 +392,14 @@ class TestIntegrity:
             "BODY1": Constraint(
                 name="BODY1",
                 constraint_type="BODY",
-                constraint_data={"UX": True, "UY": True, "UZ": True, "RX": True, "RY": True, "RZ": True},
+                constraint_data={
+                    "UX": True,
+                    "UY": True,
+                    "UZ": True,
+                    "RX": True,
+                    "RY": True,
+                    "RZ": True,
+                },
             )
         }
         md.joint_loads = [

@@ -159,6 +159,13 @@ _CURSOR_POLL_MS = 60
 _SELECT_COLOR = (1.0, 1.0, 0.0)  # selected frame / area element — translucent yellow
 _SELECT_NODE_COLOR = (1.0, 1.0, 0.0)  # selected node — the same yellow cue
 
+#: The load-source combo's first entry — "show every load at its authored
+#: value", i.e. *no* pattern narrowing (``pattern_factors=None``).  Its data is a
+#: sentinel so it can never collide with a case / combination / pattern name,
+#: and the sentinel persists as ``load_source`` across displays.
+_ALL_LOADS_LABEL = "All loads"
+_ALL_LOADS_DATA = "__all__"
+
 #: Model-tree group key -> render category, the reverse of
 #: ``controllers.selection.CATEGORY_GROUPS`` (which maps render category ->
 #: group key).  Used to turn selected tree rows back into a highlight / a
@@ -3785,10 +3792,11 @@ class MainWindow(QMainWindow):
         """Populate the load-source combo for *model* and return the selected factors.
 
         Lists every pattern, static case and linear combination of the model
-        (plus any external combination set), selecting the persisted
-        ``load_source`` when it still exists and otherwise the first case — the
-        default.  Returns the selected source's ``{pattern: factor}`` map, or
-        ``None`` when the model has no loads.
+        (plus any external combination set) under a leading **All loads** entry,
+        selecting the persisted ``load_source`` when it still exists and
+        otherwise **All loads** — the default.  Returns the selected source's
+        ``{pattern: factor}`` map, or ``None`` for **All loads** (every load at
+        its authored value, no narrowing) or when the model has no loads.
         """
         from ..model.load_glyphs import list_load_sources
 
@@ -3797,6 +3805,7 @@ class MainWindow(QMainWindow):
 
         self._load_source.blockSignals(True)
         self._load_source.clear()
+        self._load_source.addItem(_ALL_LOADS_LABEL, _ALL_LOADS_DATA)
         for src in sources:
             self._load_source.addItem(f"{src.kind.title()} · {src.name}", src.name)
         if desired:
@@ -3804,18 +3813,12 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self._load_source.setCurrentIndex(idx)
         if self._load_source.currentIndex() < 0:
-            for i, src in enumerate(sources):
-                if src.kind == "case":
-                    self._load_source.setCurrentIndex(i)
-                    break
-            else:
-                if sources:
-                    self._load_source.setCurrentIndex(0)
+            self._load_source.setCurrentIndex(0)
         self._load_source.blockSignals(False)
 
         selected = self._load_source.currentData()
         factors: Optional[dict[str, float]] = None
-        if selected is not None:
+        if selected is not None and selected != _ALL_LOADS_DATA:
             for src in sources:
                 if src.name == selected:
                     factors = dict(src.patterns)
