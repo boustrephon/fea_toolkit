@@ -632,6 +632,26 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
         if agl.area_id not in md.area_elements:
             dangling["areas"].append(agl.area_id)
 
+    # ── Loads at nodes not referenced by any active element ──
+    # A joint load at a node no frame or area references cannot reach the
+    # structure until a later mesh/constraint pass connects that node — until
+    # then the load is effectively dropped (and the node is an orphan, cf.
+    # ``remove_floating_nodes``).  Flag it so the reviewer can confirm the
+    # meshing that is meant to tie the load point into the shell.
+    connected_nodes: set[str] = set()
+    for elem in md.frame_elements.values():
+        if not getattr(elem, "inactive", False):
+            connected_nodes.add(elem.node_i)
+            connected_nodes.add(elem.node_j)
+    for area in md.area_elements.values():
+        if not getattr(area, "inactive", False):
+            connected_nodes.update(area.node_ids)
+    floating_load_nodes = [
+        {"node": jl.node_id, "pattern": jl.pattern, "fz": jl.fz}
+        for jl in md.joint_loads
+        if jl.node_id in md.nodes and jl.node_id not in connected_nodes
+    ]
+
     referenced_in_cases: set[str] = set()
     for lc in md.load_cases.values():
         referenced_in_cases |= set(patterns_from_case(lc).keys())
@@ -651,6 +671,7 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
         "unreferenced_materials": unreferenced_materials,
         "unreferenced_patterns": unreferenced_patterns,
         "dangling_loads": dangling,
+        "floating_load_nodes": floating_load_nodes,
         "unknown_patterns": unknown_patterns,
     }
     result["counts"] = {

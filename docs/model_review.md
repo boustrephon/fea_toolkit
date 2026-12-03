@@ -198,6 +198,11 @@ review itself runs no analysis.
 - **Duplicate / overlapping** frames (same node pair).
 - **Unreferenced** sections, materials and load patterns.
 - Loads pointing at **missing nodes/elements** and **undefined patterns**.
+- Loads at **floating nodes** — a joint load whose node exists but is not
+  referenced by any active frame or area element, so the load cannot reach the
+  structure until a later mesh/constraint pass connects the node
+  (`result["integrity"]["floating_load_nodes"]`; non-blocking, since the
+  meshing is often exactly what is meant to tie the load point in).
 
 Counts for every category are returned under `result["integrity"]["counts"]`;
 a non-zero count in a *blocking* category sets `result["ok"] = False`.

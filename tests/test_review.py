@@ -27,6 +27,7 @@ from fea_toolkit.model.sap_data import (
     Constraint,
     FrameElement,
     FrameRelease,
+    JointLoad,
     MassSource,
     Material,
     Node,
@@ -315,6 +316,36 @@ class TestIntegrity:
         md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
         result = review_model(md)
         assert result["integrity"]["counts"]["duplicate_elements"] == 1
+
+    def test_floating_load_node(self):
+        """A joint load at a node no element references is flagged."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "9": Node("9", 3, 5.0, 0.0, 0.0),  # floating load point
+        }
+        frames = {"1": FrameElement("1", 1, "1", "2")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        md.joint_loads = [
+            JointLoad(
+                pattern="DEAD",
+                node_id="9",
+                fx=0.0,
+                fy=0.0,
+                fz=-20.0,
+                mx=0.0,
+                my=0.0,
+                mz=0.0,
+                coord_sys="GLOBAL",
+            )
+        ]
+        result = review_model(md)
+        assert result["integrity"]["counts"]["floating_load_nodes"] == 1
+        assert result["integrity"]["floating_load_nodes"][0]["node"] == "9"
+        # A load at a *connected* node is not flagged.
+        md.joint_loads[0].node_id = "1"
+        result2 = review_model(md)
+        assert result2["integrity"]["counts"]["floating_load_nodes"] == 0
 
     def test_counts_key_present(self, sample_review):
         _md, result = sample_review
