@@ -86,9 +86,18 @@ preserve an interior frame/wall line, split the area at that line first
 (`split_areas_at_frame_edges` / `split_slabs_at_walls`) or use the GEO-based
 `mesh_floors`, which embeds interior lines and support points correctly.
 
-## 4. What the Admin building measured
+## 4. What the models measured
 
-Run on `local/CLP_BSDG_Latest_Models/Admin_Building/Admin_building.s2k`
+**Dolphin (Tier 0)** — `…/Dolphin_2_01-12-2026/Dolphin_r2.s2k` (2 areas — a
+pile-cap shell + a null "NONE" load patch, 189 frames, 206 nodes, **no
+`AREA AUTO MESH`**).  There is nothing to mesh: `mesh_method` is a no-op and
+both paths leave the pile cap as a single quad, resolved onto its −1.25 Z
+offset surface (`Z=3.75`, 4 rigid links, `MeshModel.area_offsets` retained) —
+1 active shell, 0 quality warnings.  This is the case to sanity-check the
+area-offset → mesh interaction (§2): the offset corner nodes *are* the
+shell's corners, so no per-child offset is needed.
+
+**Admin building (Tier 1)** — `local/CLP_BSDG_Latest_Models/Admin_Building/Admin_building.s2k`
 (323 areas, 72 auto-meshed, 516 frames, 443 nodes):
 
 | Metric | structured (default) | gmsh (`remesh_areas`) |
