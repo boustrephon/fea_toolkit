@@ -11,7 +11,7 @@ from fea_toolkit.io._sd_sections import (
     apply_sd_geometry,
 )
 from fea_toolkit.model.sap_data import SDSection
-from fea_toolkit.model.section_profiles import _signed_loop_properties
+from fea_toolkit.model.section_profiles import _sd_regions, _signed_loop_properties
 
 
 def _props(loops):
@@ -124,3 +124,36 @@ def test_steel_only_composite_matches_recorded_properties():
     assert props["I33"] > props["I22"]
     assert props["I33"] == pytest.approx(0.001210, rel=1e-2)
     assert props["I22"] == pytest.approx(0.000861, rel=1e-2)
+
+
+_H_REC = {
+    "Height": 0.3379,
+    "TopWidth": 0.3254,
+    "TopThick": 0.0305,
+    "WebThick": 0.0305,
+    "BotWidth": 0.3254,
+    "BotThick": 0.0305,
+}
+
+
+def test_coincident_fill_resolves_nesting():
+    """A pipe + grout fill + embedded H-pile resolves to three disjoint regions."""
+    opening = _i_wide_flange({**_H_REC, "ShapeMat": "Opening", "YCenter": 0.0, "XCenter": 0.0})
+    steel = _i_wide_flange({**_H_REC, "ShapeMat": "S450", "YCenter": 0.0, "XCenter": 0.0})
+    pipe = _pipe({"ShapeMat": "S450", "YCenter": 0.0, "XCenter": 0.0, "OuterDiam": 0.61, "WallThick": 0.008})
+    grout = _solid_circle({"ShapeMat": "C30/37", "YCenter": 0.0, "XCenter": 0.0, "Diameter": 0.594})
+
+    sec = SDSection(name="grout-pile", shape="SD Section", material="C30/37")
+    sec.polygons = opening + steel + pipe + grout
+
+    materials = [m for m, _ in sec.polygons]
+    loops = [list(loop) for _, loop in sec.polygons]
+    props = _signed_loop_properties(loops, materials)
+    # Everything (pipe + grout + H-pile) fills the Ø610 pipe circle.
+    assert props["A"] == pytest.approx(math.pi / 4 * 0.61**2, rel=1e-2)
+
+    regions = _sd_regions(sec)
+    # pipe annulus (1 hole) + grout (1 hole, the H-pile opening) + steel H-pile.
+    assert len(regions) == 3
+    hole_counts = sorted(len(holes) for _outer, holes in regions)
+    assert hole_counts == [0, 1, 1]

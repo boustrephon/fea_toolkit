@@ -26,12 +26,11 @@ discretisation is a later concern.
 A hollow shape (box/tube, pipe) is emitted as its outer loop plus a ``VOID``
 hole.  When a solid shape exactly fills that hole — a grout-filled CHS, or a
 steel core inside a grout opening — the fill and the hole are **coincident**
-loops.  That is the correct per-shape geometry, but the nesting-based helpers
-in :mod:`fea_toolkit.model.section_profiles` (``_signed_loop_properties``,
-``_sd_regions``) classify loops by even/odd containment depth and cannot tell a
-coincident void/solid pair apart, so their area / region classification is
-approximate for such sections.  The section's recorded ``A``/``I33``/``I22``
-remain authoritative (this module does not overwrite them).
+loops, and :mod:`fea_toolkit.model.section_profiles` resolves the pair by
+nesting the solid fill one level deeper than the void it fills (so the
+even/odd outer/hole parity still alternates).  The section's recorded
+``A``/``I33``/``I22`` remain authoritative (this module does not overwrite
+them).
 """
 
 from __future__ import annotations

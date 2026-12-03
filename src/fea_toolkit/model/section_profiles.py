@@ -198,6 +198,66 @@ def _loop_inside(inner: list[tuple[float, float]], outer: list[tuple[float, floa
     return all(_point_in_loop(pt, outer) for pt in inner)
 
 
+def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> bool:
+    """True when two loops trace the same boundary (equal area and centroid).
+
+    Coincident loops — a pipe's inner hole and the grout circle that fills it,
+    or a grout opening and the steel core that fills it — share geometry but
+    opposite roles, so they must not count as mutually containing (see
+    :func:`_loop_depths`).
+    """
+    pa = polygon_props(a)
+    pb = polygon_props(b)
+    area = max(abs(pa["A"]), abs(pb["A"]))
+    if area == 0.0:
+        return False
+    if abs(pa["A"] - pb["A"]) > 1e-6 * area:
+        return False
+    scale = math.sqrt(area)
+    return math.hypot(pa["cy"] - pb["cy"], pa["cz"] - pb["cz"]) <= 1e-6 * scale
+
+
+def _loop_strictly_inside(
+    inner: list[tuple[float, float]], outer: list[tuple[float, float]]
+) -> bool:
+    """True when *inner* lies strictly inside *outer* (not coincident)."""
+    return not _loops_coincident(inner, outer) and _loop_inside(inner, outer)
+
+
+def _loop_depths(
+    loops: list[list[tuple[float, float]]],
+    materials: Optional[list[str]] = None,
+) -> list[int]:
+    """Containment depth per loop, with coincident void/solid pairs resolved.
+
+    Each loop's depth is the number of *strictly containing* loops.  A solid
+    loop that exactly coincides with a void loop — a fill (grout inside a CHS,
+    a steel core inside a grout opening) — sits one level deeper than the void
+    it fills, so the even/odd outer/hole parity still alternates across the
+    coincident pair instead of both loops reading the same depth.
+    """
+    n = len(loops)
+    depth = [0] * n
+    for i in range(n):
+        for j in range(n):
+            if i == j:
+                continue
+            if _loops_coincident(loops[i], loops[j]):
+                if (
+                    materials is not None
+                    and i < len(materials)
+                    and j < len(materials)
+                    # The solid (non-void) fill nests *inside* the void it fills.
+                    and not _is_void_material(materials[i])
+                    and _is_void_material(materials[j])
+                ):
+                    depth[i] += 1
+                continue
+            if _loop_inside(loops[i], loops[j]):
+                depth[i] += 1
+    return depth
+
+
 # ── Void / opening material markers ──
 # CSI marks openings with a reserved material name rather than a physical
 # material: Section Designer sections export a hole's polygon with
@@ -239,10 +299,10 @@ def _signed_loop_properties(
     if not loops:
         return {"A": 0.0, "cy": 0.0, "cz": 0.0, "I33": 0.0, "I22": 0.0}
     props = [polygon_props(loop) for loop in loops]
+    depths = _loop_depths(loops, materials)
     signs = []
     for i, loop in enumerate(loops):
-        depth = sum(i != j and _loop_inside(loop, other) for j, other in enumerate(loops))
-        is_hole = depth % 2 == 1
+        is_hole = depths[i] % 2 == 1
         if is_hole and materials is not None and i < len(materials) and base_material:
             mat = str(materials[i] or "").strip()
             base = str(base_material or "").strip()
@@ -300,7 +360,8 @@ def _sd_loops(section: SDSection) -> list[list[tuple[float, float]]]:
     loops = [list(loop) for (_mat, loop) in section.polygons if len(loop) >= 3]
     if not loops:
         return []
-    props = _signed_loop_properties(loops)
+    materials = [mat for (mat, loop) in section.polygons if len(loop) >= 3]
+    props = _signed_loop_properties(loops, materials)
     cy, cz = props["cy"], props["cz"]
     return [[(z - cz, y - cy) for (y, z) in loop] for loop in loops]
 
@@ -315,22 +376,24 @@ def _sd_regions(section: SDSection) -> list[Region]:
     island *inside* a hole reads as its own outer region — the flat region list
     cannot nest a region inside another region's hole.
     """
-    loops = _sd_loops(section)
+    materials = [mat for (mat, loop) in section.polygons if len(loop) >= 3]
+    loops = [list(loop) for (_mat, loop) in section.polygons if len(loop) >= 3]
     if not loops:
         return []
-    depth = [
-        sum(i != j and _loop_inside(loop, other) for j, other in enumerate(loops))
-        for i, loop in enumerate(loops)
-    ]
-    outers = [loop for loop, d in zip(loops, depth) if d % 2 == 0]
-    holes = [loop for loop, d in zip(loops, depth) if d % 2 == 1]
+    props = _signed_loop_properties(loops, materials)
+    cy, cz = props["cy"], props["cz"]
+    prof = [[(z - cz, y - cy) for (y, z) in loop] for loop in loops]
+    depth = _loop_depths(loops, materials)
+    outers = [prof[i] for i, d in enumerate(depth) if d % 2 == 0]
+    holes = [prof[i] for i, d in enumerate(depth) if d % 2 == 1]
     regions: list[Region] = []
     for outer in outers:
-        tighter = [o for o in outers if o is not outer and _loop_inside(o, outer)]
+        tighter = [o for o in outers if o is not outer and _loop_strictly_inside(o, outer)]
         region_holes = [
             hole
             for hole in holes
-            if _loop_inside(hole, outer) and not any(_loop_inside(hole, o) for o in tighter)
+            if _loop_strictly_inside(hole, outer)
+            and not any(_loop_strictly_inside(hole, o) for o in tighter)
         ]
         regions.append((outer, region_holes))
     return regions
