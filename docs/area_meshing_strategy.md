@@ -21,9 +21,17 @@ every model.  There are three tiers:
 
 | Tier | Trigger | Path | Notes |
 |---|---|---|---|
-| **0 — no meshing** | a single shell, an already-meshed export, or no `AREA AUTO MESH` assignment | none | the area is built as-is; nothing to decide |
+| **0 — no meshing** | a shell with no `AREA AUTO MESH` *and* no interior joints on its surface, or an already-meshed export | none | the area is built as-is; nothing to decide |
 | **1 — structured** | multiple rectilinear shells, frame edges on areas, the wall/slab interface | `mesh_area_elements` (regular grid) + `split_areas_at_frame_edges` + either `split_slabs_at_walls` or `auto_edge_constraints` | the default; see §3 |
 | **2 — Gmsh conforming** | warped quads, `n`-gon floors, complex boundaries where a grid is poor | `remesh_areas` (SAP2000 quad areas) or `mesh_floors` (SAFE floors) | opt-in via `mesh_method="gmsh"`; `mesh_floors` runs automatically when a SAFE `floor_mesh_options` is present |
+
+> **Tier 0 needs more than "no `AREA AUTO MESH`".**  An area without an
+> auto-mesh assignment is only "nothing to mesh" if it has no joints lying
+> *inside* its footprint.  A shell that carries interior joints (pile-head
+> points, bollard / equipment load points) must be meshed so those joints
+> become mesh nodes — otherwise they float and the load path is lost.  That
+> snapping is **not yet implemented** (P58); the Dolphin case in §4 is the
+> crisp example.
 
 The switch is a flat Preprocessor/builder config key:
 
@@ -88,14 +96,23 @@ preserve an interior frame/wall line, split the area at that line first
 
 ## 4. What the models measured
 
-**Dolphin (Tier 0)** — `…/Dolphin_2_01-12-2026/Dolphin_r2.s2k` (2 areas — a
-pile-cap shell + a null "NONE" load patch, 189 frames, 206 nodes, **no
-`AREA AUTO MESH`**).  There is nothing to mesh: `mesh_method` is a no-op and
-both paths leave the pile cap as a single quad, resolved onto its −1.25 Z
-offset surface (`Z=3.75`, 4 rigid links, `MeshModel.area_offsets` retained) —
-1 active shell, 0 quality warnings.  This is the case to sanity-check the
-area-offset → mesh interaction (§2): the offset corner nodes *are* the
-shell's corners, so no per-child offset is needed.
+**Dolphin (Tier 1 — connectivity, not Tier 0)** —
+`…/Dolphin_2_01-12-2026/Dolphin_r2.s2k` (2 areas — a pile-cap shell + a null
+"NONE" load patch, 189 frames, 206 nodes, **no `AREA AUTO MESH`**).  The pile
+cap (AREA 6, corners `3001`–`3004` at `Z=5.0`, 2.5 m thick, offset −1.25 →
+mid-surface `Z=3.75`) has **8 joints on its surface that are not its corners**:
+`100/200/300/400/500` (the five pile-location points, directly above the pile
+heads `101/201/301/401/501` at `Z=2.5`) and `3005/3006/3007` (the bollard /
+dead / wind / live load points).  These eight carry no frames; they attach to
+the shell through the `BODY2` rigid-body constraint, while the nine `Z=2.5`
+joints (five pile heads + four null-patch corners) form a separate `BODY1`.
+Left as a single quad (the current no-op path), the cap omits all eight interior
+joints — the review flags **21 floating loads** (`floating_load_nodes`, incl.
+bollard −200 kN and dead −73.96 kN) and **8 orphan nodes**, and the cap has **no
+connection to the piles**: the superstructure is a mechanism.  **The cap must be
+meshed to snap to these interior joints** so the concentrated loads enter the
+shell and reach the five piles — the crisp *mechanism-vs-no-mechanism* case,
+currently **unhandled** (P58).
 
 **Admin building (Tier 1)** — `local/CLP_BSDG_Latest_Models/Admin_Building/Admin_building.s2k`
 (323 areas, 72 auto-meshed, 516 frames, 443 nodes):

@@ -1450,6 +1450,34 @@ rejected; do not re-litigate without a concrete bug.
   spring's own axes and orient the `zeroLength` element with `-orient`, rather
   than rotating into global (which manufactures off-diagonal coupling).
 
+#### P58 — Snap shell areas to interior joints (load points / pile locations)
+
+Source: Dolphin_2 mooring-dolphin `Dolphin_r2.s2k` review (2026-12-03);
+`docs/area_meshing_strategy.md` §4.
+
+**Problem.**  The pile cap (AREA 6, corners `3001`–`3004`, `Z=5.0`, 2.5 m
+thick, offset −1.25) carries 8 joints *inside* its footprint that are not its
+corners: `100/200/300/400/500` (the five pile-location points, vertically above
+the pile heads `101/201/301/401/501` at `Z=2.5`) and `3005/3006/3007` (bollard
+/ dead / wind / live load points).  Because the area has no `AREA AUTO MESH`,
+both mesh paths no-op and leave it a single quad — the eight interior joints
+are **not** shell nodes, the review flags **21 floating loads + 8 orphan
+nodes**, and the cap has **no load path to the piles** (a mechanism).  Meshing
+is needed here for *connectivity*, not mesh quality.
+
+**What's missing.**  A mesh pre-pass (or `mesh_area_elements` option) that
+snaps a shell area to every joint lying on its surface before meshing —
+analogous to `mesh_floors`' embedded support points, but for SAP2000 areas
+without an auto-mesh assignment.  Must follow the parent/child +
+property-inheritance convention (§2).
+
+**Open sub-question.**  Snapping makes the interior joints shell nodes, but the
+cap must still reach the pile heads 1.25 m below the mid-surface — the −1.25
+offset only links the *top* reference joints.  The bottom-side connection
+(a rigid link from each pile-location shell node down to its pile head) needs a
+decision: a second (bottom) offset vector on `area_offsets`, or reuse of the
+existing `BODY1` / `BODY2` rigid-body handling.
+
 #### P50 — Recover member-force / fiber demands for the dispBeamColumn distributed-load fallback
 Source: review of `opensees/_loads.py` / `opensees/_runner_pushover.py`
 (2026-11-20).
