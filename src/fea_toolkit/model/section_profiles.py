@@ -199,12 +199,14 @@ def _loop_inside(inner: list[tuple[float, float]], outer: list[tuple[float, floa
 
 
 def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> bool:
-    """True when two loops trace the same boundary (equal area and centroid).
+    """True when two loops trace the same boundary (equal area, centroid and corners).
 
     Coincident loops — a pipe's inner hole and the grout circle that fills it,
     or a grout opening and the steel core that fills it — share geometry but
     opposite roles, so they must not count as mutually containing (see
-    :func:`_loop_depths`).
+    :func:`_loop_depths`).  Area and centroid equality alone is not enough: two
+    distinct boundaries (e.g. a square and a circle) can share both, so the
+    corner points must also match before the loops are treated as coincident.
     """
     pa = polygon_props(a)
     pb = polygon_props(b)
@@ -214,7 +216,16 @@ def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]
     if abs(pa["A"] - pb["A"]) > 1e-6 * area:
         return False
     scale = math.sqrt(area)
-    return math.hypot(pa["cy"] - pb["cy"], pa["cz"] - pb["cz"]) <= 1e-6 * scale
+    if math.hypot(pa["cy"] - pb["cy"], pa["cz"] - pb["cz"]) > 1e-6 * scale:
+        return False
+    # Boundary-geometry check: every corner of one loop must coincide with a
+    # corner of the other (exact void/solid fill pairs share their corner
+    # points), so same-area/same-centroid loops with different boundaries are
+    # not merged.
+    if len(a) != len(b):
+        return False
+    tol = 1e-6 * scale
+    return all(any(math.hypot(ay - by, az - bz) <= tol for by, bz in b) for ay, az in a)
 
 
 def _loop_strictly_inside(

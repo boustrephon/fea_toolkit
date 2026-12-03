@@ -15,8 +15,9 @@ Coordinate convention (matching :mod:`fea_toolkit.model.section_profiles`): a
 polygon vertex is ``(y, z)`` = ``(local 2, local 3)`` = ``(depth, width)`` — the
 SD table's ``Y`` column is local 2 (depth / major), its ``X`` column is local 3
 (width / minor).  ``Height`` is the depth, ``Width`` / ``Diameter`` the width.
-The section's ``AxisAngle`` rotation is applied at parse time, so the stored
-polygons are already rotated (see ``SDSection.polygons``).
+The section's ``AxisAngle`` rotation is **not** applied to the polygons — it is
+stored on ``SDSection.angle`` and applied at frame assignment, not baked into
+the shape (see :func:`apply_sd_geometry` for the geometry behaviour).
 
 Only the shape geometry is parsed.  Reinforcement / reference-line / Caltrans /
 bridge sub-tables (``02``/``03``/``17``–``29``) and ``30 - FIBER GENERAL`` are
@@ -145,6 +146,9 @@ def _i_wide_flange(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     return [(_material(rec), _rotate(loop, yc, xc, _num(rec, "Rotation")))]
 
 
+# NOTE: unverified geometry — the channel outline has no golden test and
+# currently traces a near-solid rectangle (see docs/sd_sections.md §2); the
+# controlled-export check in §4 is still pending.
 def _channel(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     yc = _num(rec, "YCenter")
     xc = _num(rec, "XCenter")
@@ -157,9 +161,9 @@ def _channel(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     loop = [
         (yc - h / 2, xc - wb / 2),
         (yc + h / 2, xc - wb / 2),
-        (yc + h / 2, xc - wb / 2 + tb),
-        (yc - h / 2 + tt, xc - wb / 2 + tb),
-        (yc - h / 2 + tt, xc - wt / 2 + tw),
+        (yc + h / 2, xc - wb / 2 + tw),
+        (yc - h / 2 + tb, xc - wb / 2 + tw),
+        (yc - h / 2 + tb, xc - wt / 2 + tw),
         (yc + h / 2 - tt, xc - wt / 2 + tw),
         (yc + h / 2 - tt, xc + wt / 2),
         (yc + h / 2, xc + wt / 2),
@@ -388,7 +392,16 @@ def apply_sd_geometry(
             name = str(rec.get("SectionName") or "")
             if name not in shapes:
                 continue
-            converted = converter(rec)
+            try:
+                converted = converter(rec)
+            except (TypeError, ValueError, ArithmeticError, KeyError) as exc:
+                logger.warning(
+                    "Skipping malformed Section Designer shape row in %r for section %r: %s",
+                    table_name,
+                    name,
+                    exc,
+                )
+                continue
             if converted:
                 shapes[name].extend(converted)
 

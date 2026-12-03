@@ -105,6 +105,28 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "FRAME SECTION PROPERTIES 03 - CONCRETE BEAM",
         "AREA SECTION PROPERTIES",
         "AREA SECTION PROPERTY DESIGN PARAMETERS",
+        # ── Section Designer (SD) sections ──
+        # Only the tables the parser actually consumes are registered: the
+        # ``01 - GENERAL`` axis-angle table and the numbered ``04–16`` shape
+        # tables rebuilt into ``SDSection.polygons`` (``io._sd_sections``).
+        # The reinforcement / reference-line / Caltrans / bridge sub-tables
+        # (``02``/``03``/``17``–``29``) and ``30 - FIBER GENERAL`` are skipped
+        # by the parser, so they deliberately stay *unhandled* (not consumed)
+        # rather than being swept in by a broad family prefix.
+        "SECTION DESIGNER PROPERTIES 01 - GENERAL",
+        "SECTION DESIGNER PROPERTIES 04 - SHAPE I/WIDE FLANGE",
+        "SECTION DESIGNER PROPERTIES 05 - SHAPE CHANNEL",
+        "SECTION DESIGNER PROPERTIES 06 - SHAPE TEE",
+        "SECTION DESIGNER PROPERTIES 07 - SHAPE ANGLE",
+        "SECTION DESIGNER PROPERTIES 08 - SHAPE DOUBLE ANGLE",
+        "SECTION DESIGNER PROPERTIES 09 - SHAPE BOX/TUBE",
+        "SECTION DESIGNER PROPERTIES 10 - SHAPE PIPE",
+        "SECTION DESIGNER PROPERTIES 11 - SHAPE PLATE",
+        "SECTION DESIGNER PROPERTIES 12 - SHAPE SOLID RECTANGLE",
+        "SECTION DESIGNER PROPERTIES 13 - SHAPE SOLID CIRCLE",
+        "SECTION DESIGNER PROPERTIES 14 - SHAPE SOLID SEGMENT",
+        "SECTION DESIGNER PROPERTIES 15 - SHAPE SOLID SECTOR",
+        "SECTION DESIGNER PROPERTIES 16 - SHAPE POLYGON",
         # ── connectivity + assignments ──
         "CONNECTIVITY - FRAME",
         "CONNECTIVITY - AREA",
@@ -184,10 +206,6 @@ HANDLED_PREFIXES: tuple[str, ...] = (
     "CASE -",  # every load-case table, merged into LoadCase.case_data
     # Response-spectrum functions, read into SAPModelData.response_spectrum_functions.
     "FUNCTION - RESPONSE SPECTRUM - ",
-    # Section Designer shape tables (01 General + 04–16 shapes) are parsed into
-    # SDSection.polygons (io._sd_sections); the reinforcement / reference /
-    # Caltrans / bridge sub-tables in the family are deliberately skipped.
-    "SECTION DESIGNER PROPERTIES",
     # The AUTO load-pattern generators, *by family*.  SAP2000 suffixes these
     # with the design code — ``AUTO SEISMIC - CHINESE 2010``, ``… - IBC 2018``,
     # ``AUTO WIND - USER``, ``… - ASCE 7-16`` … — and every member carrying a

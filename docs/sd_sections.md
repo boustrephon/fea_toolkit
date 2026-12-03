@@ -86,7 +86,12 @@ its holes — and each region is extruded separately.
    validating with a non-90 `ANGLE` section.  The SAP2000/ETABS/SAFE
    `TABLE:` parser stores the `AxisAngle` on `SDSection.angle` *unapplied*
    (the shape tables are the section's own cross-section); reconciling this
-   with the E2K parser's apply-at-parse behaviour is an open item.
+   with the E2K parser's apply-at-parse behaviour is an open item.  The two
+   dialects also **transpose the cross-section axes**: the E2K parser maps
+   `X` → local 2, `Y` → local 3 while the `TABLE:` shape tables map `Y` →
+   local 2 (depth), `X` → local 3 (width), so the same Section Designer section
+   exported through the two dialects reads its local 2/3 axes swapped and may
+   render transposed.
 
 4. **Centroid offsets are not populated.**  `cg_offset_2`/`cg_offset_3` (and
    shear-centre `ecc_v2`/`ecc_v3`) stay at zero — the section reference-point
@@ -101,6 +106,16 @@ its holes — and each region is extruded separately.
    holes must be subtracted from the outer while keeping the cap winding outward
    for both profile orientations.  Rhino is unaffected — ``rg.Extrusion`` /
    ``AddInnerProfile`` generate their own (correct) caps.
+6. **Channel outline is unverified.**  Only the I/Wide Flange, Pipe and Solid
+   Circle converters have golden tests (`tests/test_sd_sections.py`); the
+   others (Channel, Tee, Angle, Double Angle, Box/Tube, Plate, Solid
+   Rectangle/Segment/Sector, Polygon) are built from the same table rows but
+   not validated.  The Channel in particular currently traces a near-solid
+   rectangle — its web/flange "notches" are only `WebThick`/`TopThick` deep
+   instead of leaving the C's open void — so its outline area is roughly an
+   order of magnitude too large.  Treat the Channel outline (and the other
+   untested shapes) as provisional until the controlled-export check in §4
+   pins the reference-point convention.
 
 ## 3. Future "section tools" (planned)
 

@@ -390,6 +390,7 @@ def test_handled_tables_are_upper_case():
         "AREA LOADS - GRAVITY",  # prefix family
         "CASE - MODAL 1 - GENERAL",  # prefix family
         "AUTO SEISMIC - LOAD PATTERN",  # prefix family
+        "SECTION DESIGNER PROPERTIES 10 - SHAPE PIPE",  # registered shape table
     ],
 )
 def test_classify_handled(name):
@@ -400,7 +401,6 @@ def test_classify_handled(name):
 def test_classify_known_gap():
     """Recognised-but-unparsed tables classify as known-gap."""
     assert classify("JOINT PATTERN DEFINITIONS") == "known-gap"
-    assert classify("SECTION DESIGNER PROPERTIES 16 - SHAPE POLYGON") == "known-gap"
 
 
 def test_classify_ignored():
@@ -413,6 +413,9 @@ def test_classify_unhandled():
     """Anything unrecognised is the interesting bucket."""
     assert classify("SOME BRAND NEW TABLE") == "unhandled"
     assert classify("") == "unhandled"
+    # The Section Designer reinforcement/reference sub-tables are skipped by the
+    # parser and are not registered, so they must not read as consumed.
+    assert classify("SECTION DESIGNER PROPERTIES 02 - REINFORCEMENT") == "unhandled"
 
 
 # ══════════════════════════════════════════════════════════════════════
