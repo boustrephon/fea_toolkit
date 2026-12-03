@@ -5,12 +5,12 @@ status: "draft"
 tags: [planning, work-log, internal]
 category: [planning]
 ---
-# Pending work — fea_toolkit (2026-12-02)
+# Pending work — fea_toolkit (2026-12-03)
 
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-02).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-03).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -213,7 +213,7 @@ warranted — `pushover_step_stride` and the per-block flags are the answer):
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-11-28).  Every
+> Priority-ordered register of **open** work (maintained 2026-12-03).  Every
 > item is cross-referenced to its source document.  Completed work — the
 > Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
 > deferred-housekeeping closures — is recorded in the
@@ -224,6 +224,62 @@ warranted — `pushover_step_stride` and the per-block flags are the answer):
 > limitations + Iwanuma follow-up) — their completed parts are archived too.
 
 ### Tier 3 — Feature gaps (placeholders / partial)
+
+#### P59 — S2K parametric-section property fallback (recompute A/I/J from dims)
+
+Source: this register — user report 2026-12-03 (a hand-edited `.s2k` section that
+kept `Shape`/`t3`/`t2` but dropped `Area`/`I33`/`I22`/`TorsConst` parsed to zero
+stiffness and zero self-weight); `.clinerules` §9 anti-pattern 18 (a silent no-op
+must not be believed to work).
+
+**Status: 🚧 Aim — not started.**
+
+**What.**  The two importers disagree on where section properties come from.  The
+`.e2k` importer treats parametric `FRAMESECTION` records as dimension-only and
+recomputes `A`/`I33`/`I22`/`J`/`Z33`/`Z22` from `D`/`B`/`TF`/`TW`/`T` via
+`model/section_properties.py` (`rect_props` / `circle_props` / `pipe_props` /
+`i_props` / `box_props` / `channel_props` / `angle_props` / `double_angle_props` /
+`tee_props`).  The `.s2k` importer instead reads the explicit
+`Area`/`I33`/`I22`/`TorsConst` columns of `FRAME SECTION PROPERTIES 01 - GENERAL`
+and **defaults a missing column to `0.0`** (`s2k_parser.py` `_get_frame_sections`),
+and never calls `*_props()`.  A hand-edited `.s2k` line carrying only
+`Shape`/`t3`/`t2` — exactly the information ETABS provides — therefore builds
+`A = I33 = I22 = J = 0`, i.e. zero stiffness (singular matrix) and zero
+self-weight (`A × unit_weight × L`), while the viewer still draws the right
+shape (geometry uses `depth`/`bf`).  Fix: for a recognised parametric shape
+(`R`/`C`/`CHS`/`RHS`/`I`/`CH`/`A`/`AA`/`T`), when the explicit columns are
+missing or all zero, fall back to the matching `*_props()` from `t3`/`t2`/`tw`/
+`tf` and emit a warning, so a genuine `General` (or intended-zero) section is
+never silently rewritten.
+
+**Z/S modulus convention — reconcile first.**  `Section.Z33`/`Z22` are documented
+as *plastic* moduli (`sap_data.py`), and the `.s2k` importer reads CSi's plastic
+`Z33`/`Z22` (`b·d²/4` for a rectangle) correctly.  But
+`section_properties.rect_props` returns the *elastic* modulus under `Z33`/`Z22`
+(`b·d²/6`) — the UK convention, the opposite of CSi — and the module docstring
+says so.  The `.e2k` importer therefore stores elastic moduli in the
+plastic-modulus field, and `capacity/gb50010.py`'s `fy·Z33` fallback would
+differ by 1.5× for a rectangle depending on the source format.  Before wiring the
+fallback, settle one meaning for `Z33`/`Z22`: (a) split elastic/plastic in
+`section_properties` (`S33`/`S22` = elastic `I/(D/2)`, `Z33`/`Z22` = plastic),
+fix the `.e2k` importer and any `Z33` consumer to match CSi; or (b) keep the
+field as-is and have the fallback emit CSi plastic moduli directly so `.s2k`
+values match a real SAP2000 export.
+
+**Outline steps.**
+1. Reconcile the Z/S convention (above) — one meaning for `Z33`/`Z22`, and
+   `section_properties` + both importers agree.
+2. Add the fallback in `s2k_parser.py`: detect missing/zero explicit columns,
+   dispatch to `*_props()` (for `R` also set `depth=t3`/`bf=t2`), warn once.
+3. Tests: a minimal `.s2k` with only `Shape=Rectangular t3 t2` (mirroring the
+   report) parses to `A=t3·t2`, `I33=t2·t3³/12`, `I22=t3·t2³/12`, St. Venant `J`;
+   an explicit `Area`/`I33`/`I22`/`TorsConst` row is left untouched; a `General`
+   (or explicit-zero) section warns and is not rewritten; an `.e2k` rectangular
+   section still matches.
+
+**Where.** `io/s2k_parser.py`; `model/section_properties.py`;
+`tests/test_parser.py` (+ a shared `section_properties` test if the Z/S split
+lands).
 
 #### P54 — Model authoring (ModelBuilder + tabular import + editing verbs)
 
