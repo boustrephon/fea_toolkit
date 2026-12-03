@@ -158,3 +158,16 @@ def test_to_frame_load_on_offset_area_transfers_to_perimeter_frames():
     assert edge, "the to_frame pressure must produce perimeter edge loads"
     # The full 4x4 panel load (16 x 1.0) is conserved across the four edges.
     assert sum(ld.val_a * ld.dist_b for ld in edge) == pytest.approx(16.0)
+
+
+def test_reused_preprocessor_resets_area_offset_reverse_map():
+    """A reused Preprocessor starts each run with a fresh offset reverse map."""
+    preprocessor = Preprocessor({"create_shells": True})
+    preprocessor.run(_offset_slab())
+    assert preprocessor._area_offset_node_to_joint
+
+    # Reuse the instance in no-shell mode, which skips _apply_area_offsets —
+    # the run() reset must clear the reverse map the first run left behind.
+    preprocessor.config["create_shells"] = False
+    preprocessor.run(_offset_slab())
+    assert preprocessor._area_offset_node_to_joint == {}

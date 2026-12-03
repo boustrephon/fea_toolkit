@@ -686,6 +686,11 @@ class Preprocessor:
         Returns:
             A fully prepared :class:`~fea_toolkit.model.mesh_model.MeshModel`.
         """
+        # Reset the per-run reverse map so a reused Preprocessor never applies
+        # the previous model's area-offset reverse map to this run's
+        # ``convert_area_loads_to_edge_loads`` (see :meth:`_convert_area_loads`).
+        self._area_offset_node_to_joint: dict[str, str] = {}
+
         # Work on a copy that *shares* its node/element objects: every
         # mutation site below replaces the object it changes instead of
         # writing to it, so the original SAPModelData is never touched while
