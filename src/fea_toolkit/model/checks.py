@@ -64,14 +64,71 @@ def _component_kind(n_frames: int, n_areas: int) -> str:
     return "nodes"  # joints tied only by links/constraints, or isolated
 
 
+def _constraint_is_supported(con) -> bool:
+    """Whether a joint constraint definition is supported by the toolkit.
+
+    ``BODY`` groups are always supported.  ``DIAPHRAGM`` groups are
+    supported only for a Z-axis — or unspecified-axis — diaphragm, the only
+    orientation the toolkit models (``ops.rigidDiaphragm`` couples the
+    in-plane DOFs of a horizontal diaphragm).  X- and Y-axis diaphragms are
+    not supported, and every other type (``EQUAL``, ``WELD``, ``BEAM``,
+    ``ROD``, ``PLATE``, ``LOCAL``) is unsupported too.
+
+    Args:
+        con: A :class:`~fea_toolkit.model.sap_data.Constraint` instance.
+
+    Returns:
+        ``True`` when the toolkit can reproduce the constraint.
+    """
+    ctype = str(getattr(con, "constraint_type", "") or "").upper() or "UNKNOWN"
+    if ctype == "BODY":
+        return True
+    if ctype == "DIAPHRAGM":
+        data = getattr(con, "constraint_data", None) or {}
+        axis = str(data.get("Axis", "") or "").upper()
+        return axis in ("", "Z")
+    return False
+
+
+def _supported_constraint_groups(md: Any) -> dict[str, list[str]]:
+    """Supported constraint definitions → their assigned member node ids.
+
+    Only definitions accepted by :func:`_constraint_is_supported` (``BODY``,
+    Z-axis ``DIAPHRAGM``) are returned.  An unsupported ``EQUAL`` / ``WELD`` /
+    X- or Y-axis diaphragm assignment is ignored, because the toolkit does not
+    apply it and it must not exempt a node from connectivity or plane-node
+    findings.
+
+    Args:
+        md: Parsed model data.
+
+    Returns:
+        ``{constraint_name: [node_id, ...]}`` for supported definitions only.
+    """
+    assignments = getattr(md, "constraint_assignments", None) or {}
+    if not assignments:
+        return {}
+    constraints = getattr(md, "constraints", None) or {}
+    groups: dict[str, list[str]] = defaultdict(list)
+    for nid, cname in assignments.items():
+        con = constraints.get(cname)
+        if con is not None and _constraint_is_supported(con):
+            groups[cname].append(nid)
+    return groups
+
+
 def _constraint_nodes_connected(md: Any) -> set[str]:
-    """Constraint-assigned nodes whose group reaches a structural node or support.
+    """Constraint-assigned nodes whose supported group reaches a structural node or support.
 
     A node tied only into an *isolated* constraint group — one containing no
     active frame/area node, no restrained (supported) node and no member that
     itself reaches either (transitively, through links or other constraints) —
     is not thereby connected, so it must stay detectable as an orphan /
-    floating node.  A ``BODY`` / diaphragm member whose group ties a structural
+    floating node.  Only definitions the toolkit actually reproduces are
+    considered (see :func:`_constraint_is_supported`): an unsupported
+    ``EQUAL`` / ``WELD`` / X- or Y-axis ``DIAPHRAGM`` assignment never exempts
+    its members, because the toolkit does not apply that constraint.  A
+    supported ``BODY`` / Z-axis diaphragm member whose group ties a structural
     node, a support, or a node that reaches one through links is exempt: the
     rigid tie carries its load into the structure.
     """
@@ -87,12 +144,8 @@ def _constraint_nodes_connected(md: Any) -> set[str]:
         if (comp["n_frames"] + comp["n_areas"]) > 0 or comp["is_supported"]:
             supported_nodes.update(comp["nodes"])
 
-    groups: dict[str, list[str]] = defaultdict(list)
-    for nid, cname in assignments.items():
-        groups[cname].append(nid)
-
     connected: set[str] = set()
-    for members in groups.values():
+    for members in _supported_constraint_groups(md).values():
         if any(nid in supported_nodes for nid in members):
             connected.update(members)
     return connected
@@ -225,10 +278,11 @@ def check_model_connectivity(
     # constraint, a link or a joint spring — a load on a ``BODY`` / diaphragm
     # member, a link endpoint or a spring node is connected even though no
     # frame or area references it (the Dolphin mooring-dolphin's bollard /
-    # deck points are tied into ``BODY2`` this way).  A constraint exempts its
-    # members only when the group reaches a structural node or a support —
-    # directly, or transitively through links / other constraints — so an
-    # isolated constraint-only group must remain detectable.
+    # deck points are tied into ``BODY2`` this way).  A *supported* constraint
+    # (see :func:`_constraint_is_supported`) exempts its members only when the
+    # group reaches a structural node or a support — directly, or transitively
+    # through links / other constraints — so an isolated constraint-only group
+    # and any unsupported assignment must remain detectable.
     all_connected.update(_constraint_nodes_connected(md))
     for link in getattr(md, "link_connectivity", None) or []:
         all_connected.add(getattr(link, "node_i", ""))

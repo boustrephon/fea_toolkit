@@ -1897,6 +1897,65 @@ class TestUnconnectedPlaneNodes:
         ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
         assert "mid" not in ids
 
+    def test_equal_constraint_tied_interior_node_is_flagged(self):
+        """An unsupported EQUAL tie to a corner does not exempt the node."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "mid": Node("mid", 5, 2.0, 2.0, 0.0),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {
+            "S1": AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        }
+        md.area_assignments = {"S1": "S"}
+        md.constraint_assignments = {"1": "EQ1", "mid": "EQ1"}
+        md.constraints = {"EQ1": Constraint(name="EQ1", constraint_type="EQUAL")}
+        result = review_model(md)
+        ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
+        assert "mid" in ids
+
+    def test_body_constraint_tied_away_from_area_is_flagged(self):
+        """A BODY tie to a non-corner structural node does not exempt a plane node."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "mid": Node("mid", 5, 2.0, 2.0, 0.0),
+            "5": Node("5", 6, 8.0, 0.0, 0.0),
+            "6": Node("6", 7, 8.0, 4.0, 0.0),
+        }
+        md = _synthetic(
+            nodes,
+            {"F1": FrameElement(elem_id="F1", elem_tag=1, node_i="5", node_j="6")},
+            {},
+        )
+        md.area_elements = {
+            "S1": AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        }
+        md.area_assignments = {"S1": "S"}
+        md.constraint_assignments = {"5": "BODY1", "mid": "BODY1"}
+        md.constraints = {
+            "BODY1": Constraint(
+                name="BODY1",
+                constraint_type="BODY",
+                constraint_data={
+                    "UX": True,
+                    "UY": True,
+                    "UZ": True,
+                    "RX": True,
+                    "RY": True,
+                    "RZ": True,
+                },
+            )
+        }
+        result = review_model(md)
+        ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
+        assert "mid" in ids
+
     def test_triangle_off_plane_node_is_not_flagged(self):
         """A node off a triangular shell's plane is rejected by the narrow check."""
         nodes = {

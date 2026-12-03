@@ -39,7 +39,9 @@ from typing import Any, Optional
 
 from .._unit_scaling import force_unit_label, length_unit_label
 from .checks import (
+    _constraint_is_supported,
     _constraint_nodes_connected,
+    _supported_constraint_groups,
     check_brace_buckling,
     check_model_connectivity,
     check_self_weight_consistency,
@@ -203,11 +205,17 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     # per-node array build.
     node_coords = [(nid, np.array([nd.x, nd.y, nd.z], dtype=float)) for nid, nd in md.nodes.items()]
 
-    # Nodes tied into the structure through a supported constraint (a BODY /
-    # diaphragm group that also reaches a structural node or a support) are not
-    # "unconnected" — their loads reach the shell through the rigid tie, so
-    # flagging them would be a false positive (P58).
-    constraint_connected = _constraint_nodes_connected(md)
+    # Nodes tied to a *corner of the current area* through a supported
+    # constraint (a BODY / Z-axis diaphragm group) are not "unconnected" — the
+    # rigid tie carries their load into the shell, so flagging them would be a
+    # false positive (P58).  A node tied through such a constraint to the
+    # structure *elsewhere* (not at this area's corner) is still a gap on this
+    # shell and must stay detectable.
+    constraint_groups = _supported_constraint_groups(md)
+    node_constraint_groups: dict[str, list[str]] = defaultdict(list)
+    for cname, members in constraint_groups.items():
+        for nid in members:
+            node_constraint_groups[nid].append(cname)
 
     findings: list[dict[str, Any]] = []
     for aid, area in md.area_elements.items():
@@ -255,7 +263,14 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
         for nid, pos in node_coords:
             if nid in corner_set:
                 continue
-            if nid in constraint_connected:
+            # Exempt only when a supported constraint group actually reaches a
+            # corner of *this* area — a node tied to the structure elsewhere is
+            # still unconnected to this shell.
+            if any(
+                member in corner_set
+                for cname in node_constraint_groups.get(nid, ())
+                for member in constraint_groups.get(cname, ())
+            ):
                 continue
             if (
                 pos[0] < lo[0]
@@ -419,32 +434,6 @@ def _release_summary(md: SAPModelData) -> dict[str, Any]:
     return {"n_frames_with_releases": len(rows), "by_dof": by_dof, "releases": rows}
 
 
-def _constraint_is_supported(con) -> bool:
-    """Whether a joint constraint definition is supported by the toolkit.
-
-    ``BODY`` groups are always supported.  ``DIAPHRAGM`` groups are
-    supported only for a Z-axis — or unspecified-axis — diaphragm, the only
-    orientation the toolkit models (``ops.rigidDiaphragm`` couples the
-    in-plane DOFs of a horizontal diaphragm).  X- and Y-axis diaphragms are
-    not supported, and every other type (``EQUAL``, ``WELD``, ``BEAM``,
-    ``ROD``, ``PLATE``, ``LOCAL``) is unsupported too.
-
-    Args:
-        con: A :class:`~fea_toolkit.model.sap_data.Constraint` instance.
-
-    Returns:
-        ``True`` when the toolkit can reproduce the constraint.
-    """
-    ctype = str(getattr(con, "constraint_type", "") or "").upper() or "UNKNOWN"
-    if ctype == "BODY":
-        return True
-    if ctype == "DIAPHRAGM":
-        data = getattr(con, "constraint_data", None) or {}
-        axis = str(data.get("Axis", "") or "").upper()
-        return axis in ("", "Z")
-    return False
-
-
 def _constraint_support_label(ctype: str, count: int, supported: dict[str, int]) -> str:
     """Return the toolkit-support status label for a constraint-type row.
 
@@ -481,9 +470,9 @@ def _constraint_summary(md: SAPModelData) -> dict[str, Any]:
     review surfaces it rather than letting it pass unnoticed.
 
     Support is classified **per definition** (see
-    :func:`_constraint_is_supported`), so an X- or Y-axis ``DIAPHRAGM`` is
-    reported as unsupported even when other ``DIAPHRAGM`` groups in the
-    same model are supported.
+    :func:`~fea_toolkit.model.checks._constraint_is_supported`), so an X- or
+    Y-axis ``DIAPHRAGM`` is reported as unsupported even when other
+    ``DIAPHRAGM`` groups in the same model are supported.
 
     Args:
         md: Parsed model data.
@@ -636,13 +625,13 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
     # A joint load at a node no frame, area, link, spring or (structure-tied)
     # constraint references cannot reach the structure — the load is
     # effectively dropped (and the node is an orphan, cf.
-    # ``remove_floating_nodes``).  A ``BODY`` / diaphragm member is exempt only
-    # when its constraint group reaches a structural (frame/area) node or a
-    # support — directly, or transitively through links / other constraints —
-    # the rigid constraint then carries the load into the structure (the
-    # Dolphin mooring-dolphin's bollard / deck points are connected exactly
-    # this way, through a rigid body).  Flag the rest so the reviewer can
-    # confirm the tie that is meant to carry the load point.
+    # ``remove_floating_nodes``).  A supported ``BODY`` / Z-axis ``DIAPHRAGM``
+    # member is exempt only when its constraint group reaches a structural
+    # (frame/area) node or a support — directly, or transitively through links
+    # / other constraints — the rigid constraint then carries the load into the
+    # structure (the Dolphin mooring-dolphin's bollard / deck points are
+    # connected exactly this way, through a rigid body).  Flag the rest so the
+    # reviewer can confirm the tie that is meant to carry the load point.
     connected_nodes: set[str] = set()
     for elem in md.frame_elements.values():
         if not getattr(elem, "inactive", False):
