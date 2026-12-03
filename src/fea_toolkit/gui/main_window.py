@@ -160,11 +160,12 @@ _SELECT_COLOR = (1.0, 1.0, 0.0)  # selected frame / area element — translucent
 _SELECT_NODE_COLOR = (1.0, 1.0, 0.0)  # selected node — the same yellow cue
 
 #: The load-source combo's first entry — "show every load at its authored
-#: value", i.e. *no* pattern narrowing (``pattern_factors=None``).  Its data is a
-#: sentinel so it can never collide with a case / combination / pattern name,
-#: and the sentinel persists as ``load_source`` across displays.
+#: value", i.e. *no* pattern narrowing (``pattern_factors=None``).  Its data is
+#: a tagged sentinel so it can never collide with a case / combination /
+#: pattern name (a SAP2000 name is a bare identifier, so the ``<…>`` tag cannot
+#: appear in one), and the sentinel persists as ``load_source`` across displays.
 _ALL_LOADS_LABEL = "All loads"
-_ALL_LOADS_DATA = "__all__"
+_ALL_LOADS_DATA = "<fea_toolkit:all-loads>"
 
 #: Model-tree group key -> render category, the reverse of
 #: ``controllers.selection.CATEGORY_GROUPS`` (which maps render category ->
