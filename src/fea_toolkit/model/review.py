@@ -187,7 +187,10 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     error.  Node coordinates are precomputed once into a uniform spatial grid
     and each area queries only the grid cells overlapping its offset surface's
     expanded bounding box, so the expensive plane + projection checks run only
-    for near-surface candidates.  The cheap plane pre-filter uses a
+    for near-surface candidates — except when that box spans more cells than
+    the grid actually occupies, in which case the query falls back to scanning
+    every node (the per-node filters below keep the result identical).  The
+    cheap plane pre-filter uses a
     scale-aware tolerance (a fraction of the area's corner-to-corner span plus
     the surface's own deviation from the reference plane for a warped quad), so
     it never rejects a node the projection would accept, regardless of the
@@ -206,7 +209,8 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
 
     # Precompute node coordinates once and index them in a uniform grid, so
     # each area's candidate scan queries only the cells overlapping its
-    # expanded bounding box instead of iterating over every node.
+    # expanded bounding box (falling back to a full-node scan when that box
+    # outgrows the occupied cells, at the query below).
     node_coords = [(nid, np.array([nd.x, nd.y, nd.z], dtype=float)) for nid, nd in md.nodes.items()]
 
     # Cell size derives from the model extent so the grid adapts to the unit
@@ -291,11 +295,23 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
 
         lo_cell = np.floor(lo / cell).astype(int)
         hi_cell = np.floor(hi / cell).astype(int)
+        n_query_cells = int(
+            (hi_cell[0] - lo_cell[0] + 1)
+            * (hi_cell[1] - lo_cell[1] + 1)
+            * (hi_cell[2] - lo_cell[2] + 1)
+        )
         candidates: list[tuple[str, np.ndarray]] = []
-        for cx in range(lo_cell[0], hi_cell[0] + 1):
-            for cy in range(lo_cell[1], hi_cell[1] + 1):
-                for cz in range(lo_cell[2], hi_cell[2] + 1):
-                    candidates.extend(node_grid.get((cx, cy, cz), ()))
+        if n_query_cells > len(node_grid):
+            # The query box spans more cells than the whole grid occupies — a
+            # full-range cell walk would iterate mostly empty cells.  Scan every
+            # node instead; the per-node bbox/plane filters below keep the
+            # result identical.
+            candidates = node_coords
+        else:
+            for cx in range(lo_cell[0], hi_cell[0] + 1):
+                for cy in range(lo_cell[1], hi_cell[1] + 1):
+                    for cz in range(lo_cell[2], hi_cell[2] + 1):
+                        candidates.extend(node_grid.get((cx, cy, cz), ()))
 
         for nid, pos in candidates:
             if nid in corner_set:
