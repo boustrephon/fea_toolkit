@@ -441,10 +441,14 @@ resolution).
   / ``$ DECK PROPERTIES`` / ``$ WALL PROPERTIES`` rather than
   ``$ WALL/SLAB/DECK PROPERTIES``, so those remain unmatched until they are
   added.
-* **Section Designer sections are elastic-only.**  `SHAPE "SD Section"` frames
-  resolve to `SDSection` with gross `A`/`I33`/`I22` computed from the polygon
-  loop (`polygon_props`); the three open fidelity items below are tracked in
-  `docs/sd_sections.md`:
+* **Section Designer sections: elastic stiffness only (fiber conversion
+  deferred).**  `SHAPE "SD Section"` frames resolve to `SDSection`.  The
+  recorded `A`/`I33`/`I22` remain authoritative — the parsed polygon loops
+  populate `SDSection.polygons` for geometry/visualisation but do **not**
+  overwrite the recorded elastic properties.  `to_fiber_patches()` is not
+  implemented (item 2), so a nonlinear (fiber) analysis of an SD pier is
+  refused (raises `ValueError`) rather than degrading to an elastic member;
+  the three open fidelity items below are tracked in `docs/sd_sections.md`:
   1. `J` is the **polar second moment** (`I33 + I22` — a solid-section upper
      bound), not the St. Venant torsional constant.
   2. `to_fiber_patches()` is **not implemented** for `SDSection`, so a

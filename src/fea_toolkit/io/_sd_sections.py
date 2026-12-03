@@ -29,7 +29,10 @@ hole.  When a solid shape exactly fills that hole — a grout-filled CHS, or a
 steel core inside a grout opening — the fill and the hole are **coincident**
 loops, and :mod:`fea_toolkit.model.section_profiles` resolves the pair by
 nesting the solid fill one level deeper than the void it fills (so the
-even/odd outer/hole parity still alternates).  The section's recorded
+even/odd outer/hole parity still alternates).  A hollow shape whose walls
+overlap (a non-positive inner height / width for a box/tube, or a non-positive
+``od - 2*t`` for a pipe) is emitted as a solid — its outer loop alone, no
+``VOID`` — so a degenerate hole is never recorded.  The section's recorded
 ``A``/``I33``/``I22`` remain authoritative (this module does not overwrite
 them).
 """
@@ -257,8 +260,15 @@ def _box_tube(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     tl = _num(rec, "LeftThick", _num(rec, "Thick"))
     tr = _num(rec, "RightThick", _num(rec, "Thick"))
     outer = _rect_loop(yc, xc, h, w)
-    inner = _rect_loop(yc + (tb - tt) / 2.0, xc + (tl - tr) / 2.0, h - tt - tb, w - tl - tr)
-    return [(_material(rec), outer), (_VOID, inner)]
+    inner_h = h - tt - tb
+    inner_w = w - tl - tr
+    # A non-positive inner dimension means the walls overlap (a solid, or a
+    # malformed dim set) — emit the material loop without a void so a degenerate
+    # hole is never recorded.
+    if inner_h > 0.0 and inner_w > 0.0:
+        inner = _rect_loop(yc + (tb - tt) / 2.0, xc + (tl - tr) / 2.0, inner_h, inner_w)
+        return [(_material(rec), outer), (_VOID, inner)]
+    return [(_material(rec), outer)]
 
 
 def _pipe(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
@@ -266,10 +276,15 @@ def _pipe(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     xc = _num(rec, "XCenter")
     od = _num(rec, "OuterDiam")
     t = _num(rec, "WallThick")
-    return [
-        (_material(rec), _circle_loop(yc, xc, od / 2.0)),
-        (_VOID, _circle_loop(yc, xc, (od - 2.0 * t) / 2.0)),
-    ]
+    inner_r = (od - 2.0 * t) / 2.0
+    # Skip the void when the wall would consume the whole section (od − 2·t is
+    # not positive) — a zero/negative inner radius is a solid, not a hole.
+    if inner_r > 0.0:
+        return [
+            (_material(rec), _circle_loop(yc, xc, od / 2.0)),
+            (_VOID, _circle_loop(yc, xc, inner_r)),
+        ]
+    return [(_material(rec), _circle_loop(yc, xc, od / 2.0))]
 
 
 def _plate(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
