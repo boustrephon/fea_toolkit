@@ -67,6 +67,7 @@ _DICT_GROUPS = (
     ("sections", "Sections"),
     ("groups", "Groups"),
     ("restraints", "Restraints"),
+    ("constraints", "Constraints"),
     ("load_patterns", "Load Patterns"),
     ("load_cases", "Load Cases"),
     ("load_combinations", "Load Combinations"),

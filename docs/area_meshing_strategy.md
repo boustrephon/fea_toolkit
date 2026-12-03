@@ -21,17 +21,20 @@ every model.  There are three tiers:
 
 | Tier | Trigger | Path | Notes |
 |---|---|---|---|
-| **0 — no meshing** | a shell with no `AREA AUTO MESH` *and* no interior joints on its surface, or an already-meshed export | none | the area is built as-is; nothing to decide |
+| **0 — no meshing** | a shell whose loads reach the structure without a finer mesh (already-meshed export, or interior joints tied by rigid links / `BODY` constraints), or no `AREA AUTO MESH` and no interior joints | none | the area is built as-is; nothing to decide |
 | **1 — structured** | multiple rectilinear shells, frame edges on areas, the wall/slab interface | `mesh_area_elements` (regular grid) + `split_areas_at_frame_edges` + either `split_slabs_at_walls` or `auto_edge_constraints` | the default; see §3 |
 | **2 — Gmsh conforming** | warped quads, `n`-gon floors, complex boundaries where a grid is poor | `remesh_areas` (SAP2000 quad areas) or `mesh_floors` (SAFE floors) | opt-in via `mesh_method="gmsh"`; `mesh_floors` runs automatically when a SAFE `floor_mesh_options` is present |
 
-> **Tier 0 needs more than "no `AREA AUTO MESH`".**  An area without an
-> auto-mesh assignment is only "nothing to mesh" if it has no joints lying
-> *inside* its footprint.  A shell that carries interior joints (pile-head
-> points, bollard / equipment load points) must be meshed so those joints
-> become mesh nodes — otherwise they float and the load path is lost.  That
-> snapping is **not yet implemented** (P58); the Dolphin case in §4 is the
-> crisp example.
+> **Tier 0 is about load transfer, not joint count.**  An area without an
+> auto-mesh assignment is "nothing to mesh" as long as every joint on its
+> surface reaches the structure some other way — rigid links, a `BODY`
+> (rigid-body) constraint, or a frame.  The Dolphin pile cap (§4) carries
+> eight joints *inside* its footprint yet needs no mesh: they are tied by a
+> `BODY2` rigid body and five rigid links down to the pile heads, so the
+> single-quad shell is inert and `mesh_method` correctly no-ops.  A shell with
+> interior joints and **no** such tie would need meshing to snap to them; that
+> snapping remains unimplemented (P58), but it is a *connectivity* gap, not a
+> mesh-quality one.
 
 The switch is a flat Preprocessor/builder config key:
 
@@ -96,23 +99,30 @@ preserve an interior frame/wall line, split the area at that line first
 
 ## 4. What the models measured
 
-**Dolphin (Tier 1 — connectivity, not Tier 0)** —
+**Dolphin (Tier 0, through constraints not mesh)** —
 `…/Dolphin_2_01-12-2026/Dolphin_r2.s2k` (2 areas — a pile-cap shell + a null
-"NONE" load patch, 189 frames, 206 nodes, **no `AREA AUTO MESH`**).  The pile
-cap (AREA 6, corners `3001`–`3004` at `Z=5.0`, 2.5 m thick, offset −1.25 →
-mid-surface `Z=3.75`) has **8 joints on its surface that are not its corners**:
-`100/200/300/400/500` (the five pile-location points, directly above the pile
-heads `101/201/301/401/501` at `Z=2.5`) and `3005/3006/3007` (the bollard /
-dead / wind / live load points).  These eight carry no frames; they attach to
-the shell through the `BODY2` rigid-body constraint, while the nine `Z=2.5`
-joints (five pile heads + four null-patch corners) form a separate `BODY1`.
-Left as a single quad (the current no-op path), the cap omits all eight interior
-joints — the review flags **21 floating loads** (`floating_load_nodes`, incl.
-bollard −200 kN and dead −73.96 kN) and **8 orphan nodes**, and the cap has **no
-connection to the piles**: the superstructure is a mechanism.  **The cap must be
-meshed to snap to these interior joints** so the concentrated loads enter the
-shell and reach the five piles — the crisp *mechanism-vs-no-mechanism* case,
-currently **unhandled** (P58).
+"NONE" wave-load patch, 189 frames, 206 nodes, **no `AREA AUTO MESH`**).  The
+pile cap (AREA 6, corners `3001`–`3004` at `Z=5.0`, 2.5 m thick, offset −1.25 →
+mid-surface `Z=3.75`) carries 8 joints inside its footprint that are not its
+corners — `100/200/300/400/500` (the five pile-location points) and
+`3005/3006/3007` (bollard / dead / wind / live load points) — but they are
+connected **through the constraint graph, not the shell**:
+
+* `BODY2` rigidly ties the 12 cap-top joints (4 corners + 8 interior);
+* five **rigid links** (`Rigid` property, all six DOFs) run `100↔101 … 500↔501`
+  down the 2.5 m cap thickness to the pile heads;
+* `BODY1` rigidly ties the 9 pile-head joints (5 heads + 4 null-patch corners).
+
+The load path is loads → `BODY2` → rigid links → `BODY1` → piles → soil
+springs → restraints, and the single-quad shell is **inert** (its corner nodes
+are rigid-body slaves, so it cannot bend).  `mesh_method` therefore correctly
+no-ops — there is nothing a finer mesh would do, because the cap's stiffness
+comes from the rigid bodies and links, not the shell.  This is the case that
+exercises the area-offset → shell path *and* the constraint graph together;
+the review must not mis-flag the constrained interior joints as floating (it
+did, before `floating_load_nodes` learned about constraint membership).  Note
+the "Rigid" links are emitted as penalty springs (≈1e6 × scale), not true
+rigid MPCs — a fidelity gap tracked in P58.
 
 **Admin building (Tier 1)** — `local/CLP_BSDG_Latest_Models/Admin_Building/Admin_building.s2k`
 (323 areas, 72 auto-meshed, 516 frames, 443 nodes):

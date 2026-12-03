@@ -33,6 +33,8 @@ _COLLECTIONS = frozenset(
         "sections",
         "groups",
         "restraints",
+        "constraints",
+        "constraint_assignments",
         "load_patterns",
         "load_cases",
         "load_combinations",
@@ -245,6 +247,13 @@ class InMemoryModelStore(ModelStore):
             # The raw SAPModelData spells the link list ``link_connectivity``;
             # the preprocessed MeshModel spells it ``links``.  Answer either.
             value = getattr(source, "link_connectivity", None)
+        if value is None and source is not self.raw():
+            # The preprocessed mesh carries only a subset of the raw model's
+            # collections (it resolves BODY/diaphragm constraints into
+            # ``rigid_body_components`` and drops the raw ``constraints`` /
+            # ``constraint_assignments`` dicts).  Fall back to the raw model
+            # for a collection the mesh does not carry.
+            value = getattr(self.raw(), name, None)
         return value
 
     def mesh(self, config: Optional[dict] = None) -> Any:

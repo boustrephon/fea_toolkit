@@ -169,6 +169,27 @@ def test_stories_group_falls_back_to_detected_levels():
     assert dict(items)["Roof"].method == "node_clustering"
 
 
+def test_constraints_group_lists_definitions_by_name():
+    from fea_toolkit.model.sap_data import Constraint
+
+    md = make_sample_model()
+    md.constraints = {
+        "BODY1": Constraint(name="BODY1", constraint_type="BODY"),
+        "D1": Constraint(name="D1", constraint_type="DIAPHRAGM"),
+    }
+    group = _by_label(md)["Constraints"]
+    assert group.count == 2
+    items = group.load_items()
+    assert [label for label, _ in items] == ["BODY1", "D1"]
+    assert dict(items)["BODY1"].constraint_type == "BODY"
+
+
+def test_constraints_group_omitted_when_empty():
+    md = make_sample_model()
+    assert not md.constraints
+    assert "Constraints" not in _by_label(md)
+
+
 def test_links_group_lists_links_by_id():
     from fea_toolkit.model.sap_data import LinkElement
 

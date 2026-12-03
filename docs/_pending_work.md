@@ -1450,33 +1450,38 @@ rejected; do not re-litigate without a concrete bug.
   spring's own axes and orient the `zeroLength` element with `-orient`, rather
   than rotating into global (which manufactures off-diagonal coupling).
 
-#### P58 — Snap shell areas to interior joints (load points / pile locations)
+#### P58 — Rigid-link softening, and the shell-vs-rigid-body overlap
 
 Source: Dolphin_2 mooring-dolphin `Dolphin_r2.s2k` review (2026-12-03);
 `docs/area_meshing_strategy.md` §4.
 
-**Problem.**  The pile cap (AREA 6, corners `3001`–`3004`, `Z=5.0`, 2.5 m
-thick, offset −1.25) carries 8 joints *inside* its footprint that are not its
-corners: `100/200/300/400/500` (the five pile-location points, vertically above
-the pile heads `101/201/301/401/501` at `Z=2.5`) and `3005/3006/3007` (bollard
-/ dead / wind / live load points).  Because the area has no `AREA AUTO MESH`,
-both mesh paths no-op and leave it a single quad — the eight interior joints
-are **not** shell nodes, the review flags **21 floating loads + 8 orphan
-nodes**, and the cap has **no load path to the piles** (a mechanism).  Meshing
-is needed here for *connectivity*, not mesh quality.
+**Observation (not a blocker).**  The pile cap (AREA 6) transfers its loads
+through the constraint graph — `BODY2` (rigid body) → five `Rigid` links down
+the 2.5 m cap thickness → `BODY1` (rigid body) → piles → soil springs — so the
+single-quad shell is **inert** (its corner nodes are rigid-body slaves) and
+`mesh_method` correctly no-ops.  Two things surfaced worth tracking:
 
-**What's missing.**  A mesh pre-pass (or `mesh_area_elements` option) that
-snaps a shell area to every joint lying on its surface before meshing —
-analogous to `mesh_floors`' embedded support points, but for SAP2000 areas
-without an auto-mesh assignment.  Must follow the parent/child +
-property-inheritance convention (§2).
+1. **A `Rigid` link property (all six DOFs `Fixed`) is emitted as a
+   `twoNodeLink` of `Elastic` penalty springs** (`_link_fixed_stiffness` ≈ 1e6 ×
+   the model's stiffest link stiffness), not as a true `rigidLink('beam')` MPC.
+   The cap-to-pile connection is therefore only *approximately* rigid — a
+   fidelity mismatch with the source model's intent, and the one place a
+   "conflict of constraints" (two rigid bodies joined by rigid links) is avoided
+   by softening rather than by the constraint handler.  Consider emitting a
+   fully-`Fixed` linear link as a true `rigidLink('beam')` when it is not already
+   redundant with a `BODY` constraint.
 
-**Open sub-question.**  Snapping makes the interior joints shell nodes, but the
-cap must still reach the pile heads 1.25 m below the mid-surface — the −1.25
-offset only links the *top* reference joints.  The bottom-side connection
-(a rigid link from each pile-location shell node down to its pile head) needs a
-decision: a second (bottom) offset vector on `area_offsets`, or reuse of the
-existing `BODY1` / `BODY2` rigid-body handling.
+2. **Rigid body + shell overlap.**  `BODY2` ties the shell's corner nodes, so
+   the shell cannot bend and contributes no stiffness — the cap is rigid by
+   construction.  This is the modeller's own redundancy, not a toolkit bug, but
+   it is *why meshing the cap is pointless*: a "1 quad" result must not be read
+   as a missing mesh.
+
+**Separate (still open).**  A shell with interior joints and *no* such tie would
+still need snapping-to-joints before meshing — that remains unimplemented and is
+the general form of this item.  The review's `floating_load_nodes` check
+false-positived on the Dolphin interior joints until it learned about
+constraint / link / spring membership (fixed 2026-12-03).
 
 #### P50 — Recover member-force / fiber demands for the dispBeamColumn distributed-load fallback
 Source: review of `opensees/_loads.py` / `opensees/_runner_pushover.py`

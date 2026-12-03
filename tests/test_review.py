@@ -347,6 +347,42 @@ class TestIntegrity:
         result2 = review_model(md)
         assert result2["integrity"]["counts"]["floating_load_nodes"] == 0
 
+    def test_floating_load_node_exempt_in_rigid_body(self):
+        """A load at a node in a BODY constraint is connected, not floating."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "9": Node("9", 3, 5.0, 0.0, 0.0),  # load point tied by a rigid body
+        }
+        frames = {"1": FrameElement("1", 1, "1", "2")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        # The load point is a member of a rigid body together with node "2", so
+        # its load reaches the structure through the constraint (cf. the
+        # Dolphin mooring-dolphin's BODY2 bollard/deck points).
+        md.constraint_assignments = {"2": "BODY1", "9": "BODY1"}
+        md.constraints = {
+            "BODY1": Constraint(
+                name="BODY1",
+                constraint_type="BODY",
+                constraint_data={"UX": True, "UY": True, "UZ": True, "RX": True, "RY": True, "RZ": True},
+            )
+        }
+        md.joint_loads = [
+            JointLoad(
+                pattern="DEAD",
+                node_id="9",
+                fx=0.0,
+                fy=0.0,
+                fz=-20.0,
+                mx=0.0,
+                my=0.0,
+                mz=0.0,
+                coord_sys="GLOBAL",
+            )
+        ]
+        result = review_model(md)
+        assert result["integrity"]["counts"]["floating_load_nodes"] == 0
+
     def test_joint_load_totals_merge_duplicates(self):
         """Two DEAD rows at one node are summed into one nodal total."""
         nodes = {

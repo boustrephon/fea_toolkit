@@ -665,11 +665,14 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
             dangling["areas"].append(agl.area_id)
 
     # ── Loads at nodes not referenced by any active element ──
-    # A joint load at a node no frame or area references cannot reach the
-    # structure until a later mesh/constraint pass connects that node — until
-    # then the load is effectively dropped (and the node is an orphan, cf.
-    # ``remove_floating_nodes``).  Flag it so the reviewer can confirm the
-    # meshing that is meant to tie the load point into the shell.
+    # A joint load at a node no frame, area, link, spring or constraint
+    # references cannot reach the structure — the load is effectively dropped
+    # (and the node is an orphan, cf. ``remove_floating_nodes``).  A node that
+    # is a member of a ``BODY`` / diaphragm constraint is *not* floating: the
+    # rigid constraint ties it to the rest of its body, so its load does reach
+    # the structure (the Dolphin mooring-dolphin's bollard / deck points are
+    # connected exactly this way, through a rigid body).  Flag the rest so the
+    # reviewer can confirm the tie that is meant to carry the load point.
     connected_nodes: set[str] = set()
     for elem in md.frame_elements.values():
         if not getattr(elem, "inactive", False):
@@ -678,6 +681,12 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
     for area in md.area_elements.values():
         if not getattr(area, "inactive", False):
             connected_nodes.update(area.node_ids)
+    connected_nodes.update(getattr(md, "constraint_assignments", None) or {})
+    for link in getattr(md, "link_connectivity", None) or []:
+        connected_nodes.add(getattr(link, "node_i", ""))
+        connected_nodes.add(getattr(link, "node_j", ""))
+    for spring in getattr(md, "joint_springs", None) or []:
+        connected_nodes.add(getattr(spring, "node_id", ""))
     floating_load_nodes = [
         {"node": jl.node_id, "pattern": jl.pattern, "fz": jl.fz}
         for jl in md.joint_loads
