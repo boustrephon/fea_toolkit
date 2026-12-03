@@ -570,3 +570,39 @@ def test_coincident_same_offset_neighbours_share_offset_nodes():
     assert len(mm.offset_rigid_links) == 6
     pairs = {(li, lj) for (_lid, li, lj, _tag) in mm.offset_rigid_links}
     assert len(pairs) == 6
+
+
+def test_offset_nodes_from_distinct_coincident_joints_stay_separate():
+    """Distinct source joints at the same coordinate keep separate offset nodes."""
+    from fea_toolkit.model.sap_data import ShellSection
+
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 4.0, 0.0, 0.0),
+        "3": Node("3", 3, 4.0, 4.0, 0.0),
+        "4": Node("4", 4, 0.0, 4.0, 0.0),
+        # Coincident with joints 1..4, but distinct node ids.
+        "1b": Node("1b", 5, 0.0, 0.0, 0.0),
+        "2b": Node("2b", 6, 4.0, 0.0, 0.0),
+        "3b": Node("3b", 7, 4.0, 4.0, 0.0),
+        "4b": Node("4b", 8, 0.0, 4.0, 0.0),
+    }
+    a1 = AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"])
+    a1.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+    a2 = AreaElement(area_id="A2", area_tag=2, node_ids=["1b", "2b", "3b", "4b"])
+    a2.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+    md = SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={"M": _steel()},
+        sections={"S": ShellSection(name="S", shape="Shell", material="M", thickness=0.25)},
+        frame_elements={},
+        area_elements={"A1": a1, "A2": a2},
+        frame_assignments={},
+        area_assignments={"A1": "S", "A2": "S"},
+        groups={},
+        frame_auto_mesh={},
+    )
+    mm = Preprocessor({"create_shells": True}).run(md)
+    off_ids = {nid for nid in mm.nodes if nid.endswith("_off")}
+    assert len(off_ids) == 8

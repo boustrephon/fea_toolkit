@@ -67,11 +67,12 @@ def _propagate_gmsh_edge_restraints(
             edge_len = float(np.linalg.norm(ab))
             if edge_len <= 1e-12:
                 continue
-            # Edge-length-relative collinearity tolerance with a numerical
-            # floor: a node is "on" the edge only when its perpendicular
-            # distance is a small fraction of the edge length — a fixed
-            # absolute threshold mis-classifies nodes near long edges.
-            if cross / edge_len > max(1e-3 * edge_len, 1e-9):
+            # Fixed absolute collinearity tolerance: the perpendicular distance
+            # must be essentially zero.  A tolerance that scales with edge
+            # length (``1e-3 * edge_len``) widens into an interior band on long
+            # edges and wrongly restrains nodes well off the edge (e.g. a node
+            # 5 units away on a 10000-unit edge).
+            if cross / edge_len > 1e-6:
                 continue  # not collinear with this edge
             t = float(np.dot(p - a, ab) / denom)
             if not (0.0 <= t <= 1.0):
@@ -313,7 +314,12 @@ def remesh_areas(
             # ── Embed support points (restrained nodes on this area) ──
             # Restrained nodes lying on the area surface are embedded as 0-D
             # mesh points so columns/walls land on mesh nodes (the same intent
-            # as mesh_floors' embedded support points).
+            # as mesh_floors' embedded support points).  A restrained node that
+            # coincides with an embedded line constraint (e.g. a support on a
+            # diagonal frame edge) is covered by this same path: the 0-D embed
+            # turns it into a vertex of that curve, and the registry seeding
+            # below reuses the existing node id, so the shell, the curve and
+            # the support all share one mesh node.
             if restraints:
                 support_pts: list[int] = []
                 diag1 = np.array(pts[2]) - np.array(pts[0])

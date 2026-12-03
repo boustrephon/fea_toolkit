@@ -173,6 +173,26 @@ def test_flatness_non_planar_detected():
     assert fl["W"] > 0, f"warped quad should be non-planar, got {fl['W']}"
 
 
+def test_gmsh_edge_restraints_do_not_band_interior_nodes():
+    """A node well off a long edge must not inherit the edge's restraints."""
+    import numpy as np
+
+    from fea_toolkit.mesh.remesh import _propagate_gmsh_edge_restraints
+    from fea_toolkit.model.sap_data import Restraint
+
+    corner_ids = ["1", "2", "3", "4"]
+    corners = [(0.0, 0.0, 0.0), (10000.0, 0.0, 0.0), (10000.0, 8.0, 0.0), (0.0, 8.0, 0.0)]
+    fixed = [1, 1, 1, 1, 1, 1]
+    restraints = {"1": Restraint(dofs=list(fixed)), "2": Restraint(dofs=list(fixed))}
+    # A node 5 units perpendicular to the 10000-unit bottom edge: with the old
+    # edge-length-scaled tolerance (1e-3 × 10000 = 10) it would read as "on"
+    # the edge and inherit the restraint.
+    _propagate_gmsh_edge_restraints(
+        corner_ids, corners, [("X", np.array([5000.0, 5.0, 0.0]))], restraints
+    )
+    assert "X" not in restraints
+
+
 # ========================================================================
 # Gmsh remeshing (Gmsh — optional)
 # ========================================================================

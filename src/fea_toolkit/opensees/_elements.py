@@ -474,11 +474,17 @@ class ElementMixin:
     def _build_frame_tag_map(self) -> None:
         """Pre-compute frame element tags before creating elements.
 
-        Ensures shell element tag assignment can avoid clashing with
-        frame element tags.
+        Ensures shell element tag assignment can avoid clashing with frame
+        element tags, and that collision-resolved frame children (from
+        shell-node splitting) start above the reserved area-offset link tags.
         """
         elements = self.mesh_model.frame_elements
-        next_tag = 1
+        # Shell-split frame children inherit their parent's ``elem_tag`` and are
+        # assigned fresh sequential tags on collision.  Start those above the
+        # area-offset link tags (which share the element-tag namespace), so a
+        # split child never reuses a reserved link tag.
+        max_rigid_tag = max((r[3] for r in self._offset_rigid_links), default=0)
+        next_tag = max_rigid_tag + 1
         self.frame_tag_map = {}
         used_tags: set[int] = set()
         for eid, elem in elements.items():

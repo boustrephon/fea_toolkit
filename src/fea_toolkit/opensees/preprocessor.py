@@ -1605,7 +1605,10 @@ class Preprocessor:
         plain ``AREA LOADS - UNIFORM`` loads are carried by shell elements.
         Otherwise all area uniform loads are converted (no shell mode: the
         panels are loads-only and their loads reach the frames via the
-        edges).
+        edges).  Offset-area corners are reverse-mapped back to their source
+        joints before edge matching, so a ``to_frame`` pressure on an offset
+        area still lands on the perimeter frames at the joints (not on the
+        offset nodes).
         """
         sel_area_ids: set[str] = set()
         if selection is not None:
@@ -1627,6 +1630,18 @@ class Preprocessor:
         else:
             area_filter = {aid: ae for aid, ae in md.area_elements.items() if aid in load_area_ids}
 
+        # Reverse-map area-offset corners back to their source joints so the
+        # perimeter-edge matching finds the frames at the joints — the area's
+        # corner node_ids were rewired to offset nodes by _apply_area_offsets,
+        # but a ``to_frame`` pressure transfers to the perimeter frames at the
+        # original joints.
+        off_to_joint = getattr(self, "_area_offset_node_to_joint", None)
+        if off_to_joint:
+            area_filter = {
+                aid: replace(ae, node_ids=[off_to_joint.get(nid, nid) for nid in ae.node_ids])
+                for aid, ae in area_filter.items()
+            }
+
         return convert_area_loads_to_edge_loads(
             md.nodes,
             area_filter,
@@ -1642,9 +1657,11 @@ class Preprocessor:
         For each active, non-null, non-opening area carrying joint offsets,
         create offset corner nodes at ``joint + offset·local3`` — each corner
         offset by its own ``Offset1..Offset4`` value (the common case is a
-        uniform offset, all four equal), deduplicated by coordinate so
-        co-planar same-offset neighbours share them — rewire the area's corner
-        ``node_ids`` to them, and record one rigid link per corner (``joint →
+        uniform offset, all four equal), deduplicated by (source joint, offset
+        coordinate) so co-planar same-offset neighbours sharing a joint reuse
+        the same offset node while distinct joints at the same coordinate stay
+        separate — rewire the area's corner ``node_ids`` to them, and record
+        one rigid link per corner (``joint →
         offset node``, deduplicated by node pair).  A zero offset keeps the
         original joint (no offset node or rigid link).  The links are appended
         to *offset_rigid_links* and emitted by the builder's existing
@@ -1680,6 +1697,9 @@ class Preprocessor:
         # themselves (co-planar same-offset neighbours share an edge) without
         # reusing an arbitrary pre-existing node at the same coordinate.
         coord_to_off: dict[tuple, str] = {}
+        # Reverse map offset node → source joint, so ``_convert_area_loads``
+        # can match an offset area's perimeter back to the frames at the joints.
+        self._area_offset_node_to_joint: dict[str, str] = {}
         seen_links: set[tuple[str, str]] = {(li, lj) for (_lid, li, lj, _tag) in offset_rigid_links}
         max_ntag = max((nd.node_tag for nd in md.nodes.values()), default=0)
         next_ntag = max_ntag + 1
@@ -1724,6 +1744,7 @@ class Preprocessor:
                     new_corners.append(nid)
                     continue
                 key = (
+                    nid,
                     round(nd.x + vec[0], 6),
                     round(nd.y + vec[1], 6),
                     round(nd.z + vec[2], 6),
@@ -1745,6 +1766,7 @@ class Preprocessor:
                     )
                     next_ntag += 1
                     coord_to_off[key] = off_id
+                self._area_offset_node_to_joint[off_id] = nid
                 new_corners.append(off_id)
                 pair = (nid, off_id)
                 if pair not in seen_links:
