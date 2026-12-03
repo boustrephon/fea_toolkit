@@ -366,23 +366,44 @@ class TestAutoEdgeConstraints:
     def test_build_domain_auto_applies_detected_constraints(self):
         """``auto_edge_constraints=True`` detects + applies the tear on build."""
         builder = self._make_builder(True)
-        builder.build_domain()
-        # The fine nodes 5 and 6 on edge 1-2 are tied to the coarse edge.
-        assert builder._edge_constraint_method == "spring"
-        ops.wipe()
+        try:
+            builder.build_domain()
+            assert builder._edge_constraint_method == "spring"
+            # The fine nodes 5 and 6 on edge 1-2 are tied to the coarse edge:
+            # two slaves × two masters = four twoNodeLink spring elements.  The
+            # only 2-node elements in this model are those springs (the shells
+            # carry 4 nodes each), so the 2-node element node-pairs are exactly
+            # the four expected slave→master connections.
+            spring_pairs = set()
+            for tag in ops.getEleTags():
+                enodes = ops.eleNodes(tag)
+                if len(enodes) == 2:
+                    spring_pairs.add(frozenset(enodes))
+            assert spring_pairs == {
+                frozenset((5, 1)),
+                frozenset((5, 2)),
+                frozenset((6, 1)),
+                frozenset((6, 2)),
+            }
+        finally:
+            ops.wipe()
 
     def test_build_domain_skips_when_flag_off(self):
         """Without the flag, build_domain leaves edge constraints unapplied."""
         builder = self._make_builder(False)
-        builder.build_domain()
-        assert builder._edge_constraint_method is None
-        ops.wipe()
+        try:
+            builder.build_domain()
+            assert builder._edge_constraint_method is None
+        finally:
+            ops.wipe()
 
     def test_reapply_is_a_noop_when_auto_flag_set(self):
         """``_reapply_edge_constraints`` does not double-apply under auto mode."""
         builder = self._make_builder(True)
-        builder.build_domain()
-        n_elems_before = len(ops.getEleTags())
-        builder._reapply_edge_constraints()
-        assert len(ops.getEleTags()) == n_elems_before, "constraints double-applied"
-        ops.wipe()
+        try:
+            builder.build_domain()
+            n_elems_before = len(ops.getEleTags())
+            builder._reapply_edge_constraints()
+            assert len(ops.getEleTags()) == n_elems_before, "constraints double-applied"
+        finally:
+            ops.wipe()
