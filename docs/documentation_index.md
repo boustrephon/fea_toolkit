@@ -221,7 +221,7 @@ for automated cross-referencing.
   Related: [Element Classification](element_classification.md) · [Element Properties Configuration](element_properties_config.md) · [Pushover (Non-linear Static) Analysis](pushover_analysis.md) · [Report Generation — Design Proposal](report_generation.md)
 
 - [Section Designer (SD) sections — import and roadmap](sd_sections.md) — ⚠️ Partial
-  > Parser support for SAP2000 Section Designer sections: gross elastic properties now, fibre conversion and fidelity items open.
+  > Parser support for SAP2000/ETABS Section Designer sections: composite geometry parsed into SDSection.polygons; fibre conversion and fidelity items open.
   Tags: `sections`, `sd-section`, `parser`, `fibre`, `roadmap`
   Related: [SAP2000 Parser — Table & Keyword Coverage](parser_coverage.md) · [Element Classification](element_classification.md) · [Element Properties Configuration](element_properties_config.md)
 

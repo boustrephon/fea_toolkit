@@ -205,6 +205,7 @@ registry below.  Three things about how they are matched:
 - `FUNCTION - RESPONSE SPECTRUM - *`
 - `AUTO SEISMIC - *`
 - `AUTO WIND - *`
+- `SECTION DESIGNER PROPERTIES*` — SD shape tables (`01 - GENERAL` + `04–16` shapes) parsed into `SDSection.polygons` (`io/_sd_sections.py`)
 
 ### Known gaps (3 exact names)
 
@@ -214,7 +215,6 @@ registry below.  Three things about how they are matched:
 
 ### Known-gap prefix families
 
-- `SECTION DESIGNER PROPERTIES*` — SD section geometry not parsed
 - `LINK PROPERTY DEFINITIONS*` — remaining nonlinear link tables (03/11/12/14, bridge flags) not yet parsed
 
 ### Ignored (13 exact names)

@@ -447,8 +447,9 @@ resolution).
   `docs/sd_sections.md`:
   1. `J` is the **polar second moment** (`I33 + I22` — a solid-section upper
      bound), not the St. Venant torsional constant.
-  2. `to_fiber_patches()` is **not implemented** for `SDSection`, so nonlinear
-     analysis of SD piers falls back to elastic sections.
+  2. `to_fiber_patches()` is **not implemented** for `SDSection`, so a
+     nonlinear (fiber) analysis of an SD pier cannot be built — the builder
+     refuses (raises `ValueError`) rather than degrade to an elastic member.
   3. The `ANGLE` section local-axis angle is applied (a counter-clockwise
      rotation about +local 1), and `I33`/`I22` follow the confirmed ETABS
      frame-section axis mapping (`X` → local 2, `Y` → local 3); the wall-pier

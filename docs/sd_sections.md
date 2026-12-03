@@ -1,6 +1,6 @@
 ---
 title: "Section Designer (SD) sections — import and roadmap"
-description: "Parser support for SAP2000 Section Designer sections: gross elastic properties now, fibre conversion and fidelity items open."
+description: "Parser support for SAP2000/ETABS Section Designer sections: composite geometry parsed into SDSection.polygons; fibre conversion and fidelity items open."
 status: "partial"
 tags: [sections, sd-section, parser, fibre, roadmap]
 category: [model-features]
@@ -10,27 +10,44 @@ related: [parser_coverage.md, element_classification.md, element_properties_conf
 
 # Section Designer (SD) sections — import and roadmap
 
-> **Status: ⚠️ Partial (elastic only).**  The parser reads `$ SECTION DESIGNER
-> SECTIONS` polygon loops and derives gross elastic properties (`A`, `I33`,
-> `I22`, `J`); fiber conversion and several fidelity items remain open and are
-> listed below so they can be picked up later.
+> **Status: ⚠️ Partial (geometry + elastic).**  The parsers read Section
+> Designer geometry — the E2K `$ SECTION DESIGNER SECTIONS` `POLYCORNER` loops
+> *and* the SAP2000/ETABS/SAFE `TABLE: "SECTION DESIGNER PROPERTIES …"` shape
+> tables — into `SDSection.polygons` (one `(local 2, local 3)` loop per
+> material, holes as `VOID`, coincident void/solid fill pairs resolved).
+> Fibre conversion (`to_fiber_patches`) and several fidelity items remain open
+> and are listed below.
 
 ## 1. What is implemented
 
 `SHAPE "SD Section"` frames resolve to `SDSection` (not a zero-property
-placeholder).  The polygon corners (`SHAPETYPE "POLYGON"` + `POLYCORNER … X …
-Y …`) are read and their **gross elastic** properties computed by
-`_signed_loop_properties()` in `model/section_profiles.py` (shoelace /
-Green's-theorem area, centroid and second moments, with loops at odd nesting
-depth subtracted as holes), with `X` mapped to the local 2-axis and `Y` to the
-local 3-axis (the ETABS **frame-section** default), and the `ANGLE` rotation
-applied.  `REF LINE`
-shapes are skipped.  A nested polygon whose `MATERIAL` is a CSI void marker
-(`"VOID"` in Section Designer, or the built-in `"None"`/`"NONE"`) is treated
-as a hole and subtracted silently; a nested polygon with a different, non-void
-material is ambiguous (an embedded solid) and is subtracted with a warning.
-Multi-polygon composites combine about the shared centroid
-via the parallel-axis theorem.
+placeholder), with the composite cross-section populated in `polygons` — one
+closed `(local 2, local 3)` loop per material, a hole stored under the CSI
+void marker (`"VOID"` in Section Designer, or the built-in `"None"`/`"NONE"`).
+Two text-export dialects feed it:
+
+* **ETABS E2K** (`$ SECTION DESIGNER SECTIONS`): the polygon corners
+  (`SHAPETYPE "POLYGON"` + `POLYCORNER … X … Y …`) are read and mapped
+  `X` → local 2, `Y` → local 3 (the ETABS frame-section default).  `REF LINE`
+  shapes are skipped.
+* **SAP2000 / ETABS / SAFE `TABLE:` exports** (`SECTION DESIGNER PROPERTIES
+  01 - GENERAL` + the numbered `04–16` shape tables, `io/_sd_sections.py`): the
+  *shape definitions* themselves — I/Wide Flange, Channel, Tee, Angle, Double
+  Angle, Box/Tube, Pipe, Plate, Solid Rectangle/Circle/Segment/Sector, Polygon
+  — are rebuilt into loops, with `Y` → local 2 (depth), `X` → local 3 (width),
+  the section `AxisAngle` stored on `SDSection.angle`, and CSI's opening
+  material (`"Opening"`) canonicalised to `"VOID"`.
+
+Elastic properties (`A`, `I33`, `I22`, `J`) are read from the export where
+present and otherwise computed by `_signed_loop_properties()` in
+`model/section_profiles.py` (shoelace / Green's-theorem area, centroid and
+second moments, with loops at odd nesting depth subtracted as holes).  A
+nested polygon whose material is a void marker is subtracted silently; a
+nested polygon with a different, non-void material is ambiguous (an embedded
+solid) and is subtracted with a warning.  Coincident void/solid pairs — a
+grout fill inside a CHS, a steel core inside a grout opening — are resolved by
+nesting the solid fill one level deeper than the void it fills
+(`_loop_depths`), so the even/odd outer/hole parity still alternates.
 
 The same polygon loops also drive the extruded representation:
 `section_profile_outline()` / `section_plates()` emit the actual perimeter
@@ -51,11 +68,12 @@ its holes — and each region is extruded separately.
    *"section tools"* work item (see §3).
 
 2. **Fiber conversion is not implemented.**  `SDSection.to_fiber_patches()`
-   raises `NotImplementedError`, so nonlinear (fiber) analysis of SD piers
-   falls back to an elastic section.  The eventual path is polygon
-   triangulation into concrete patches plus rebar along the `REF LINE` /
-   reinforcement records, with per-shape materials (`BASEMATERIAL`, the
-   `MATERIAL` per polygon, and rebar).
+   raises `NotImplementedError`, so a nonlinear (fiber) analysis of an SD pier
+   cannot be built — the builder refuses (raises `ValueError`) rather than
+   degrade to an elastic member.  The eventual path is polygon triangulation
+   into concrete patches plus rebar along the `REF LINE` / reinforcement
+   records, with per-shape materials (`BASEMATERIAL`, the `MATERIAL` per
+   polygon, and rebar).
 
 3. **Local-axis convention.**  `I33`/`I22` follow the ETABS
    **frame-section** default (`X` → local 2, `Y` → local 3), and the `ANGLE`
@@ -65,7 +83,10 @@ its holes — and each region is extruded separately.
    line `ANG 270` must render as the raw SD polygon).  The **wall-pier** (vs
    frame) section default is still not applied, and whether the `ANGLE` is
    already baked into the exported `POLYCORNER` coordinates is still worth
-   validating with a non-90 `ANGLE` section.
+   validating with a non-90 `ANGLE` section.  The SAP2000/ETABS/SAFE
+   `TABLE:` parser stores the `AxisAngle` on `SDSection.angle` *unapplied*
+   (the shape tables are the section's own cross-section); reconciling this
+   with the E2K parser's apply-at-parse behaviour is an open item.
 
 4. **Centroid offsets are not populated.**  `cg_offset_2`/`cg_offset_3` (and
    shear-centre `ecc_v2`/`ecc_v3`) stay at zero — the section reference-point
@@ -95,6 +116,8 @@ parametric sections) can reuse:
   (item 3) is pinned down.
 - **Polygon fiber meshing** (`SDSection.to_fiber_patches`) — triangulate the
   polygon into concrete patches and place rebar from the reinforcement records.
+  (No longer blocked on parsing: the shape tables are already read into
+  `polygons` — the remaining work is the meshing itself.)
 - **Centroid / shear-centre offsets** once the reference-point convention is
   confirmed.
 

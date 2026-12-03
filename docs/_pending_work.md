@@ -428,9 +428,10 @@ remaining gaps are the P6b shape patches plus benchmark validation (see P5).
 
 **Deferred (P6b).**
 1. `SDSection`: mesh the multi-material `polygons` into fibre patches
-   (arbitrary-polygon meshing) - blocked: the parser constructs
-   `SDSection(**common)` with empty `polygons` (no `SECTION DESIGNER`
-   table parsing), so only caller-provided polygons would be actionable.
+   (arbitrary-polygon meshing).  No longer blocked on parsing — the
+   SAP2000/ETABS/SAFE `SECTION DESIGNER PROPERTIES` shape tables are now read
+   into `SDSection.polygons` (see `docs/sd_sections.md`); the remaining work is
+   the polygon meshing / triangulation itself.
 2. `EncasedSection`: `to_fiber_patches()` is **implemented** via the
    role-based fiber contract (encasement rectangle + overlaid embedded-steel
    patches, steel counted twice — a documented simplification).  Remaining:
