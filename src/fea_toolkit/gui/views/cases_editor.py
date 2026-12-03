@@ -15,6 +15,7 @@ from typing import Optional
 
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
+    QCheckBox,
     QDoubleSpinBox,
     QLabel,
     QListWidget,
@@ -58,6 +59,8 @@ class CasesEditor(QWidget):
         #: list selection changes (``currentItemChanged`` fires after the list
         #: already points at the new row).
         self._current_case: Optional[str] = None
+        self._select_all: Optional[QCheckBox] = None
+        self._applying_select_all = False
         self._build_ui()
 
     def _build_ui(self) -> None:
@@ -69,6 +72,11 @@ class CasesEditor(QWidget):
             self._table = None
             return
 
+        self._select_all = QCheckBox("Select all", self)
+        self._select_all.setToolTip("Tick or clear every case at once")
+        self._select_all.toggled.connect(self._on_select_all_toggled)
+        layout.addWidget(self._select_all)
+
         self._list = QListWidget(self)
         for case in self._case_order:
             item = QListWidgetItem(case)
@@ -78,6 +86,7 @@ class CasesEditor(QWidget):
             )
             self._list.addItem(item)
         self._list.currentItemChanged.connect(self._on_case_changed)
+        self._list.itemChanged.connect(self._update_select_all)
         layout.addWidget(self._list)
 
         self._table = QTableWidget(0, 2, self)
@@ -87,6 +96,34 @@ class CasesEditor(QWidget):
         layout.addWidget(self._table)
 
         self._list.setCurrentRow(0)
+        self._update_select_all()
+
+    # ── Select all ───────────────────────────────────────────────────
+
+    def _on_select_all_toggled(self, checked: bool) -> None:
+        """Tick or clear every case item in one click."""
+        if self._list is None:
+            return
+        self._applying_select_all = True
+        state = Qt.CheckState.Checked if checked else Qt.CheckState.Unchecked
+        for row in range(self._list.count()):
+            self._list.item(row).setCheckState(state)
+        self._applying_select_all = False
+        for case in self._case_order:
+            self._checked[case] = checked
+
+    def _update_select_all(self, *_args) -> None:
+        """Reflect the items' combined state in the Select-all box."""
+        if self._applying_select_all or self._list is None or not self._case_order:
+            return
+        checked = sum(
+            1
+            for row in range(self._list.count())
+            if self._list.item(row).checkState() == Qt.CheckState.Checked
+        )
+        self._select_all.blockSignals(True)
+        self._select_all.setChecked(checked == self._list.count())
+        self._select_all.blockSignals(False)
 
     # ── Case ↔ pattern table ─────────────────────────────────────────
 

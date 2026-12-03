@@ -1178,6 +1178,31 @@ class TestCasesEditor:
         editor = self._editor({"WIND": {"WIND": 1.2}})
         assert editor.value() == {"WIND": {"WIND": 1.2}}
 
+    def test_select_all_clears_and_restores_every_case(self, qapp):
+        import pytest
+
+        editor = self._editor()
+        # Default: every case checked, factors unchanged → the "solve all" sentinel.
+        assert editor.value() == {}
+
+        editor._select_all.setChecked(False)
+        assert editor.has_selection() is False
+        with pytest.raises(ValueError):
+            editor.value()
+
+        editor._select_all.setChecked(True)
+        assert editor.value() == {}
+
+    def test_select_all_reflects_partial_selection(self, qapp):
+        from qtpy.QtCore import Qt
+
+        editor = self._editor()
+        editor._list.item(0).setCheckState(Qt.CheckState.Unchecked)  # drop DEAD
+        assert editor._select_all.isChecked() is False
+
+        editor._list.item(0).setCheckState(Qt.CheckState.Checked)  # restore
+        assert editor._select_all.isChecked() is True
+
 
 def test_show_beams_toggle_hides_frames(window):
     """P33: a frame-visibility toggle joins Show nodes and Show shells."""

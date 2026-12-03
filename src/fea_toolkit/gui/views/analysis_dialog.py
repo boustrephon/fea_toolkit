@@ -130,6 +130,8 @@ class AnalysisDialog(QDialog):
         self._case_rows: list[_CaseRow] = []
         self._combo_rows: list[_ComboRow] = []
         self._pattern_rows: list[_PatternRow] = []
+        self._select_all: Optional[QCheckBox] = None
+        self._applying_select_all = False
 
         outer = QVBoxLayout(self)
         outer.addWidget(
@@ -227,6 +229,23 @@ class AnalysisDialog(QDialog):
         ok = self._buttons.button(QDialogButtonBox.StandardButton.Ok)
         ok.setEnabled(bool(self.request().cases))
 
+    def _on_select_all_toggled(self, checked: bool) -> None:
+        """Tick or clear every static case in one click."""
+        self._applying_select_all = True
+        for row in self._case_rows:
+            row.check.setChecked(checked)
+        self._applying_select_all = False
+        self._update_ok()
+
+    def _update_select_all(self, *_args: Any) -> None:
+        """Reflect the cases' combined state in the Select-all box."""
+        if self._applying_select_all or not self._case_rows:
+            return
+        checked = sum(1 for row in self._case_rows if row.check.isChecked())
+        self._select_all.blockSignals(True)
+        self._select_all.setChecked(checked == len(self._case_rows))
+        self._select_all.blockSignals(False)
+
     # ── Widget builders ──────────────────────────────────────────────
 
     def _factor_box(self, value: float = 1.0, *, enabled: bool = True) -> QDoubleSpinBox:
@@ -251,10 +270,15 @@ class AnalysisDialog(QDialog):
         if not self._cases:
             grid.addWidget(QLabel("The model defines no static load case."), 0, 0)
             return group
-        for index, (name, patterns) in enumerate(self._cases.items()):
+        self._select_all = QCheckBox("Select all", self)
+        self._select_all.setToolTip("Tick or clear every static case at once")
+        self._select_all.toggled.connect(self._on_select_all_toggled)
+        grid.addWidget(self._select_all, 0, 0)
+        for index, (name, patterns) in enumerate(self._cases.items(), start=1):
             check = QCheckBox(name, self)
             check.setToolTip(_patterns_text(patterns))
             check.toggled.connect(self._update_ok)
+            check.toggled.connect(self._update_select_all)
             factor = self._factor_box()
             self._case_rows.append(
                 _CaseRow(name=name, patterns=patterns, check=check, factor=factor)

@@ -367,6 +367,28 @@ def test_run_is_gated_on_something_being_ticked(qapp):
     assert ok.isEnabled() is True
 
 
+def test_select_all_ticks_and_clears_every_case(qapp):
+    from fea_toolkit.gui.views.analysis_dialog import AnalysisDialog
+
+    dialog = AnalysisDialog({"DEAD": {"DEAD": 1.0}, "WIND": {"WIND": 1.2}}, [], ["DEAD", "WIND"])
+    dialog._select_all.setChecked(True)
+    assert set(dialog.request().cases) == {"DEAD", "WIND"}
+
+    dialog._select_all.setChecked(False)
+    assert dialog.request().cases == {}
+
+
+def test_select_all_reflects_partial_selection(qapp):
+    from fea_toolkit.gui.views.analysis_dialog import AnalysisDialog
+
+    dialog = AnalysisDialog({"DEAD": {"DEAD": 1.0}, "WIND": {"WIND": 1.2}}, [], ["DEAD", "WIND"])
+    dialog._case_rows[0].check.setChecked(True)  # only DEAD
+    assert dialog._select_all.isChecked() is False
+
+    dialog._case_rows[1].check.setChecked(True)  # now every case
+    assert dialog._select_all.isChecked() is True
+
+
 def test_the_dialog_returns_the_edited_config(qapp):
     """The Configuration group's edits reach the run request."""
     from fea_toolkit.gui.views.analysis_dialog import AnalysisDialog
