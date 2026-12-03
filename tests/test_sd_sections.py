@@ -83,7 +83,9 @@ def test_channel_traces_an_open_c_section():
     }
     loops = _channel(rec)
     assert len(loops) == 1
-    # Two flanges plus the web, with the C's void left open.
+    # The open-C area is the two flanges plus the web,
+    # ``A = wt·tt + wb·tb + tw·(h − tt − tb)`` — the void stays open, so this
+    # is not the near-solid bounding rectangle the old outline traced.
     expected = 2 * 0.1 * 0.01 + 0.01 * (0.3 - 2 * 0.01)
     assert _props(loops)["A"] == pytest.approx(expected, rel=1e-6)
 
