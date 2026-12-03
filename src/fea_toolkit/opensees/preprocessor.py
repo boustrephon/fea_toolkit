@@ -843,7 +843,13 @@ class Preprocessor:
         # surface.  Gated on create_shells: loads-only areas never become shells.
         area_offsets: dict[str, AreaOffset] = {}
         if create_shells:
-            area_offsets = self._apply_area_offsets(md, offset_rigid_links, load_shell_selection)
+            max_frame_tag = max(
+                (fe.elem_tag for fe in new_elems.values() if not getattr(fe, "inactive", False)),
+                default=0,
+            )
+            area_offsets = self._apply_area_offsets(
+                md, offset_rigid_links, load_shell_selection, max_frame_tag=max_frame_tag
+            )
         if create_shells and self.config.get("split_areas_at_frame_edges", True):
             from ..model.geometry import split_areas_at_frame_edges
 
@@ -1628,19 +1634,24 @@ class Preprocessor:
             area_loads,
         )
 
-    def _apply_area_offsets(self, md, offset_rigid_links, load_shell_selection=None):
+    def _apply_area_offsets(
+        self, md, offset_rigid_links, load_shell_selection=None, max_frame_tag=0
+    ):
         """Resolve ``AREA OVERWRITES - JOINT OFFSETS`` into offset nodes + rigid links.
 
-        For each active, non-null, non-opening area carrying a (uniform) joint
-        offset, create offset corner nodes at ``joint + offset·local3`` —
-        deduplicated by coordinate so co-planar same-offset neighbours share
-        them — rewire the area's corner ``node_ids`` to them, and record one
-        rigid link per corner (``joint → offset node``, deduplicated by node
-        pair).  The links are appended to *offset_rigid_links* and emitted by
-        the builder's existing offset-link loop (stiff ``elasticBeamColumn`` by
-        default; ``rigidLink`` MPC under ``rigid_offset_method="mpc"``).  The
-        link order is always ``(joint, offset node)``, which the builder's MPC
-        branch reads as ``(master, slave)``.
+        For each active, non-null, non-opening area carrying joint offsets,
+        create offset corner nodes at ``joint + offset·local3`` — each corner
+        offset by its own ``Offset1..Offset4`` value (the common case is a
+        uniform offset, all four equal), deduplicated by coordinate so
+        co-planar same-offset neighbours share them — rewire the area's corner
+        ``node_ids`` to them, and record one rigid link per corner (``joint →
+        offset node``, deduplicated by node pair).  A zero offset keeps the
+        original joint (no offset node or rigid link).  The links are appended
+        to *offset_rigid_links* and emitted by the builder's existing
+        offset-link loop (stiff ``elasticBeamColumn`` by default; ``rigidLink``
+        MPC under ``rigid_offset_method="mpc"``).  The link order is always
+        ``(joint, offset node)``, which the builder's MPC branch reads as
+        ``(master, slave)``.
 
         Pure data operation — no OpenSees calls.  Copy-on-write: areas are
         replaced, never mutated in place.  Runs before area splitting/meshing
@@ -1652,6 +1663,9 @@ class Preprocessor:
                 list, appended to in place.
             load_shell_selection: Optional :class:`Selection` whose areas are
                 loads-only (no shell, hence no offset).
+            max_frame_tag: Highest active frame element tag.  The offset-link
+                tags are element tags (shared node/element namespace), so they
+                must clear every frame tag, not just the existing link tags.
 
         Returns:
             ``{area_id: AreaOffset}`` presentation metadata for the offset areas.
@@ -1670,7 +1684,10 @@ class Preprocessor:
         max_ntag = max((nd.node_tag for nd in md.nodes.values()), default=0)
         next_ntag = max_ntag + 1
         max_ltag = max((r[3] for r in offset_rigid_links), default=0)
-        next_ltag = max_ltag + 1
+        # The link tags are element tags (shared node/element namespace), so
+        # they must clear every active frame element tag, not just the tags of
+        # previously-allocated offset links.
+        next_ltag = max(max_ltag, max_frame_tag) + 1
 
         area_offsets: dict[str, AreaOffset] = {}
         for aid, area in list(md.area_elements.items()):
@@ -1689,8 +1706,8 @@ class Preprocessor:
             if len(mags) > 1:
                 warnings.warn(
                     f"Area {aid}: non-uniform joint offsets {area.joint_offsets} — "
-                    "only the uniform (equal per-corner) offset is applied to the "
-                    "shell; per-corner differences are ignored.",
+                    "each corner is offset by its own per-corner offset along the "
+                    "face normal; the ``OffsetOver`` distinction is not modelled.",
                     NotImplementedWarning,
                     stacklevel=2,
                 )
@@ -1701,6 +1718,11 @@ class Preprocessor:
                     new_corners.append(nid)
                     continue
                 vec = vectors[k]
+                if all(abs(v) < 1e-12 for v in vec):
+                    # Zero offset — this corner stays on the joint, so no offset
+                    # node or zero-length rigid link is needed.
+                    new_corners.append(nid)
+                    continue
                 key = (
                     round(nd.x + vec[0], 6),
                     round(nd.y + vec[1], 6),

@@ -2607,9 +2607,12 @@ class AreaElement:
     null: bool = False  # True when this area is the built-in "NONE" (geometric) object
     #: Per-corner joint offsets from ``AREA OVERWRITES - JOINT OFFSETS``
     #: (``Offset1..Offset4``, model length units) — ``None`` when the area has no
-    #: such row.  Parsed for provenance; the builder does not yet apply them.
+    #: such row.  Applied per-corner by the Preprocessor (offset corner nodes +
+    #: rigid links, see ``docs/area_offsets.md``).
     joint_offsets: Optional[list[float]] = None
     #: The ``OffsetOver`` column ("Object" / "Joint") alongside ``joint_offsets``.
+    #: Parsed and retained, but not interpreted — both spellings collapse to a
+    #: per-corner normal translation.
     offset_over: str = ""
     inactive: bool = False  # True when superseded by mesh sub‑elements
     parent_id: Optional[str] = None

@@ -8,8 +8,9 @@ related: [member_offsets.md, parser_coverage.md, builder_reference.md, shell_ope
 ---
 # Area Joint Offsets (Shell Insertion Point)
 
-> **Status: ✅ Complete** for the uniform offset.  Non-uniform per-corner
-> offsets and the `OffsetOver` distinction are parsed but deferred (warned).
+> **Status: ✅ Complete.**  Each corner is offset by its own `Offset1..4`
+> value along the face normal (the common case is uniform, all four equal);
+> the `OffsetOver` distinction is parsed but deferred.
 
 An SAP2000 area object can carry an *area joint offset*
 (`AREA OVERWRITES - JOINT OFFSETS`): a per-corner translation of the shell's
@@ -40,7 +41,7 @@ The offset is therefore a **topology mutation** and belongs in the Preprocessor
 (`.clinerules` §3.2), applied **before** area splitting and meshing:
 
 1. `Preprocessor._apply_area_offsets()` runs for each active, non-null,
-   non-opening, non-loads-only area with a uniform `joint_offsets`:
+   non-opening, non-loads-only area carrying `joint_offsets`:
    - creates offset corner nodes at `joint + offset · local3` (deduplicated by
      coordinate, so co-planar same-offset neighbours share them),
    - rewires the area's corner `node_ids` to the offset nodes (copy-on-write),
@@ -69,8 +70,9 @@ branch reads as `(master, slave)`.
 
 ## 4. Caveats
 
-- **Uniform only.** A non-uniform per-corner offset (differing `Offset1..4`) is
-  recorded but only the uniform case is modelled; the Preprocessor warns.
+- **Per-corner.** Each corner is offset by its own `Offset1..4` value along the
+  face normal (the common case is a uniform offset, all four equal).  A zero
+  offset keeps the original joint — no offset node or zero-length rigid link.
 - **`OffsetOver` not distinguished.** `"Object"` and `"Joint"` both collapse to
   a per-corner normal translation.
 - **Mass.** The stiff-link route drops the rigid-zone mass (as it does for
