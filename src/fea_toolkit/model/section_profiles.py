@@ -198,6 +198,64 @@ def _loop_inside(inner: list[tuple[float, float]], outer: list[tuple[float, floa
     return all(_point_in_loop(pt, outer) for pt in inner)
 
 
+def _simplify_loop(loop: list[tuple[float, float]], scale: float) -> list[tuple[float, float]]:
+    """Canonical boundary: drop duplicate and redundant collinear vertices.
+
+    Two loops that trace the same boundary with different vertex counts (e.g. a
+    rectangle authored with four corners vs the same rectangle subdivided with
+    collinear midpoints) must still compare as coincident, so the boundary
+    comparison in :func:`_loops_coincident` first canonicalises each loop:
+    consecutive duplicates are removed and any vertex that is collinear with
+    its two neighbours is dropped (iteratively, since dropping one vertex can
+    make its neighbours collinear).
+
+    Args:
+        loop: A closed ``(y, z)`` corner list.
+        scale: A length scale (``sqrt(area)``) for the collinearity tolerance.
+
+    Returns:
+        The simplified corner list (same winding, first vertex retained).
+    """
+    if len(loop) < 3:
+        return list(loop)
+    tol = 1e-6 * scale if scale > 0 else 1e-12
+
+    # Drop consecutive duplicates, wrap-aware (a closed loop may repeat its
+    # first vertex as the last).
+    pts: list[tuple[float, float]] = []
+    for pt in loop:
+        if pts and math.hypot(pt[0] - pts[-1][0], pt[1] - pts[-1][1]) <= tol:
+            continue
+        pts.append(pt)
+    if len(pts) >= 2 and math.hypot(pts[0][0] - pts[-1][0], pts[0][1] - pts[-1][1]) <= tol:
+        pts.pop()
+    if len(pts) < 3:
+        return pts
+
+    # Drop collinear interior vertices, repeatedly.
+    while True:
+        out: list[tuple[float, float]] = []
+        n = len(pts)
+        removed = False
+        for i in range(n):
+            a = pts[(i - 1) % n]
+            b = pts[i]
+            c = pts[(i + 1) % n]
+            cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+            seg = max(
+                math.hypot(b[0] - a[0], b[1] - a[1]),
+                math.hypot(c[0] - a[0], c[1] - a[1]),
+                1e-12,
+            )
+            if abs(cross) <= tol * seg:
+                removed = True
+                continue
+            out.append(b)
+        if not removed:
+            return out
+        pts = out
+
+
 def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> bool:
     """True when two loops trace the same boundary (equal area, centroid and corners).
 
@@ -221,11 +279,15 @@ def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]
     # Boundary-geometry check: every corner of one loop must coincide with a
     # corner of the other (exact void/solid fill pairs share their corner
     # points), so same-area/same-centroid loops with different boundaries are
-    # not merged.
-    if len(a) != len(b):
+    # not merged.  Each boundary is canonicalised first (duplicates and
+    # collinear vertices removed) so equivalent loops match despite different
+    # vertex counts.
+    sa = _simplify_loop(a, scale)
+    sb = _simplify_loop(b, scale)
+    if len(sa) != len(sb):
         return False
     tol = 1e-6 * scale
-    return all(any(math.hypot(ay - by, az - bz) <= tol for by, bz in b) for ay, az in a)
+    return all(any(math.hypot(ay - by, az - bz) <= tol for by, bz in sb) for ay, az in sa)
 
 
 def _loop_strictly_inside(

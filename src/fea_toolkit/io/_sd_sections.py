@@ -146,9 +146,6 @@ def _i_wide_flange(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     return [(_material(rec), _rotate(loop, yc, xc, _num(rec, "Rotation")))]
 
 
-# NOTE: unverified geometry — the channel outline has no golden test and
-# currently traces a near-solid rectangle (see docs/sd_sections.md §2); the
-# controlled-export check in §4 is still pending.
 def _channel(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     yc = _num(rec, "YCenter")
     xc = _num(rec, "XCenter")
@@ -158,17 +155,20 @@ def _channel(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     wb = _num(rec, "BotWidth")
     tb = _num(rec, "BotThick")
     tw = _num(rec, "WebThick")
+    # Open channel (C-section): web at the back, flanges extending forward.
+    # The perimeter traces the outer flange faces, the two flange tips and the
+    # inner web face, leaving the C's void open instead of enclosing a
+    # near-solid rectangle.
+    back = xc - wb / 2.0
     loop = [
-        (yc - h / 2, xc - wb / 2),
-        (yc + h / 2, xc - wb / 2),
-        (yc + h / 2, xc - wb / 2 + tw),
-        (yc - h / 2 + tb, xc - wb / 2 + tw),
-        (yc - h / 2 + tb, xc - wt / 2 + tw),
-        (yc + h / 2 - tt, xc - wt / 2 + tw),
-        (yc + h / 2 - tt, xc + wt / 2),
-        (yc + h / 2, xc + wt / 2),
-        (yc - h / 2, xc + wt / 2),
-        (yc - h / 2, xc + wt / 2 - tt),
+        (yc - h / 2, back),  # bottom web back
+        (yc + h / 2, back),  # top web back
+        (yc + h / 2, back + wt),  # top flange tip
+        (yc + h / 2 - tt, back + wt),  # top flange inner (front face)
+        (yc + h / 2 - tt, back + tw),  # web front, below the top flange
+        (yc - h / 2 + tb, back + tw),  # web front, above the bottom flange
+        (yc - h / 2 + tb, back + wb),  # bottom flange inner (front face)
+        (yc - h / 2, back + wb),  # bottom flange tip
     ]
     return [(_material(rec), _rotate(loop, yc, xc, _num(rec, "Rotation")))]
 
@@ -200,12 +200,15 @@ def _angle(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     hw = _num(rec, "HorizontalLegWidth", _num(rec, "Width"))
     vth = _num(rec, "VerticalLegThick", _num(rec, "Thick"))
     hth = _num(rec, "HorizontalLegThick", _num(rec, "Thick"))
+    # The vertical leg's thickness ``vth`` offsets from the vertical back
+    # (along x); the horizontal leg's thickness ``hth`` offsets from the
+    # horizontal back (along y).
     loop = [
         (yc - vh / 2, xc - hw / 2),
         (yc + vh / 2, xc - hw / 2),
-        (yc + vh / 2, xc - hw / 2 + hth),
-        (yc - vh / 2 + vth, xc - hw / 2 + hth),
-        (yc - vh / 2 + vth, xc + hw / 2),
+        (yc + vh / 2, xc - hw / 2 + vth),
+        (yc - vh / 2 + hth, xc - hw / 2 + vth),
+        (yc - vh / 2 + hth, xc + hw / 2),
         (yc - vh / 2, xc + hw / 2),
     ]
     return [(_material(rec), _rotate(loop, yc, xc, _num(rec, "Rotation")))]
@@ -220,17 +223,26 @@ def _double_angle(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     hth = _num(rec, "HorizontalLegThick", _num(rec, "Thick"))
     gap = _num(rec, "BackToBackDistance", _num(rec, "Gap"))
     mat = _material(rec)
+    # The right-hand angle, centred on (yc, xc) — the same L shape as
+    # ``_angle`` (vertical leg on the left, horizontal leg along the bottom).
+    base = [
+        (yc - vh / 2, xc - hw / 2),
+        (yc + vh / 2, xc - hw / 2),
+        (yc + vh / 2, xc - hw / 2 + vth),
+        (yc - vh / 2 + hth, xc - hw / 2 + vth),
+        (yc - vh / 2 + hth, xc + hw / 2),
+        (yc - vh / 2, xc + hw / 2),
+    ]
+    half = gap / 2.0 + hw / 2.0
     loops: list[tuple[str, _Loop]] = []
     for sign in (-1.0, 1.0):
-        off = sign * (gap / 2.0 + hw / 2.0)
-        loop = [
-            (yc - vh / 2, xc + off - hw / 2),
-            (yc + vh / 2, xc + off - hw / 2),
-            (yc + vh / 2, xc + off - hw / 2 + hth),
-            (yc - vh / 2 + vth, xc + off - hw / 2 + hth),
-            (yc - vh / 2 + vth, xc + off + hw / 2),
-            (yc - vh / 2, xc + off + hw / 2),
-        ]
+        off = sign * half
+        if sign < 0.0:
+            # Reflect the left angle about the section's vertical centre so its
+            # legs face outward from the gap, then position it.
+            loop = [(y, 2.0 * xc - x + off) for (y, x) in base]
+        else:
+            loop = [(y, x + off) for (y, x) in base]
         loops.append((mat, _rotate(loop, yc, xc, _num(rec, "Rotation"))))
     return loops
 
@@ -245,7 +257,7 @@ def _box_tube(rec: dict[str, Any]) -> list[tuple[str, _Loop]]:
     tl = _num(rec, "LeftThick", _num(rec, "Thick"))
     tr = _num(rec, "RightThick", _num(rec, "Thick"))
     outer = _rect_loop(yc, xc, h, w)
-    inner = _rect_loop(yc + (tb - tt) / 2.0, xc + (tr - tl) / 2.0, h - tt - tb, w - tl - tr)
+    inner = _rect_loop(yc + (tb - tt) / 2.0, xc + (tl - tr) / 2.0, h - tt - tb, w - tl - tr)
     return [(_material(rec), outer), (_VOID, inner)]
 
 

@@ -106,16 +106,17 @@ its holes — and each region is extruded separately.
    holes must be subtracted from the outer while keeping the cap winding outward
    for both profile orientations.  Rhino is unaffected — ``rg.Extrusion`` /
    ``AddInnerProfile`` generate their own (correct) caps.
-6. **Channel outline is unverified.**  Only the I/Wide Flange, Pipe and Solid
-   Circle converters have golden tests (`tests/test_sd_sections.py`); the
-   others (Channel, Tee, Angle, Double Angle, Box/Tube, Plate, Solid
+6. **Channel outline.**  The I/Wide Flange, Pipe, Solid Circle, Channel, Angle,
+   Double Angle and Box/Tube converters now have golden tests
+   (`tests/test_sd_sections.py`); the others (Tee, Plate, Solid
    Rectangle/Segment/Sector, Polygon) are built from the same table rows but
-   not validated.  The Channel in particular currently traces a near-solid
-   rectangle — its web/flange "notches" are only `WebThick`/`TopThick` deep
-   instead of leaving the C's open void — so its outline area is roughly an
-   order of magnitude too large.  Treat the Channel outline (and the other
-   untested shapes) as provisional until the controlled-export check in §4
-   pins the reference-point convention.
+   not validated.  The Channel traces a proper open C (web at the back,
+   flanges extending forward, outline area `wt·tt + wb·tb + tw·(h − tt − tb)`),
+   and the Angle / Double Angle leg-thickness and Box/Tube hole-centring
+   corrections are covered too.  The *reference-point convention* (centroid /
+   shear-centre offsets, whether the `AxisAngle` is already baked into the
+   exported corners) is still unverified — treat the remaining untested shapes
+   as provisional until the controlled-export check in §4 pins it down.
 
 ## 3. Future "section tools" (planned)
 
