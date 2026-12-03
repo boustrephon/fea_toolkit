@@ -1711,7 +1711,10 @@ class Preprocessor:
         max_ltag = max((r[3] for r in offset_rigid_links), default=0)
         # The link tags are element tags (shared node/element namespace), so
         # they must clear every active frame element tag, not just the tags of
-        # previously-allocated offset links.
+        # previously-allocated offset links.  Shell element tags are allocated
+        # later by the builder's ``_create_shell_elements``, which clears these
+        # link tags in turn — so no shell element ever collides with an offset
+        # link.
         next_ltag = max(max_ltag, max_frame_tag) + 1
 
         area_offsets: dict[str, AreaOffset] = {}

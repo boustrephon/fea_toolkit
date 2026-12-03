@@ -11,7 +11,7 @@ import openseespy.opensees as ops
 
 from ..model.frame_segments import segment_members
 from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz
-from ..model.sap_data import FrameElement, Node
+from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
     g_from_units,
@@ -734,8 +734,13 @@ class ElementMixin:
         section is therefore scaled to ≈1000× the stiffest member's axial
         (``E·A``) and flexural (``E·I``) stiffness, derived from the model's own
         materials/sections in model units (§4.6 — no hardcoded physical
-        constant).  Falls back to a dimensionless ``1.0`` placeholder when the
-        model carries no usable section/material stiffness.
+        constant).  A shell section carries its stiffness as a thickness (per
+        unit width), so its inherited ``A``/``I33``/``I22`` are zero and its
+        membrane ``E·t`` / flexural ``E·t³/12`` are used instead — otherwise a
+        shell-only model would hand the rigid link the dimensionless ``1.0``
+        placeholder as if it were a rigid connection.  Falls back to a
+        dimensionless ``1.0`` placeholder only when the model carries no usable
+        section/material stiffness at all.
 
         Returns:
             ``(E, A, I, G, J)`` for ``ops.section("Elastic", ...)``.
@@ -747,17 +752,25 @@ class ElementMixin:
         sections = getattr(self.mesh_model, "sections", {}) or {}
         materials = getattr(self.mesh_model, "materials", {}) or {}
         for sec in sections.values():
+            mat = materials.get(getattr(sec, "material", ""))
+            E = float(getattr(mat, "E_mod", 0.0) or 0.0) if mat is not None else 0.0
+            if E <= 0.0:
+                continue
+            if isinstance(sec, ShellSection):
+                t = float(getattr(sec, "thickness", 0.0) or 0.0)
+                if t > 0.0:
+                    max_EA = max(max_EA, E * t)
+                    max_EI = max(max_EI, E * (t**3) / 12.0)
+                    max_E = max(max_E, E)
+                continue
             A = float(getattr(sec, "A", 0.0) or 0.0)
             sec_I = max(
                 float(getattr(sec, "I33", 0.0) or 0.0),
                 float(getattr(sec, "I22", 0.0) or 0.0),
             )
-            mat = materials.get(getattr(sec, "material", ""))
-            E = float(getattr(mat, "E_mod", 0.0) or 0.0) if mat is not None else 0.0
-            if E > 0.0:
-                max_EA = max(max_EA, E * A)
-                max_EI = max(max_EI, E * sec_I)
-                max_E = max(max_E, E)
+            max_EA = max(max_EA, E * A)
+            max_EI = max(max_EI, E * sec_I)
+            max_E = max(max_E, E)
 
         if max_E <= 0.0:
             # No usable section/material stiffness in the model — a

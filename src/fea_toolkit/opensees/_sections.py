@@ -540,7 +540,12 @@ class SectionMixin:
                     self._create_single_shell_section(sec, mat, tag)
                 sec_tag = self._shell_sec_tags[sec_name]
 
-            # Determine element tag — avoid clashing with frame elements
+            # Determine element tag — clear both frame-element tags and the
+            # preprocessor's offset-rigid-link tags (area / frame end offsets).
+            # Nodes and elements share the OpenSees tag namespace, and the
+            # offset links were allocated above every frame tag before any shell
+            # existed, so the shell tags must clear them too — otherwise a shell
+            # element could collide with an area-offset link.
             max_frame_tag = max(self.frame_tag_map.values(), default=0)
             max_rigid_tag = (
                 max(
