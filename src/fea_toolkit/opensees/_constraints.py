@@ -291,10 +291,14 @@ class ConstraintMixin:
         Runs :func:`~fea_toolkit.model.geometry.find_constraint_edges` on the
         frozen :class:`~fea_toolkit.model.mesh_model.MeshModel`, converts each
         detected tear into the ``(coarse_edge, fine_nodes)`` form
-        :meth:`apply_edge_constraints` expects, and applies it.  This is the
-        declarative equivalent of the hand-rolled detect-then-apply block in
-        the Admin-building scripts, gated by the ``auto_edge_constraints``
-        config flag in :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.build_domain`.
+        :meth:`apply_edge_constraints` expects, and applies it.  ``fine_nodes``
+        and ``coarse_edges`` are deduplicated first — a reversed edge endpoint
+        pair counts as the same edge — so a tear node reported by several
+        overlapping detection results never produces duplicate springs.  This
+        is the declarative equivalent of the hand-rolled detect-then-apply
+        block in the Admin-building scripts, gated by the
+        ``auto_edge_constraints`` config flag in
+        :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.build_domain`.
 
         Args:
             spring_scale: Scale factor applied to the spring stiffness when the
@@ -316,8 +320,8 @@ class ConstraintMixin:
         if not raw_edges:
             return 0
 
-        coarse_pairs: list[tuple[int, int]] = []
-        fine_nodes: list[int] = []
+        coarse_pair_set: set[tuple[int, int]] = set()
+        fine_node_set: set[int] = set()
         for _merged, master_chain, slave_nodes, *_type_labels in raw_edges:
             # A master chain of 3+ nodes spans adjacent coarse segments; emit
             # one edge per segment so each slave ties to the two master nodes
@@ -329,12 +333,18 @@ class ConstraintMixin:
                 if tag is not None:
                     master_tags.append(tag)
             for i in range(len(master_tags) - 1):
-                if master_tags[i] != master_tags[i + 1]:
-                    coarse_pairs.append((master_tags[i], master_tags[i + 1]))
+                a, b = master_tags[i], master_tags[i + 1]
+                if a != b:
+                    # Normalise the endpoints so a reversed pair counts as the
+                    # same edge (dedup), and never emit a duplicate spring.
+                    coarse_pair_set.add((min(a, b), max(a, b)))
             for nid, _t in slave_nodes:
                 tag = self.mesh_model.nodes[nid].node_tag
                 if tag is not None:
-                    fine_nodes.append(tag)
+                    fine_node_set.add(tag)
+
+        coarse_pairs = sorted(coarse_pair_set)
+        fine_nodes = sorted(fine_node_set)
 
         return self.apply_edge_constraints(
             coarse_edges=coarse_pairs,

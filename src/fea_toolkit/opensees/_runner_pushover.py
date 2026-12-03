@@ -106,6 +106,12 @@ class PushoverRunnerMixin:
                 post-gravity state).  Required by
                 :func:`fea_toolkit.capacity.shear_capacity.report_shear_failure`.
 
+        Raises:
+            ValueError: If ``lateral_load_type`` is not a supported type, if
+                ``lateral_pattern_name`` is missing for ``'pattern'``, or if
+                ``config['pushover_spring_scale']`` is non-positive (it would
+                zero or negate the edge-constraint spring stiffness).
+
         Returns:
             Dict with keys ``step``, ``control_disp``, ``base_shear``,
             ``status``, ``gravity_displacements``, ``control_node``,
@@ -117,6 +123,14 @@ class PushoverRunnerMixin:
         # Resolve it locally — never write it into ``self.config``, so an
         # invalid call or a successful pushover leaves the config unchanged.
         link_model = self.config.get("link_model", "nonlinear")
+
+        # Validate the edge-constraint spring scale up front: it reaches
+        # build_domain's auto-constraint path (and apply_spring_edge_constraints)
+        # on both the fiber-rebuild and lumped-hinge routes, where a non-positive
+        # value would zero or negate the spring stiffness.
+        _spring_scale = float(self.config.get("pushover_spring_scale", 1.0))
+        if _spring_scale <= 0.0:
+            raise ValueError(f"pushover_spring_scale must be positive, got {_spring_scale}")
 
         valid_types = {"uniform", "triangular", "mode1", "pattern", "point"}
         if lateral_load_type not in valid_types:
@@ -180,7 +194,7 @@ class PushoverRunnerMixin:
         if not _hinge_lumped:
             self.rebuild_with_fiber_sections(
                 brace_selection=self._brace_selection,
-                pushover_spring_scale=float(self.config.get("pushover_spring_scale", 1.0)),
+                pushover_spring_scale=_spring_scale,
                 link_model=link_model,
             )
         else:
@@ -224,24 +238,15 @@ class PushoverRunnerMixin:
         # In automatic mode the springs are already (re)created — scaled by
         # ``pushover_spring_scale`` — during ``build_domain``, so re-applying
         # the saved batch here would duplicate them.
-        if not self.config.get("auto_edge_constraints", False):
-            _spring_scale = float(self.config.get("pushover_spring_scale", 1.0))
-            if self._saved_edge_constraints and _spring_scale > 0:
-                for args in self._saved_edge_constraints:
-                    coarse_edges, fine_nodes, coarse_elems, tolerance, k, verbose = args
-                    if _spring_scale != 1.0 and k is not None:
-                        k = k * _spring_scale
-                    self.apply_edge_constraints(
-                        coarse_edges=coarse_edges,
-                        fine_nodes=fine_nodes,
-                        coarse_elements=coarse_elems,
-                        tolerance=tolerance,
-                        penalty_stiffness=k,
-                        verbose=verbose or self.config.get("verbose", False),
-                    )
-                if self.config.get("verbose", False) or print_progress:
-                    n = len(self._saved_edge_constraints)
-                    print(f"  Re-applied edge constraints from {n} tear(s)")
+        if (
+            not self.config.get("auto_edge_constraints", False)
+            and self._saved_edge_constraints
+            and _spring_scale > 0
+        ):
+            self._reapply_edge_constraints(scale=_spring_scale)
+            if self.config.get("verbose", False) or print_progress:
+                n = len(self._saved_edge_constraints)
+                print(f"  Re-applied edge constraints from {n} tear(s)")
 
         # ── Seismic masses (for lateral load shape) ──────────────
         try:
