@@ -41,6 +41,7 @@ from .._unit_scaling import force_unit_label, length_unit_label
 from .checks import (
     _constraint_is_supported,
     _constraint_nodes_connected,
+    _constraint_ties_translations,
     _supported_constraint_groups,
     check_brace_buckling,
     check_model_connectivity,
@@ -175,19 +176,22 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     coincident with a corner — but whose id is absent from the area's node
     list and which is not tied to the shell through a supported constraint is
     a gap: any load or stiffness applied at that node does not reach the
-    shell.  A node tied to a shell corner through a supported ``BODY`` /
-    diaphragm constraint is exempt — the rigid tie carries its load into the
-    shell (cf. P58).
+    shell.  A node tied to a shell corner through a supported constraint that
+    couples all three translations (a ``BODY`` tie — a Z-axis diaphragm leaves
+    vertical displacement untied and does not qualify) is exempt — the rigid
+    tie carries its load into the shell (cf. P58).
 
     This is *informational*, not blocking: a node deliberately placed in a
     shell's plane (e.g. a load-application point that a later mesh will tie in)
     is a legitimate finding for the reviewer to confirm, not necessarily an
-    error.  Node coordinates are precomputed once and each area first selects
-    candidate nodes within its offset surface's bounding box, so the expensive
-    plane + projection checks run only for nodes that can plausibly sit on the
-    surface.  The cheap plane pre-filter uses a scale-aware tolerance (a
-    fraction of the area's corner-to-corner span), so it never rejects a node
-    the projection would accept, regardless of the model's unit system.
+    error.  Node coordinates are precomputed once into a uniform spatial grid
+    and each area queries only the grid cells overlapping its offset surface's
+    expanded bounding box, so the expensive plane + projection checks run only
+    for near-surface candidates.  The cheap plane pre-filter uses a
+    scale-aware tolerance (a fraction of the area's corner-to-corner span plus
+    the surface's own deviation from the reference plane for a warped quad), so
+    it never rejects a node the projection would accept, regardless of the
+    model's unit system.
 
     Args:
         md: Parsed model data.
@@ -200,18 +204,38 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
 
     from .geometry_mesh import _point_uv_on_quad, area_offset_vectors
 
-    # Precompute node coordinates once — the broad phase shares them across
-    # areas, so each area's candidate scan is a cheap AABB test, not a fresh
-    # per-node array build.
+    # Precompute node coordinates once and index them in a uniform grid, so
+    # each area's candidate scan queries only the cells overlapping its
+    # expanded bounding box instead of iterating over every node.
     node_coords = [(nid, np.array([nd.x, nd.y, nd.z], dtype=float)) for nid, nd in md.nodes.items()]
 
+    # Cell size derives from the model extent so the grid adapts to the unit
+    # system; a degenerate (single-point / extentless) model falls back to
+    # unit cells.
+    if node_coords:
+        _all_pos = np.array([p for _nid, p in node_coords])
+        _extent = _all_pos.max(axis=0) - _all_pos.min(axis=0)
+        cell = float(np.max(_extent)) / 50.0
+    else:
+        cell = 1.0
+    if cell <= 0.0:
+        cell = 1.0
+    node_grid: dict[tuple[int, int, int], list[tuple[str, np.ndarray]]] = defaultdict(list)
+    for nid, pos in node_coords:
+        node_grid[tuple(np.floor(pos / cell).astype(int))].append((nid, pos))
+
     # Nodes tied to a *corner of the current area* through a supported
-    # constraint (a BODY / Z-axis diaphragm group) are not "unconnected" — the
-    # rigid tie carries their load into the shell, so flagging them would be a
-    # false positive (P58).  A node tied through such a constraint to the
+    # constraint that couples all three translations (a BODY tie; a Z-axis
+    # diaphragm leaves vertical displacement untied) are not "unconnected" —
+    # the rigid tie carries their load into the shell, so flagging them would
+    # be a false positive (P58).  A node tied through such a constraint to the
     # structure *elsewhere* (not at this area's corner) is still a gap on this
     # shell and must stay detectable.
     constraint_groups = _supported_constraint_groups(md)
+    _constraints = getattr(md, "constraints", None) or {}
+    group_ties: dict[str, bool] = {
+        cname: _constraint_ties_translations(_constraints.get(cname)) for cname in constraint_groups
+    }
     node_constraint_groups: dict[str, list[str]] = defaultdict(list)
     for cname, members in constraint_groups.items():
         for nid in members:
@@ -247,28 +271,43 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
         plane_offset = float(np.dot(n_plane, pts[0]))
 
         # Scale-aware plane tolerance: 5% of the area's corner-to-corner span,
-        # looser than the projection's own 1%-of-diagonal residual test.
+        # looser than the projection's own 1%-of-diagonal residual test.  A
+        # warped (non-planar) quad's corners themselves deviate from the
+        # reference plane, so fold that deviation into the bound — otherwise a
+        # node on the warped surface near a far corner is rejected by the
+        # single-corner plane.
         span = max(float(np.linalg.norm(pts[i] - pts[0])) for i in range(1, len(pts)))
-        plane_tol = 0.05 * span
+        corner_dev = max(abs(float(np.dot(n_plane, p)) - plane_offset) for p in pts[1:])
+        plane_tol = 0.05 * span + corner_dev
 
         # Broad phase: a node can only land on the surface when it lies inside
         # the offset surface's axis-aligned bounding box, expanded by the plane
-        # tolerance.  This prunes the all-nodes scan to a handful of
-        # candidates before the plane + projection checks.
+        # tolerance.  Query the grid for the cells overlapping that box, so the
+        # plane + projection checks run only for near-surface candidates.
         arr = np.array(pts)
         lo = arr.min(axis=0) - plane_tol
         hi = arr.max(axis=0) + plane_tol
         is_triangle = len(pts) == 3
 
-        for nid, pos in node_coords:
+        lo_cell = np.floor(lo / cell).astype(int)
+        hi_cell = np.floor(hi / cell).astype(int)
+        candidates: list[tuple[str, np.ndarray]] = []
+        for cx in range(lo_cell[0], hi_cell[0] + 1):
+            for cy in range(lo_cell[1], hi_cell[1] + 1):
+                for cz in range(lo_cell[2], hi_cell[2] + 1):
+                    candidates.extend(node_grid.get((cx, cy, cz), ()))
+
+        for nid, pos in candidates:
             if nid in corner_set:
                 continue
-            # Exempt only when a supported constraint group actually reaches a
-            # corner of *this* area — a node tied to the structure elsewhere is
-            # still unconnected to this shell.
+            # Exempt only when a supported constraint group that ties the
+            # node's translations (a BODY tie, not a Z-axis diaphragm) reaches
+            # a corner of *this* area — a node tied to the structure elsewhere
+            # is still unconnected to this shell.
             if any(
                 member in corner_set
                 for cname in node_constraint_groups.get(nid, ())
+                if group_ties.get(cname)
                 for member in constraint_groups.get(cname, ())
             ):
                 continue
@@ -462,17 +501,19 @@ def _constraint_summary(md: SAPModelData) -> dict[str, Any]:
     ``CONSTRAINT DEFINITIONS - <TYPE>`` groups are parsed into
     ``md.constraints``.  Only two types are converted to OpenSees
     constraints: Z-axis ``DIAPHRAGM`` groups (``ops.rigidDiaphragm``) and
-    ``BODY`` groups (``ops.rigidLink('beam')`` / ``ops.equalDOF`` MPCs).
-    Every other type — ``EQUAL``, ``WELD``, ``BEAM``, ``ROD``, ``PLATE``,
-    ``LOCAL`` — is parsed but **not applied**, so the analysis silently
-    omits that stiffness.  A missing rigid-body constraint in particular
-    makes the model softer than SAP2000 (most visibly in torsion), so the
-    review surfaces it rather than letting it pass unnoticed.
+    global-coordinate ``BODY`` groups (``ops.rigidLink('beam')`` /
+    ``ops.equalDOF`` MPCs).  Every other type — ``EQUAL``, ``WELD``,
+    ``BEAM``, ``ROD``, ``PLATE``, ``LOCAL`` — is parsed but **not applied**,
+    so the analysis silently omits that stiffness.  A missing rigid-body
+    constraint in particular makes the model softer than SAP2000 (most
+    visibly in torsion), so the review surfaces it rather than letting it pass
+    unnoticed.
 
     Support is classified **per definition** (see
     :func:`~fea_toolkit.model.checks._constraint_is_supported`), so an X- or
-    Y-axis ``DIAPHRAGM`` is reported as unsupported even when other
-    ``DIAPHRAGM`` groups in the same model are supported.
+    Y-axis ``DIAPHRAGM`` — or a non-global ``BODY`` definition — is reported
+    as unsupported even when other definitions of the same type in the model
+    are supported.
 
     Args:
         md: Parsed model data.

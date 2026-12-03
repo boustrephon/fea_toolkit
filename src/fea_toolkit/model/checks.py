@@ -67,12 +67,16 @@ def _component_kind(n_frames: int, n_areas: int) -> str:
 def _constraint_is_supported(con) -> bool:
     """Whether a joint constraint definition is supported by the toolkit.
 
-    ``BODY`` groups are always supported.  ``DIAPHRAGM`` groups are
-    supported only for a Z-axis — or unspecified-axis — diaphragm, the only
-    orientation the toolkit models (``ops.rigidDiaphragm`` couples the
-    in-plane DOFs of a horizontal diaphragm).  X- and Y-axis diaphragms are
-    not supported, and every other type (``EQUAL``, ``WELD``, ``BEAM``,
-    ``ROD``, ``PLATE``, ``LOCAL``) is unsupported too.
+    ``BODY`` groups are supported only when authored in the **global**
+    coordinate system — a non-global BODY definition is rejected by the
+    Preprocessor (its ``rigidLink`` / ``equalDOF`` MPCs are written in global
+    DOFs and are not transformed), so it must not exempt its members from
+    connectivity or plane-node findings.  ``DIAPHRAGM`` groups are supported
+    only for a Z-axis — or unspecified-axis — diaphragm, the only orientation
+    the toolkit models (``ops.rigidDiaphragm`` couples the in-plane DOFs of a
+    horizontal diaphragm).  X- and Y-axis diaphragms are not supported, and
+    every other type (``EQUAL``, ``WELD``, ``BEAM``, ``ROD``, ``PLATE``,
+    ``LOCAL``) is unsupported too.
 
     Args:
         con: A :class:`~fea_toolkit.model.sap_data.Constraint` instance.
@@ -82,7 +86,8 @@ def _constraint_is_supported(con) -> bool:
     """
     ctype = str(getattr(con, "constraint_type", "") or "").upper() or "UNKNOWN"
     if ctype == "BODY":
-        return True
+        coord_sys = str(getattr(con, "coord_sys", "GLOBAL") or "GLOBAL").strip().upper()
+        return coord_sys in ("", "GLOBAL")
     if ctype == "DIAPHRAGM":
         data = getattr(con, "constraint_data", None) or {}
         axis = str(data.get("Axis", "") or "").upper()
@@ -90,14 +95,48 @@ def _constraint_is_supported(con) -> bool:
     return False
 
 
+def _constraint_ties_translations(con) -> bool:
+    """Whether a supported constraint couples all three translational DOFs.
+
+    A ``BODY`` group whose ``UX``/``UY``/``UZ`` flags are all enabled ties its
+    members' translations (a full rigid body qualifies).  A Z-axis
+    ``DIAPHRAGM`` couples only the in-plane DOFs (``UX``/``UY``/``RZ``) and
+    leaves vertical displacement untied, so it returns ``False`` — a node tied
+    to a shell only through a diaphragm is still a plane-node gap for the
+    review.
+
+    Args:
+        con: A :class:`~fea_toolkit.model.sap_data.Constraint` instance (or
+            ``None``).
+
+    Returns:
+        ``True`` when the constraint couples ``UX``, ``UY`` and ``UZ``.
+    """
+    if con is None or str(getattr(con, "constraint_type", "") or "").upper() != "BODY":
+        return False
+    data = getattr(con, "constraint_data", None) or {}
+
+    def _flag(key: str) -> bool:
+        value = data.get(key)
+        if value is None:
+            return True
+        if isinstance(value, bool):
+            return value
+        if isinstance(value, (int, float)):
+            return bool(value)
+        return str(value).strip().lower() in ("yes", "true", "1")
+
+    return _flag("UX") and _flag("UY") and _flag("UZ")
+
+
 def _supported_constraint_groups(md: Any) -> dict[str, list[str]]:
     """Supported constraint definitions → their assigned member node ids.
 
-    Only definitions accepted by :func:`_constraint_is_supported` (``BODY``,
-    Z-axis ``DIAPHRAGM``) are returned.  An unsupported ``EQUAL`` / ``WELD`` /
-    X- or Y-axis diaphragm assignment is ignored, because the toolkit does not
-    apply it and it must not exempt a node from connectivity or plane-node
-    findings.
+    Only definitions accepted by :func:`_constraint_is_supported` (a
+    global-coordinate ``BODY``, a Z-axis ``DIAPHRAGM``) are returned.  An
+    unsupported ``EQUAL`` / ``WELD`` / non-global ``BODY`` / X- or Y-axis
+    diaphragm assignment is ignored, because the toolkit does not apply it and
+    it must not exempt a node from connectivity or plane-node findings.
 
     Args:
         md: Parsed model data.
@@ -155,8 +194,10 @@ def connected_components(md: Any) -> list[dict[str, Any]]:
     """Group the model's nodes into connected components and characterise each.
 
     Nodes are connected through (i) active **structural** frame and area
-    elements, (ii) two-joint link elements and (iii) joint constraints (a
-    rigid body / diaphragm ties its joints together).  Null (``"NONE"``) and
+    elements, (ii) two-joint link elements and (iii) *supported* joint
+    constraints (a global-coordinate rigid body or a Z-axis diaphragm ties its
+    joints together; an unsupported ``EQUAL`` / ``WELD`` / non-global
+    definition never merges nodes).  Null (``"NONE"``) and
     opening (void) areas carry no stiffness, so they never merge their nodes —
     they are not structural.  Each returned component records its node and
     element counts, a ``kind`` label and whether it reaches a support
@@ -192,17 +233,22 @@ def connected_components(md: Any) -> list[dict[str, Any]]:
         for nid in present[1:]:
             dsu.union(present[0], nid)
 
-    constraint_groups: dict[str, list[str]] = defaultdict(list)
-    for nid, cname in (getattr(md, "constraint_assignments", None) or {}).items():
-        if nid in dsu._parent:
-            constraint_groups[cname].append(nid)
-    for group in constraint_groups.values():
-        for nid in group[1:]:
-            dsu.union(group[0], nid)
+    # Only supported constraint definitions (a global-coordinate BODY,
+    # Z-axis diaphragms) tie their joints together — an unsupported EQUAL /
+    # WELD / X- or Y-axis diaphragm assignment is not applied, so it must not
+    # merge components.
+    for group in _supported_constraint_groups(md).values():
+        present = [nid for nid in group if nid in dsu._parent]
+        for nid in present[1:]:
+            dsu.union(present[0], nid)
 
     # A two-joint link ties its end I to its end J (a grounded link has an
     # empty ``node_j`` and is skipped by the ``in dsu._parent`` guard).
-    for link in getattr(md, "link_connectivity", None) or []:
+    # Normalise both spellings: the raw SAPModelData stores
+    # ``link_connectivity``, a processed MeshModel stores ``links``.
+    link_elements = list(getattr(md, "link_connectivity", None) or [])
+    link_elements.extend(getattr(md, "links", None) or [])
+    for link in link_elements:
         if link.node_i in dsu._parent and link.node_j in dsu._parent:
             dsu.union(link.node_i, link.node_j)
 
