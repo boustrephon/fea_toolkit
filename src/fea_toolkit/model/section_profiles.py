@@ -205,16 +205,16 @@ def _simplify_loop(loop: list[tuple[float, float]], scale: float) -> list[tuple[
     rectangle authored with four corners vs the same rectangle subdivided with
     collinear midpoints) must still compare as coincident, so the boundary
     comparison in :func:`_loops_coincident` first canonicalises each loop:
-    consecutive duplicates are removed and any vertex that is collinear with
-    its two neighbours is dropped (iteratively, since dropping one vertex can
-    make its neighbours collinear).
+    consecutive duplicates are removed, then collinear vertices are dropped one
+    at a time — re-checking the neighbours that became adjacent after each
+    removal — never reducing a valid loop below three vertices.
 
     Args:
         loop: A closed ``(y, z)`` corner list.
         scale: A length scale (``sqrt(area)``) for the collinearity tolerance.
 
     Returns:
-        The simplified corner list (same winding, first vertex retained).
+        The simplified corner list (same winding as the input).
     """
     if len(loop) < 3:
         return list(loop)
@@ -232,28 +232,48 @@ def _simplify_loop(loop: list[tuple[float, float]], scale: float) -> list[tuple[
     if len(pts) < 3:
         return pts
 
-    # Drop collinear interior vertices, repeatedly.
-    while True:
-        out: list[tuple[float, float]] = []
-        n = len(pts)
-        removed = False
-        for i in range(n):
-            a = pts[(i - 1) % n]
-            b = pts[i]
-            c = pts[(i + 1) % n]
-            cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
-            seg = max(
-                math.hypot(b[0] - a[0], b[1] - a[1]),
-                math.hypot(c[0] - a[0], c[1] - a[1]),
-                1e-12,
-            )
-            if abs(cross) <= tol * seg:
-                removed = True
-                continue
-            out.append(b)
-        if not removed:
-            return out
-        pts = out
+    # Drop collinear interior vertices, re-checking the updated neighbours after
+    # each removal (dropping one vertex can make its two neighbours collinear),
+    # and never reducing a valid loop below three vertices.  A worklist of
+    # affected indices keeps this O(N): each removal only re-queues the two
+    # neighbours that became adjacent, so a finely-discretised smooth curve
+    # (e.g. an 8192-point circle) is simplified in one sweep instead of
+    # collapsing below three corners.
+    n = len(pts)
+    nxt = [(i + 1) % n for i in range(n)]
+    prev = [(i - 1) % n for i in range(n)]
+    alive = [True] * n
+    remaining = n
+
+    def _collinear(i: int) -> bool:
+        a = pts[prev[i]]
+        b = pts[i]
+        c = pts[nxt[i]]
+        cross = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+        seg = max(
+            math.hypot(b[0] - a[0], b[1] - a[1]),
+            math.hypot(c[0] - a[0], c[1] - a[1]),
+            1e-12,
+        )
+        return abs(cross) <= tol * seg
+
+    todo = list(range(n))
+    while todo and remaining > 3:
+        i = todo.pop()
+        if not alive[i]:
+            continue
+        if not _collinear(i):
+            continue
+        alive[i] = False
+        remaining -= 1
+        p = prev[i]
+        nx = nxt[i]
+        nxt[p] = nx
+        prev[nx] = p
+        todo.append(p)
+        todo.append(nx)
+
+    return [pts[i] for i in range(n) if alive[i]]
 
 
 def _loops_coincident(a: list[tuple[float, float]], b: list[tuple[float, float]]) -> bool:

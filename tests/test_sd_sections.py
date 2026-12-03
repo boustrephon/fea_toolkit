@@ -16,6 +16,7 @@ from fea_toolkit.io._sd_sections import (
 )
 from fea_toolkit.model.sap_data import SDSection
 from fea_toolkit.model.section_profiles import (
+    _loop_depths,
     _loops_coincident,
     _sd_regions,
     _signed_loop_properties,
@@ -275,3 +276,26 @@ def test_coincident_loops_match_despite_vertex_counts():
         for a in range(0, 360, 15)
     ]
     assert not _loops_coincident(rect4, circle)
+
+
+def test_high_resolution_curves_stay_distinct():
+    """Finely-discretised smooth curves must not collapse to coincident loops.
+
+    A unit circle and an ellipse with semiaxes 2 and 0.5 share area (π) and
+    centroid (origin) but trace different boundaries.  At 8192 vertices the
+    per-vertex collinearity tolerance is looser than the local curvature, so
+    the collinear-removal pass used to over-remove every vertex and make the
+    two loops (wrongly) compare coincident.  The simplified loops must stay
+    non-degenerate and distinct.
+    """
+    n = 8192
+    circle = [(math.cos(2 * math.pi * i / n), math.sin(2 * math.pi * i / n)) for i in range(n)]
+    ellipse = [
+        (2.0 * math.cos(2 * math.pi * i / n), 0.5 * math.sin(2 * math.pi * i / n)) for i in range(n)
+    ]
+    assert not _loops_coincident(circle, ellipse)
+    assert not _loops_coincident(ellipse, circle)
+    # ``_loop_depths`` must not treat them as a coincident solid/void fill
+    # pair (that would nest the solid one level deeper than the void).
+    assert _loop_depths([circle, ellipse], materials=["STEEL", "VOID"]) == [0, 0]
+    assert _loop_depths([circle, ellipse]) == [0, 0]
