@@ -220,23 +220,27 @@ class PushoverRunnerMixin:
                 )
 
         # ── Re-apply edge constraints ────────────────────────────
-        _spring_scale = float(self.config.get("pushover_spring_scale", 1.0))
-        if self._saved_edge_constraints and _spring_scale > 0:
-            for args in self._saved_edge_constraints:
-                coarse_edges, fine_nodes, coarse_elems, tolerance, k, verbose = args
-                if _spring_scale != 1.0 and k is not None:
-                    k = k * _spring_scale
-                self.apply_edge_constraints(
-                    coarse_edges=coarse_edges,
-                    fine_nodes=fine_nodes,
-                    coarse_elements=coarse_elems,
-                    tolerance=tolerance,
-                    penalty_stiffness=k,
-                    verbose=verbose or self.config.get("verbose", False),
-                )
-            if self.config.get("verbose", False) or print_progress:
-                n = len(self._saved_edge_constraints)
-                print(f"  Re-applied edge constraints from {n} tear(s)")
+        # In automatic mode the springs are already (re)created — scaled by
+        # ``pushover_spring_scale`` — during ``build_domain``, so re-applying
+        # the saved batch here would duplicate them.
+        if not self.config.get("auto_edge_constraints", False):
+            _spring_scale = float(self.config.get("pushover_spring_scale", 1.0))
+            if self._saved_edge_constraints and _spring_scale > 0:
+                for args in self._saved_edge_constraints:
+                    coarse_edges, fine_nodes, coarse_elems, tolerance, k, verbose = args
+                    if _spring_scale != 1.0 and k is not None:
+                        k = k * _spring_scale
+                    self.apply_edge_constraints(
+                        coarse_edges=coarse_edges,
+                        fine_nodes=fine_nodes,
+                        coarse_elements=coarse_elems,
+                        tolerance=tolerance,
+                        penalty_stiffness=k,
+                        verbose=verbose or self.config.get("verbose", False),
+                    )
+                if self.config.get("verbose", False) or print_progress:
+                    n = len(self._saved_edge_constraints)
+                    print(f"  Re-applied edge constraints from {n} tear(s)")
 
         # ── Seismic masses (for lateral load shape) ──────────────
         try:

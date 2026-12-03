@@ -665,7 +665,9 @@ class AnalysisBuilder(
             self._apply_rigid_bodies()
             self._create_point_springs()
             if self.config.get("auto_edge_constraints", False):
-                self.apply_detected_edge_constraints()
+                self.apply_detected_edge_constraints(
+                    spring_scale=float(self.config.get("pushover_spring_scale", 1.0))
+                )
             return self
         finally:
             # Restore any overridden config values
@@ -695,7 +697,10 @@ class AnalysisBuilder(
                 into *brace_n_segments* segments with an initial
                 sinusoidal imperfection.
             pushover_spring_scale: Scale factor for edge constraint
-                spring stiffness on rebuild (default 1.0).
+                spring stiffness on rebuild (default 1.0).  Under
+                ``auto_edge_constraints`` it is threaded into
+                :meth:`build_domain` and applied when the springs are created;
+                otherwise it is applied by the replay below.
             link_model: Optional per-build ``link_model`` override (e.g. the
                 pushover runner's run-scoped ``"nonlinear"`` default).  ``None``
                 applies no override, so :meth:`build_domain` falls back to the
@@ -715,6 +720,10 @@ class AnalysisBuilder(
             "element_type": self.config.get("fiber_element_type", "dispBeamColumn"),
             "create_fiber_sections": True,
             "use_elastic_sections": False,
+            # Threaded into build_domain so the automatic-mode edge-constraint
+            # springs are created with the requested scale (the replay below is
+            # a no-op under auto_edge_constraints).
+            "pushover_spring_scale": pushover_spring_scale,
         }
         if link_model is not None:
             overrides["link_model"] = link_model

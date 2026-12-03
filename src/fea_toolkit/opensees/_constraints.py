@@ -244,6 +244,7 @@ class ConstraintMixin:
         tolerance: float = 1e-4,
         penalty_stiffness: Optional[float] = None,
         verbose: bool = True,
+        spring_scale: float = 1.0,
     ) -> int:
         """Apply edge constraints using the configured ``constraint_method``.
 
@@ -253,6 +254,12 @@ class ConstraintMixin:
 
         * ``"spring"`` (default) — creates ``twoNodeLink`` spring elements.
         * ``"penalty"`` — uses ``equationConstraint`` MPCs + Penalty handler.
+
+        Args:
+            spring_scale: Scale factor applied to the spring stiffness on the
+                ``"spring"`` path (ignored by the ``"penalty"`` path).  Used to
+                honour ``pushover_spring_scale`` when the automatic-mode path
+                creates the springs during ``build_domain``.
 
         See :meth:`apply_spring_edge_constraints` and
         :meth:`_apply_penalty_edge_constraints` for full parameter docs.
@@ -266,6 +273,7 @@ class ConstraintMixin:
                 tolerance=tolerance,
                 penalty_stiffness=penalty_stiffness,
                 verbose=verbose,
+                spring_scale=spring_scale,
             )
         if method == "penalty":
             return self._apply_penalty_edge_constraints(
@@ -277,7 +285,7 @@ class ConstraintMixin:
             )
         raise ValueError(f"Unknown constraint_method '{method}'. Choose 'spring' or 'penalty'.")
 
-    def apply_detected_edge_constraints(self) -> int:
+    def apply_detected_edge_constraints(self, spring_scale: float = 1.0) -> int:
         """Detect coarse-fine shell-mesh tears and tie them with edge constraints.
 
         Runs :func:`~fea_toolkit.model.geometry.find_constraint_edges` on the
@@ -287,6 +295,12 @@ class ConstraintMixin:
         declarative equivalent of the hand-rolled detect-then-apply block in
         the Admin-building scripts, gated by the ``auto_edge_constraints``
         config flag in :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.build_domain`.
+
+        Args:
+            spring_scale: Scale factor applied to the spring stiffness when the
+                constraints are created here (the automatic-mode path).  Used
+                by :meth:`rebuild_with_fiber_sections` to honour
+                ``pushover_spring_scale`` without a duplicate re-apply.
 
         Returns:
             Number of constraints applied (springs or MPCs, per
@@ -305,11 +319,18 @@ class ConstraintMixin:
         coarse_pairs: list[tuple[int, int]] = []
         fine_nodes: list[int] = []
         for _merged, master_chain, slave_nodes, *_type_labels in raw_edges:
-            if len(master_chain) >= 2:
-                m1 = self.mesh_model.nodes[master_chain[0][0]].node_tag
-                m2 = self.mesh_model.nodes[master_chain[-1][0]].node_tag
-                if m1 is not None and m2 is not None and m1 != m2:
-                    coarse_pairs.append((m1, m2))
+            # A master chain of 3+ nodes spans adjacent coarse segments; emit
+            # one edge per segment so each slave ties to the two master nodes
+            # that surround it — collapsing the chain to its two endpoints
+            # would drop the intermediate coarse master.
+            master_tags: list[int] = []
+            for nid, _t in master_chain:
+                tag = self.mesh_model.nodes[nid].node_tag
+                if tag is not None:
+                    master_tags.append(tag)
+            for i in range(len(master_tags) - 1):
+                if master_tags[i] != master_tags[i + 1]:
+                    coarse_pairs.append((master_tags[i], master_tags[i + 1]))
             for nid, _t in slave_nodes:
                 tag = self.mesh_model.nodes[nid].node_tag
                 if tag is not None:
@@ -318,6 +339,7 @@ class ConstraintMixin:
         return self.apply_edge_constraints(
             coarse_edges=coarse_pairs,
             fine_nodes=fine_nodes or None,
+            spring_scale=spring_scale,
         )
 
     def apply_spring_edge_constraints(
@@ -328,6 +350,7 @@ class ConstraintMixin:
         tolerance: float = 1e-4,
         penalty_stiffness: Optional[float] = None,
         verbose: bool = True,
+        spring_scale: float = 1.0,
     ) -> int:
         """Tie slave nodes to master edges using stiff zero-length spring
         elements (``twoNodeLink``) instead of ``equationConstraint`` MPCs.
@@ -347,6 +370,9 @@ class ConstraintMixin:
             tolerance: Max perpendicular distance for slave detection.
             penalty_stiffness: Spring stiffness per DOF.  ``None`` = auto.
             verbose: Deprecated; verbosity is now controlled by the builder's log.
+            spring_scale: Multiplier applied to the (auto or explicit) spring
+                stiffness, used to honour ``pushover_spring_scale`` when the
+                springs are created during ``build_domain``.
 
         Returns:
             Number of ``twoNodeLink`` elements created (2 per slave-edge pair).
@@ -423,6 +449,12 @@ class ConstraintMixin:
                     "constraints",
                     f"Spring stiffness auto: using fallback k = {penalty_stiffness:.3e}",
                 )
+
+        # Apply the requested scale (e.g. ``pushover_spring_scale``) once, at
+        # creation time — the automatic-mode path re-creates the springs on
+        # every build, so the scale must land here rather than on a re-apply.
+        if spring_scale != 1.0:
+            penalty_stiffness = penalty_stiffness * spring_scale
 
         # ── Find tags ─────────────────────────────────────────────
         max_elem = max(
