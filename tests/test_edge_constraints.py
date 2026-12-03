@@ -377,3 +377,12 @@ class TestAutoEdgeConstraints:
         builder.build_domain()
         assert builder._edge_constraint_method is None
         ops.wipe()
+
+    def test_reapply_is_a_noop_when_auto_flag_set(self):
+        """``_reapply_edge_constraints`` does not double-apply under auto mode."""
+        builder = self._make_builder(True)
+        builder.build_domain()
+        n_elems_before = len(ops.getEleTags())
+        builder._reapply_edge_constraints()
+        assert len(ops.getEleTags()) == n_elems_before, "constraints double-applied"
+        ops.wipe()

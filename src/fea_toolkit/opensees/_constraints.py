@@ -28,7 +28,13 @@ class ConstraintMixin:
         :meth:`apply_edge_constraints` was first called) and re-applies
         each saved batch.  Used after ``build_domain()`` wipes the
         OpenSees domain (e.g. during pushover fiber-section rebuild).
+
+        A no-op when ``auto_edge_constraints`` is enabled: ``build_domain()``
+        already re-detected and applied the constraints for this cycle, so
+        re-applying the saved batch here would double them up.
         """
+        if self.config.get("auto_edge_constraints", False):
+            return
         if not self._saved_edge_constraints:
             return
         for args in self._saved_edge_constraints:
