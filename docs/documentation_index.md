@@ -135,6 +135,11 @@ for automated cross-referencing.
 
 ## ⚙️ Model Features
 
+- [Area Meshing Strategy](area_meshing_strategy.md) — ✅ Complete
+  > How shell areas are meshed for OpenSees — the three-tier strategy (no mesh / structured grid / Gmsh conforming), the two wall-slab connection mechanisms (post-process ties vs conforming split), the parent-child + property-inheritance convention shared by every mesher, and the measured results on the Admin building that justify the defaults.
+  Tags: `meshing`, `shells`, `areas`, `gmsh`, `wall-slab`, `edge-constraints`, `structured`, `strategy`
+  Related: [Analysis Workflow](workflow.md) · [Builder Reference — Two-stage Pipeline](builder_reference.md) · [Shell openings — exact cut-out and shell element-family selection](shell_openings.md) · [Area Joint Offsets (Shell Insertion Point)](area_offsets.md) · [Constraint Edge Detection](constraint_detection.md)
+
 - [Area Joint Offsets (Shell Insertion Point)](area_offsets.md) — ✅ Complete
   > How SAP2000 AREA OVERWRITES - JOINT OFFSETS are carried onto the OpenSees shell — offset nodes + rigid links (no native shell offset), the shared area_offset_vectors helper, and the non-uniform/OffsetOver caveat.
   Tags: `offsets`, `shells`, `areas`, `rigid-links`, `sap2000`
@@ -583,7 +588,7 @@ Tags across all documentation files:
 - **`app-name`** — [build_nuitka.md](build_nuitka.md)
 - **`architecture`** — [analysis.md](analysis.md), [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [builder_reference.md](builder_reference.md), [dev_notes.md](dev_notes.md), [gui_roadmap.md](gui_roadmap.md), [layered_analysis_workflow.md](layered_analysis_workflow.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [workflow.md](workflow.md), [workflow_authoring.md](workflow_authoring.md)
 - **`area-elements`** — [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
-- **`areas`** — [area_offsets.md](area_offsets.md)
+- **`areas`** — [area_meshing_strategy.md](area_meshing_strategy.md), [area_offsets.md](area_offsets.md)
 - **`asce41`** — [capacity.md](capacity.md)
 - **`attributes`** — [rhino_attributes.md](rhino_attributes.md)
 - **`audit`** — [system_identification.md](system_identification.md)
@@ -658,6 +663,7 @@ Tags across all documentation files:
 - **`duong`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`dynamic`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md)
 - **`e2k`** — [e2k_import_plan.md](e2k_import_plan.md), [nonlinear_link_plan.md](nonlinear_link_plan.md)
+- **`edge-constraints`** — [area_meshing_strategy.md](area_meshing_strategy.md)
 - **`edge-detection`** — [constraint_detection.md](constraint_detection.md)
 - **`education`** — [philosophy.md](philosophy.md), [teaching.md](teaching.md)
 - **`eigen`** — [modal_analysis.md](modal_analysis.md)
@@ -687,7 +693,7 @@ Tags across all documentation files:
 - **`gb50010`** — [capacity.md](capacity.md)
 - **`geomTransf`** — [member_offsets.md](member_offsets.md)
 - **`geometry`** — [rhino_export.md](rhino_export.md), [shell_openings.md](shell_openings.md)
-- **`gmsh`** — [safe_import.md](safe_import.md)
+- **`gmsh`** — [area_meshing_strategy.md](area_meshing_strategy.md), [safe_import.md](safe_import.md)
 - **`gpl`** — [licence.md](licence.md)
 - **`gravity`** — [system_identification.md](system_identification.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`ground-motion`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md)
@@ -746,7 +752,7 @@ Tags across all documentation files:
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
 - **`member-forces`** — [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`mesh-model`** — [layered_analysis_workflow.md](layered_analysis_workflow.md)
-- **`meshing`** — [constraint_detection.md](constraint_detection.md), [element_splitting.md](element_splitting.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
+- **`meshing`** — [area_meshing_strategy.md](area_meshing_strategy.md), [constraint_detection.md](constraint_detection.md), [element_splitting.md](element_splitting.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
 - **`metadata`** — [rhino_attributes.md](rhino_attributes.md)
 - **`migration`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md)
 - **`modal`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [modal_analysis.md](modal_analysis.md), [sac_benchmark.md](sac_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
@@ -846,7 +852,7 @@ Tags across all documentation files:
 - **`shear-critical`** — [duong_benchmark.md](duong_benchmark.md)
 - **`shear-wall`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md)
 - **`shell`** — [constraint_detection.md](constraint_detection.md), [element_properties_config.md](element_properties_config.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
-- **`shells`** — [area_offsets.md](area_offsets.md)
+- **`shells`** — [area_meshing_strategy.md](area_meshing_strategy.md), [area_offsets.md](area_offsets.md)
 - **`si`** — [units_conversion.md](units_conversion.md)
 - **`slabs`** — [element_classification.md](element_classification.md)
 - **`solver`** — [modal_analysis.md](modal_analysis.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
@@ -863,6 +869,8 @@ Tags across all documentation files:
 - **`stiffness`** — [stiffness_factors.md](stiffness_factors.md)
 - **`storage`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`storey`** — [diaphragm_constraints.md](diaphragm_constraints.md), [storey_response.md](storey_response.md)
+- **`strategy`** — [area_meshing_strategy.md](area_meshing_strategy.md)
+- **`structured`** — [area_meshing_strategy.md](area_meshing_strategy.md)
 - **`survey`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
 - **`system`** — [system_identification.md](system_identification.md)
 - **`takeoff`** — [model_quantities_plan.md](model_quantities_plan.md), [system_identification.md](system_identification.md)
@@ -888,6 +896,7 @@ Tags across all documentation files:
 - **`visualisation`** — [rhino_export.md](rhino_export.md), [teaching.md](teaching.md), [viewer.md](viewer.md)
 - **`visualization`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`wall`** — [mvlem_wall_analysis.md](mvlem_wall_analysis.md)
+- **`wall-slab`** — [area_meshing_strategy.md](area_meshing_strategy.md)
 - **`walls`** — [element_classification.md](element_classification.md), [system_identification.md](system_identification.md)
 - **`warranty`** — [licence.md](licence.md)
 - **`weight`** — [model_quantities_plan.md](model_quantities_plan.md)
