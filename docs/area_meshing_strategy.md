@@ -46,8 +46,10 @@ The switch is a flat Preprocessor/builder config key:
   `apply_edge_constraints` (springs by default, `equationConstraint` MPCs when
   `constraint_method="penalty"`).  Default `False`.
 
-Both keys are declared in `workflow/config_keys.py`, so recipes and the GUI
-config editor expose them; the `mesh` verb exposes `mesh_method` directly.
+``auto_edge_constraints`` is declared in ``workflow/config_keys.py``
+(``BUILDER_CONFIG_KEYS``), so the GUI config editor exposes it.  ``mesh_method``
+is declared in the ``mesh`` verb's ``MESH_PARAMS`` (``workflow/verbs/mesh.py``),
+not in the config registry — the ``mesh`` verb exposes it directly.
 
 ## 2. Parent / child — the one convention every mesher shares
 
@@ -59,12 +61,17 @@ contract (mirroring frame splitting):
   place, so a caller's `SAPModelData` is untouched;
 * each sub-element carries `parent_id`; the parent's `child_ids` lists every
   child carved from it;
-* children inherit the parent's **section assignment, thickness, and group
-  membership** (`Group.objects` gains `"Area:<child>"`);
+* children inherit the parent's **section assignment and thickness** from every
+  mesher; **group membership** (`Group.objects` gains `"Area:<child>"`) is
+  propagated by `mesh_area_elements` and `remesh_areas` (both accept a
+  `groups` argument), but **not** by `mesh_floors` (which has no `groups`
+  parameter);
 * build-time and downstream code skip `inactive` parents.
 
 `mesh_area_elements` set this pattern first; `remesh_areas` and `mesh_floors`
-now match it.  This is what lets `MeshModel.area_offsets` (see
+now match it for the parent↔child provenance and the section/thickness
+inheritance — group propagation is `mesh_area_elements` / `remesh_areas` only.
+This is what lets `MeshModel.area_offsets` (see
 `docs/area_offsets.md`) stay keyed to the *parent* — children are already on
 the offset surface, so they must **not** re-apply the offset, and the
 parent↔child link is the only record that survives subdivision.
