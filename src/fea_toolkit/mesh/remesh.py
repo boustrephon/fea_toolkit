@@ -65,7 +65,13 @@ def _propagate_gmsh_edge_restraints(
                 continue
             cross = float(np.linalg.norm(np.cross(ab, p - a)))
             edge_len = float(np.linalg.norm(ab))
-            if cross / max(edge_len, 1e-12) > 1e-3:
+            if edge_len <= 1e-12:
+                continue
+            # Edge-length-relative collinearity tolerance with a numerical
+            # floor: a node is "on" the edge only when its perpendicular
+            # distance is a small fraction of the edge length — a fixed
+            # absolute threshold mis-classifies nodes near long edges.
+            if cross / edge_len > max(1e-3 * edge_len, 1e-9):
                 continue  # not collinear with this edge
             t = float(np.dot(p - a, ab) / denom)
             if not (0.0 <= t <= 1.0):
@@ -102,6 +108,7 @@ def remesh_areas(
     nodes: dict[str, Any],
     area_mesh: dict[str, Any],
     line_constraints: Optional[dict[str, list[tuple[str, str, str]]]] = None,
+    *,
     groups: Optional[dict[str, Any]] = None,
     restraints: Optional[dict[str, Any]] = None,
     next_tag: int = 1,
@@ -112,13 +119,22 @@ def remesh_areas(
     """Remesh quadrilateral areas via Gmsh, preserving frame edges and
     restrained support points as embedded constraints.
 
-    Each area marked for meshing is sent to Gmsh as a surface.  Frame edges
-    whose endpoints lie on the area's boundary (``line_constraints``) are
-    embedded as 1-D curves and restrained nodes on the area as 0-D points, so
-    the mesh conforms to them — no post-hoc ``equationConstraint`` is needed.
+    Each area marked for meshing is sent to Gmsh as a surface.  A frame edge
+    (``line_constraints``) is embedded as a 1-D curve **only when both its
+    endpoints coincide with the area's corner nodes**; a mid-edge endpoint has
+    no surface vertex to reuse, so such an edge is skipped — split the area at
+    the frame edge first (see ``docs/area_meshing_strategy.md``) or use the
+    GEO-based ``mesh_floors``.  Restrained nodes on the area are embedded as
+    0-D points, so the mesh conforms to them — no post-hoc
+    ``equationConstraint`` is needed.
     Sub-elements inherit the parent's section, thickness and group membership
     and carry ``parent_id`` with the parent recorded (inactive, copy-on-write)
     in ``child_ids`` — the same contract as ``mesh_area_elements()``.
+
+    Every parameter after ``line_constraints`` is keyword-only: the optional
+    switches (``groups``, ``restraints``, ``next_tag``, ``target_length``, …)
+    are all passed by keyword by every caller, and the separator keeps a
+    positional ``target_length`` from silently binding to ``groups``.
 
     Args:
         area_elements: ``{area_id: AreaElement}`` with ``.node_ids``,
@@ -257,6 +273,17 @@ def remesh_areas(
             frame_constraints = line_constraints.get(aid, [])
             if frame_constraints:
                 corner_by_coord = {_coord_key(*pt): tag for pt, tag in zip(pts, point_tags)}
+                # The four boundary curves already belong to the surface's
+                # curve loop.  A frame edge between two *adjacent* corners
+                # coincides with one of them, so reuse that curve rather than
+                # adding — and embedding — a duplicate (which the mesher cannot
+                # resolve).
+                boundary_by_pair: dict[tuple[int, int], int] = {}
+                for k in range(4):
+                    a = point_tags[k]
+                    b = point_tags[(k + 1) % 4]
+                    boundary_by_pair[(a, b)] = lines[k]
+                    boundary_by_pair[(b, a)] = lines[k]
                 constraint_curves: list[int] = []
                 for fid, nid_a, nid_b in frame_constraints:
                     nd_a = nodes.get(nid_a)
@@ -269,6 +296,8 @@ def remesh_areas(
                     tb = corner_by_coord.get(_coord_key(*ptb))
                     if ta is None or tb is None:
                         continue  # mid-edge endpoint — not a surface vertex
+                    if (ta, tb) in boundary_by_pair:
+                        continue  # adjacent corners — already a boundary curve
                     curve = gmsh.model.occ.add_line(ta, tb)
                     constraint_curves.append(curve)
                     # Seed the registry so the mesh node at each endpoint reuses
