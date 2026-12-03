@@ -347,6 +347,44 @@ class TestIntegrity:
         result2 = review_model(md)
         assert result2["integrity"]["counts"]["floating_load_nodes"] == 0
 
+    def test_joint_load_totals_merge_duplicates(self):
+        """Two DEAD rows at one node are summed into one nodal total."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "9": Node("9", 3, 5.0, 0.0, 0.0),
+        }
+        frames = {"1": FrameElement("1", 1, "1", "2")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        md.joint_loads = [
+            JointLoad(
+                pattern="DEAD",
+                node_id="9",
+                fx=0.0,
+                fy=0.0,
+                fz=-20.0,
+                mx=0.0,
+                my=0.0,
+                mz=0.0,
+                coord_sys="GLOBAL",
+            ),
+            JointLoad(
+                pattern="DEAD",
+                node_id="9",
+                fx=0.0,
+                fy=0.0,
+                fz=-38.59,
+                mx=0.0,
+                my=0.0,
+                mz=0.0,
+                coord_sys="GLOBAL",
+            ),
+        ]
+        result = review_model(md)
+        entry = result["joint_load_totals"]["9"]["DEAD"]
+        assert entry["fz"] == pytest.approx(-58.59)
+        assert entry["n_rows"] == 2
+
     def test_counts_key_present(self, sample_review):
         _md, result = sample_review
         assert "counts" in result["integrity"]

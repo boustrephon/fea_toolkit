@@ -367,6 +367,38 @@ def _inventory(md: SAPModelData) -> dict[str, int]:
     }
 
 
+def _fmt_vec(*vals: float) -> str:
+    """Format a force/moment vector compactly (trailing zeros dropped)."""
+    return "(" + ", ".join(f"{v:g}" for v in vals) + ")"
+
+
+def _joint_load_totals(md: SAPModelData) -> dict[str, dict[str, dict]]:
+    """Group joint loads by (node, pattern) and sum their six components.
+
+    SAP2000 can split one applied joint load into several ``JOINT LOADS -
+    FORCE`` rows (an edited load leaves the old and new entries side by side).
+    Grouping by (node, pattern) and summing surfaces the *effective* nodal
+    load, and ``n_rows`` flags the duplicates that were merged.
+
+    Returns:
+        ``{node_id: {pattern: {"fx", "fy", "fz", "mx", "my", "mz", "n_rows"}}}``.
+    """
+    totals: dict[str, dict[str, dict]] = {}
+    for jl in md.joint_loads:
+        entry = totals.setdefault(jl.node_id, {}).setdefault(
+            jl.pattern,
+            {"fx": 0.0, "fy": 0.0, "fz": 0.0, "mx": 0.0, "my": 0.0, "mz": 0.0, "n_rows": 0},
+        )
+        entry["fx"] += jl.fx
+        entry["fy"] += jl.fy
+        entry["fz"] += jl.fz
+        entry["mx"] += jl.mx
+        entry["my"] += jl.my
+        entry["mz"] += jl.mz
+        entry["n_rows"] += 1
+    return totals
+
+
 def _breakdown(md: SAPModelData) -> dict[str, dict[str, int]]:
     """Return per-type breakdowns for restraints, materials and loads."""
     return {
@@ -997,8 +1029,8 @@ def review_model(
 
     Returns:
         A nested dict with keys ``file``, ``units``, ``inventory``,
-        ``breakdown``, ``bounds``, ``connectivity``, ``releases``,
-        ``integrity``, ``observations``, ``self_weight``,
+        ``joint_load_totals``, ``breakdown``, ``bounds``, ``connectivity``,
+        ``releases``, ``integrity``, ``observations``, ``self_weight``,
         ``brace_buckling``, ``analysis``, ``npz``, ``npz_error``,
         ``npz_contents`` and ``ok``.
     """
@@ -1020,6 +1052,7 @@ def review_model(
         "table_coverage": _table_coverage_dict(raw_tables),
         "units": dict(md.units),
         "inventory": _inventory(md),
+        "joint_load_totals": _joint_load_totals(md),
         "breakdown": _breakdown(md),
         "bounds": _bounds(md),
         "connectivity": {
@@ -1713,6 +1746,19 @@ def format_review_report(
     for key, value in inv.items():
         add(f"  {key:<34}{value:>10}")
 
+    jlt = result.get("joint_load_totals") or {}
+    if jlt:
+        add("")
+        add("-- Joint load totals " + "-" * 48)
+        for node in sorted(jlt):
+            for pattern, e in sorted(jlt[node].items()):
+                note = f"  (merged from {e['n_rows']} rows)" if e["n_rows"] > 1 else ""
+                add(
+                    f"  node {node:<10} {pattern:<18} "
+                    f"F={_fmt_vec(e['fx'], e['fy'], e['fz'])}  "
+                    f"M={_fmt_vec(e['mx'], e['my'], e['mz'])}{note}"
+                )
+
     add("")
     add("-- Breakdown " + "-" * 57)
     for name, counts in breakdown.items():
@@ -2087,6 +2133,19 @@ def format_review_markdown(
     for key, value in inv.items():
         add(f"| {key.replace('_', ' ')} | {value} |")
     add("")
+
+    jlt = result.get("joint_load_totals") or {}
+    if jlt:
+        add("## Joint load totals")
+        add("")
+        add("| Node | Pattern | F (Fx, Fy, Fz) | M (Mx, My, Mz) | Rows |")
+        add("|---|---|---|---:|---:|")
+        for node in sorted(jlt):
+            for pattern, e in sorted(jlt[node].items()):
+                f = _fmt_vec(e["fx"], e["fy"], e["fz"])
+                m = _fmt_vec(e["mx"], e["my"], e["mz"])
+                add(f"| `{node}` | `{pattern}` | {f} | {m} | {e['n_rows']} |")
+        add("")
 
     add("## Breakdown")
     add("")

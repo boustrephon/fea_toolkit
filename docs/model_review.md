@@ -147,6 +147,15 @@ materials, sections, section assignments, frame releases, groups,
 constraints, load cases, load patterns, joint / distributed / gravity /
 area loads, mass sources, frame auto-mesh assignments and end offsets.
 
+Joint loads are also reported as **nodal totals**
+(`result["joint_load_totals"]`): rows are grouped by `(node, pattern)` and
+their six force/moment components summed, with an `n_rows` flag on each
+entry.  SAP2000 can split one applied load into several `JOINT LOADS -
+FORCE` rows (an edited load leaves the old and new entries side by side),
+so the totals table surfaces the *effective* nodal load and marks any
+merged duplicates — e.g. two `DEAD` rows at one node appear as a single
+row with `Rows = 2`.
+
 ### 2.2 Breakdown
 Per-type frequency tables for restraint DOF patterns, materials, sections,
 load cases and load patterns.
