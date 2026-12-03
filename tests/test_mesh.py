@@ -372,6 +372,71 @@ class TestMeshRemesh:
         ]
         assert on_line, "expected mesh nodes along the constrained diagonal"
 
+    def test_remesh_support_on_diagonal_line_constraint(self):
+        """A restrained support on a diagonal frame edge meshes and is shared."""
+        from fea_toolkit.mesh.remesh import constrain_line, remesh_areas
+        from fea_toolkit.model.sap_data import Restraint
+
+        # 4×4 square with a corner-to-corner diagonal and a restrained support
+        # exactly on it at (2, 2, 0).
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "5": Node("5", 5, 2.0, 2.0, 0.0),
+        }
+        areas = {"1": AreaElement("1", 10, ["1", "2", "3", "4"], thickness=0.2)}
+        constraints = {}
+        constrain_line("1", "F1", "1", "3", nodes, constraints)
+        restraints = {"5": Restraint(dofs=[1, 1, 1, 0, 0, 0])}
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=1.0)}
+        out_areas, _assign, out_nodes, _ntag = remesh_areas(
+            areas,
+            {},
+            nodes,
+            mesh,
+            line_constraints=constraints,
+            restraints=restraints,
+            target_length=1.0,
+        )
+        sub_ids = [aid for aid in out_areas if aid != "1"]
+        referenced = {nid for aid in sub_ids for nid in out_areas[aid].node_ids}
+        assert "5" in referenced, "support on the diagonal must be a shared mesh node"
+        # The support must still lie on the constrained diagonal y = x.
+        nd5 = out_nodes["5"]
+        assert nd5.y == pytest.approx(nd5.x, abs=1e-6)
+
+    def test_remesh_off_diagonal_support_control(self):
+        """An off-diagonal interior support still meshes (control case)."""
+        from fea_toolkit.mesh.remesh import constrain_line, remesh_areas
+        from fea_toolkit.model.sap_data import Restraint
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "5": Node("5", 5, 2.0, 1.0, 0.0),  # interior, off the diagonal
+        }
+        areas = {"1": AreaElement("1", 10, ["1", "2", "3", "4"], thickness=0.2)}
+        constraints = {}
+        constrain_line("1", "F1", "1", "3", nodes, constraints)
+        restraints = {"5": Restraint(dofs=[1, 1, 1, 0, 0, 0])}
+        mesh = {"1": AreaMesh(auto_mesh=True, max_size=1.0)}
+        out_areas, _assign, _out_nodes, _ntag = remesh_areas(
+            areas,
+            {},
+            nodes,
+            mesh,
+            line_constraints=constraints,
+            restraints=restraints,
+            target_length=1.0,
+        )
+        sub_ids = [aid for aid in out_areas if aid != "1"]
+        referenced = {nid for aid in sub_ids for nid in out_areas[aid].node_ids}
+        assert "5" in referenced, "off-diagonal support must be a shared mesh node"
+
 
 def test_constrain_line_builds_dict(quad_nodes):
     """constrain_line() populates the constraints dict."""

@@ -127,7 +127,10 @@ def remesh_areas(
     the frame edge first (see ``docs/area_meshing_strategy.md``) or use the
     GEO-based ``mesh_floors``.  Restrained nodes on the area are embedded as
     0-D points, so the mesh conforms to them — no post-hoc
-    ``equationConstraint`` is needed.
+    ``equationConstraint`` is needed.  A restrained node lying exactly on a
+    line constraint (a support on a diagonal frame edge) is fragmented against
+    that curve so it becomes a shared vertex of the split curve; the shell, the
+    curve and the support then share one mesh node.
     Sub-elements inherit the parent's section, thickness and group membership
     and carry ``parent_id`` with the parent recorded (inactive, copy-on-write)
     in ``child_ids`` — the same contract as ``mesh_area_elements()``.
@@ -272,6 +275,7 @@ def remesh_areas(
             # area at the frame edge first (``split_areas_at_frame_edges`` /
             # ``split_slabs_at_walls``) or via the GEO-based ``mesh_floors``.
             frame_constraints = line_constraints.get(aid, [])
+            constraint_curves: list[int] = []
             if frame_constraints:
                 corner_by_coord = {_coord_key(*pt): tag for pt, tag in zip(pts, point_tags)}
                 # The four boundary curves already belong to the surface's
@@ -285,7 +289,6 @@ def remesh_areas(
                     b = point_tags[(k + 1) % 4]
                     boundary_by_pair[(a, b)] = lines[k]
                     boundary_by_pair[(b, a)] = lines[k]
-                constraint_curves: list[int] = []
                 for fid, nid_a, nid_b in frame_constraints:
                     nd_a = nodes.get(nid_a)
                     nd_b = nodes.get(nid_b)
@@ -305,23 +308,17 @@ def remesh_areas(
                     # the frame's existing node rather than creating a duplicate.
                     _coord_to_id[_coord_key(*pta)] = nid_a
                     _coord_to_id[_coord_key(*ptb)] = nid_b
-                gmsh.model.occ.synchronize()
-                if constraint_curves:
-                    gmsh.model.mesh.embed(1, constraint_curves, 2, surf)
 
-            gmsh.model.occ.synchronize()
-
-            # ── Embed support points (restrained nodes on this area) ──
+            # ── Collect support points (restrained nodes on this area) ──
             # Restrained nodes lying on the area surface are embedded as 0-D
             # mesh points so columns/walls land on mesh nodes (the same intent
             # as mesh_floors' embedded support points).  A restrained node that
-            # coincides with an embedded line constraint (e.g. a support on a
-            # diagonal frame edge) is covered by this same path: the 0-D embed
-            # turns it into a vertex of that curve, and the registry seeding
-            # below reuses the existing node id, so the shell, the curve and
-            # the support all share one mesh node.
+            # coincides with a line constraint (e.g. a support on a diagonal
+            # frame edge) is fragmented against that curve below so it becomes a
+            # shared vertex; the registry seeding reuses the existing node id, so
+            # the shell, the curve and the support share one mesh node.
+            support_pts: list[int] = []
             if restraints:
-                support_pts: list[int] = []
                 diag1 = np.array(pts[2]) - np.array(pts[0])
                 diag2 = np.array(pts[3]) - np.array(pts[1])
                 n_face = np.cross(diag1, diag2)
@@ -348,9 +345,30 @@ def remesh_areas(
                             # existing node id (the shell must connect to the
                             # restrained node, not a duplicate at the same point).
                             _coord_to_id.setdefault(_coord_key(nd.x, nd.y, nd.z), nid)
-                if support_pts:
-                    gmsh.model.occ.synchronize()
-                    gmsh.model.mesh.embed(0, support_pts, 2, surf)
+
+            gmsh.model.occ.synchronize()
+
+            # A support lying exactly on a line constraint (a restrained node
+            # on a diagonal frame edge) must become a *vertex* of that curve:
+            # gmsh's mesher hangs reconciling a coincident 0-D point that is not
+            # a vertex of the embedded 1-D curve.  Fragment the curves with the
+            # support points first, then embed the (possibly split) curves and
+            # the points together so the shell, the curve and the support share
+            # one mesh node.
+            embedded_curves = constraint_curves
+            if support_pts and constraint_curves:
+                _frag, _map = gmsh.model.occ.fragment(
+                    [(1, c) for c in constraint_curves],
+                    [(0, p) for p in support_pts],
+                    removeObject=False,
+                    removeTool=False,
+                )
+                gmsh.model.occ.synchronize()
+                embedded_curves = [t for d, t in _frag if d == 1]
+            if embedded_curves:
+                gmsh.model.mesh.embed(1, embedded_curves, 2, surf)
+            if support_pts:
+                gmsh.model.mesh.embed(0, support_pts, 2, surf)
 
             # --- Mesh settings ---
             gmsh.option.set_number("Mesh.CharacteristicLengthMin", lc * 0.5)
