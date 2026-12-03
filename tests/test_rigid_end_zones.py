@@ -451,6 +451,35 @@ def test_rigid_section_scales_shell_by_physical_width():
     assert pytest.approx(sec_I) == J
 
 
+def test_shell_section_widths_rejects_area_with_missing_node():
+    """A quad missing a corner is dropped, not accepted as a partial triangle."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.opensees._elements import _shell_section_widths
+
+    # "Q" is a quad whose 4th corner node is absent — it must contribute nothing.
+    # "T" is a complete triangle (area 0.5·3·4 = 6) that must still count.
+    mesh = SimpleNamespace(
+        area_elements={
+            "Q": AreaElement(area_id="Q", area_tag=1, node_ids=["1", "2", "3", "4"]),
+            "T": AreaElement(area_id="T", area_tag=2, node_ids=["5", "6", "7"]),
+        },
+        area_assignments={"Q": "QUAD", "T": "TRI"},
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 100.0, 0.0, 0.0),
+            "3": Node("3", 3, 0.0, 100.0, 0.0),
+            # "4" intentionally missing
+            "5": Node("5", 5, 0.0, 0.0, 0.0),
+            "6": Node("6", 6, 3.0, 0.0, 0.0),
+            "7": Node("7", 7, 0.0, 4.0, 0.0),
+        },
+    )
+    widths = _shell_section_widths(mesh)
+    assert set(widths) == {"TRI"}
+    assert pytest.approx(6.0**0.5) == widths["TRI"]
+
+
 def test_unknown_offset_method_raises():
     """An unrecognised ``rigid_offset_method`` fails loudly before any path."""
     from fea_toolkit.opensees.preprocessor import _resolve_rigid_offset_method

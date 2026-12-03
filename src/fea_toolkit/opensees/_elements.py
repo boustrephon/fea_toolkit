@@ -60,8 +60,10 @@ def _shell_section_widths(mesh_model) -> dict[str, float]:
 
     Returns:
         ``{section_name: width}`` for every section assigned to at least one
-        active area with a positive in-plane area; ``{}`` when the mesh carries
-        no usable area geometry.
+        active area whose corner nodes all resolve and whose in-plane area is
+        positive; ``{}`` when the mesh carries no usable area geometry.  An area
+        with a missing corner node is skipped entirely rather than accepted as
+        a smaller (partial) polygon.
     """
     area_elements = getattr(mesh_model, "area_elements", None) or {}
     area_assignments = getattr(mesh_model, "area_assignments", None) or {}
@@ -79,7 +81,7 @@ def _shell_section_widths(mesh_model) -> dict[str, float]:
             if nd is None:
                 break
             pts.append((nd.x, nd.y, nd.z))
-        if len(pts) < 3:
+        if len(pts) != len(area.node_ids):
             continue
         area_mag = polygon_area_3d(pts)
         if area_mag <= 0.0:
