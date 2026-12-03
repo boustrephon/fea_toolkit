@@ -184,6 +184,10 @@ HANDLED_PREFIXES: tuple[str, ...] = (
     "CASE -",  # every load-case table, merged into LoadCase.case_data
     # Response-spectrum functions, read into SAPModelData.response_spectrum_functions.
     "FUNCTION - RESPONSE SPECTRUM - ",
+    # Section Designer shape tables (01 General + 04–16 shapes) are parsed into
+    # SDSection.polygons (io._sd_sections); the reinforcement / reference /
+    # Caltrans / bridge sub-tables in the family are deliberately skipped.
+    "SECTION DESIGNER PROPERTIES",
     # The AUTO load-pattern generators, *by family*.  SAP2000 suffixes these
     # with the design code — ``AUTO SEISMIC - CHINESE 2010``, ``… - IBC 2018``,
     # ``AUTO WIND - USER``, ``… - ASCE 7-16`` … — and every member carrying a
@@ -252,7 +256,6 @@ KNOWN_GAP_TABLES: dict[str, str] = {
 
 #: Prefixes for known-gap families.
 KNOWN_GAP_PREFIXES: tuple[tuple[str, str], ...] = (
-    ("SECTION DESIGNER PROPERTIES", "SD section geometry not parsed"),
     # Link (connection / isolator / damper) *type-specific* property tables.
     # ``01 - GENERAL`` / ``02 - LINEAR`` and the scalar nonlinear tables
     # (04 Damper, 05 Gap, 06 Hook, 07 Rubber Isolator, 08 Sliding Isolator,

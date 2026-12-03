@@ -57,6 +57,7 @@ from ..model.sap_data import (
     is_opening_section,
     link_type_status,
 )
+from ._sd_sections import apply_sd_geometry
 from ._table_text import parse_table_file, read_file_with_encodings
 
 # from ..model.geometry import get_SAP_vecxz
@@ -394,6 +395,7 @@ class SAP2000Parser:
         restraints = self._get_all_restraints()
         materials = self._get_all_materials()
         sections = self._get_sections_with_material_properties()
+        apply_sd_geometry(self._raw_tables, sections)
         frame_elements = self._get_frame_elements()
         area_elements = self._get_area_elements()
         link_connectivity = self._get_link_connectivity()

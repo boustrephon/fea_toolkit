@@ -1836,16 +1836,18 @@ class SDSection(Section):
 
     Each polygon is a closed loop of ``(y, z)`` = ``(local 2, local 3)``
     coordinates associated with a material.  For composite sections the list
-    holds contributions from steel, concrete, rebar etc.  ``angle`` is the
-    section local-axis angle (degrees, counter-clockwise about +local 1); the
-    stored ``polygons`` are **already rotated** by it, so consumers must not
-    apply it again.
+    holds contributions from steel, concrete, rebar etc., with a void/opening
+    loop stored under material ``"VOID"``.  ``angle`` is the section
+    local-axis angle (degrees, counter-clockwise about +local 1) — the rotation
+    of the section's local axes relative to the frame's, applied at frame
+    assignment.  The stored ``polygons`` are the section's **own** cross-section
+    and are **not** rotated by ``angle``.
     """
 
     polygons: list[tuple[str, list[tuple[float, float]]]] = field(default_factory=list)
     # Each tuple: (material_name, [(y1, z1), (y2, z2), ...])
     angle: float = 0.0
-    # Section local-axis angle (degrees, CCW about +local 1) — already applied.
+    # Section local-axis angle (degrees, CCW about +local 1) — frame assignment.
 
     def fiber_roles(self) -> list[str]:
         return []
