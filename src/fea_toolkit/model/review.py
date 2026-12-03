@@ -39,6 +39,7 @@ from typing import Any, Optional
 
 from .._unit_scaling import force_unit_label, length_unit_label
 from .checks import (
+    _constraint_nodes_connected,
     check_brace_buckling,
     check_model_connectivity,
     check_self_weight_consistency,
@@ -107,6 +108,48 @@ def _plane_location(u: float, v: float) -> str:
     return "interior"
 
 
+def _triangle_uv_location(pos, tri):
+    """Barycentric ``(u, v, location)`` of *pos* on a 3-corner triangle.
+
+    Maps the barycentric weights ``(w0, w1, w2)`` of ``tri[0..2]`` onto
+    ``(u, v) = (w1, w2)`` (so ``tri[0]`` is the ``(0, 0)`` origin, mirroring
+    the quad convention) and classifies the point as ``interior`` / ``edge`` /
+    ``corner`` from the number of near-zero weights.  Returns ``None`` when the
+    point projects outside the triangle.
+    """
+    import numpy as np
+
+    a, b, c = tri
+    v0 = b - a
+    v1 = c - a
+    v2 = pos - a
+    d00 = float(np.dot(v0, v0))
+    d01 = float(np.dot(v0, v1))
+    d11 = float(np.dot(v1, v1))
+    d20 = float(np.dot(v2, v0))
+    d21 = float(np.dot(v2, v1))
+    denom = d00 * d11 - d01 * d01
+    if abs(denom) < 1e-30:
+        return None
+    w1 = (d11 * d20 - d01 * d21) / denom
+    w2 = (d00 * d21 - d01 * d20) / denom
+    w0 = 1.0 - w1 - w2
+    eps = 1e-6
+    if w0 < -eps or w1 < -eps or w2 < -eps:
+        return None
+    w0 = max(0.0, w0)
+    w1 = max(0.0, w1)
+    w2 = max(0.0, w2)
+    n_zero = sum(1 for w in (w0, w1, w2) if w <= eps)
+    if n_zero >= 2:
+        location = "corner"
+    elif n_zero == 1:
+        location = "edge"
+    else:
+        location = "interior"
+    return w1, w2, location
+
+
 def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     """Find nodes lying in/on a structural shell but not connected to it.
 
@@ -114,17 +157,22 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     **not** one of the area's own corner nodes is projected onto the area's
     surface — its offset mid-surface when the area carries joint offsets — via
     a bilinear-quad projection (see
-    :func:`~fea_toolkit.model.geometry_mesh._point_uv_on_quad`).  A node whose
-    projection lands on the surface — interior, on an edge, or coincident with
-    a corner — but whose id is absent from the area's node list is a gap: any
-    load or stiffness applied at that node does not reach the shell.
+    :func:`~fea_toolkit.model.geometry_mesh._point_uv_on_quad`) or, for a
+    3-corner (triangular) area, a barycentric point-in-triangle test.  A node
+    whose projection lands on the surface — interior, on an edge, or
+    coincident with a corner — but whose id is absent from the area's node
+    list is a gap: any load or stiffness applied at that node does not reach
+    the shell.
 
     This is *informational*, not blocking: a node deliberately placed in a
     shell's plane (e.g. a load-application point that a later mesh will tie in)
     is a legitimate finding for the reviewer to confirm, not necessarily an
-    error.  The cheap plane pre-filter uses a scale-aware tolerance (a fraction
-    of the area's corner-to-corner span), so it never rejects a node the
-    projection would accept, regardless of the model's unit system.
+    error.  Node coordinates are precomputed once and each area first selects
+    candidate nodes within its offset surface's bounding box, so the expensive
+    plane + projection checks run only for nodes that can plausibly sit on the
+    surface.  The cheap plane pre-filter uses a scale-aware tolerance (a
+    fraction of the area's corner-to-corner span), so it never rejects a node
+    the projection would accept, regardless of the model's unit system.
 
     Args:
         md: Parsed model data.
@@ -136,6 +184,11 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     import numpy as np
 
     from .geometry_mesh import _point_uv_on_quad, area_offset_vectors
+
+    # Precompute node coordinates once — the broad phase shares them across
+    # areas, so each area's candidate scan is a cheap AABB test, not a fresh
+    # per-node array build.
+    node_coords = [(nid, np.array([nd.x, nd.y, nd.z], dtype=float)) for nid, nd in md.nodes.items()]
 
     findings: list[dict[str, Any]] = []
     for aid, area in md.area_elements.items():
@@ -171,16 +224,40 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
         span = max(float(np.linalg.norm(pts[i] - pts[0])) for i in range(1, len(pts)))
         plane_tol = 0.05 * span
 
-        for nid, nd in md.nodes.items():
+        # Broad phase: a node can only land on the surface when it lies inside
+        # the offset surface's axis-aligned bounding box, expanded by the plane
+        # tolerance.  This prunes the all-nodes scan to a handful of
+        # candidates before the plane + projection checks.
+        arr = np.array(pts)
+        lo = arr.min(axis=0) - plane_tol
+        hi = arr.max(axis=0) + plane_tol
+        is_triangle = len(pts) == 3
+
+        for nid, pos in node_coords:
             if nid in corner_set:
                 continue
-            pos = np.array([nd.x, nd.y, nd.z], dtype=float)
+            if (
+                pos[0] < lo[0]
+                or pos[0] > hi[0]
+                or pos[1] < lo[1]
+                or pos[1] > hi[1]
+                or pos[2] < lo[2]
+                or pos[2] > hi[2]
+            ):
+                continue
             if abs(float(np.dot(n_plane, pos)) - plane_offset) > plane_tol:
                 continue
-            uv = _point_uv_on_quad(pos, pts)
-            if uv is None:
-                continue
-            u, v = uv
+            if is_triangle:
+                hit = _triangle_uv_location(pos, pts)
+                if hit is None:
+                    continue
+                u, v, location = hit
+            else:
+                uv = _point_uv_on_quad(pos, pts)
+                if uv is None:
+                    continue
+                u, v = uv
+                location = _plane_location(u, v)
             findings.append(
                 {
                     "area_id": aid,
@@ -188,7 +265,7 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
                     "node_id": nid,
                     "u": round(float(u), 4),
                     "v": round(float(v), 4),
-                    "location": _plane_location(u, v),
+                    "location": location,
                 }
             )
 
@@ -535,23 +612,30 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
             dangling["areas"].append(agl.area_id)
 
     # ── Loads at nodes not referenced by any active element ──
-    # A joint load at a node no frame, area, link, spring or constraint
-    # references cannot reach the structure — the load is effectively dropped
-    # (and the node is an orphan, cf. ``remove_floating_nodes``).  A node that
-    # is a member of a ``BODY`` / diaphragm constraint is *not* floating: the
-    # rigid constraint ties it to the rest of its body, so its load does reach
-    # the structure (the Dolphin mooring-dolphin's bollard / deck points are
-    # connected exactly this way, through a rigid body).  Flag the rest so the
-    # reviewer can confirm the tie that is meant to carry the load point.
+    # A joint load at a node no frame, area, link, spring or (structure-tied)
+    # constraint references cannot reach the structure — the load is
+    # effectively dropped (and the node is an orphan, cf.
+    # ``remove_floating_nodes``).  A ``BODY`` / diaphragm member is exempt only
+    # when its constraint group also ties a structural (frame/area) node or a
+    # support — the rigid constraint then carries the load into the structure
+    # (the Dolphin mooring-dolphin's bollard / deck points are connected
+    # exactly this way, through a rigid body).  Flag the rest so the reviewer
+    # can confirm the tie that is meant to carry the load point.
     connected_nodes: set[str] = set()
     for elem in md.frame_elements.values():
         if not getattr(elem, "inactive", False):
             connected_nodes.add(elem.node_i)
             connected_nodes.add(elem.node_j)
     for area in md.area_elements.values():
-        if not getattr(area, "inactive", False):
-            connected_nodes.update(area.node_ids)
-    connected_nodes.update(getattr(md, "constraint_assignments", None) or {})
+        if getattr(area, "inactive", False):
+            continue
+        # Null ("NONE") and opening (void) areas carry no shell stiffness, so
+        # their corner nodes do not count as structural connections — matching
+        # the exclusions in ``connected_components``.
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
+        connected_nodes.update(area.node_ids)
+    connected_nodes.update(_constraint_nodes_connected(md))
     for link in getattr(md, "link_connectivity", None) or []:
         connected_nodes.add(getattr(link, "node_i", ""))
         connected_nodes.add(getattr(link, "node_j", ""))

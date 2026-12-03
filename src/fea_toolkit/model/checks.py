@@ -64,6 +64,43 @@ def _component_kind(n_frames: int, n_areas: int) -> str:
     return "nodes"  # joints tied only by links/constraints, or isolated
 
 
+def _constraint_nodes_connected(md: Any) -> set[str]:
+    """Constraint-assigned nodes whose group reaches a structural node or support.
+
+    A node tied only into an *isolated* constraint group — one containing no
+    active frame/area node and no restrained (supported) node — is not thereby
+    connected, so it must stay detectable as an orphan / floating node.  A
+    ``BODY`` / diaphragm member whose group also ties a structural node or a
+    support is exempt: the rigid tie carries its load into the structure.
+    """
+    assignments = getattr(md, "constraint_assignments", None) or {}
+    if not assignments:
+        return set()
+
+    structural: set[str] = set()
+    for elem in md.frame_elements.values():
+        if not getattr(elem, "inactive", False):
+            structural.add(elem.node_i)
+            structural.add(elem.node_j)
+    for area in md.area_elements.values():
+        if getattr(area, "inactive", False):
+            continue
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
+        structural.update(area.node_ids)
+    restrained = set(getattr(md, "restraints", None) or {})
+
+    groups: dict[str, list[str]] = defaultdict(list)
+    for nid, cname in assignments.items():
+        groups[cname].append(nid)
+
+    connected: set[str] = set()
+    for members in groups.values():
+        if any(nid in structural or nid in restrained for nid in members):
+            connected.update(members)
+    return connected
+
+
 def connected_components(md: Any) -> list[dict[str, Any]]:
     """Group the model's nodes into connected components and characterise each.
 
@@ -191,8 +228,10 @@ def check_model_connectivity(
     # constraint, a link or a joint spring — a load on a ``BODY`` / diaphragm
     # member, a link endpoint or a spring node is connected even though no
     # frame or area references it (the Dolphin mooring-dolphin's bollard /
-    # deck points are tied into ``BODY2`` this way).
-    all_connected.update(getattr(md, "constraint_assignments", None) or {})
+    # deck points are tied into ``BODY2`` this way).  A constraint exempts its
+    # members only when the group also ties a structural node or a support —
+    # an isolated constraint-only group must remain detectable.
+    all_connected.update(_constraint_nodes_connected(md))
     for link in getattr(md, "link_connectivity", None) or []:
         all_connected.add(getattr(link, "node_i", ""))
         all_connected.add(getattr(link, "node_j", ""))

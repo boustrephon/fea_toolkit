@@ -170,7 +170,9 @@ load cases and load patterns.
   ``n_structural_components`` keys.
 - **Floating sub-structures** — components with elements but **no
   restraint** (the *"independent structures without supports"* check).
-- **Orphan (loose) nodes** — nodes not attached to any element.
+- **Orphan (loose) nodes** — nodes not attached to any element, link, joint
+  spring, or structure-tied constraint group (a ``BODY`` / diaphragm group
+  exempts its members only when it also ties a structural node or a support).
 - **Duplicate coordinates** — coincident nodes that are not merged.
 - **Shell-only base nodes** — base nodes carried only by shell elements.
 
@@ -212,10 +214,14 @@ review itself runs no analysis.
 - **Unreferenced** sections, materials and load patterns.
 - Loads pointing at **missing nodes/elements** and **undefined patterns**.
 - Loads at **floating nodes** — a joint load whose node exists but is not
-  referenced by any active frame or area element, so the load cannot reach the
+  referenced by any active frame or area element, two-joint link, joint spring
+  or (structure-connected) constraint group, so the load cannot reach the
   structure until a later mesh/constraint pass connects the node
   (`result["integrity"]["floating_load_nodes"]`; non-blocking, since the
-  meshing is often exactly what is meant to tie the load point in).
+  meshing is often exactly what is meant to tie the load point in).  A
+  ``BODY`` / diaphragm constraint exempts its members only when the group also
+  ties a structural (frame/area) node or a supported node — the nodes of an
+  isolated constraint-only group stay floating.
 
 Counts for every category are returned under `result["integrity"]["counts"]`;
 a non-zero count in a *blocking* category sets `result["ok"] = False`.
