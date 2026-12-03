@@ -226,6 +226,12 @@ class AnalysisDialog(QDialog):
 
     def _update_ok(self, *_args: Any) -> None:
         """Gate *Run* on there being something to run."""
+        if self._applying_select_all:
+            # A bulk selection toggles every checkbox; re-validating on each
+            # toggle would rebuild the request once per row.  The final
+            # validation runs after the flag is reset in
+            # ``_on_select_all_toggled``.
+            return
         ok = self._buttons.button(QDialogButtonBox.StandardButton.Ok)
         ok.setEnabled(bool(self.request().cases))
 

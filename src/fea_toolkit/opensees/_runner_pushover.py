@@ -180,6 +180,7 @@ class PushoverRunnerMixin:
         if not _hinge_lumped:
             self.rebuild_with_fiber_sections(
                 brace_selection=self._brace_selection,
+                pushover_spring_scale=float(self.config.get("pushover_spring_scale", 1.0)),
                 link_model=link_model,
             )
         else:
