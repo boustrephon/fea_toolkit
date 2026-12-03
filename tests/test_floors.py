@@ -115,6 +115,30 @@ def test_adjacent_tiling_is_conforming():
     assert all(len(a.node_ids) in (3, 4) for a in subs.values())
 
 
+def test_parent_child_tracking():
+    """Sub-elements carry ``parent_id``; the parent records ``child_ids``."""
+    nodes = {
+        "1": _node("1", 1, 0, 0),
+        "2": _node("2", 2, 10, 0),
+        "3": _node("3", 3, 10, 10),
+        "4": _node("4", 4, 0, 10),
+    }
+    areas = {"SLAB": _area("SLAB", 1, ["1", "2", "3", "4"], thickness=0.2)}
+    new_areas, _assign, _nodes, _tag, skipped = mesh_floors(
+        areas, {"SLAB": "SLAB"}, nodes, floor_mesh_options={"max_size": 2.0}
+    )
+    assert skipped == []
+    subs = _subs(new_areas)
+    assert subs
+    parent = new_areas["SLAB"]
+    assert parent.inactive
+    assert parent.child_ids
+    for sid in parent.child_ids:
+        assert new_areas[sid].parent_id == "SLAB"
+    # Every sub-element is accounted for in the parent's child_ids.
+    assert set(parent.child_ids) == set(subs)
+
+
 def test_beam_constraint_creates_nodes_along_beam():
     """A beam across the slab forces shell nodes onto the beam line."""
     nodes = {

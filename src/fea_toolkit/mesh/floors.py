@@ -25,6 +25,9 @@ What it does per level (a set of coplanar, horizontal floor areas):
   section assignment (thickness) of the parent floor polygon that contains its
   centroid.
 
+Meshed parents are deactivated copy-on-write and their ``child_ids`` list the
+sub-elements carved from them; each sub-element carries ``parent_id``.
+
 Areas that are not approximately horizontal (e.g. a sloped ramp) are left
 unmeshed and reported via the returned ``skipped`` list rather than being
 silently corrupted.
@@ -521,6 +524,9 @@ def mesh_floors(
             cells.extend(np.asarray(flat).reshape((-1, k)).tolist())
 
         # ── Emit sub-AreaElements (thickness by overlay precedence) ──
+        # Children are tracked per parent so each parent's ``child_ids`` records
+        # every sub-element carved from it.
+        children_by_parent: dict[str, list[str]] = {aid: [] for aid in floor_ids}
         for cell in cells:
             ctags = [sub_node_map[int(t)] for t in cell]
             cc = [coord_map[int(t)] for t in cell]
@@ -539,8 +545,13 @@ def mesh_floors(
             thickness = getattr(area_elements[winner], "thickness", 0.0)
             sub_id = f"{winner}_floor_{next_free_tag}"
             area_elements[sub_id] = AreaElement(
-                area_id=sub_id, area_tag=next_free_tag, node_ids=ctags, thickness=thickness
+                area_id=sub_id,
+                area_tag=next_free_tag,
+                node_ids=ctags,
+                thickness=thickness,
+                parent_id=winner,
             )
+            children_by_parent[winner].append(sub_id)
             if sec_name:
                 area_assignments[sub_id] = sec_name
             next_free_tag += 1
@@ -548,10 +559,15 @@ def mesh_floors(
         # ── Deactivate every meshed parent area (replaced by the level mesh) ──
         # ``replace`` (not ``area_elements[aid].inactive = True``) keeps this
         # copy-on-write: the parent AreaElement may be shared with the caller's
-        # SAPModelData.
+        # SAPModelData.  ``child_ids`` is a fresh list carrying the sub-elements
+        # carved from each parent (appended to any existing children).
         if cells:
             for aid in floor_ids:
-                area_elements[aid] = replace(area_elements[aid], inactive=True)
+                area_elements[aid] = replace(
+                    area_elements[aid],
+                    inactive=True,
+                    child_ids=list(area_elements[aid].child_ids) + children_by_parent[aid],
+                )
 
     gmsh.initialize()
     if not verbose:
