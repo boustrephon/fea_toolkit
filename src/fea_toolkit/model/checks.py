@@ -68,27 +68,24 @@ def _constraint_nodes_connected(md: Any) -> set[str]:
     """Constraint-assigned nodes whose group reaches a structural node or support.
 
     A node tied only into an *isolated* constraint group — one containing no
-    active frame/area node and no restrained (supported) node — is not thereby
-    connected, so it must stay detectable as an orphan / floating node.  A
-    ``BODY`` / diaphragm member whose group also ties a structural node or a
-    support is exempt: the rigid tie carries its load into the structure.
+    active frame/area node, no restrained (supported) node and no member that
+    itself reaches either (transitively, through links or other constraints) —
+    is not thereby connected, so it must stay detectable as an orphan /
+    floating node.  A ``BODY`` / diaphragm member whose group ties a structural
+    node, a support, or a node that reaches one through links is exempt: the
+    rigid tie carries its load into the structure.
     """
     assignments = getattr(md, "constraint_assignments", None) or {}
     if not assignments:
         return set()
 
-    structural: set[str] = set()
-    for elem in md.frame_elements.values():
-        if not getattr(elem, "inactive", False):
-            structural.add(elem.node_i)
-            structural.add(elem.node_j)
-    for area in md.area_elements.values():
-        if getattr(area, "inactive", False):
-            continue
-        if getattr(area, "null", False) or getattr(area, "opening", False):
-            continue
-        structural.update(area.node_ids)
-    restrained = set(getattr(md, "restraints", None) or {})
+    # Transitive connectivity: a constraint member is "supported" when it lies
+    # in a connected component that reaches a structural element or a support
+    # (``connected_components`` unions frames, areas, links and constraints).
+    supported_nodes: set[str] = set()
+    for comp in connected_components(md):
+        if (comp["n_frames"] + comp["n_areas"]) > 0 or comp["is_supported"]:
+            supported_nodes.update(comp["nodes"])
 
     groups: dict[str, list[str]] = defaultdict(list)
     for nid, cname in assignments.items():
@@ -96,7 +93,7 @@ def _constraint_nodes_connected(md: Any) -> set[str]:
 
     connected: set[str] = set()
     for members in groups.values():
-        if any(nid in structural or nid in restrained for nid in members):
+        if any(nid in supported_nodes for nid in members):
             connected.update(members)
     return connected
 
@@ -229,8 +226,9 @@ def check_model_connectivity(
     # member, a link endpoint or a spring node is connected even though no
     # frame or area references it (the Dolphin mooring-dolphin's bollard /
     # deck points are tied into ``BODY2`` this way).  A constraint exempts its
-    # members only when the group also ties a structural node or a support —
-    # an isolated constraint-only group must remain detectable.
+    # members only when the group reaches a structural node or a support —
+    # directly, or transitively through links / other constraints — so an
+    # isolated constraint-only group must remain detectable.
     all_connected.update(_constraint_nodes_connected(md))
     for link in getattr(md, "link_connectivity", None) or []:
         all_connected.add(getattr(link, "node_i", ""))

@@ -115,7 +115,10 @@ def _triangle_uv_location(pos, tri):
     ``(u, v) = (w1, w2)`` (so ``tri[0]`` is the ``(0, 0)`` origin, mirroring
     the quad convention) and classifies the point as ``interior`` / ``edge`` /
     ``corner`` from the number of near-zero weights.  Returns ``None`` when the
-    point projects outside the triangle.
+    point projects outside the triangle or lies off the triangle's plane — the
+    barycentric weights alone ignore the out-of-plane component, so an
+    off-plane point must be rejected explicitly (mirroring the residual check
+    the quad branch does).
     """
     import numpy as np
 
@@ -123,6 +126,13 @@ def _triangle_uv_location(pos, tri):
     v0 = b - a
     v1 = c - a
     v2 = pos - a
+    nrm = np.cross(v0, v1)
+    n_len = float(np.linalg.norm(nrm))
+    if n_len > 1e-30:
+        dist = abs(float(np.dot(nrm, v2))) / n_len
+        scale = max(float(np.linalg.norm(v0)), float(np.linalg.norm(v1)), 1e-12)
+        if dist > max(1e-8, 0.01 * scale):
+            return None
     d00 = float(np.dot(v0, v0))
     d01 = float(np.dot(v0, v1))
     d11 = float(np.dot(v1, v1))
@@ -161,8 +171,11 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     3-corner (triangular) area, a barycentric point-in-triangle test.  A node
     whose projection lands on the surface — interior, on an edge, or
     coincident with a corner — but whose id is absent from the area's node
-    list is a gap: any load or stiffness applied at that node does not reach
-    the shell.
+    list and which is not tied to the shell through a supported constraint is
+    a gap: any load or stiffness applied at that node does not reach the
+    shell.  A node tied to a shell corner through a supported ``BODY`` /
+    diaphragm constraint is exempt — the rigid tie carries its load into the
+    shell (cf. P58).
 
     This is *informational*, not blocking: a node deliberately placed in a
     shell's plane (e.g. a load-application point that a later mesh will tie in)
@@ -189,6 +202,12 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     # areas, so each area's candidate scan is a cheap AABB test, not a fresh
     # per-node array build.
     node_coords = [(nid, np.array([nd.x, nd.y, nd.z], dtype=float)) for nid, nd in md.nodes.items()]
+
+    # Nodes tied into the structure through a supported constraint (a BODY /
+    # diaphragm group that also reaches a structural node or a support) are not
+    # "unconnected" — their loads reach the shell through the rigid tie, so
+    # flagging them would be a false positive (P58).
+    constraint_connected = _constraint_nodes_connected(md)
 
     findings: list[dict[str, Any]] = []
     for aid, area in md.area_elements.items():
@@ -235,6 +254,8 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
 
         for nid, pos in node_coords:
             if nid in corner_set:
+                continue
+            if nid in constraint_connected:
                 continue
             if (
                 pos[0] < lo[0]
@@ -616,11 +637,12 @@ def _integrity(md: SAPModelData, tol: float) -> dict[str, Any]:
     # constraint references cannot reach the structure — the load is
     # effectively dropped (and the node is an orphan, cf.
     # ``remove_floating_nodes``).  A ``BODY`` / diaphragm member is exempt only
-    # when its constraint group also ties a structural (frame/area) node or a
-    # support — the rigid constraint then carries the load into the structure
-    # (the Dolphin mooring-dolphin's bollard / deck points are connected
-    # exactly this way, through a rigid body).  Flag the rest so the reviewer
-    # can confirm the tie that is meant to carry the load point.
+    # when its constraint group reaches a structural (frame/area) node or a
+    # support — directly, or transitively through links / other constraints —
+    # the rigid constraint then carries the load into the structure (the
+    # Dolphin mooring-dolphin's bollard / deck points are connected exactly
+    # this way, through a rigid body).  Flag the rest so the reviewer can
+    # confirm the tie that is meant to carry the load point.
     connected_nodes: set[str] = set()
     for elem in md.frame_elements.values():
         if not getattr(elem, "inactive", False):

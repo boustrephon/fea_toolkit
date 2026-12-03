@@ -28,6 +28,7 @@ from fea_toolkit.model.sap_data import (
     FrameElement,
     FrameRelease,
     JointLoad,
+    LinkElement,
     MassSource,
     Material,
     Node,
@@ -246,6 +247,39 @@ class TestConnectivity:
         result = review_model(md)
         assert result["connectivity"]["orphan_nodes"] == []
         assert result["ok"] is True
+
+    def test_constraint_member_connected_through_a_link_is_not_orphan(self):
+        """A BODY member reaching the structure only through a link is connected."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "9": Node("9", 3, 5.0, 0.0, 0.0),  # link endpoint
+            "10": Node("10", 4, 5.0, 0.0, 0.0),  # BODY-tied to node 9
+        }
+        frames = {"1": FrameElement("1", 1, "1", "2")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        # Node 9 reaches the frame through a link; node 10 reaches node 9 only
+        # through the BODY group, so it must be exempt transitively.
+        md.link_connectivity = [LinkElement(link_id="L1", node_i="2", node_j="9")]
+        md.constraint_assignments = {"9": "BODY1", "10": "BODY1"}
+        md.constraints = {
+            "BODY1": Constraint(
+                name="BODY1",
+                constraint_type="BODY",
+                constraint_data={
+                    "UX": True,
+                    "UY": True,
+                    "UZ": True,
+                    "RX": True,
+                    "RY": True,
+                    "RZ": True,
+                },
+            )
+        }
+        result = review_model(md)
+        orphans = [row["node_id"] for row in result["connectivity"]["orphan_nodes"]]
+        assert "9" not in orphans
+        assert "10" not in orphans
 
     def test_supported_connected_model_is_clean(self):
         nodes = {
@@ -1829,6 +1863,56 @@ class TestUnconnectedPlaneNodes:
         md.area_assignments = {"S1": "S"}
         result = review_model(md)
         assert result["connectivity"]["unconnected_plane_nodes"] == []
+
+    def test_constraint_tied_interior_node_is_not_flagged(self):
+        """A node tied to a shell corner by a BODY constraint is connected."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 4.0, 0.0, 0.0),
+            "3": Node("3", 3, 4.0, 4.0, 0.0),
+            "4": Node("4", 4, 0.0, 4.0, 0.0),
+            "mid": Node("mid", 5, 2.0, 2.0, 0.0),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {
+            "S1": AreaElement(area_id="S1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        }
+        md.area_assignments = {"S1": "S"}
+        md.constraint_assignments = {"1": "BODY1", "mid": "BODY1"}
+        md.constraints = {
+            "BODY1": Constraint(
+                name="BODY1",
+                constraint_type="BODY",
+                constraint_data={
+                    "UX": True,
+                    "UY": True,
+                    "UZ": True,
+                    "RX": True,
+                    "RY": True,
+                    "RZ": True,
+                },
+            )
+        }
+        result = review_model(md)
+        ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
+        assert "mid" not in ids
+
+    def test_triangle_off_plane_node_is_not_flagged(self):
+        """A node off a triangular shell's plane is rejected by the narrow check."""
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 20.0, 0.0, 0.0),
+            "3": Node("3", 3, 0.0, 20.0, 0.0),
+            "on": Node("on", 4, 2.0, 2.0, 0.0),
+            "off": Node("off", 5, 2.0, 2.0, 0.4),
+        }
+        md = _synthetic(nodes, {}, {})
+        md.area_elements = {"T1": AreaElement(area_id="T1", area_tag=1, node_ids=["1", "2", "3"])}
+        md.area_assignments = {"T1": "S"}
+        result = review_model(md)
+        ids = {row["node_id"] for row in result["connectivity"]["unconnected_plane_nodes"]}
+        assert "on" in ids
+        assert "off" not in ids
 
 
 def test_unconnected_plane_nodes_uses_the_offset_surface():
