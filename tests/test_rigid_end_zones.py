@@ -10,6 +10,7 @@ import pytest
 
 from fea_toolkit.model.geometry import derive_rigid_end_offsets
 from fea_toolkit.model.sap_data import (
+    AreaElement,
     FrameDistributedLoad,
     FrameElement,
     FrameEndOffset,
@@ -18,6 +19,7 @@ from fea_toolkit.model.sap_data import (
     RectangularSection,
     Restraint,
     SAPModelData,
+    ShellSection,
 )
 from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 from fea_toolkit.opensees.preprocessor import _redistribute_span_load_to_children, preprocess_model
@@ -415,6 +417,38 @@ def test_rigid_section_placeholder_without_material_stiffness():
     )
     E, A, sec_I, G, J = ElementMixin._rigid_section_properties(SimpleNamespace(mesh_model=mesh))
     assert (E, A, sec_I, G, J) == (1.0, 1.0, 1.0, 1.0 / 2.6, 1.0)
+
+
+def test_rigid_section_scales_shell_by_physical_width():
+    """A shell's per-unit-width E·t / E·t³/12 are scaled by the area's width."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.opensees._elements import ElementMixin
+
+    # A 2 m × 2 m square slab, 0.2 m thick on E = 200e6: width = sqrt(4 m²) = 2 m.
+    mesh = SimpleNamespace(
+        sections={"SLAB": ShellSection(name="SLAB", shape="Shell", material="M", thickness=0.2)},
+        materials={"M": Material(name="M", type="Concrete", E_mod=200e6)},
+        area_elements={
+            "A1": AreaElement(
+                area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"], thickness=0.2
+            )
+        },
+        area_assignments={"A1": "SLAB"},
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 2.0, 0.0, 0.0),
+            "3": Node("3", 3, 2.0, 2.0, 0.0),
+            "4": Node("4", 4, 0.0, 2.0, 0.0),
+        },
+    )
+    E, A, sec_I, G, J = ElementMixin._rigid_section_properties(SimpleNamespace(mesh_model=mesh))
+    width = 2.0  # sqrt(2 m × 2 m) — the characteristic in-plane width
+    assert pytest.approx(200e6) == E
+    assert pytest.approx(1000.0 * 200e6 * 0.2 * width) == E * A
+    assert pytest.approx(1000.0 * 200e6 * (0.2**3) / 12.0 * width) == E * sec_I
+    assert pytest.approx(E / 2.6) == G
+    assert pytest.approx(sec_I) == J
 
 
 def test_unknown_offset_method_raises():

@@ -10,7 +10,7 @@ import numpy as np
 import openseespy.opensees as ops
 
 from ..model.frame_segments import segment_members
-from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz
+from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_area_3d
 from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
@@ -39,6 +39,55 @@ _HINGE_SLOT_TO_RELEASE_DOF = (0, 2, 1, 3, 5, 4)
 #: material block, the standalone release block (``max(material_tags) + 1000``),
 #: the brace-truss Hysteretic block (100000) and the fiber block (1000001).
 _MERGED_RELEASE_MAT_BASE = 500000
+
+
+def _shell_section_widths(mesh_model) -> dict[str, float]:
+    """Characteristic in-plane width per shell section, from the mesh's areas.
+
+    A :class:`~fea_toolkit.model.sap_data.ShellSection` stores its stiffness as
+    a thickness — per unit width — so its membrane ``E·t`` and flexural
+    ``E·t³/12`` must be multiplied by a physical width before they can be
+    compared against a frame member's ``E·A`` / ``E·I``.  The width is derived
+    from the shell elements actually assigned to each section: the square root
+    of the element's in-plane area (a characteristic length in the model's own
+    length units), taking the largest across each section's areas so the
+    stiffest shell strip sets the scale.
+
+    Args:
+        mesh_model: A :class:`~fea_toolkit.model.mesh_model.MeshModel` (or any
+            object exposing ``area_elements``, ``area_assignments`` and
+            ``nodes``).
+
+    Returns:
+        ``{section_name: width}`` for every section assigned to at least one
+        active area with a positive in-plane area; ``{}`` when the mesh carries
+        no usable area geometry.
+    """
+    area_elements = getattr(mesh_model, "area_elements", None) or {}
+    area_assignments = getattr(mesh_model, "area_assignments", None) or {}
+    nodes = getattr(mesh_model, "nodes", None) or {}
+    widths: dict[str, float] = {}
+    for area in area_elements.values():
+        if getattr(area, "inactive", False):
+            continue
+        sec_name = area_assignments.get(area.area_id)
+        if not sec_name:
+            continue
+        pts = []
+        for nid in area.node_ids:
+            nd = nodes.get(nid)
+            if nd is None:
+                break
+            pts.append((nd.x, nd.y, nd.z))
+        if len(pts) < 3:
+            continue
+        area_mag = polygon_area_3d(pts)
+        if area_mag <= 0.0:
+            continue
+        width = math.sqrt(area_mag)
+        if width > widths.get(sec_name, 0.0):
+            widths[sec_name] = width
+    return widths
 
 
 def _trilinear_backbone(
@@ -736,7 +785,9 @@ class ElementMixin:
         materials/sections in model units (§4.6 — no hardcoded physical
         constant).  A shell section carries its stiffness as a thickness (per
         unit width), so its inherited ``A``/``I33``/``I22`` are zero and its
-        membrane ``E·t`` / flexural ``E·t³/12`` are used instead — otherwise a
+        membrane ``E·t`` / flexural ``E·t³/12`` — each multiplied by a physical
+        in-plane width taken from the shell elements in the mesh (see
+        :func:`_shell_section_widths`) — are used instead, otherwise a
         shell-only model would hand the rigid link the dimensionless ``1.0``
         placeholder as if it were a rigid connection.  Falls back to a
         dimensionless ``1.0`` placeholder only when the model carries no usable
@@ -751,6 +802,7 @@ class ElementMixin:
         max_E = 0.0
         sections = getattr(self.mesh_model, "sections", {}) or {}
         materials = getattr(self.mesh_model, "materials", {}) or {}
+        shell_widths = _shell_section_widths(self.mesh_model)
         for sec in sections.values():
             mat = materials.get(getattr(sec, "material", ""))
             E = float(getattr(mat, "E_mod", 0.0) or 0.0) if mat is not None else 0.0
@@ -759,8 +811,16 @@ class ElementMixin:
             if isinstance(sec, ShellSection):
                 t = float(getattr(sec, "thickness", 0.0) or 0.0)
                 if t > 0.0:
-                    max_EA = max(max_EA, E * t)
-                    max_EI = max(max_EI, E * (t**3) / 12.0)
+                    # A shell's E·t and E·t³/12 are per-unit-width stiffnesses;
+                    # scale them by a physical in-plane width (model length
+                    # units) so they compare against frame E·A / E·I in the same
+                    # units.  With no assigned area geometry the width is
+                    # unknowable — fall back to the unit-width value.
+                    width = shell_widths.get(getattr(sec, "name", ""), 0.0)
+                    if width <= 0.0:
+                        width = 1.0
+                    max_EA = max(max_EA, E * t * width)
+                    max_EI = max(max_EI, E * (t**3) / 12.0 * width)
                     max_E = max(max_E, E)
                 continue
             A = float(getattr(sec, "A", 0.0) or 0.0)
