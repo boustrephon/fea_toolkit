@@ -664,6 +664,8 @@ class AnalysisBuilder(
             self._apply_floor_ux_ties()
             self._apply_rigid_bodies()
             self._create_point_springs()
+            if self.config.get("auto_edge_constraints", False):
+                self.apply_detected_edge_constraints()
             return self
         finally:
             # Restore any overridden config values

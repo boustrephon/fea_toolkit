@@ -349,3 +349,31 @@ class TestApplyEdgeConstraintsPenalty:
         )
         assert n == 0
         ops.wipe()
+
+
+class TestAutoEdgeConstraints:
+    """Tests for the declarative ``auto_edge_constraints`` build flag."""
+
+    def _make_builder(self, auto: bool):
+        from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+        from fea_toolkit.opensees.preprocessor import preprocess_model
+
+        md = _build_test_model()
+        mm = preprocess_model(md, {"verbose": False, "create_shells": True})
+        builder = AnalysisBuilder(mm, {"verbose": False, "auto_edge_constraints": auto})
+        return builder
+
+    def test_build_domain_auto_applies_detected_constraints(self):
+        """``auto_edge_constraints=True`` detects + applies the tear on build."""
+        builder = self._make_builder(True)
+        builder.build_domain()
+        # The fine nodes 5 and 6 on edge 1-2 are tied to the coarse edge.
+        assert builder._edge_constraint_method == "spring"
+        ops.wipe()
+
+    def test_build_domain_skips_when_flag_off(self):
+        """Without the flag, build_domain leaves edge constraints unapplied."""
+        builder = self._make_builder(False)
+        builder.build_domain()
+        assert builder._edge_constraint_method is None
+        ops.wipe()

@@ -6,7 +6,7 @@ from typing import Any, Optional
 import numpy as np
 import openseespy.opensees as ops
 
-from ..model.geometry import get_local_axes
+from ..model.geometry import find_constraint_edges, get_local_axes
 from ..model.sap_data import FrameElement
 
 logger = logging.getLogger(__name__)
@@ -270,6 +270,49 @@ class ConstraintMixin:
                 verbose=verbose,
             )
         raise ValueError(f"Unknown constraint_method '{method}'. Choose 'spring' or 'penalty'.")
+
+    def apply_detected_edge_constraints(self) -> int:
+        """Detect coarse-fine shell-mesh tears and tie them with edge constraints.
+
+        Runs :func:`~fea_toolkit.model.geometry.find_constraint_edges` on the
+        frozen :class:`~fea_toolkit.model.mesh_model.MeshModel`, converts each
+        detected tear into the ``(coarse_edge, fine_nodes)`` form
+        :meth:`apply_edge_constraints` expects, and applies it.  This is the
+        declarative equivalent of the hand-rolled detect-then-apply block in
+        the Admin-building scripts, gated by the ``auto_edge_constraints``
+        config flag in :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.build_domain`.
+
+        Returns:
+            Number of constraints applied (springs or MPCs, per
+            ``constraint_method``).  ``0`` when no tear is detected.
+        """
+        raw_edges = find_constraint_edges(
+            self.mesh_model.area_elements,
+            self.mesh_model.area_assignments,
+            self.mesh_model.nodes,
+            frame_elements=self.mesh_model.frame_elements,
+            frame_assignments=self.mesh_model.frame_assignments,
+        )
+        if not raw_edges:
+            return 0
+
+        coarse_pairs: list[tuple[int, int]] = []
+        fine_nodes: list[int] = []
+        for _merged, master_chain, slave_nodes, *_type_labels in raw_edges:
+            if len(master_chain) >= 2:
+                m1 = self.mesh_model.nodes[master_chain[0][0]].node_tag
+                m2 = self.mesh_model.nodes[master_chain[-1][0]].node_tag
+                if m1 is not None and m2 is not None and m1 != m2:
+                    coarse_pairs.append((m1, m2))
+            for nid, _t in slave_nodes:
+                tag = self.mesh_model.nodes[nid].node_tag
+                if tag is not None:
+                    fine_nodes.append(tag)
+
+        return self.apply_edge_constraints(
+            coarse_edges=coarse_pairs,
+            fine_nodes=fine_nodes or None,
+        )
 
     def apply_spring_edge_constraints(
         self,

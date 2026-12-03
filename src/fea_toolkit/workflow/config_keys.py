@@ -61,6 +61,15 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
         False, bool, help="Decompose non-uniform member loads into uniform segments."
     ),
     "constraint_method": ParamSpec("spring", str, help="Constraint handling method."),
+    "auto_edge_constraints": ParamSpec(
+        False,
+        bool,
+        help=(
+            "Detect coarse-fine shell mesh tears and tie them with edge "
+            "constraints (springs or equationConstraint MPCs, per "
+            "constraint_method) during build_domain."
+        ),
+    ),
     "solver_algorithm": ParamSpec(
         "Newton",
         str,
