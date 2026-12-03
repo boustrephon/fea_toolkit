@@ -162,8 +162,12 @@ load cases and load patterns.
 
 ### 2.3 Connectivity
 - **Connected components** — union-find over the node↔element graph
-  (element connectivity plus joint constraints) reports every independent
-  sub-structure and whether it reaches a support.
+  (element connectivity, two-joint links and joint constraints) reports every
+  independent sub-structure and whether it reaches a support.  The analysis is
+  ``fea_toolkit.model.checks.connected_components`` and is surfaced both here
+  and by the standalone ``check_model_connectivity()``, whose result carries
+  the same ``components`` / ``floating_components`` / ``n_components`` /
+  ``n_structural_components`` keys.
 - **Floating sub-structures** — components with elements but **no
   restraint** (the *"independent structures without supports"* check).
 - **Orphan (loose) nodes** — nodes not attached to any element.

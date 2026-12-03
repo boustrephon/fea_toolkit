@@ -218,6 +218,8 @@ def run_check_connectivity(context: StepContext, step: Step) -> list[StepResult]
             "shell-only base nodes": len(result.get("shell_only_base_nodes") or []),
             "duplicate coordinates": len(result.get("duplicate_coords") or []),
             "zero-area sections": len(result.get("zero_area_sections") or []),
+            "components": len(result.get("components") or []),
+            "floating components": len(result.get("floating_components") or []),
             "summary": result.get("summary", ""),
         },
     )

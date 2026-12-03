@@ -481,6 +481,11 @@ def generate_report(
                         "connectivity",
                         f"{len(connectivity['shell_only_base_nodes'])} shell-only base node(s)",
                     )
+                if connectivity.get("floating_components"):
+                    log.warning(
+                        "connectivity",
+                        f"{len(connectivity['floating_components'])} floating sub-structure(s)",
+                    )
             except Exception as e:
                 log.warning("connectivity", f"Connectivity check failed: {e}")
 

@@ -184,6 +184,27 @@ class TestConnectivity:
         assert floating[0]["n_frames"] == 1
         assert result["ok"] is False
 
+    def test_check_model_connectivity_reports_floating_components(self):
+        from fea_toolkit.model.checks import check_model_connectivity
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "3": Node("3", 3, 0.0, 0.0, 5.0),
+            "4": Node("4", 4, 1.0, 0.0, 5.0),
+        }
+        frames = {
+            "1": FrameElement("1", 1, "1", "2"),
+            "2": FrameElement("2", 2, "3", "4"),
+        }
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        report = check_model_connectivity(md)
+        assert report["n_components"] == 2
+        assert report["n_structural_components"] == 2
+        assert len(report["floating_components"]) == 1
+        assert sorted(report["floating_components"][0]["nodes"]) == ["3", "4"]
+        assert report["floating_components"][0]["n_frames"] == 1
+
     def test_orphan_node_detected(self):
         nodes = {
             "1": Node("1", 1, 0.0, 0.0, 0.0),

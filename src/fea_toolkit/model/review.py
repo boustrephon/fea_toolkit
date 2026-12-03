@@ -55,136 +55,6 @@ __all__ = [
 ]
 
 
-# ═══════════════════════════════════════════════════════════════════
-# Disjoint-set union (union-find) for connectivity analysis
-# ═══════════════════════════════════════════════════════════════════
-
-
-class _DisjointSet:
-    """Minimal union-find with path compression (iterative)."""
-
-    def __init__(self, items):
-        self._parent: dict[Any, Any] = {item: item for item in items}
-
-    def find(self, item: Any) -> Any:
-        """Return the representative (root) of *item*'s set."""
-        root = item
-        while self._parent[root] != root:
-            root = self._parent[root]
-        while self._parent[item] != root:
-            self._parent[item], item = root, self._parent[item]
-        return root
-
-    def union(self, a: Any, b: Any) -> None:
-        """Merge the sets containing *a* and *b*."""
-        root_a, root_b = self.find(a), self.find(b)
-        if root_a != root_b:
-            self._parent[root_b] = root_a
-
-
-def _analyse_components(md: SAPModelData) -> list[dict[str, Any]]:
-    """Group nodes into connected components and characterise each one.
-
-    Nodes are connected through (i) active **structural** frame/area elements,
-    (ii) link elements (a two-joint link ties its end I to its end J) and
-    (iii) joint constraints (rigid bodies / diaphragms tie joints together).
-    Null (``"NONE"``) and opening (void) areas carry no stiffness and are
-    therefore **not** used to merge nodes — they are surfaced separately by
-    :func:`_nonstructural_areas`.  Each returned component records its
-    node/element counts, a ``kind`` label and whether it reaches a support.
-
-    Args:
-        md: Parsed model data.
-
-    Returns:
-        Component dicts sorted largest-first, each with keys ``kind``,
-        ``n_nodes``, ``n_frames``, ``n_areas``, ``n_restrained_nodes``,
-        ``is_supported``, ``nodes`` and ``frames``.
-    """
-    node_ids = list(md.nodes.keys())
-    dsu = _DisjointSet(node_ids)
-
-    for elem in md.frame_elements.values():
-        if getattr(elem, "inactive", False):
-            continue
-        if elem.node_i in dsu._parent and elem.node_j in dsu._parent:
-            dsu.union(elem.node_i, elem.node_j)
-
-    for area in md.area_elements.values():
-        if getattr(area, "inactive", False):
-            continue
-        # Null ("NONE") and opening (void) areas carry no stiffness, so they
-        # never tie their nodes into a structural component.  They are surfaced
-        # separately by :func:`_nonstructural_areas`.
-        if getattr(area, "null", False) or getattr(area, "opening", False):
-            continue
-        present = [nid for nid in area.node_ids if nid in dsu._parent]
-        for nid in present[1:]:
-            dsu.union(present[0], nid)
-
-    constraint_groups: dict[str, list[str]] = defaultdict(list)
-    for nid, cname in md.constraint_assignments.items():
-        if nid in dsu._parent:
-            constraint_groups[cname].append(nid)
-    for group in constraint_groups.values():
-        for nid in group[1:]:
-            dsu.union(group[0], nid)
-
-    # A two-joint link ties its end I to its end J (a grounded link has an
-    # empty ``node_j`` and is skipped by the ``in dsu._parent`` guard).
-    for link in getattr(md, "link_connectivity", None) or []:
-        if link.node_i in dsu._parent and link.node_j in dsu._parent:
-            dsu.union(link.node_i, link.node_j)
-
-    buckets: dict[Any, list[str]] = defaultdict(list)
-    for nid in node_ids:
-        buckets[dsu.find(nid)].append(nid)
-
-    components: list[dict[str, Any]] = []
-    for nids in buckets.values():
-        nset = set(nids)
-        frames = [
-            eid
-            for eid, elem in md.frame_elements.items()
-            if not getattr(elem, "inactive", False) and elem.node_i in nset
-        ]
-        areas = [
-            aid
-            for aid, area in md.area_elements.items()
-            if not getattr(area, "inactive", False)
-            and not getattr(area, "null", False)
-            and not getattr(area, "opening", False)
-            and all(n in nset for n in area.node_ids)
-        ]
-        restrained = [nid for nid in nids if nid in md.restraints]
-        components.append(
-            {
-                "kind": _component_kind(len(frames), len(areas)),
-                "n_nodes": len(nids),
-                "n_frames": len(frames),
-                "n_areas": len(areas),
-                "n_restrained_nodes": len(restrained),
-                "is_supported": bool(restrained),
-                "nodes": nids,
-                "frames": frames,
-            }
-        )
-
-    components.sort(key=lambda c: (c["n_nodes"], c["n_frames"]), reverse=True)
-    return components
-
-
-def _component_kind(n_frames: int, n_areas: int) -> str:
-    """Label a connected component by the element types it spans."""
-    if n_frames and n_areas:
-        return "mixed"
-    if n_frames:
-        return "frame"
-    if n_areas:
-        return "shell"
-    return "nodes"  # joints tied only by links/constraints, or isolated
-
-
 def _nonstructural_areas(md: SAPModelData) -> list[dict[str, Any]]:
     """List null (``"NONE"``) and opening (void) areas — non-structural patches.
 
@@ -1046,13 +916,9 @@ def review_model(
     if not math.isfinite(tol) or tol < 0:
         raise ValueError(f"tol must be a finite, non-negative number, got {tol!r}")
     connectivity_report = check_model_connectivity(md, tol=tol)
-    components = _analyse_components(md)
-    floating = [
-        comp
-        for comp in components
-        if not comp["is_supported"] and (comp["n_frames"] + comp["n_areas"]) > 0
-    ]
-    structural = [comp for comp in components if comp["n_frames"] + comp["n_areas"] > 0]
+    components = connectivity_report["components"]
+    floating = connectivity_report["floating_components"]
+    structural = connectivity_report["structural_components"]
     nonstructural_areas = _nonstructural_areas(md)
     unconnected = _unconnected_plane_nodes(md)
 

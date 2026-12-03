@@ -35,6 +35,7 @@ from .checks import (
     check_self_weight_consistency,
     compute_asce41_hinge_length,
     compute_hinge_length,
+    connected_components,
 )
 from .confinement import (
     ConfinementData,
@@ -377,6 +378,7 @@ __all__ = [
     "compute_hinge_length",
     "compute_linear_storey_responses",
     "compute_performance_point",
+    "connected_components",
     "convert_area_loads_to_edge_loads",
     "convert_mesh_units",
     "expand_linear_combination",

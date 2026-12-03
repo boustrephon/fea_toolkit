@@ -26,6 +26,136 @@ from .sap_data import (
     ShellSection,
 )
 
+# ═══════════════════════════════════════════════════════════════════
+# Disjoint-set union (union-find) for connectivity analysis
+# ═══════════════════════════════════════════════════════════════════
+
+
+class _DisjointSet:
+    """Minimal union-find with path compression (iterative)."""
+
+    def __init__(self, items):
+        self._parent: dict[Any, Any] = {item: item for item in items}
+
+    def find(self, item: Any) -> Any:
+        """Return the representative (root) of *item*'s set."""
+        root = item
+        while self._parent[root] != root:
+            root = self._parent[root]
+        while self._parent[item] != root:
+            self._parent[item], item = root, self._parent[item]
+        return root
+
+    def union(self, a: Any, b: Any) -> None:
+        """Merge the sets containing *a* and *b*."""
+        root_a, root_b = self.find(a), self.find(b)
+        if root_a != root_b:
+            self._parent[root_b] = root_a
+
+
+def _component_kind(n_frames: int, n_areas: int) -> str:
+    """Label a connected component by the element types it spans."""
+    if n_frames and n_areas:
+        return "mixed"
+    if n_frames:
+        return "frame"
+    if n_areas:
+        return "shell"
+    return "nodes"  # joints tied only by links/constraints, or isolated
+
+
+def connected_components(md: Any) -> list[dict[str, Any]]:
+    """Group the model's nodes into connected components and characterise each.
+
+    Nodes are connected through (i) active **structural** frame and area
+    elements, (ii) two-joint link elements and (iii) joint constraints (a
+    rigid body / diaphragm ties its joints together).  Null (``"NONE"``) and
+    opening (void) areas carry no stiffness, so they never merge their nodes —
+    they are not structural.  Each returned component records its node and
+    element counts, a ``kind`` label and whether it reaches a support
+    (``is_supported`` — at least one restrained node).
+
+    Args:
+        md: Parsed model data (a ``SAPModelData``, or a processed
+            ``MeshModel``-like object exposing ``nodes``, ``frame_elements``,
+            ``area_elements`` and ``restraints``).
+
+    Returns:
+        Component dicts sorted largest-first, each with keys ``kind``,
+        ``n_nodes``, ``n_frames``, ``n_areas``, ``n_restrained_nodes``,
+        ``is_supported``, ``nodes`` and ``frames``.
+    """
+    node_ids = list(md.nodes.keys())
+    dsu = _DisjointSet(node_ids)
+
+    for elem in md.frame_elements.values():
+        if getattr(elem, "inactive", False):
+            continue
+        if elem.node_i in dsu._parent and elem.node_j in dsu._parent:
+            dsu.union(elem.node_i, elem.node_j)
+
+    for area in md.area_elements.values():
+        if getattr(area, "inactive", False):
+            continue
+        # Null ("NONE") and opening (void) areas carry no stiffness, so they
+        # never tie their nodes into a structural component.
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
+        present = [nid for nid in area.node_ids if nid in dsu._parent]
+        for nid in present[1:]:
+            dsu.union(present[0], nid)
+
+    constraint_groups: dict[str, list[str]] = defaultdict(list)
+    for nid, cname in (getattr(md, "constraint_assignments", None) or {}).items():
+        if nid in dsu._parent:
+            constraint_groups[cname].append(nid)
+    for group in constraint_groups.values():
+        for nid in group[1:]:
+            dsu.union(group[0], nid)
+
+    # A two-joint link ties its end I to its end J (a grounded link has an
+    # empty ``node_j`` and is skipped by the ``in dsu._parent`` guard).
+    for link in getattr(md, "link_connectivity", None) or []:
+        if link.node_i in dsu._parent and link.node_j in dsu._parent:
+            dsu.union(link.node_i, link.node_j)
+
+    buckets: dict[Any, list[str]] = defaultdict(list)
+    for nid in node_ids:
+        buckets[dsu.find(nid)].append(nid)
+
+    components: list[dict[str, Any]] = []
+    for nids in buckets.values():
+        nset = set(nids)
+        frames = [
+            eid
+            for eid, elem in md.frame_elements.items()
+            if not getattr(elem, "inactive", False) and elem.node_i in nset
+        ]
+        areas = [
+            aid
+            for aid, area in md.area_elements.items()
+            if not getattr(area, "inactive", False)
+            and not getattr(area, "null", False)
+            and not getattr(area, "opening", False)
+            and all(n in nset for n in area.node_ids)
+        ]
+        restrained = [nid for nid in nids if nid in (getattr(md, "restraints", None) or {})]
+        components.append(
+            {
+                "kind": _component_kind(len(frames), len(areas)),
+                "n_nodes": len(nids),
+                "n_frames": len(frames),
+                "n_areas": len(areas),
+                "n_restrained_nodes": len(restrained),
+                "is_supported": bool(restrained),
+                "nodes": nids,
+                "frames": frames,
+            }
+        )
+
+    components.sort(key=lambda c: (c["n_nodes"], c["n_frames"]), reverse=True)
+    return components
+
 
 def check_model_connectivity(
     md: SAPModelData,
@@ -42,7 +172,9 @@ def check_model_connectivity(
 
     Returns:
         Dict with keys ``orphan_nodes``, ``shell_only_base_nodes``,
-        ``duplicate_coords``, ``zero_area_sections``, ``summary``.
+        ``duplicate_coords``, ``zero_area_sections``, ``n_components``,
+        ``components``, ``floating_components``, ``n_structural_components``,
+        ``structural_components`` and ``summary``.
     """
     report: dict[str, Any] = {}
 
@@ -131,6 +263,20 @@ def check_model_connectivity(
             )
     report["zero_area_sections"] = zero_secs
 
+    # ── Connected components / floating sub-structures ─────────────
+    components = connected_components(md)
+    floating = [
+        comp
+        for comp in components
+        if not comp["is_supported"] and (comp["n_frames"] + comp["n_areas"]) > 0
+    ]
+    structural = [comp for comp in components if comp["n_frames"] + comp["n_areas"] > 0]
+    report["n_components"] = len(components)
+    report["components"] = components
+    report["floating_components"] = floating
+    report["n_structural_components"] = len(structural)
+    report["structural_components"] = structural
+
     # ── Summary ────────────────────────────────────────────────────
     report["summary"] = (
         f"Nodes: {len(md.nodes)} | Frames: {len(md.frame_elements)} | "
@@ -138,7 +284,9 @@ def check_model_connectivity(
         f"Orphans: {len(orphans)} | "
         f"Shell-only base: {len(shell_only)} | "
         f"Duplicate coords: {len(dupes)} | "
-        f"Zero-area sections: {len(zero_secs)}"
+        f"Zero-area sections: {len(zero_secs)} | "
+        f"Components: {len(components)} | "
+        f"Floating components: {len(floating)}"
     )
     return report
 

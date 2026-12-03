@@ -222,7 +222,7 @@ the "Package tree (abbreviated)" section below for the full subpackage list
 | **Storey Identification** | ✅ Complete | `identify_stories()` — 5 strategies: ETABS story table (`SAPModelData.stories`) → S2K `STORY DATA` (legacy) → diaphragm constraints → horizontal area elements → node Z clustering. Returns sorted `StoryLevel` list with confidence ratings. See [`docs/storey_response.md`](docs/storey_response.md). |
 | **Storey Response Analysis** | ✅ Complete | `storey_displacements()` (rigid-body fit with outlier rejection), `storey_drifts()` (inter-storey drift ratios), `storey_shears()` (summed element-end forces), `modal_storey_drifts()` (CQC-combined modal drifts). |
 | **Rigid Diaphragms** | ✅ Complete | `ops.rigidDiaphragm()` per group — S2K Z‑axis constraints, forced storey detection, or explicit named groups; slab‑derived levels are detected but applied only when explicitly requested (`rigid_diaphragms: True`/Z‑list), and `False` always disables. See [`docs/shell_support.md`](docs/shell_support.md). |
-| **Connectivity Diagnostics** | ✅ Complete | `check_model_connectivity()` (orphan nodes, shell-only base), `check_split_connectivity()` (zero-length elements), `check_mesh_connectivity()` (unrestrained mesh), `diagnose_singularity()` (tree-plot distribution). |
+| **Connectivity Diagnostics** | ✅ Complete | `check_model_connectivity()` (orphan nodes, shell-only base, floating sub-structures), `check_split_connectivity()` (zero-length elements), `check_mesh_connectivity()` (unrestrained mesh), `diagnose_singularity()` (tree-plot distribution). |
 | **Self-Weight Consistency** | ✅ Complete | `check_self_weight_consistency()` — compares analytical self-weight (element volumes × material unit weight) against applied load-pattern multipliers. |
 | **Model Export to Tcl** | ✅ Complete | `export_model_to_tcl()` — direct SAPModelData → Tcl script for standalone OpenSees execution; `RecordingOpenSees` proxy captures all `ops.*` calls as Python/Tcl; `xara_build()` classmethod for Xara/OpenSeesRT workflow. |
 | **Mesh Quality Checks** | ✅ Complete | `mesh/checks.py` — aspect ratios, skew, flatness diagnostics for quad shell elements. |
@@ -394,7 +394,7 @@ parsing through analysis to visualisation and reporting.
 | **Detect unconnected edges** | `detect_unconnected_edges()` | Diagnostic: find shell nodes on coarse edges not yet connected |
 | **Record as script** | `RecordingOpenSees` proxy | Capture all `ops.*` calls as standalone Python or Tcl script |
 | **Detect storeys** | `identify_stories()` | 5 strategies to find storey elevations (ETABS story table → diaphragm → area elements → node clustering) |
-| **Model connectivity check** | `check_model_connectivity()` | Pre-build scan for orphan nodes, shell-only base fixity, duplicate coordinates |
+| **Model connectivity check** | `check_model_connectivity()` | Pre-build scan for orphan nodes, shell-only base fixity, duplicate coordinates, floating sub-structures |
 | **Split connectivity check** | `check_split_connectivity()` | After splitting: zero-length elements, duplicate nodes |
 | **Mesh connectivity check** | `check_mesh_connectivity()` | After meshing: unrestrained base mesh, low-connectivity nodes |
 | **Singularity diagnosis** | `diagnose_singularity()` | After build: scan OpenSees node DOF, tree-plot distribution |
