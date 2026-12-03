@@ -253,15 +253,20 @@ def area_offset_vectors(
     if len(corner_nodes) < 3 or any(nd is None for nd in corner_nodes):
         return []
     pts = [np.array([nd.x, nd.y, nd.z], dtype=float) for nd in corner_nodes]
-    # Newell's method: sum the cross products of consecutive corners.  This
-    # uses every corner and preserves the polygon's winding, so a nonzero-area
-    # polygon whose first and last edges are collinear (a degenerate first
-    # three corners) still yields a valid normal — the two-edge form
-    # ``cross(pts[1] - pts[0], pts[-1] - pts[0])`` would read it as zero.
+    # Newell's method: sum the cross products of consecutive corners, each
+    # taken relative to the first corner.  The translation leaves the sum
+    # unchanged (the extra terms cancel exactly) but keeps the intermediate
+    # cross products small, avoiding cancellation when the area sits far from
+    # the origin.  Using every corner preserves the polygon's winding, so a
+    # nonzero-area polygon whose first and last edges are collinear (a
+    # degenerate first three corners) still yields a valid normal — the
+    # two-edge form ``cross(pts[1] - pts[0], pts[-1] - pts[0])`` would read it
+    # as zero.
+    origin = pts[0]
     normal = np.zeros(3)
     n = len(pts)
     for i in range(n):
-        normal += np.cross(pts[i], pts[(i + 1) % n])
+        normal += np.cross(pts[i] - origin, pts[(i + 1) % n] - origin)
     n_len = float(np.linalg.norm(normal))
     if n_len <= 1e-12:
         return []

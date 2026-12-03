@@ -205,6 +205,25 @@ class TestAreaOffsetVectors:
         # offset translates the reference surface downward.
         assert area_offset_vectors(area, nodes) == [[0.0, 0.0, -1.25]] * 4
 
+    def test_uniform_offset_far_from_origin(self):
+        """The face normal stays accurate for areas far from the origin."""
+        from fea_toolkit.model.geometry import area_offset_vectors
+        from fea_toolkit.model.sap_data import AreaElement
+
+        # A large coordinate base makes the naive ``sum(cross(p_i, p_{i+1}))``
+        # Newell sum cancel catastrophically (it yields NaN); subtracting the
+        # first corner keeps the cross products small and the normal exact.
+        base = 1.0e9
+        nodes = {
+            "1": Node("1", 1, base, base, 0.0),
+            "2": Node("2", 2, base + 4.0, base, 0.0),
+            "3": Node("3", 3, base + 4.0, base + 4.0, 0.0),
+            "4": Node("4", 4, base, base + 4.0, 0.0),
+        }
+        area = AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"])
+        area.joint_offsets = [-1.25, -1.25, -1.25, -1.25]
+        assert area_offset_vectors(area, nodes) == [[0.0, 0.0, -1.25]] * 4
+
     def test_missing_offsets_returns_empty(self):
         from fea_toolkit.model.geometry import area_offset_vectors
         from fea_toolkit.model.sap_data import AreaElement
