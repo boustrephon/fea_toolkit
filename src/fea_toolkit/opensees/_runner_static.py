@@ -105,6 +105,32 @@ def _vertical_load_factor(direction: Optional[str]) -> Optional[float]:
     return None
 
 
+def _mass_source_selection(mm) -> tuple[bool, bool]:
+    """Return ``(elements_selected, masses_selected)`` for a model's MASS SOURCE.
+
+    Mirrors the source selection in
+    :meth:`StaticRunnerMixin.compute_seismic_masses`: with one or more
+    ``MASS SOURCE`` definitions a source is selected when any definition
+    enables it; with none, the fallback selects element self-weight **and**
+    joint added masses (SAP2000's default mass source), so parsed
+    ``added_masses`` / ``added_rotational_masses`` are not silently dropped.
+
+    Args:
+        mm: A :class:`~fea_toolkit.model.mesh_model.MeshModel` (or any object
+            exposing ``mass_sources``).
+
+    Returns:
+        ``(elements_selected, masses_selected)`` booleans.
+    """
+    mass_sources = getattr(mm, "mass_sources", {})
+    if mass_sources:
+        return (
+            any(ms.elements for ms in mass_sources.values()),
+            any(ms.masses for ms in mass_sources.values()),
+        )
+    return True, True
+
+
 class StaticRunnerMixin:
     """Static analysis execution, seismic mass derivation, and result extraction."""
 
@@ -476,6 +502,10 @@ class StaticRunnerMixin:
           rule: downward loads give positive mass, upward loads negative
           mass, and horizontal loads none.
 
+        With no ``MASS SOURCE`` definition, the fallback selects element
+        self-weight, joint added masses, and the ``DEAD`` load pattern (see
+        :func:`_mass_source_selection`).
+
         The per-source totals are stored on ``self.mass_components`` (in the
         model's consistent mass unit), so callers such as the model review
         can break the seismic mass down into its components.
@@ -507,10 +537,14 @@ class StaticRunnerMixin:
 
         mass_sources = getattr(mm, "mass_sources", {})
         if not mass_sources:
-            # No MASS SOURCE definitions — fallback: element self-weight + DEAD
+            # No MASS SOURCE definitions — fallback: element self-weight, joint
+            # added masses and DEAD loads (SAP2000's default mass source).  The
+            # rotational twin shares this selection via _mass_source_selection(),
+            # so added masses are never dropped here.
             components["elements"] += self._mass_from_elements(
                 mm, elements, assignments, node_mass, g
             )
+            components["masses"] += self._mass_from_added_masses(mm, node_mass)
             components["loads"] += self._mass_from_dist_loads(
                 mm, elements, dist_loads, node_mass, g, ["DEAD"]
             )
@@ -775,8 +809,8 @@ class StaticRunnerMixin:
           gates :meth:`_element_rotational_inertia`, which derives each frame
           member's own rotary inertia from its self-mass, applied only when a
           MASS SOURCE selects ``Elements``.  An absent MASS SOURCE definition
-          falls back to element self-weight only (no joint masses), matching
-          :meth:`compute_seismic_masses`.
+          falls back to element self-weight **and** joint added masses, matching
+          :meth:`compute_seismic_masses` via :func:`_mass_source_selection`.
 
         Returns:
             ``{node_id: (Ix, Iy, Iz)}``; empty when neither gated source
@@ -784,16 +818,8 @@ class StaticRunnerMixin:
         """
         out: dict[str, list[float]] = {}
 
-        # MASS SOURCE selection — mirror compute_seismic_masses(): an absent
-        # definition falls back to element self-weight (Elements) with no joint
-        # masses (not Masses).
-        mass_sources = getattr(mm, "mass_sources", {})
-        if mass_sources:
-            elements_selected = any(ms.elements for ms in mass_sources.values())
-            masses_selected = any(ms.masses for ms in mass_sources.values())
-        else:
-            elements_selected = True
-            masses_selected = False
+        # MASS SOURCE selection — shared with compute_seismic_masses().
+        elements_selected, masses_selected = _mass_source_selection(mm)
 
         if self.config.get("rotational_mass") and masses_selected:
             rot = getattr(mm, "added_rotational_masses", None) or {}

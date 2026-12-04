@@ -93,9 +93,10 @@ def test_masses_only_mass_source_is_emitted():
     """The generator emits a masses-only MASS SOURCE so the seismic masses land.
 
     Regression guard for the bug where ``added_masses`` were populated but no
-    ``mass_sources`` entry marked ``masses=True`` — ``compute_seismic_masses``
-    then fell back to element self-weight + DEAD loads and silently dropped the
-    benchmark's seismic masses (yielding T1 ≈ 0.41 s instead of ≈ 2.26 s).
+    ``mass_sources`` entry marked ``masses=True`` — the fallback then dropped
+    the benchmark's seismic masses (yielding T1 ≈ 0.41 s instead of ≈ 2.26 s).
+    The fallback now draws joint added masses too, but the explicit
+    masses-only source is still emitted.
     """
     md = build_fema355c("LA", 9, "pre", "2d")
     assert md.added_masses, "expected per-level seismic masses"

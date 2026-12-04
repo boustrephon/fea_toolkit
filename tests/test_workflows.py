@@ -493,6 +493,19 @@ class TestSeismicMassComponents:
         total = sum(sample_ab.node_masses.values())
         assert sum(components.values()) == pytest.approx(total, rel=1e-9)
 
+    def test_mass_source_fallback_draws_added_masses(self, sample_ab, monkeypatch):
+        """No MASS SOURCE: the fallback still applies joint added masses."""
+        mm = sample_ab.mesh_model
+        mm.mass_sources = {}
+        mm.added_masses = {"2": 50.0}
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.mass_components["masses"] == pytest.approx(50.0)
+        assert sample_ab.node_masses["2"] > 50.0
+        assert sample_ab.node_rotational_masses["2"] == pytest.approx((1.0, 2.0, 3.0))
+
     def test_rotational_mass_off_by_default(self, sample_ab):
         """Joint mass moments of inertia are ignored unless opted in."""
         mm = sample_ab.mesh_model

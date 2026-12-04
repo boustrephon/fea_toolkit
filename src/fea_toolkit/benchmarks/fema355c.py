@@ -1102,10 +1102,10 @@ def _assemble(
         frame_releases=frame_releases or {},
         joint_loads=joint_loads or [],
         added_masses=added_masses or {},
-        # A masses-only MASS SOURCE is what makes ``compute_seismic_masses``
-        # actually apply ``added_masses``: without it the modal / RS / pushover
-        # runners fall back to element self-weight + DEAD loads and silently
-        # drop the seismic masses.  Mirrors the Tcl importer's behaviour.
+        # Emit a masses-only MASS SOURCE so ``compute_seismic_masses`` applies
+        # ``added_masses`` explicitly.  The no-MASS-SOURCE fallback also draws
+        # joint added masses now, but naming the source keeps the intent clear.
+        # Mirrors the Tcl importer's behaviour.
         mass_sources=({"MSSSRC1": MassSource(name="MSSSRC1", masses=True)} if added_masses else {}),
         units=_UNITS,
     )
