@@ -1,0 +1,218 @@
+"""Rayleigh's quotient as a fundamental-period hand-check on a static solve.
+
+The Rayleigh quotient turns a static solution — an applied load, the
+displacement it produced, and the nodal mass — into an estimate of the
+fundamental frequency, with **no eigenvalue solve**:
+
+    ω² ≈ Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)
+
+``Fᵢ`` is the applied nodal load that produced the displacement ``δᵢ`` (so
+``F = K δ`` at equilibrium) and ``mᵢ`` the nodal mass.  The result is an
+**upper bound on ω₁** — hence a lower bound on T₁ — and is *exact when the
+load shape equals the first mode shape*.  That is why the load is chosen to
+*resemble* the first mode: wind, notional loads, or a triangular story-force
+distribution (see ``docs/teaching.md`` §9.4).
+
+The one hard requirement is **mass**: no mass, no period.  The mass is the
+*lumped seismic mass* from the model's MASS SOURCE — see
+:meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.compute_seismic_masses`
+— not the weight (divide weights by ``g`` first).  All three inputs share the
+model's own consistent units (force, mass, length); the returned period is then
+in seconds, with no hardcoded physical constant.  This module is pure — no
+OpenSees, no Qt, no NumPy — so it is importable anywhere and unit-tested
+without extras.
+"""
+
+from __future__ import annotations
+
+import math
+from collections.abc import Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from typing import Optional
+
+from ..model.sap_data import JointLoad
+
+__all__ = ["RayleighResult", "joint_load_force_vector", "mass_proportional_load", "rayleigh_period"]
+
+
+@dataclass(frozen=True)
+class RayleighResult:
+    """The outcome of a Rayleigh period estimate.
+
+    Attributes:
+        omega: Angular frequency (rad/s) — an upper bound on ω₁.
+        period: Fundamental period (s) — a lower bound on T₁.
+        frequency: Cyclic frequency (Hz).
+        generalized_stiffness: The numerator ``Σᵢ Fᵢ·δᵢ`` — the applied load's
+            work.  Exposed because comparing it with :attr:`generalized_mass` is
+            the "how good was the load-shape guess?" diagnostic.
+        generalized_mass: The denominator ``Σᵢ mᵢ δᵢ·δᵢ``.
+    """
+
+    omega: float
+    period: float
+    frequency: float
+    generalized_stiffness: float
+    generalized_mass: float
+
+
+def _xyz(values: Sequence[float]) -> tuple[float, float, float]:
+    """The first three components of *values*, zero-padded to length three."""
+    vals = tuple(float(v) for v in values[:3])
+    return vals + (0.0,) * (3 - len(vals))
+
+
+def rayleigh_period(
+    masses: Mapping[str, float],
+    displacements: Mapping[str, Sequence[float]],
+    forces: Mapping[str, Sequence[float]],
+) -> RayleighResult:
+    """Estimate the fundamental period from a static solution by Rayleigh's quotient.
+
+    ``ω² = Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)``, summed over the nodes present in all
+    three mappings (their intersection).  Only the three translational
+    components of ``displacements`` and ``forces`` contribute — the lumped
+    seismic mass carries no rotational inertia, so a translational period
+    ignores rotations.
+
+    Args:
+        masses: ``{node_id: mass}`` — lumped seismic mass per node (model mass
+            units), e.g. from ``builder.compute_seismic_masses()``.
+        displacements: ``{node_id: (dx, dy, dz)}`` from the static solve.
+        forces: ``{node_id: (fx, fy, fz)}`` — the applied load that produced the
+            displacements (e.g. the lateral pattern's joint loads, assembled
+            with :func:`joint_load_force_vector`).  Must be the load that the
+            displacement is the *response* to, in the same sign convention.
+
+    Returns:
+        A :class:`RayleighResult`.
+
+    Raises:
+        ValueError: If no mass is given, if the three mappings share no node,
+            if the displacement field has no magnitude on any massed node, or
+            if the load does no work on the displacements (a load that is not
+            the one that produced them, or whose sign is reversed).
+
+    Examples:
+        >>> builder.build_domain()
+        >>> masses = builder.compute_seismic_masses()        # {node_id: mass}
+        >>> # run a static case under a lateral pattern, read its nodal
+        >>> # displacements {node_id: (dx, dy, dz)} and its joint loads
+        >>> forces = joint_load_force_vector(md.joint_loads, pattern="WIND")
+        >>> rayleigh_period(masses, displacements, forces).period
+    """
+    if not masses:
+        raise ValueError(
+            "rayleigh_period: masses are required — run compute_seismic_masses() "
+            "(the Rayleigh quotient needs nodal mass, not just displacements)"
+        )
+    nodes = set(masses) & set(displacements) & set(forces)
+    if not nodes:
+        raise ValueError(
+            "rayleigh_period: masses, displacements and forces share no node ids — "
+            "key all three by the same node identifier"
+        )
+
+    stiffness_sum = 0.0
+    mass_sum = 0.0
+    for node in nodes:
+        mass = masses[node]
+        dx, dy, dz = _xyz(displacements[node])
+        fx, fy, fz = _xyz(forces[node])
+        stiffness_sum += fx * dx + fy * dy + fz * dz
+        mass_sum += mass * (dx * dx + dy * dy + dz * dz)
+
+    if mass_sum <= 0.0:
+        raise ValueError(
+            "rayleigh_period: the displacement field has no magnitude on any massed node"
+        )
+    if stiffness_sum <= 0.0:
+        raise ValueError(
+            "rayleigh_period: the load does no work on the displacements — the force "
+            "vector is not the one that produced this displacement (or its sign is reversed)"
+        )
+
+    omega_sq = stiffness_sum / mass_sum
+    omega = math.sqrt(omega_sq)
+    return RayleighResult(
+        omega=omega,
+        period=2.0 * math.pi / omega,
+        frequency=omega / (2.0 * math.pi),
+        generalized_stiffness=stiffness_sum,
+        generalized_mass=mass_sum,
+    )
+
+
+def joint_load_force_vector(
+    loads: Iterable[JointLoad],
+    pattern: Optional[str] = None,
+    scale: float = 1.0,
+) -> dict[str, tuple[float, float, float]]:
+    """Assemble global translational nodal forces from joint loads.
+
+    Sums each joint load's ``(fx, fy, fz)`` per node; the ``mx/my/mz`` moments
+    are ignored (the lumped seismic mass carries no rotational inertia).  Loads
+    are read as-authored in global coordinates — a non-``GLOBAL`` ``coord_sys``
+    is not rotated.
+
+    Args:
+        loads: The joint loads (e.g. ``SAPModelData.joint_loads``).
+        pattern: Only loads in this pattern (``None`` → all).
+        scale: Applied to every component (e.g. a load-case factor).
+
+    Returns:
+        ``{node_id: (fx, fy, fz)}`` in model force units.
+    """
+    out: dict[str, list[float]] = {}
+    for load in loads:
+        if pattern is not None and load.pattern != pattern:
+            continue
+        acc = out.setdefault(load.node_id, [0.0, 0.0, 0.0])
+        acc[0] += load.fx * scale
+        acc[1] += load.fy * scale
+        acc[2] += load.fz * scale
+    return {node: (acc[0], acc[1], acc[2]) for node, acc in out.items()}
+
+
+def mass_proportional_load(
+    masses: Mapping[str, float],
+    direction: str = "X",
+) -> dict[str, tuple[float, float, float]]:
+    """The mass-proportional load in *direction* — the first Ritz-vector pattern.
+
+    ``Fᵢ = mᵢ · ê_direction`` (a uniform-acceleration field), keyed by the same
+    node id as ``masses``.  This is the starting load of the load-dependent Ritz
+    method (``f = M r`` with ``r`` the rigid-body influence vector): the first
+    Ritz vector is simply the static solution under it, so feeding this to
+    :func:`rayleigh_period` together with that solution's displacements gives the
+    "first-Ritz" estimate of the fundamental frequency in *direction* — one
+    static solve per direction, no eigenvalue solve.
+
+    The magnitude (and sign) is arbitrary for a Rayleigh estimate: scaling every
+    force scales every displacement identically, so the quotient
+    ``Σ F·δ / Σ m δ²`` is unchanged.  A unit reference (``mᵢ · 1``, positive
+    along ``+direction``) is therefore returned; scale by ``g`` only if you need
+    physical load values (e.g. a literal self-weight in ``Z``).
+
+    Args:
+        masses: ``{node_id: mass}`` (e.g. ``builder.compute_seismic_masses()``).
+        direction: ``"X"``, ``"Y"`` or ``"Z"`` (case-insensitive).
+
+    Returns:
+        ``{node_id: (fx, fy, fz)}`` — a load in *direction* proportional to the
+        node's mass.
+
+    Raises:
+        ValueError: If *direction* is not one of X / Y / Z.
+    """
+    axis = {"X": 0, "Y": 1, "Z": 2}.get(direction.upper())
+    if axis is None:
+        raise ValueError(
+            f"mass_proportional_load: unknown direction {direction!r} (expected X, Y or Z)"
+        )
+    out: dict[str, tuple[float, float, float]] = {}
+    for node, mass in masses.items():
+        components = [0.0, 0.0, 0.0]
+        components[axis] = mass
+        out[node] = (components[0], components[1], components[2])
+    return out

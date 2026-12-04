@@ -52,6 +52,12 @@ from .linear import (
 from .modal import run_modal_analysis
 from .nonlinear_dynamic import run_nonlinear_dynamic_analysis
 from .pushover import run_pushover_analysis
+from .rayleigh import (
+    RayleighResult,
+    joint_load_force_vector,
+    mass_proportional_load,
+    rayleigh_period,
+)
 from .rs import run_response_spectrum_analysis
 from .static import run_static_analysis
 
@@ -74,6 +80,7 @@ __all__ = [
     "CombinationSpec",
     "ElwoodColumnGeometry",
     "ElwoodColumnParameters",
+    "RayleighResult",
     "ShearCapacityResult",
     "ShearFailureReport",
     "analysis_load_reaction_summary",
@@ -89,10 +96,13 @@ __all__ = [
     "elwood_shear_drift_at_failure",
     "elwood_shear_limit_force",
     "elwood_spring_slopes",
+    "joint_load_force_vector",
     "list_combinations",
     "list_patterns",
     "list_static_cases",
+    "mass_proportional_load",
     "member_shear_capacity",
+    "rayleigh_period",
     "render_load_reaction_rows",
     "report_shear_failure",
     "run_case_set",
