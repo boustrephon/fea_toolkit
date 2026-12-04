@@ -497,9 +497,10 @@ writers, and neither interface may import anything heavier than `numpy`.  That
 AST test pins the **location** of the two NumPy primitives — rule 1's read half
 and rule 5's low-level write half.  The "write through `ResultsRepository.write()`"
 convention is documented here and in the module docstring, but is **not**
-AST-enforced: a consumer that calls `to_arrays()` and hands the dict to `np.savez`
-directly would still pass the test while leaving the seam, so review is the
-backstop.
+AST-enforced: a consumer that calls `to_arrays()` and hands the dict straight to
+`save_results_arrays()` — the raw-dict writer, so `np.savez` itself stays inside
+the approved `npz_writer.py` — would still pass the test while leaving the
+`write()` seam, so review is the backstop.
 
 **Retired exception (2026-09-24, Slice C).**  `rhino/colour_from_npz.py` used to
 call ``np.load(..., allow_pickle=True)`` to sniff whether a path was a unified
