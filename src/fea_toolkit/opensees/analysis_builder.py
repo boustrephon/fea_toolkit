@@ -605,7 +605,7 @@ class AnalysisBuilder(
             self._last_static_results = None
             # A rebuilt domain starts with no mass: reset the mass tracking so
             # the previous build's lumped / rotational mass cannot leak into a
-            # fresh compute_seismic_masses() call (and so the stale-rotational
+            # fresh compute_seismic_masses() call (and so the stale-mass
             # clearing there does not re-zero nodes from an earlier domain).
             self.node_masses = {}
             self.mass_components = {}

@@ -585,12 +585,15 @@ class StaticRunnerMixin:
 
         # Assign masses to OpenSees nodes
         rotational_mass = self._rotational_mass_by_node(mm, g)
-        # Nodes that carried rotational inertia on a previous call but no
-        # longer do (config / source selection changed) must still be
-        # re-assigned so OpenSees replaces their stale rotational terms with
+        # Nodes that carried translational mass or rotational inertia on a
+        # previous call but no longer do (config / source selection changed)
+        # must still be re-assigned so OpenSees replaces their stale terms with
         # zeros; joints that still contribute keep their normal assignments.
+        prev_translational = getattr(self, "node_masses", None) or {}
         prev_rotational = getattr(self, "node_rotational_masses", None) or {}
-        for nid in set(node_mass) | set(rotational_mass) | set(prev_rotational):
+        for nid in (
+            set(node_mass) | set(rotational_mass) | set(prev_translational) | set(prev_rotational)
+        ):
             nd = mm.nodes.get(nid)
             if nd is None:
                 continue
