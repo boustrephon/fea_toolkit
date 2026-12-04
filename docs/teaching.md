@@ -225,6 +225,11 @@ For mode n:
   direction*.  Summed over all modes in a direction it equals the total **free**
   mass in that direction — the mass on unrestrained DOFs, excluding any mass
   attached to restrained (fixed-base) DOFs, which a modal solve never excites.
+  That equality is exact only when the restraints and constraints let the
+  rigid-body influence vector **r** be represented by the modes; a constraint
+  (a rigid link, a partially restrained base, a master-slave tie) that blocks
+  that representation makes the summed effective mass saturate *below* the free
+  mass.
 - **Effective stiffness**  K_eff,ₙ = ωₙ² M_eff,ₙ  — so each mode is an SDOF
   oscillator whose period is **Tₙ = 2π √(M_eff,ₙ / K_eff,ₙ)**, the same formula
   as a single mass on a spring.
@@ -333,8 +338,12 @@ total base shear, roof displacement, storey drifts.  Solve enough modes that the
 *summed* participation reaches ~90 % of the total **free** mass in each
 principal direction (and, for torsion-sensitive buildings, in rotation too) —
 the free mass being the mass on unrestrained DOFs, so a fixed base's restrained
-mass is not part of the target.  For a regular building the first eight or so
-modes commonly reach it; the tail modes add little to the global quantities.
+mass is not part of the target.  As with the §9.3 summed-equals-free-mass
+identity, this 90 % target presumes the constraints let the rigid-body influence
+vector be represented by the modes; a constraint that blocks that representation
+makes the summed participation saturate below the free mass, so 90 % of it may
+be unattainable.  For a regular building the first eight or so modes commonly
+reach it; the tail modes add little to the global quantities.
 
 But the 90 % is a *global* sufficiency test, not a *local* one.  **Local effects
 can be governed by modes that are stiffer than the ones that make up the 90 %**:
