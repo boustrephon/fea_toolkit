@@ -69,6 +69,52 @@ from ._table_text import parse_table_file, read_file_with_encodings
 #: appliers have one spelling to handle.
 FRAME_LOCAL_DIR_MAP: dict[int, str] = {1: "LocalX", 2: "LocalY", 3: "LocalZ"}
 
+#: Parametric shape ids eligible for the P59 dimension-only fallback: a
+#: recognised shape whose ``Area``/``I33``/``I22``/``TorsConst`` columns are
+#: *absent* from its ``FRAME SECTION PROPERTIES 01 - GENERAL`` row (not
+#: present-with-zero) is recomputed from its dimensions.
+_PARAMETRIC_FALLBACK_SHAPES: frozenset[str] = frozenset(
+    {"R", "C", "CHS", "RHS", "I", "CH", "A", "AA", "T"}
+)
+
+
+def _recompute_section_props(
+    canonical: str,
+    t3: float,
+    t2: float,
+    tw: float,
+    tf: float,
+    sec: dict[str, Any],
+) -> dict[str, float]:
+    """Recompute derived section properties from parametric shape dimensions.
+
+    Mirrors the ``.e2k`` importer's dimension-only handling (the ``*_props()``
+    builders in ``model/section_properties.py``).  ``S33``/``S22`` are the
+    *elastic* moduli and ``Z33``/``Z22`` the *plastic* moduli (US/CSi
+    convention), so the recomputed values match a real SAP2000 export.
+    """
+    from ..model import section_properties as sp
+
+    if canonical == "R":
+        return sp.rect_props(t3, t2)
+    if canonical == "C":
+        return sp.circle_props(t3)
+    if canonical == "CHS":
+        return sp.pipe_props(t3, tw)
+    if canonical == "RHS":
+        return sp.box_props(t3, t2, tf, tw)
+    if canonical == "I":
+        return sp.i_props(t3, t2, tf, tw)
+    if canonical == "CH":
+        return sp.channel_props(t3, t2, tf, tw)
+    if canonical == "A":
+        return sp.angle_props(t3, t2, tf, tw)
+    if canonical == "AA":
+        return sp.double_angle_props(t3, t2, tf, tw, float(sec.get("DIS", 0)))
+    if canonical == "T":
+        return sp.tee_props(t3, t2, tf, tw)
+    return {}
+
 
 def _normalise_frame_dir(direction: Any) -> str:
     """Normalise a frame-load ``Dir`` value to the toolkit vocabulary.
@@ -2243,7 +2289,9 @@ class SAP2000Parser:
             shape: str = sec.get("Shape", "Unknown")
             mat_name = sec.get("Material", "Unknown")
 
-            # Common derived properties
+            # Common derived properties (explicit CSI columns; a *missing*
+            # column reads as 0.0 — the P59 fallback below recomputes them
+            # from the shape dimensions for a dimension-only section).
             common = {
                 "name": name,
                 "shape": shape,
@@ -2252,13 +2300,14 @@ class SAP2000Parser:
                 "I33": float(sec.get("I33", 0)),
                 "I22": float(sec.get("I22", 0)),
                 "J": float(sec.get("TorsConst", 0)),
+                "S33": sec.get("S33", None),
+                "S22": sec.get("S22", None),
                 "Z33": sec.get("Z33", None),
                 "Z22": sec.get("Z22", None),
             }
-            if common["Z33"] is not None:
-                common["Z33"] = float(common["Z33"])
-            if common["Z22"] is not None:
-                common["Z22"] = float(common["Z22"])
+            for _mod in ("S33", "S22", "Z33", "Z22"):
+                if common[_mod] is not None:
+                    common[_mod] = float(common[_mod])
 
             # Stiffness modifiers from FRAME SECTION PROPERTIES 01 - GENERAL
             # (default = 1.0 meaning no modification; used for elastic builds)
@@ -2298,6 +2347,24 @@ class SAP2000Parser:
             # The concrete-vs-steel discriminator stays shape-string based
             # ("Concrete Rectangular" / "Concrete Circular" / "Concrete Circle").
             canonical = SHAPE_NAMES.get(shape)
+
+            # ── P59 fallback: dimension-only parametric sections ──────
+            # A hand-edited / ETABS-style ``.s2k`` row may carry only
+            # ``Shape``/``t3``/``t2`` and omit the ``Area``/``I33``/``I22``/
+            # ``TorsConst`` columns, so the explicit reads above default to
+            # 0.0 (zero stiffness and zero self-weight).  Recompute the
+            # derived properties from the dimensions and warn once.  An
+            # explicit value — including an intentional all-zero — and any
+            # non-parametric shape (``General``, ``SD``) is left as read.
+            if canonical in _PARAMETRIC_FALLBACK_SHAPES and "Area" not in sec:
+                common.update(_recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec))
+                warnings.warn(
+                    f"Section '{name}' omits the Area/I33/I22/TorsConst columns; "
+                    f"recomputed A/I/J/S/Z from its {canonical} dimensions.  "
+                    f"{REPORT_URL}",
+                    UserWarning,
+                    stacklevel=2,
+                )
 
             if shape == "Shell":
                 sec_data = ShellSection(**common, thickness=float(sec.get("thickness", 0)))
@@ -2442,6 +2509,8 @@ class SAP2000Parser:
                 I33=sec.I33,
                 I22=sec.I22,
                 J=sec.J,
+                S33=sec.S33,
+                S22=sec.S22,
                 Z33=sec.Z33,
                 Z22=sec.Z22,
                 modifiers=sec.modifiers,

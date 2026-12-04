@@ -1006,6 +1006,14 @@ class Section:
     # collapse-level hinge calibration has been applied.  Kept after ``d2`` so
     # the positional order of the base ``Section`` class is unchanged.
     imk_params: Optional[dict[str, float]] = None
+    # Elastic section moduli (``S33``/``S22``) — first-yield ``M = fy·S``.
+    # ``Z33``/``Z22`` above are the *plastic* moduli (US/CSi convention).
+    # ``None`` when the source did not provide an elastic modulus (e.g. the
+    # AISC steel catalogue supplies only plastic ``Zx``/``Zy``); derive from
+    # ``2·I33/depth`` / ``2·I22/bf`` when one is needed.  Appended after
+    # ``imk_params`` so the positional order of every earlier field is kept.
+    S33: Optional[float] = None
+    S22: Optional[float] = None
 
     @property
     def shape_id(self) -> str:

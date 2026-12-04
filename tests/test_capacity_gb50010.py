@@ -61,9 +61,9 @@ class TestMomentCapacity:
         assert res_knm.value == pytest.approx(559.5, rel=1e-3)
 
     def test_elastic_fallback_when_no_rebar(self):
-        sec = _beam_section(top_bars=0, bot_bars=0, Z33=0.006)
+        sec = _beam_section(top_bars=0, bot_bars=0, S33=0.006)
         res = moment_capacity(sec, CONCRETE, STEEL, UNITS_NM)
-        # M_y = fy · Z33 (all model units)
+        # M_y = fy · S33 (all model units)
         assert res.value == pytest.approx(FY_PA * 0.006, rel=1e-9)
 
     def test_explicit_strength_overrides(self):

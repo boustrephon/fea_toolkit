@@ -215,6 +215,8 @@ def _scale_section(sec: Any, m: dict[str, float]) -> None:
         ("I33", m["length"] ** 4),
         ("I22", m["length"] ** 4),
         ("J", m["length"] ** 4),
+        ("S33", m["length"] ** 3),
+        ("S22", m["length"] ** 3),
         ("Z33", m["length"] ** 3),
         ("Z22", m["length"] ** 3),
     ):

@@ -1,8 +1,8 @@
 """Tests for the pure-geometry section property builders (M2 hardening).
 
 Golden values are hand-checked from the standard section-property formulas
-(``A``/``I33``/``I22``/``J``/``Z33``/``Z22``), not from the reference's
-(known-stale) doctests.
+(``A``/``I33``/``I22``/``J``/``S33``/``S22``/``Z33``/``Z22``), not from the
+reference's (known-stale) doctests.
 """
 
 from __future__ import annotations
@@ -30,8 +30,10 @@ def test_rect_props():
     assert props["A"] == pytest.approx(0.15)
     assert props["I33"] == pytest.approx(0.3 * 0.5**3 / 12)  # strong axis
     assert props["I22"] == pytest.approx(0.5 * 0.3**3 / 12)  # weak axis
-    assert props["Z33"] == pytest.approx(0.3 * 0.5**2 / 6)
-    assert props["Z22"] == pytest.approx(0.5 * 0.3**2 / 6)
+    assert props["S33"] == pytest.approx(0.3 * 0.5**2 / 6)  # elastic
+    assert props["S22"] == pytest.approx(0.5 * 0.3**2 / 6)
+    assert props["Z33"] == pytest.approx(0.3 * 0.5**2 / 4)  # plastic
+    assert props["Z22"] == pytest.approx(0.5 * 0.3**2 / 4)
     assert props["J"] > 0
 
 
@@ -46,7 +48,8 @@ def test_circle_props():
     assert props["I33"] == pytest.approx(math.pi * 0.4**4 / 64)
     assert props["I22"] == pytest.approx(props["I33"])
     assert props["J"] == pytest.approx(2 * props["I33"])  # polar
-    assert props["Z33"] == pytest.approx(math.pi * 0.4**3 / 32)
+    assert props["S33"] == pytest.approx(math.pi * 0.4**3 / 32)  # elastic
+    assert props["Z33"] == pytest.approx(0.4**3 / 6)  # plastic
 
 
 def test_pipe_props():
@@ -71,8 +74,10 @@ def test_i_props_golden():
     assert props["I33"] == pytest.approx(2767.5)
     assert props["I22"] == pytest.approx(870.0)
     assert props["J"] == pytest.approx(240.0)  # (2·b·tf³ + web·tw³)/3
-    assert props["Z33"] == pytest.approx(2 * 2767.5 / 15)
-    assert props["Z22"] == pytest.approx(2 * 870.0 / 12)
+    assert props["S33"] == pytest.approx(2 * 2767.5 / 15)  # elastic
+    assert props["S22"] == pytest.approx(2 * 870.0 / 12)
+    assert props["Z33"] == pytest.approx(12 * 3 * 12 + 2 * (7.5 - 3) ** 2)  # plastic
+    assert props["Z22"] == pytest.approx(12**2 * 3 / 2 + 9 * 2**2 / 4)
 
 
 def test_channel_props_golden():
@@ -82,8 +87,10 @@ def test_channel_props_golden():
     assert props["I33"] == pytest.approx(2767.5)
     assert props["I22"] == pytest.approx(1230.0)
     assert props["J"] == pytest.approx(240.0)
-    assert props["Z33"] == pytest.approx(2 * 2767.5 / 15)
-    assert props["Z22"] == 0.0  # asymmetric weak axis
+    assert props["S33"] == pytest.approx(2 * 2767.5 / 15)  # elastic
+    assert props["S22"] == 0.0  # asymmetric weak axis
+    assert props["Z33"] == pytest.approx(12 * 3 * 12 + 2 * (7.5 - 3) ** 2)  # plastic
+    assert props["Z22"] == 0.0
 
 
 def test_box_props_golden():
@@ -95,14 +102,17 @@ def test_box_props_golden():
     u = v = 0.2 - 0.01
     j = 2 * u**2 * v**2 * 0.01 * 0.01 / (u * 0.01 + v * 0.01)
     assert props["J"] == pytest.approx(j)
-    assert props["Z33"] == pytest.approx(2 * props["I33"] / 0.2)
+    assert props["S33"] == pytest.approx(2 * props["I33"] / 0.2)  # elastic
+    assert props["Z33"] == pytest.approx((0.2**3 - 0.18**3) / 4)  # plastic
 
 
-def test_asymmetric_shapes_have_zero_elastic_moduli():
-    assert angle_props(0.1, 0.1, 0.008, 0.008)["Z33"] == 0.0
-    assert angle_props(0.1, 0.1, 0.008, 0.008)["Z22"] == 0.0
-    assert tee_props(0.2, 0.2, 0.01, 0.01)["Z33"] == 0.0
-    assert double_angle_props(0.1, 0.1, 0.008, 0.008, 0.01)["Z33"] == 0.0
+def test_asymmetric_shapes_have_zero_section_moduli():
+    ang = angle_props(0.1, 0.1, 0.008, 0.008)
+    assert ang["S33"] == ang["S22"] == ang["Z33"] == ang["Z22"] == 0.0
+    tee = tee_props(0.2, 0.2, 0.01, 0.01)
+    assert tee["S33"] == tee["Z33"] == 0.0
+    da = double_angle_props(0.1, 0.1, 0.008, 0.008, 0.01)
+    assert da["S33"] == da["Z33"] == 0.0
 
 
 def test_angle_props():

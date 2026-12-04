@@ -5,6 +5,7 @@ offsets, section geometry (depth/width) and section stiffness modifiers.
 """
 
 import json
+import warnings
 from pathlib import Path
 
 import pytest
@@ -1418,6 +1419,95 @@ def test_tolerant_float_parsing_with_empty_cells(tmp_path):
     assert m.auto_mesh is True
     assert m.min_size == 0.0
     assert m.max_size == 0.0
+
+
+# ============================================================================
+# P59 — dimension-only parametric-section property fallback
+# ============================================================================
+
+
+def _parse_p59_section(tmp_path, section_row):
+    """Parse a minimal single-frame model whose frame section is *section_row*."""
+    data = {
+        "PROGRAM CONTROL": [{"ProgramName": "SAP2000", "Version": "25", "CurrUnits": "N, m, C"}],
+        "JOINT COORDINATES": [
+            {"Joint": 1, "XorR": 0, "Y": 0, "Z": 0},
+            {"Joint": 2, "XorR": 1, "Y": 0, "Z": 0},
+        ],
+        "MATERIAL PROPERTIES 01 - GENERAL": [
+            {"Material": "Steel", "Type": "Steel", "SymType": "Isotropic"},
+        ],
+        "FRAME SECTION PROPERTIES 01 - GENERAL": [section_row],
+        "CONNECTIVITY - FRAME": [{"Frame": 1, "JointI": 1, "JointJ": 2}],
+        "FRAME SECTION ASSIGNMENTS": [{"Frame": 1, "AnalSect": "SEC1"}],
+    }
+    path = tmp_path / "p59.json"
+    with open(path, "w") as f:
+        json.dump(data, f)
+    return SAP2000Parser.from_json(path).get_model_data()
+
+
+def test_p59_dimension_only_rectangular_recomputed(tmp_path):
+    """A dimension-only ``Rectangular`` section recomputes A/I/J/S/Z and warns."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+    }
+    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, RectangularSection)
+    assert pytest.approx(0.5 * 0.3) == sec.A
+    assert pytest.approx(0.3 * 0.5**3 / 12) == sec.I33
+    assert pytest.approx(0.5 * 0.3**3 / 12) == sec.I22
+    assert sec.J > 0  # St. Venant, not the zero default
+    assert pytest.approx(0.3 * 0.5**2 / 6) == sec.S33  # elastic
+    assert pytest.approx(0.3 * 0.5**2 / 4) == sec.Z33  # plastic
+
+
+def test_p59_explicit_zero_row_preserved(tmp_path):
+    """An explicit (all-zero) property row is preserved, not rewritten."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+        "Area": 0.0,
+        "I33": 0.0,
+        "I22": 0.0,
+        "TorsConst": 0.0,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert sec.A == 0.0
+    assert sec.I33 == 0.0
+    assert sec.I22 == 0.0
+    assert sec.J == 0.0
+    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
+
+
+def test_p59_general_section_not_recomputed(tmp_path):
+    """A ``General`` section with only dimensions is left as read (zeros)."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "General",
+        "t3": 0.5,
+        "t2": 0.3,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert sec.A == 0.0
+    assert sec.I33 == 0.0
+    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
 
 
 def test_new_tables_empty_when_missing(tmp_path):

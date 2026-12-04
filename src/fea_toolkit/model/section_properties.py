@@ -7,7 +7,7 @@ computes those derived properties — area, second moments of area, the
 St. Venant torsional constant and the elastic section moduli — from the
 dimensions, so an ETABS model can be built without a manufacturer catalogue.
 
-Conventions (matching CSI / SAP2000):
+Conventions (matching CSI / SAP2000, US sign convention):
 
 * ``depth`` (``D``) is the strong-axis dimension along the local 2-axis and
   ``bf`` (``B``) the weak-axis dimension along the local 3-axis.
@@ -17,11 +17,14 @@ Conventions (matching CSI / SAP2000):
   ``Σ b·t³/3`` over the plates of an open section, Bredt's formula
   ``4·Am² / ∮ ds/t`` for the closed box, and the rectangular-bar series for
   the solid rectangle.
-* ``Z33`` / ``Z22`` are the *elastic* section moduli (``2·I33/D`` /
-  ``2·I22/B``), matching the shipped ``rect_props``.  For an asymmetric shape
-  whose extreme fibre is not at ``D/2`` / ``B/2`` from the centroid (channel
-  weak axis, angle, double angle, tee) the affected modulus is returned as
-  ``0.0``.
+* ``S33`` / ``S22`` are the *elastic* section moduli (``I33/(D/2)`` /
+  ``I22/(B/2)`` = ``2·I33/D`` / ``2·I22/B``) — first-yield ``M = fy·S``.
+* ``Z33`` / ``Z22`` are the *plastic* section moduli (``b·d²/4`` for a solid
+  rectangle), matching CSi's ``Z33``/``Z22`` columns — full-plastic
+  ``Mp = fy·Z``.  For an asymmetric shape whose extreme fibre is not at
+  ``D/2`` / ``B/2`` from the centroid (channel weak axis, angle, double
+  angle, tee) the affected modulus is returned as ``0.0`` for both the
+  elastic and the plastic modulus.
 
 Centroid offsets (``cg_offset_2`` / ``cg_offset_3``) are **not** populated here:
 their sign depends on the section reference-point convention, which must be
@@ -54,7 +57,16 @@ __all__ = [
 
 
 def _zeros() -> dict[str, float]:
-    return {"A": 0.0, "I33": 0.0, "I22": 0.0, "J": 0.0, "Z33": 0.0, "Z22": 0.0}
+    return {
+        "A": 0.0,
+        "I33": 0.0,
+        "I22": 0.0,
+        "J": 0.0,
+        "S33": 0.0,
+        "S22": 0.0,
+        "Z33": 0.0,
+        "Z22": 0.0,
+    }
 
 
 def rect_props(depth: float, width: float) -> dict[str, float]:
@@ -75,8 +87,10 @@ def rect_props(depth: float, width: float) -> dict[str, float]:
         "I33": b * d**3 / 12.0,
         "I22": d * b**3 / 12.0,
         "J": j,
-        "Z33": b * d**2 / 6.0,
-        "Z22": d * b**2 / 6.0,
+        "S33": b * d**2 / 6.0,
+        "S22": d * b**2 / 6.0,
+        "Z33": b * d**2 / 4.0,
+        "Z22": d * b**2 / 4.0,
     }
 
 
@@ -91,8 +105,10 @@ def circle_props(diameter: float) -> dict[str, float]:
         "I33": i,
         "I22": i,
         "J": math.pi * d**4 / 32.0,
-        "Z33": math.pi * d**3 / 32.0,
-        "Z22": math.pi * d**3 / 32.0,
+        "S33": math.pi * d**3 / 32.0,
+        "S22": math.pi * d**3 / 32.0,
+        "Z33": d**3 / 6.0,
+        "Z22": d**3 / 6.0,
     }
 
 
@@ -107,8 +123,10 @@ def pipe_props(od: float, t: float) -> dict[str, float]:
         "I33": i,
         "I22": i,
         "J": math.pi * (od**4 - di**4) / 32.0,
-        "Z33": 2.0 * i / od,
-        "Z22": 2.0 * i / od,
+        "S33": 2.0 * i / od,
+        "S22": 2.0 * i / od,
+        "Z33": (od**3 - di**3) / 6.0,
+        "Z22": (od**3 - di**3) / 6.0,
     }
 
 
@@ -127,8 +145,10 @@ def i_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, float]:
         "I33": i33,
         "I22": i22,
         "J": (2.0 * b * tf**3 + web * tw**3) / 3.0,
-        "Z33": 2.0 * i33 / d,
-        "Z22": 2.0 * i22 / b,
+        "S33": 2.0 * i33 / d,
+        "S22": 2.0 * i22 / b,
+        "Z33": b * tf * (d - tf) + tw * (d / 2.0 - tf) ** 2,
+        "Z22": b**2 * tf / 2.0 + web * tw**2 / 4.0,
     }
 
 
@@ -136,8 +156,8 @@ def channel_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, fl
     """Elastic properties of a channel from ``D B TF TW``.
 
     ``I22`` is centroidal (the weak-axis centroid offset is removed); the weak
-    elastic modulus ``Z22`` is returned as ``0.0`` because the extreme fibre is
-    not at ``B/2`` from the centroid.
+    section moduli ``S22``/``Z22`` are returned as ``0.0`` because the extreme
+    fibre is not at ``B/2`` from the centroid.
     """
     d, b = depth, bf
     if d <= 0.0 or b <= 0.0 or tf <= 0.0 or tw <= 0.0:
@@ -154,7 +174,9 @@ def channel_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, fl
         "I33": i33,
         "I22": i22,
         "J": (2.0 * b * tf**3 + web * tw**3) / 3.0,
-        "Z33": 2.0 * i33 / d,
+        "S33": 2.0 * i33 / d,
+        "S22": 0.0,
+        "Z33": b * tf * (d - tf) + tw * (d / 2.0 - tf) ** 2,
         "Z22": 0.0,
     }
 
@@ -183,8 +205,10 @@ def box_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, float]
         "I33": i33,
         "I22": i22,
         "J": j,
-        "Z33": 2.0 * i33 / d,
-        "Z22": 2.0 * i22 / b,
+        "S33": 2.0 * i33 / d,
+        "S22": 2.0 * i22 / b,
+        "Z33": b * d**2 / 4.0 - inner_b * inner_d**2 / 4.0,
+        "Z22": d * b**2 / 4.0 - inner_d * inner_b**2 / 4.0,
     }
 
 
@@ -192,7 +216,7 @@ def angle_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, floa
     """Elastic properties of a single angle from ``D B TF TW``.
 
     ``I33`` / ``I22`` are about the geometric (local 2/3) axes, centroidal.  The
-    elastic moduli are returned as ``0.0`` (principal-axis moduli would need the
+    section moduli are returned as ``0.0`` (principal-axis moduli would need the
     product of inertia and axis rotation).
     """
     d, b = depth, bf
@@ -210,6 +234,8 @@ def angle_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, floa
         "I33": i33,
         "I22": i22,
         "J": (b * tf**3 + d * tw**3) / 3.0,
+        "S33": 0.0,
+        "S22": 0.0,
         "Z33": 0.0,
         "Z22": 0.0,
     }
@@ -242,6 +268,8 @@ def double_angle_props(
         "I33": i33,
         "I22": i22,
         "J": 2.0 * (b0 * tf**3 + d * tw**3) / 3.0,
+        "S33": 0.0,
+        "S22": 0.0,
         "Z33": 0.0,
         "Z22": 0.0,
     }
@@ -261,6 +289,8 @@ def tee_props(depth: float, bf: float, tf: float, tw: float) -> dict[str, float]
         "I33": i33,
         "I22": i22,
         "J": (b * tf**3 + (d - tf) * tw**3) / 3.0,
+        "S33": 0.0,
+        "S22": 0.0,
         "Z33": 0.0,
         "Z22": 0.0,
     }

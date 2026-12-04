@@ -63,6 +63,8 @@ class SectionLibrary:
         # exponent 3 (section moduli)
         "Z33": 3,
         "Z22": 3,
+        "S33": 3,
+        "S22": 3,
         "S33POS": 3,
         "S22POS": 3,
         "S33NEG": 3,
@@ -181,7 +183,7 @@ class SectionLibrary:
                 section.tw = converted
             elif prop_name == "TF":
                 section.tf = converted
-            elif prop_name in ("Z33", "Z22", "I33", "I22", "J", "A"):
+            elif prop_name in ("Z33", "Z22", "S33", "S22", "I33", "I22", "J", "A"):
                 setattr(section, prop_name, converted)
             # Add more mappings as needed
 

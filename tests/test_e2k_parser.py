@@ -337,7 +337,8 @@ def test_concrete_frame_sections(model):
     assert pytest.approx(0.4 * 0.4) == col.A
     assert pytest.approx(0.4 * 0.4**3 / 12) == col.I33
     assert pytest.approx(0.4 * 0.4**3 / 12) == col.I22
-    assert pytest.approx(0.4 * 0.4**2 / 6) == col.Z33
+    assert pytest.approx(0.4 * 0.4**2 / 6) == col.S33  # elastic
+    assert pytest.approx(0.4 * 0.4**2 / 4) == col.Z33  # plastic
     assert col.J > 0  # solid-rectangle torsional constant
 
     beam = model.sections["Beam"]

@@ -232,7 +232,17 @@ kept `Shape`/`t3`/`t2` but dropped `Area`/`I33`/`I22`/`TorsConst` parsed to zero
 stiffness and zero self-weight); `.clinerules` §9 anti-pattern 18 (a silent no-op
 must not be believed to work).
 
-**Status: 🚧 Aim — not started.**
+**Status: ✅ Landed (2026-12-05).**  Both halves are in — the US sign
+convention (`Z` = plastic, `S` = elastic) and the dimension-only `.s2k`
+fallback.  `section_properties` now returns *plastic* `Z33`/`Z22` plus new
+*elastic* `S33`/`S22`; the `Section` dataclass gained `S33`/`S22` (scaled in
+`units.py`, mapped in `sections.py`, read/written in `table_import.py` and the
+`.s2k` importer); and `s2k_parser._get_frame_sections` recomputes
+`A`/`I33`/`I22`/`J`/`S33`/`S22`/`Z33`/`Z22` from the shape dimensions (with a
+one-time warning) when a recognised parametric shape omits the property
+columns — an explicit value (including all-zero) and `General`/`SD` are left
+as read.  `capacity/gb50010.py`'s "elastic fallback" now uses `S33` (with a
+`2·I33/depth` derivation when `S33` is unset).
 
 **What.**  The two importers disagree on where section properties come from.  The
 `.e2k` importer treats parametric `FRAMESECTION` records as dimension-only and
@@ -255,19 +265,19 @@ column value (including an intentional all-zero) and every non-parametric
 shape (`General`, `SD`) is preserved as written, so the fallback never rewrites
 an intentional-zero section.
 
-**Z/S modulus convention — reconcile first.**  `Section.Z33`/`Z22` are documented
-as *plastic* moduli (`sap_data.py`), and the `.s2k` importer reads CSi's plastic
-`Z33`/`Z22` (`b·d²/4` for a rectangle) correctly.  But
-`section_properties.rect_props` returns the *elastic* modulus under `Z33`/`Z22`
-(`b·d²/6`) — the UK convention, the opposite of CSi — and the module docstring
-says so.  The `.e2k` importer therefore stores elastic moduli in the
-plastic-modulus field, and `capacity/gb50010.py`'s `fy·Z33` fallback would
-differ by 1.5× for a rectangle depending on the source format.  Before wiring the
-fallback, settle one meaning for `Z33`/`Z22`: (a) split elastic/plastic in
-`section_properties` (`S33`/`S22` = elastic `I/(D/2)`, `Z33`/`Z22` = plastic),
-fix the `.e2k` importer and any `Z33` consumer to match CSi; or (b) keep the
-field as-is and have the fallback emit CSi plastic moduli directly so `.s2k`
-values match a real SAP2000 export.
+**Z/S modulus convention — resolved (option (a)).**  `Section.Z33`/`Z22` are
+documented as *plastic* moduli (`sap_data.py`), and the `.s2k` importer reads
+CSi's plastic `Z33`/`Z22` (`b·d²/4` for a rectangle) correctly.  But
+`section_properties.rect_props` returned the *elastic* modulus under `Z33`/`Z22`
+(`b·d²/6`) — the UK convention, the opposite of CSi.  That was reconciled on
+2026-12-05 by adopting the **US convention** (the user's direction: only Hong
+Kong still follows the reverse UK sign): `Z33`/`Z22` are now **plastic**
+everywhere, and new `S33`/`S22` fields carry the **elastic** moduli
+(`I33/(D/2)` / `I22/(B/2)`).  `section_properties` returns both, the `.e2k`
+importer inherits them via `**props`, the `.s2k` importer reads the CSI
+`S33`/`S22`/`Z33`/`Z22` columns, and `capacity/gb50010.py`'s `fy·Z33` fallback
+became `fy·S33` so a first-yield estimate no longer varies 1.5× by source
+format.
 
 **Outline steps.**
 1. Reconcile the Z/S convention (above) — one meaning for `Z33`/`Z22`, and

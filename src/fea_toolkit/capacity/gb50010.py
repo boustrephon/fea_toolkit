@@ -104,7 +104,7 @@ def moment_capacity(
         section: Rectangular RC section — ``ConcreteRectangularSection`` or any
             object exposing ``depth``, ``bf``, ``cover``, ``top_bars`` /
             ``bot_bars``, ``top_bar_dia`` / ``bot_bar_dia`` and (for the
-            elastic fallback) ``Z33``.
+            elastic fallback) ``S33`` (or ``I33`` / ``depth``).
         concrete: Concrete ``Material`` (``Fc`` in Pa), or an object with a
             ``Fc`` attribute.
         steel: Longitudinal rebar ``Material`` (``Fy`` in Pa), or an object
@@ -118,7 +118,7 @@ def moment_capacity(
         bot_bar_dia: Bottom bar diameter, model length units (overrides section).
         cover: Clear cover to bar centreline, model length units.
         fallback_elastic: When rebar data is missing, fall back to the elastic
-            extreme-fibre yield moment ``fy·Z33`` (default True).
+            extreme-fibre yield moment ``fy·S33`` (default True).
 
     Returns:
         :class:`CapacityResult` in model force × length units; ``extra``
@@ -142,13 +142,19 @@ def moment_capacity(
 
     h0 = max(d - cv, 0.0)
 
-    # No rebar data → elastic extreme-fibre yield fallback
+    # No rebar data → elastic extreme-fibre yield fallback (fy·S33).
     if n_top <= 0 or n_bot <= 0 or (t_dia <= 0.0 and b_dia <= 0.0):
         if fallback_elastic:
-            z = safe_float(getattr(section, "Z33", 0.0))
-            if z > 0.0:
+            s_el = safe_float(getattr(section, "S33", 0.0))
+            if s_el <= 0.0:
+                # Elastic modulus not stored — derive it from the strong-axis
+                # inertia and the overall depth (exact for a doubly-symmetric
+                # section): S33 = I33 / (d/2) = 2·I33/d.
+                i33 = safe_float(getattr(section, "I33", 0.0))
+                s_el = 2.0 * i33 / d if (i33 > 0.0 and d > 0.0) else 0.0
+            if s_el > 0.0:
                 return CapacityResult(
-                    fy * z,
+                    fy * s_el,
                     force_length_unit_label(units),
                     "GB 50010 §6.2 (elastic fallback)",
                     extra={"h0": h0},
