@@ -305,6 +305,18 @@ Routes A and B are done by hand; Route C has a turnkey helper —
 that "Rayleigh" elsewhere in the toolkit's API means Rayleigh *damping*,
 `rayleigh_coefficients`, not this frequency estimate — ⁸.
 
+**Rotary inertia — opt-in, and usually unnecessary.**  The same hand-check
+estimates the *torsional* period by swapping mass for rotational inertia: apply a
+mass-proportional torque `mass_proportional_rotation_load(...)`, read the
+rotations, and call `rayleigh_period(..., rotational_masses=...)`.  The teaching
+payoff is negative: for a typical building, turning rotary inertia on changes the
+torsional period almost not at all, because the torsional mode is driven by the
+**distribution** of the translational mass — the polar moment ``Σ m·r²`` about
+the centre of rotation — not by the members' own rotary inertia (``ρ·J·L``
+torsional, ``ρ·I·L`` bending, orders of magnitude smaller).  That is why SAP2000
+never auto-generates rotary inertia, why the toolkit applies it only behind
+``config["rotational_mass"]``, and why the default is to ignore it.
+
 ### 9.5 How many modes? (M11)
 
 The default is 12, and the honest answer is "enough — and it depends what you

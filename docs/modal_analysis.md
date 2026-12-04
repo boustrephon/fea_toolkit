@@ -93,6 +93,24 @@ for d in ("X", "Y", "Z"):
     T = rayleigh_period(masses, displacements, F).period
 ```
 
+The same shortcut extends to the **torsional** (rotational) mode, behind the
+opt-in rotational mass: `mass_proportional_rotation_load(rotational_masses, axis)`
+builds a mass-proportional torque `M = I·ê_axis`, and
+`rayleigh_period(..., rotational_masses=...)` then accounts for moment–rotation
+work:
+
+```python
+builder.config["rotational_mass"] = True           # opt-in (see §4)
+masses = builder.compute_seismic_masses()
+rot = builder.node_rotational_masses               # {node_id: (Ix, Iy, Iz)}
+M = mass_proportional_rotation_load(rot, "RZ")     # torque ∝ I about Z
+# run a static solve under M -> rotations
+T_tors = rayleigh_period(masses, rotations, M, rotational_masses=rot).period
+```
+
+A moment force on a node with no rotational inertia raises — a massless
+rotation is statically condensed, so the estimate is never silently wrong.
+
 **Choosing the load shape — it depends on the mode.**  The Rayleigh quotient is
 **exact when the static displacement is proportional to the first mode
 (δ ∝ φ₁)** — equivalently when the load is **F ∝ M φ₁** (mass times the first
