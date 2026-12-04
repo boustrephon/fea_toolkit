@@ -114,36 +114,6 @@ def _reject_moment_components(
                 )
 
 
-def _require_rotational_inertia(
-    forces: Mapping[str, Sequence[float]],
-    nodes: set[str],
-    rotational_masses: Mapping[str, Sequence[float]],
-) -> None:
-    """Raise if a moment-loaded node has no rotational inertia.
-
-    A moment component in the applied load does moment–rotation work, so the
-    Rayleigh denominator needs the corresponding rotational inertia
-    (``Σ I·θ²``).  A node carrying a moment but with no (or all-zero)
-    rotational mass is statically condensed and cannot be mixed into the
-    quotient — raise rather than silently drop the moment's work.
-    """
-    for node in nodes:
-        comps = forces.get(node)
-        if comps is None:
-            continue
-        has_moment = any(float(c) != 0.0 for c in comps[3:])
-        if not has_moment:
-            continue
-        inertia = rotational_masses.get(node)
-        if inertia is None or all(float(c) == 0.0 for c in inertia):
-            raise ValueError(
-                f"rayleigh_period: force on node {node!r} carries a moment "
-                "component but no rotational inertia is supplied for it — "
-                "pass rotational_masses={node: (Ix, Iy, Iz)} to include the "
-                "moment–rotation work"
-            )
-
-
 def rayleigh_period(
     masses: Mapping[str, float],
     displacements: Mapping[str, Sequence[float]],
@@ -198,9 +168,10 @@ def rayleigh_period(
         rotational_masses: Optional ``{node_id: (Ix, Iy, Iz)}`` — the rotational
             mass moment of inertia per node (model mass·length² units), e.g.
             ``builder.node_rotational_masses``.  When provided, the rotational
-            DOFs are included in both the numerator and denominator; a node
-            carrying a moment force must then have a non-zero inertia entry
-            (see ``Raises``).
+            DOFs are included in both the numerator and denominator.  A node
+            carrying a moment force with no (or all-zero) inertia still
+            contributes its moment–rotation work to the numerator, but adds
+            nothing to the generalized mass.
 
     Returns:
         A :class:`RayleighResult`.
@@ -210,10 +181,9 @@ def rayleigh_period(
             if the massed node set and ``displacements`` share no node, if the
             displacement field has no magnitude on any massed node, if the load
             does no work on the displacements (a load that is not the one that
-            produced them, or whose sign is reversed), if a displaced node's
+            produced them, or whose sign is reversed), or if a displaced node's
             force carries a non-zero moment component and no
-            ``rotational_masses`` was given, or if ``rotational_masses`` was
-            given but a moment-loaded node has no rotational inertia.
+            ``rotational_masses`` was given.
 
     Examples:
         >>> builder.build_domain()
@@ -246,9 +216,7 @@ def rayleigh_period(
     # the denominator is the generalized mass, so it stays mass-filtered.
     work_nodes = set(displacements)
 
-    if include_rotations:
-        _require_rotational_inertia(forces, work_nodes, rotational_masses)
-    else:
+    if not include_rotations:
         _reject_moment_components(forces, work_nodes)
 
     stiffness_sum = 0.0

@@ -113,8 +113,9 @@ M = mass_proportional_rotation_load(rot, "RZ")     # torque ∝ I about Z
 T_tors = rayleigh_period(masses, rotations, M, rotational_masses=rot).period
 ```
 
-A moment force on a node with no rotational inertia raises — a massless
-rotation is statically condensed, so the estimate is never silently wrong.
+A moment force on a node with no rotational inertia still contributes its
+``M·θ`` work to the numerator but adds nothing to the generalized mass, so the
+estimate fails only when no node contributes any mass or inertia at all.
 
 **Choosing the load shape — it depends on the mode.**  The Rayleigh quotient is
 **exact when the static displacement is proportional to the first mode

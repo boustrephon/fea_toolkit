@@ -291,17 +291,50 @@ def test_rotational_mass_aligned_with_x_rotation_adds_inertia():
 
 @pytest.mark.parametrize(
     "rotational_masses",
-    [{"n": (0.0, 0.0, 0.0)}, {"other": (1.0, 1.0, 1.0)}],
+    [
+        {"a": (0.0, 0.0, 0.0), "b": (0.0, 0.0, 0.0)},
+        {"a": (0.0, 0.0, 0.0)},
+    ],
     ids=["all-zero", "absent"],
 )
-def test_moment_requires_rotational_inertia(rotational_masses):
-    """A moment force on a node with no (all-zero / absent) inertia raises."""
-    with pytest.raises(ValueError, match="no rotational inertia"):
+def test_moment_loaded_massless_node_contributes_to_numerator(rotational_masses):
+    """A moment-loaded node with no (all-zero / absent) inertia contributes its
+    M·θ work to the numerator and zero generalized mass.
+
+    Node "b" is loaded by a pure moment with no rotational inertia, so it adds
+    nothing to the denominator; node "a" supplies the positive mass that keeps
+    the quotient finite.
+    """
+    result = rayleigh_period(
+        {"a": 1.0},
+        {
+            "a": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "b": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        },
+        {
+            "a": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "b": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        },
+        rotational_masses=rotational_masses,
+    )
+    # Σ F·δ = 1 (node a); Σ M·θ = 1 (node b) → numerator 2.
+    # Σ m δ² = 1 (node a only) → denominator 1 → ω² = 2.
+    assert result.generalized_stiffness == pytest.approx(2.0)
+    assert result.generalized_rotational_stiffness == pytest.approx(1.0)
+    assert result.generalized_mass == pytest.approx(1.0)
+    assert result.generalized_rotational_mass == pytest.approx(0.0)
+    assert result.omega**2 == pytest.approx(2.0)
+
+
+def test_moment_only_without_any_inertia_raises():
+    # A pure moment with no translational mass and no rotational inertia leaves
+    # the generalized mass at zero, so the positive-total-mass guard fires.
+    with pytest.raises(ValueError, match="no magnitude"):
         rayleigh_period(
-            {"n": 1.0},
+            {},
             {"n": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0)},
             {"n": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0)},
-            rotational_masses=rotational_masses,
+            rotational_masses={"n": (0.0, 0.0, 0.0)},
         )
 
 
