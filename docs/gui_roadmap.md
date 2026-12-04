@@ -311,13 +311,22 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 ├── app.py                           # QApplication bootstrap + run_gui() entry
 ├── main_window.py                   # QMainWindow: menubar, toolbars, docks, status
 │                                    #   bar — and the wiring between them
+├── session.py                       # Session — the document state, Qt-free
+├── project.py                       # project .zip save/load (manifest, figures, tables)
+├── doc_links.py                     # help links (doc references)
 ├── render_backend.py                # QtRenderBackend → pyvistaqt.QtInteractor
-├── controllers/                     # Qt-free state and threads: unit-tested
+├── controllers/                     # Qt-free state and orchestration: unit-tested
 │   │                                #   without the [gui] extra
+│   ├── analysis_controller.py       # Analysis-menu preset step composition
+│   ├── project_controller.py        # session ↔ project archive round-trip
+│   ├── recipe_controller.py         # recipe-run orchestration
+│   ├── results_presenter.py         # table / figure / results view fan-out
+│   ├── view_registry.py             # the DataViews group: named lenses over the models
 │   ├── interaction.py               # the mouse-interaction policy (configurable)
 │   ├── selection.py                 # the tree ↔ viewport identity index
-│   ├── view_registry.py             # the DataViews group: named lenses over the models
-│   └── worker.py                    # TaskWorker — progress, cancel, GC hand-off
+│   ├── worker.py                    # TaskWorker — progress, cancel, GC hand-off
+│   └── settings.py, view_state.py, colour_by.py, context_snapshot.py,
+│       marquee.py, object_report.py, recent_files.py, _atomic.py  # leaf helpers
 ├── models/                          # Qt item models (no widgets)
 │   ├── model_index.py               # the flat index that identity resolution uses
 │   └── tree_model.py                # lazy QAbstractItemModel over the model
@@ -326,9 +335,15 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
     ├── qt_mouse.py                  # the Qt event filter behind the mouse policy
     ├── property_inspector.py        # the selected object's dataclass as a form
     ├── message_log.py               # bottom dock: severity-coloured, read-only
+    ├── recipe_panel.py              # the Recipe dock — steps, params, selection
     ├── analysis_dialog.py           # Analysis ▸ Run… — cases, multipliers, combinations
-    ├── selection_dialog.py          # the selection-expression editor
-    └── recipe_panel.py              # the Recipe dock — steps, params, selection
+    ├── analysis_wizard.py           # guided analysis setup
+    ├── command_palette.py           # Ctrl+K command palette (P31)
+    ├── quad_viewport.py             # iso/front/top/side shared-scene viewports
+    └── …                            # selection_dialog, step_dialog, verb_help_dialog,
+                                     #   cases_editor, combination_editor, config_editor,
+                                     #   seismic_inputs_dialog, object_report_dialog,
+                                     #   benchmark_dialog, benchmark_library_panel
 ```
 
 > **What became of the sketch's directories.** The panels exist, but not as
@@ -447,7 +462,7 @@ The GUI must respect the existing architectural contracts:
     is metadata work — never a graph walk.  Model topology and results reach the
     GUI only through the two seams (`ModelStore`, `ResultsRepository`), whose
     contract is that data crosses as NumPy arrays and case metadata as explicit
-    columns; the four rules and their enforcement live in
+    columns; the five rules and their enforcement live in
     `docs/dev_notes.md` → *Results repository and the NumPy-typed seam*.  Derived
     views (parent reference plus a `Selection`) and HDF5-backed lazy
     materialisation are the recorded follow-on slices.
@@ -549,10 +564,13 @@ per-milestone acceptance criteria and the testing strategy.
 > **Note (post-R6):** this §9 plan predates the R1–R6 controller decomposition.
 > The actual `gui/controllers/` now holds `results_presenter.py`,
 > `project_controller.py`, `analysis_controller.py` and `recipe_controller.py`
-> (beside `view_registry.py`, `worker.py`, `selection.py`, …), and
+> (beside `view_registry.py`, `worker.py`, `selection.py`, …); the document
+> state lives in `gui/session.py` (`Session`), the document envelope in
+> `io/document.py`, and the results write seam in `ResultsRepository.write()`.
 > `MainWindow.run_static_analysis` builds a `[run_static, combine,
-> load_verification]` recipe rather than a monolithic `run_analysis`.  Treat
-> §9.2/§9.3 as the original proposal, not the current layout or signatures.
+> load_verification]` recipe (via `AnalysisController.static_steps`) rather than
+> a monolithic `run_analysis`.  Treat §9.2/§9.3 as the original proposal, not
+> the current layout or signatures.
 
 ### 9.1 Packaging changes
 

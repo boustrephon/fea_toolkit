@@ -469,7 +469,7 @@ without extras:
 | `ModelHeader`, `model_header()`, `ModelStore`, `InMemoryModelStore` | `io/model_store.py` | model topology plus a counts-only header, so a view never walks (or copies) a graph |
 | `ResultsRepository`, `NpzResultsRepository` | `io/results_repository.py` | cases, per-case metadata and per-case arrays, whatever the backing format |
 
-### 21.1 The four rules
+### 21.1 The five rules
 
 1. **Results are read through the seam** — `io/npz_reader.py` or
    `io/results_repository.py`, never `np.load` in a consumer.
@@ -484,11 +484,22 @@ without extras:
    pyarrow / Polars / DuckDB / h5py come in *behind* them, inside a method,
    behind a `_Missing…`-style guard — exactly as pandas and h5py are handled
    today (see *Optional dependencies in tests* above).
+5. **Results are written through the seam** — `ResultsRepository.write()` (or
+   `save_results_arrays` for a raw dict), never `np.savez` /
+   `np.savez_compressed` in a consumer.  `to_arrays()` is the bundle `write()`
+   serialises; a consumer's only legitimate uses of it are merging archives,
+   not saving one.
 
-`tests/test_storage_seam.py` enforces 1 and 4 by parsing `src/` with `ast` (so a
-docstring that merely mentions `np.load()` does not count): `np.load` may appear
-only in the readers, `np.savez*` only in the writers, and neither interface may
-import anything heavier than `numpy`.
+`tests/test_storage_seam.py` enforces 1, 4 and the `np.savez*` half of 5 by
+parsing `src/` with `ast` (so a docstring that merely mentions `np.load()` does
+not count): `np.load` may appear only in the readers, `np.savez*` only in the
+writers, and neither interface may import anything heavier than `numpy`.  That
+AST test pins the **location** of the two NumPy primitives — rule 1's read half
+and rule 5's low-level write half.  The "write through `ResultsRepository.write()`"
+convention is documented here and in the module docstring, but is **not**
+AST-enforced: a consumer that calls `to_arrays()` and hands the dict to `np.savez`
+directly would still pass the test while leaving the seam, so review is the
+backstop.
 
 **Retired exception (2026-09-24, Slice C).**  `rhino/colour_from_npz.py` used to
 call ``np.load(..., allow_pickle=True)`` to sniff whether a path was a unified
@@ -502,7 +513,9 @@ nothing else.
 - It buys, as drop-ins with no consumer edits: an HDF5-backed `ModelStore` (lazy
   materialisation, header counts from array shapes, eviction on view switch), and
   a Parquet/Feather/DuckDB `ResultsRepository` for cross-case analytics (today
-  pandas, in `analysis/linear.py`).
+  pandas, in `analysis/linear.py`).  The same HDF5 backend overrides `write()` to
+  write a **named group** within the file — that is what the `name` argument
+  reserves — so the write side is as backend-agnostic as the read side.
 - It does **not** solve model-topology memory.  A million-element model is a
   million Python dataclasses; that is a *materialisation* problem, fixed by the
   store plus lazy loading, not by a different array format.
@@ -510,8 +523,9 @@ nothing else.
 ### 21.3 The concrete accessors, and the invariants they encode
 
 A backend answers `cases()` / `arrays_for()` / `display_geometry()` /
-`metadata()`; two accessors every backend then **inherits** turn that into the
-shape a view consumes — `nodal_displacements(case)` for a deformed shape and
+`metadata()`, plus `write()` / `to_arrays()` for the write-back bundle; two
+accessors every backend then **inherits** turn that into the shape a view
+consumes — `nodal_displacements(case)` for a deformed shape and
 `element_forces(case)` for a flag diagram.  Writing them once on the ABC is what
 stops the GUI, the plotters and the Rhino export each re-deriving the same join,
 and it puts three invariants in one place:

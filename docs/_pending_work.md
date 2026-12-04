@@ -658,13 +658,19 @@ constant-force/linear-moment behaviour rather than raise.
 #### P22 — Desktop GUI (Qt/PySide6) design & roadmap
 Source: `docs/gui_roadmap.md`.
 
-**Status: ⚠️ Partial — Milestones 1–4 landed (viewport spike, application chrome,
-model tree + inspector, bidirectional selection), as have Milestone 5's static
-run, Milestone 6's load rendering and Milestone 7's deformed shape and force
-diagrams.  **P29 (workflow authoring) landed its Phases A and B on 2026-09-29** —
-the Recipe panel and the Model-menu presets — see
-`docs/workflow_authoring.md`.  Modal / spectrum / pushover analyses, storey
-response and the quad view remain.**
+**Status: ⚠️ Partial — Milestones 1–7 and 10 landed (viewport spike, chrome, tree
+inspector, bidirectional selection, static run, load rendering, deformed/force
+diagrams, quad view); Milestone 8 (persistence) and the Property Tree (P23)
+remain open.  Workflow authoring landed in full (P29–P36): the Recipe panel and
+Model-menu presets, the modal / spectrum / pushover / NLD / IDA recipe verbs, the
+command palette (P31), named selections + the document-lifecycle verbs (P35), and
+the benchmark library panel (P46).  A post-review reorganisation extracted the
+window's document state into `gui/session.py` (`Session`), split the orchestration
+into four Qt-free controllers (`results_presenter.py`, `project_controller.py`,
+`analysis_controller.py`, `recipe_controller.py`), promoted the document envelope
+to `io/document.py`, and closed the results write seam with
+`ResultsRepository.write()` — see `docs/gui_roadmap.md` §9 (post-R6) and
+`docs/dev_notes.md` §21.**
 
 **DONE (2026-10-02) — File ▸ Save model…** writes the preprocessed ``MeshModel``
 to a JSON (codec) / NPZ / HDF5 (stage) file, gated on a preprocessed model
@@ -717,19 +723,21 @@ viewport geometry into a `MultiBlock` with render-once (§3.4).
    naming their milestone; ``Open`` is wired.
 4. ✅ Model Tree (lazy) + Property Inspector driven from `SAPModelData`;
    the inspector populates from the selection's dataclass.  (The Property Tree
-   tab is repurposed as a Quantities/Takeoff panel — see P23 — and the
-   `AppController` is still pending.)
-5. Bidirectional tree ↔ viewport selection sync (`controllers/selection.py`),
+   tab is repurposed as a Quantities/Takeoff panel — see P23 — and the original
+   `AppController` sketch is superseded by the four post-R6 controllers.)
+5. ✅ Bidirectional tree ↔ viewport selection sync (`controllers/selection.py`),
    reusing the existing pick data.
-6. Import + analysis `QAction`s on a worker thread (`QThread`), with progress
-   and results marshalled to the status bar and message log.
+6. ✅ Import + analysis `QAction`s on a worker thread (`QThread`), with progress
+   and results marshalled to the status bar and message log — the analysis
+   actions now compose recipe verbs (`[run_static, combine, load_verification]`)
+   via `controllers/analysis_controller.py`.
 7. ✅ `render_loads()` on `RenderBackend` + model-layer glyph extractor (and the load-value labels).
-8. Results + export menus reusing the `plot_*` / `write_results_npz` surface.
-9. Persistence (`QSettings` geometry + dock state).
-10. Headless tests (`QT_QPA_PLATFORM=offscreen`, `ops.wipe()` hygiene, a
+8. ✅ Results + export menus reusing the `plot_*` / `write_results_npz` surface —
+   writes go through `ResultsRepository.write()`.
+9. Persistence (`QSettings` geometry + dock state) — Milestone 8, still open.
+10. ✅ Headless tests (`QT_QPA_PLATFORM=offscreen`, `ops.wipe()` hygiene, a
     `needs_gui` marker alongside `needs_pyvista`) — the marker, conftest
-    probe and a Milestone-1 smoke test landed with steps 1-2; `ops.wipe()`
-    hygiene follows with the analysis actions.
+    probe and a Milestone-1 smoke test landed with steps 1-2.
 
 **Open decisions.** All resolved — native Qt, PySide6 (via `qtpy`), all three
 left-dock panels (Option A), the message log included, the 3.10+ GUI floor,
