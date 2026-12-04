@@ -183,6 +183,22 @@ TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
     assert "differing directional masses" in caplog.text
 
 
+def test_parse_joint_added_mass_non_numeric_does_not_abort(tmp_path):
+    """A non-numeric mass cell reads as 0.0 rather than aborting the parse."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5   Y=0   Z=0
+TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
+   Joint=1   CoordSys=Global   Mass1=abc   Mass2=10   Mass3=10
+   Joint=2   CoordSys=Global   Mass1=20   Mass2=20   Mass3=20
+"""
+    s2k = tmp_path / "test_added_mass_bad.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    assert md.added_masses == {"1": 0.0, "2": 20.0}
+
+
 def test_parse_area_gravity_loads(tmp_path):
     """Parse AREA LOADS - GRAVITY table."""
     content = """File test.s2k was saved on m/d/yy at h:mm:ss

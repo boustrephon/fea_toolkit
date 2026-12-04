@@ -2848,12 +2848,12 @@ class SAP2000Parser:
             nid = str(rec.get("Joint", ""))
             if not nid:
                 continue
-            m1 = float(rec.get("Mass1", 0.0))
-            m2 = float(rec.get("Mass2", 0.0))
-            m3 = float(rec.get("Mass3", 0.0))
-            mmi1 = float(rec.get("MMI1", 0.0))
-            mmi2 = float(rec.get("MMI2", 0.0))
-            mmi3 = float(rec.get("MMI3", 0.0))
+            m1 = self._to_float(rec.get("Mass1", 0.0)) or 0.0
+            m2 = self._to_float(rec.get("Mass2", 0.0)) or 0.0
+            m3 = self._to_float(rec.get("Mass3", 0.0)) or 0.0
+            mmi1 = self._to_float(rec.get("MMI1", 0.0)) or 0.0
+            mmi2 = self._to_float(rec.get("MMI2", 0.0)) or 0.0
+            mmi3 = self._to_float(rec.get("MMI3", 0.0)) or 0.0
             if abs(m1 - m2) > 1e-12 or abs(m1 - m3) > 1e-12 or abs(m2 - m3) > 1e-12:
                 logging.warning(
                     "JOINT ADDED MASS ASSIGNMENTS: joint %r has differing "
