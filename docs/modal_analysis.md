@@ -39,11 +39,15 @@ P-Δ-softened periods:
 - With a **``PDelta``** (or ``Corotational``) transformation, the gravity axial
   forces change the tangent stiffness, so the periods are **P-Δ-softened**
   (longer) — the meaningful use, for code-compliant modal analysis with P-Δ.
-- With a **``Linear``** transformation the stiffness is independent of the load,
-  so the step does **not** change the periods.
+- With a **``Linear``** transformation the *geometric* stiffness is independent
+  of the load, so for **elastic, load-independent** elements the step does **not**
+  change the periods.  The caveat: a **nonlinear** material that yields under
+  self-weight softens its tangent, and that softened tangent is what
+  ``ops.eigen`` reads — so a `Linear`-transformation model with yielding members
+  can still see changed periods, even without P-Δ.
 
-For a `Linear` model the eigen *modes* — shapes as well as periods — are
-therefore identical whether the preload runs or not: the preload only changes
+For a `Linear`, **elastic** model the eigen *modes* — shapes as well as periods —
+are therefore identical whether the preload runs or not: the preload only changes
 the displacement state, which ``ops.eigen`` ignores, and it is **not** a
 starting-vector nudge for ARPACK.  The number of genuine modes is likewise
 unaffected (the stiffness is no more or less singular).

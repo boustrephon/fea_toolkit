@@ -106,9 +106,12 @@ class ModalRunnerMixin:
                 periods.  The runner *always* performs a static self-weight solve
                 as a fail-fast singularity probe; this flag only makes that step's
                 P-Δ effect the explicit purpose rather than an incidental side
-                effect.  With a ``Linear`` transformation the gravity step does not
-                change the stiffness, so the flag has no effect on the modes or
-                periods.
+                effect.  With a ``Linear`` transformation the gravity step changes
+                the tangent stiffness only through nonlinear material response: an
+                **elastic, load-independent** element is unchanged, so the flag has
+                no effect on its modes or periods, but a nonlinear element that
+                yields under self-weight softens the tangent the eigen solve reads
+                — even without P-Δ.
 
         Returns:
             Dictionary with keys:
@@ -184,7 +187,10 @@ class ModalRunnerMixin:
         # and the tangent stiffness already carries any P-Δ effect.  The flag
         # records the *intent*: with gravity_prestep=True the P-Δ-softened
         # periods are the answer sought; with a Linear transformation the step
-        # changes nothing, so the flag has no effect either way.
+        # changes the tangent only through nonlinear material yielding, so an
+        # elastic, load-independent element is unaffected — but a yielded
+        # nonlinear element's softened tangent is what eigen reads, even
+        # without P-Δ.
         if gravity_prestep:
             self._log.info(
                 "modal", "Posing the eigen problem on the gravity-loaded (P-Δ) tangent stiffness"
