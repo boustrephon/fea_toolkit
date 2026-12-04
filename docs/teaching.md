@@ -188,7 +188,7 @@ drives them through the builder:
 | Solver | What it is | Teaching note |
 |---|---|---|
 | `genBandArpack` | generalised banded ARPACK (iterative Lanczos) | the recommended, fast solver |
-| `default` (public API default) | plain ARPACK | may fail with `info=-9` when all DOFs are exactly zero; the builder falls back to `fullGenLapack` |
+| `default` (public API default) | generalised banded ARPACK — the same solver as `genBandArpack` | may fail with `info=-9` when all DOFs are exactly zero; the builder falls back to `fullGenLapack` |
 | `fullGenLapack` | dense LAPACK, all eigenvalues | robust but impractical above ~10⁴ DOFs; the fallback |
 | `gravity_prestep` (a separate **bool**, not a solver) | an intent-only flag — the runner always runs a static self-weight probe first | records that the P-Δ-softened periods are sought (no-op for `Linear`); *not* load-dependent Ritz vectors |
 | `symmBandLapack` | symmetric banded LAPACK | ❌ solves only the standard form A φ = λ φ, not the generalised K φ = λ M φ a structure needs |
