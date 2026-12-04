@@ -162,9 +162,27 @@ TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
     s2k = tmp_path / "test_added_mass_coord_sys.s2k"
     s2k.write_text(content)
     md = SAP2000Parser(s2k).parse().get_model_data()
-    assert md.added_rotational_masses == {"1": (1.5, 2.5, 3.5), "2": (4.0, 5.0, 6.0)}
-    # Only the non-Global node's coordinate system is recorded.
+    assert md.added_rotational_masses == {"1": (1.5, 2.5, 3.5)}
+    # Node 2's inertia is non-Global, so it is dropped from the mass and its
+    # coordinate system is recorded for the builder to warn about.
     assert md.added_rotational_mass_coord_sys == {"2": "Local"}
+
+
+def test_parse_joint_added_mass_mixed_coord_sys(tmp_path):
+    """A joint with both Global and non-Global inertia keeps only the Global part."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
+   Joint=1   CoordSys=Global   Mass1=10   Mass2=10   Mass3=10   MMI1=1   MMI2=2   MMI3=3
+   Joint=1   CoordSys=Local   Mass1=0   Mass2=0   Mass3=0   MMI1=4   MMI2=5   MMI3=6
+"""
+    s2k = tmp_path / "test_added_mass_mixed_coord_sys.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    # The Global contribution is preserved; the Local contribution is dropped.
+    assert md.added_rotational_masses == {"1": (1.0, 2.0, 3.0)}
+    assert md.added_rotational_mass_coord_sys == {"1": "Local"}
 
 
 def test_joint_added_mass_differing_directional_masses_warn(tmp_path, caplog):

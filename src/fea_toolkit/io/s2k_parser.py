@@ -2825,15 +2825,15 @@ class SAP2000Parser:
         matching the ``{node_id: mass}`` convention and the builder's
         ``ops.mass(tag, m, m, m, 0, 0, 0)``); a warning is emitted when the
         three directional masses differ.  Rotational mass moments of inertia are
-        returned as a sparse per-node ``(I1, I2, I3)`` triple — the
-        ``added_rotational_masses`` field — consumed by the builder only behind
-        the opt-in ``config["rotational_mass"]`` flag and the MASS SOURCE
-        ``Masses`` selection (see the mass-model roadmap, Milestone 2).
-
-        A rotational assignment's ``CoordSys`` is recorded only when it is
-        **not** ``Global``, into ``added_rotational_mass_coord_sys``, so the
-        builder can warn-and-skip non-global inertia rather than silently treat
-        it as global.
+        accumulated **separately by coordinate system**.  A ``Global``
+        assignment sums into the sparse per-node ``(I1, I2, I3)``
+        ``added_rotational_masses`` triple, while a non-``Global`` assignment
+        is recorded in ``added_rotational_mass_coord_sys`` and excluded from
+        ``added_rotational_masses`` — so the builder can warn-and-drop it
+        without discarding a ``Global`` contribution on the same joint.
+        ``added_rotational_masses`` is consumed behind the opt-in
+        ``config["rotational_mass"]`` flag and the MASS SOURCE ``Masses``
+        selection (see the mass-model roadmap, Milestone 2).
 
         Returns:
             ``(added_masses, added_rotational_masses,
@@ -2842,8 +2842,8 @@ class SAP2000Parser:
             and the sparse non-``Global`` coordinate-system map.
         """
         added_masses: dict[str, float] = {}
-        rotational_acc: dict[str, list[float]] = {}
-        coord_sys_by_node: dict[str, str] = {}
+        global_rot_acc: dict[str, list[float]] = {}
+        non_global_rot: dict[str, str] = {}
         for rec in self._raw_tables.get("JOINT ADDED MASS ASSIGNMENTS", []):
             nid = str(rec.get("Joint", ""))
             if not nid:
@@ -2864,20 +2864,23 @@ class SAP2000Parser:
                     m3,
                 )
             added_masses[nid] = added_masses.get(nid, 0.0) + m1
-            acc = rotational_acc.setdefault(nid, [0.0, 0.0, 0.0])
-            acc[0] += mmi1
-            acc[1] += mmi2
-            acc[2] += mmi3
             if mmi1 != 0.0 or mmi2 != 0.0 or mmi3 != 0.0:
                 coord_sys = str(rec.get("CoordSys", "")).strip()
                 if coord_sys.upper() != "GLOBAL":
-                    coord_sys_by_node[nid] = coord_sys
+                    # A non-Global assignment cannot be represented faithfully
+                    # (OpenSees ``mass`` is diagonal-only); record it separately
+                    # so the builder can warn-and-drop it without discarding a
+                    # Global contribution on the same joint.
+                    non_global_rot[nid] = coord_sys
+                else:
+                    acc = global_rot_acc.setdefault(nid, [0.0, 0.0, 0.0])
+                    acc[0] += mmi1
+                    acc[1] += mmi2
+                    acc[2] += mmi3
         added_rotational_masses = {
-            nid: (v[0], v[1], v[2]) for nid, v in rotational_acc.items() if any(x != 0.0 for x in v)
+            nid: (v[0], v[1], v[2]) for nid, v in global_rot_acc.items() if any(x != 0.0 for x in v)
         }
-        added_rotational_mass_coord_sys = {
-            nid: cs for nid, cs in coord_sys_by_node.items() if nid in added_rotational_masses
-        }
+        added_rotational_mass_coord_sys = dict(non_global_rot)
         return added_masses, added_rotational_masses, added_rotational_mass_coord_sys
 
     @staticmethod

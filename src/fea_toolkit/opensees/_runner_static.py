@@ -108,12 +108,15 @@ def _vertical_load_factor(direction: Optional[str]) -> Optional[float]:
 def _mass_source_selection(mm) -> tuple[bool, bool]:
     """Return ``(elements_selected, masses_selected)`` for a model's MASS SOURCE.
 
-    Mirrors the source selection in
-    :meth:`StaticRunnerMixin.compute_seismic_masses`: with one or more
+    Defines the source selection shared by
+    :meth:`StaticRunnerMixin.compute_seismic_masses` and
+    :meth:`StaticRunnerMixin._rotational_mass_by_node`: with one or more
     ``MASS SOURCE`` definitions a source is selected when any definition
-    enables it; with none, the fallback selects element self-weight **and**
-    joint added masses (SAP2000's default mass source), so parsed
-    ``added_masses`` / ``added_rotational_masses`` are not silently dropped.
+    enables it (resolved once, so several definitions selecting the same
+    source never double-count it); with none, the fallback selects element
+    self-weight **and** joint added masses (SAP2000's default mass source), so
+    parsed ``added_masses`` / ``added_rotational_masses`` are not silently
+    dropped.
 
     Args:
         mm: A :class:`~fea_toolkit.model.mesh_model.MeshModel` (or any object
@@ -511,16 +514,17 @@ class StaticRunnerMixin:
         can break the seismic mass down into its components.
 
         All translational mass contributions are lumped to nodes and assigned
-        via ``ops.mass(node, m, m, m, 0, 0, 0)``.  Two opt-in flags add
-        rotational inertia to the three diagonal terms, each gated in addition
-        by the MASS SOURCE selection — ``Masses`` for joint inertia and
-        ``Elements`` for member inertia (see
-        :meth:`_rotational_mass_by_node`):
-        ``config["rotational_mass"]`` applies the parsed joint mass moments of
-        inertia (``added_rotational_masses``), and
-        ``config["element_rotational_inertia"]`` derives each member's own
-        rotary inertia from its self-mass — so torsional modes carry their true
-        period.
+        via ``ops.mass(node, m, m, m, 0, 0, 0)``, so torsional modes carry
+        only the gyratory inertia of the off-axis translational masses.  Two
+        opt-in flags add **direct** rotational inertia to the three diagonal
+        terms, each gated in addition by the MASS SOURCE selection — ``Masses``
+        for joint inertia and ``Elements`` for member inertia (see
+        :meth:`_rotational_mass_by_node`): ``config["rotational_mass"]`` applies
+        the parsed joint mass moments of inertia (``added_rotational_masses``),
+        and ``config["element_rotational_inertia"]`` derives each member's own
+        rotary inertia from its self-mass (the polar moment ``ρ·L·(I22 + I33)``
+        about the member's own axis plus the two bending inertias), refining
+        the torsional period beyond the gyratory term.
 
         Returns:
             Dictionary mapping node ID → total lumped mass (tonnes).
@@ -549,15 +553,19 @@ class StaticRunnerMixin:
                 mm, elements, dist_loads, node_mass, g, ["DEAD"]
             )
         else:
+            # Resolve the Elements / Masses selection once (any source enables
+            # each) rather than per source, so several MASS SOURCE entries that
+            # all select Elements do not double-count the element self-weight.
+            # The rotational twin reads the same selection via
+            # _mass_source_selection(), keeping both mass components in step.
+            elements_selected, masses_selected = _mass_source_selection(mm)
+            if elements_selected:
+                components["elements"] += self._mass_from_elements(
+                    mm, elements, assignments, node_mass, g
+                )
+            if masses_selected:
+                components["masses"] += self._mass_from_added_masses(mm, node_mass)
             for ms in mass_sources.values():
-                if ms.elements:
-                    components["elements"] += self._mass_from_elements(
-                        mm, elements, assignments, node_mass, g
-                    )
-
-                if ms.masses:
-                    components["masses"] += self._mass_from_added_masses(mm, node_mass)
-
                 if ms.loads and ms.load_pattern:
                     for lp_name, mult in ms.load_pattern.items():
                         if abs(mult) < 1e-12:
@@ -803,8 +811,10 @@ class StaticRunnerMixin:
         * **explicit joint inertia** — ``config["rotational_mass"]`` gates
           ``mm.added_rotational_masses`` (parsed from ``JOINT ADDED MASS
           ASSIGNMENTS``), applied only when a MASS SOURCE selects ``Masses``.
-          A node authored in a non-``Global`` ``CoordSys`` is skipped with a
-          warning (``ops.mass`` is diagonal-only).
+          Only the ``Global`` (representable) inertia is stored here; a
+          non-``Global`` assignment is recorded separately in
+          ``mm.added_rotational_mass_coord_sys`` and dropped with a warning
+          (``ops.mass`` is diagonal-only).
         * **member rotary inertia** — ``config["element_rotational_inertia"]``
           gates :meth:`_element_rotational_inertia`, which derives each frame
           member's own rotary inertia from its self-mass, applied only when a
@@ -824,22 +834,22 @@ class StaticRunnerMixin:
         if self.config.get("rotational_mass") and masses_selected:
             rot = getattr(mm, "added_rotational_masses", None) or {}
             non_global = getattr(mm, "added_rotational_mass_coord_sys", None) or {}
+            # Global (representable) inertia is applied directly; a joint may
+            # also carry a dropped non-Global contribution recorded separately.
             for nid, (i1, i2, i3) in rot.items():
-                coord_sys = non_global.get(nid)
-                if coord_sys:
-                    logger.warning(
-                        "Rotational mass on joint %r authored in the %r "
-                        "coordinate system is skipped: OpenSees 'mass' is "
-                        "diagonal-only and cannot represent a rotated inertia "
-                        "tensor.",
-                        nid,
-                        coord_sys,
-                    )
-                    continue
                 acc = out.setdefault(nid, [0.0, 0.0, 0.0])
                 acc[0] += i1
                 acc[1] += i2
                 acc[2] += i3
+            for nid, coord_sys in non_global.items():
+                logger.warning(
+                    "Rotational mass on joint %r authored in the %r "
+                    "coordinate system is skipped: OpenSees 'mass' is "
+                    "diagonal-only and cannot represent a rotated inertia "
+                    "tensor.",
+                    nid,
+                    coord_sys,
+                )
 
         if self.config.get("element_rotational_inertia") and elements_selected:
             for nid, (i1, i2, i3) in self._element_rotational_inertia(mm, g).items():
@@ -858,9 +868,11 @@ class StaticRunnerMixin:
         """Derive per-node rotary inertia from frame element self-mass.
 
         For each frame element the member's own rotary inertia about its local
-        axes is ``ρ·L·(J, I22, I33)`` — torsional about local 1, minor bending
-        about local 2, major bending about local 3 — with ``ρ = unit_weight / g``
-        the mass density.  Half is lumped to each end node (matching
+        axes is ``ρ·L·(I22 + I33, I22, I33)`` — the polar moment of area
+        ``I22 + I33`` about local 1 (the member's own axis, which equals the
+        torsional constant ``J`` only for circular sections), minor bending
+        about local 2, major bending about local 3 — with ``ρ = unit_weight /
+        g`` the mass density.  Half is lumped to each end node (matching
         :meth:`_mass_from_elements`), rotated local → global, and only the
         global diagonal is kept: ``ops.mass`` is diagonal-only, so the
         off-diagonal product-of-inertia terms are dropped.  Axis-aligned
@@ -895,7 +907,7 @@ class StaticRunnerMixin:
                 continue
 
             rho = mat.unit_weight / g
-            i1 = rho * sec.J * length
+            i1 = rho * (sec.I22 + sec.I33) * length
             i2 = rho * sec.I22 * length
             i3 = rho * sec.I33 * length
 

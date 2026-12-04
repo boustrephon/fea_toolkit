@@ -536,7 +536,7 @@ class TestSeismicMassComponents:
         import logging
 
         mm = sample_ab.mesh_model
-        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        mm.added_rotational_masses = {}
         mm.added_rotational_mass_coord_sys = {"2": "Local"}
         next(iter(mm.mass_sources.values())).masses = True
         monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
@@ -565,7 +565,7 @@ class TestSeismicMassComponents:
         expected = (
             rho * length * sec.I22 / 2,
             rho * length * sec.I33 / 2,
-            rho * length * sec.J / 2,
+            rho * length * (sec.I22 + sec.I33) / 2,
         )
         assert sample_ab.node_rotational_masses["1"] == pytest.approx(expected, rel=1e-9)
         assert sample_ab.node_rotational_masses["2"] == pytest.approx(expected, rel=1e-9)
@@ -596,9 +596,9 @@ class TestSeismicMassComponents:
             out = runner._element_rotational_inertia(runner.mesh_model, g=10.0)
 
         # The trace of the inertia tensor is preserved under rotation, so the
-        # kept diagonal sums to ρ·L·(J + I22 + I33), halved per node.
+        # kept diagonal sums to ρ·L·2·(I22 + I33), halved per node.
         rho = 78500.0 / 10.0
-        trace = rho * 5.0 * (1e-5 + 2e-4 + 3e-4)
+        trace = rho * 5.0 * 2 * (2e-4 + 3e-4)
         for nid in ("1", "2"):
             ixx, iyy, izz = out[nid]
             assert ixx + iyy + izz == pytest.approx(trace / 2)
