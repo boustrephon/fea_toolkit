@@ -175,16 +175,20 @@ load-pattern mass), computed by
 mass is present, so there is no ``g`` parameter to pass.
 
 Rotational inertia is **opt-in**.  By default the lumped seismic mass is
-translational only (``ops.mass(node, m, m, m, 0, 0, 0)``), so torsional modes
-carry no rotational mass.  Setting ``config["rotational_mass"] = True`` applies
-the parsed joint mass moments of inertia (SAP2000's ``JOINT ADDED MASS
-ASSIGNMENTS`` ``MMI1/2/3`` columns) as the three rotational diagonal terms —
-but only when the MASS SOURCE selects ``Masses`` — and
-``config["element_rotational_inertia"] = True`` derives each member's own rotary
-inertia (``ρ·L·(J, I22, I33)``) from its self-mass, gated by the ``Elements``
-selection — ``ops.mass(node, m, m, m,
-Ix, Iy, Iz)`` — giving torsional modes their true period.  Inertia authored in
-a non-``Global`` ``CoordSys`` is skipped with a warning, and an inclined
+translational only (``ops.mass(node, m, m, m, 0, 0, 0)``), so the three
+rotational diagonal terms carry **no direct nodal rotary inertia** — a
+torsional mode's inertia then comes entirely from the *gyratory* term, the
+``Σ m·r²`` polar moment of the translational masses about the rotation axis,
+which the off-axis translational masses already provide.  Setting
+``config["rotational_mass"] = True`` applies the parsed joint mass moments of
+inertia (SAP2000's ``JOINT ADDED MASS ASSIGNMENTS`` ``MMI1/2/3`` columns) as
+the three rotational diagonal terms — but only when the MASS SOURCE selects
+``Masses`` — and ``config["element_rotational_inertia"] = True`` derives each
+member's own rotary inertia (``ρ·L·(I22 + I33, I22, I33)`` — the polar moment
+about the member's own axis plus the two bending inertias) from its self-mass,
+gated by the ``Elements`` selection — ``ops.mass(node, m, m, m, Ix, Iy, Iz)`` —
+refining the torsional period beyond the gyratory term alone.  Inertia authored
+in a non-``Global`` ``CoordSys`` is skipped with a warning, and an inclined
 member's off-diagonal product-of-inertia terms are dropped (a single summary
 warning): OpenSees ``mass`` is diagonal-only.
 

@@ -222,8 +222,9 @@ For mode n:
   Γₙ scales the arbitrary eigenvector into a physical response.
 - **Effective (modal) mass**  M_eff,ₙ = Γₙ² mₙ = (φₙᵀ M r)² / (φₙᵀ M φₙ)  —
   the *fraction of the building's mass that actually moves in that mode in that
-  direction*.  Summed over all modes in a direction it equals the total mass in
-  that direction.
+  direction*.  Summed over all modes in a direction it equals the total **free**
+  mass in that direction — the mass on unrestrained DOFs, excluding any mass
+  attached to restrained (fixed-base) DOFs, which a modal solve never excites.
 - **Effective stiffness**  K_eff,ₙ = ωₙ² M_eff,ₙ  — so each mode is an SDOF
   oscillator whose period is **Tₙ = 2π √(M_eff,ₙ / K_eff,ₙ)**, the same formula
   as a single mass on a spring.
@@ -232,9 +233,10 @@ Two things fall out of this that the learner should be able to say in their own
 words:
 
 1. **The participation ratio is the answer to "does this mode matter?".**  It is
-   M_eff / M_total as a percentage — the toolkit reports it as
-   `partiMassRatiosMX/MY/MZ` (translational) and
-   `partiMassRatiosRMX/RMY/RMZ` (rotational) per mode.
+   M_eff / M_total as a percentage, with M_total the total **free** mass in
+   that direction (the mass on unrestrained DOFs, excluding restrained-DOF
+   mass) — the toolkit reports it as `partiMassRatiosMX/MY/MZ` (translational)
+   and `partiMassRatiosRMX/RMY/RMZ` (rotational) per mode.
 2. **The SDOF intuition survives mode-by-mode.**  "Stiffer → shorter period,
    heavier → longer period" is still true per mode *because* of
    Tₙ = 2π√(M_eff/K_eff), which is exactly why a learner can hand-check a period
@@ -312,8 +314,8 @@ rotations, and call `rayleigh_period(..., rotational_masses=...)`.  The teaching
 payoff is negative: for a typical building, turning rotary inertia on changes the
 torsional period almost not at all, because the torsional mode is driven by the
 **distribution** of the translational mass — the polar moment ``Σ m·r²`` about
-the centre of rotation — not by the members' own rotary inertia (``ρ·J·L``
-torsional, ``ρ·I·L`` bending, orders of magnitude smaller).  That is why SAP2000
+the centre of rotation — not by the members' own rotary inertia (``ρ·(I22 + I33)·L``
+about the member's own axis, ``ρ·I·L`` bending, orders of magnitude smaller).  That is why SAP2000
 never auto-generates rotary inertia, why the toolkit applies it only behind
 ``config["rotational_mass"]`` (explicit joint inertia, gated by the MASS SOURCE
 ``Masses`` selection) and
@@ -328,10 +330,11 @@ are checking."
 
 The **90 % cumulative-mass rule** is about the **overall (global) response**:
 total base shear, roof displacement, storey drifts.  Solve enough modes that the
-*summed* participation reaches ~90 % of the total mass in each principal
-direction (and, for torsion-sensitive buildings, in rotation too).  For a regular
-building the first eight or so modes commonly reach it; the tail modes add
-little to the global quantities.
+*summed* participation reaches ~90 % of the total **free** mass in each
+principal direction (and, for torsion-sensitive buildings, in rotation too) —
+the free mass being the mass on unrestrained DOFs, so a fixed base's restrained
+mass is not part of the target.  For a regular building the first eight or so
+modes commonly reach it; the tail modes add little to the global quantities.
 
 But the 90 % is a *global* sufficiency test, not a *local* one.  **Local effects
 can be governed by modes that are stiffer than the ones that make up the 90 %**:

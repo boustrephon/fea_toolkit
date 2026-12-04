@@ -241,7 +241,7 @@ results = builder.run_static_analysis()
 | 8 | `_create_loads()` | ``ops.pattern()`` + ``ops.eleLoad()`` / ``ops.load()`` |
 | 9 | `_apply_rigid_diaphragms()` | ``ops.rigidDiaphragm()`` per explicit component / requested level |
 | — | `compute_seismic_masses()` | Lumped mass from element self-weight + load patterns |
-| — | `run_modal_analysis()` | Eigenvalue solve (4 solver strategies + optional gravity pre-step) |
+| — | `run_modal_analysis()` | Eigenvalue solve (4 solver strategies) on the gravity-loaded tangent stiffness — the runner always runs an unconditional `_static_gravity_ok()` self-weight probe first; `gravity_prestep` is an optional intent-only flag, never a skip |
 | — | `run_response_spectrum_analysis()` | Mode-by-mode RS with CQC/SRSS combination |
 | — | `run_static_analysis()` | Static solver with auto-retry algorithm chain |
 

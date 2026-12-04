@@ -466,8 +466,8 @@ The GUI must respect the existing architectural contracts:
     `docs/dev_notes.md` → *Results repository and the NumPy-typed seam*.  Derived
     views (parent reference plus a `Selection`) and HDF5-backed lazy
     materialisation are the recorded follow-on slices.
-12. **A workflow is authored, not implied.**  ✅ **Implemented for the four
-    verbs that exist (P29).**  An operation the application performs is a
+12. **A workflow is authored, not implied.**  ✅ **Implemented (P29–P36).**
+    An operation the application performs is a
     **step** — a verb, a `Selection`, parameters — and a sequence of them is a
     **recipe**, edited in the Recipe dock and saved as data
     (`docs/workflow_authoring.md`).  A menu action at most *presets* a step: it
