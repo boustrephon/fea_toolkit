@@ -246,11 +246,14 @@ and never calls `*_props()`.  A hand-edited `.s2k` line carrying only
 `Shape`/`t3`/`t2` — exactly the information ETABS provides — therefore builds
 `A = I33 = I22 = J = 0`, i.e. zero stiffness (singular matrix) and zero
 self-weight (`A × unit_weight × L`), while the viewer still draws the right
-shape (geometry uses `depth`/`bf`).  Fix: for a recognised parametric shape
-(`R`/`C`/`CHS`/`RHS`/`I`/`CH`/`A`/`AA`/`T`), when the explicit columns are
-missing or all zero, fall back to the matching `*_props()` from `t3`/`t2`/`tw`/
-`tf` and emit a warning, so a genuine `General` (or intended-zero) section is
-never silently rewritten.
+shape (geometry uses `depth`/`bf`).  Fix: a section is a **fallback candidate**
+only when it is a recognised parametric shape (`R`/`C`/`CHS`/`RHS`/`I`/`CH`/`A`/
+`AA`/`T`) **and** its `Area`/`I33`/`I22`/`TorsConst` columns are *missing*
+(absent from the row, not an explicit value) — then recompute them from `t3`/
+`t2`/`tw`/`tf` via the matching `*_props()` and emit a warning.  An explicit
+column value (including an intentional all-zero) and every non-parametric
+shape (`General`, `SD`) is preserved as written, so the fallback never rewrites
+an intentional-zero section.
 
 **Z/S modulus convention — reconcile first.**  `Section.Z33`/`Z22` are documented
 as *plastic* moduli (`sap_data.py`), and the `.s2k` importer reads CSi's plastic
@@ -269,12 +272,18 @@ values match a real SAP2000 export.
 **Outline steps.**
 1. Reconcile the Z/S convention (above) — one meaning for `Z33`/`Z22`, and
    `section_properties` + both importers agree.
-2. Add the fallback in `s2k_parser.py`: detect missing/zero explicit columns,
-   dispatch to `*_props()` (for `R` also set `depth=t3`/`bf=t2`), warn once.
+2. Add the fallback in `s2k_parser.py`: a fallback candidate is a recognised
+   parametric shape whose `Area`/`I33`/`I22`/`TorsConst` columns are missing
+   (check `"Area" in row`, not `== 0.0`); dispatch to `*_props()` (for `R`
+   also set `depth=t3`/`bf=t2`) and warn once.  An explicit value — including
+   an explicit zero — is left as read.
 3. Tests: a minimal `.s2k` with only `Shape=Rectangular t3 t2` (mirroring the
-   report) parses to `A=t3·t2`, `I33=t2·t3³/12`, `I22=t3·t2³/12`, St. Venant `J`;
-   an explicit `Area`/`I33`/`I22`/`TorsConst` row is left untouched; a `General`
-   (or explicit-zero) section warns and is not rewritten; an `.e2k` rectangular
+   report — the `Area`/`I33`/`I22`/`TorsConst` columns are absent) parses to
+   `A=t3·t2`, `I33=t2·t3³/12`, `I22=t3·t2³/12`, St. Venant `J` and warns; an
+   explicit `Area`/`I33`/`I22`/`TorsConst` row is left untouched and does not
+   warn; a `General` section and a parametric shape with an explicit all-zero
+   `Area=I33=I22=TorsConst=0` are preserved (not rewritten, no warning) — the
+   fallback applies only to the missing-column case; an `.e2k` rectangular
    section still matches.
 
 **Where.** `io/s2k_parser.py`; `model/section_properties.py`;
