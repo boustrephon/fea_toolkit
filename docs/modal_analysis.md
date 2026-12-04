@@ -105,6 +105,7 @@ work:
 
 ```python
 builder.config["rotational_mass"] = True           # opt-in (see §4)
+# (requires the MASS SOURCE to select Masses, else `rot` is {})
 masses = builder.compute_seismic_masses()
 rot = builder.node_rotational_masses               # {node_id: (Ix, Iy, Iz)}
 M = mass_proportional_rotation_load(rot, "RZ")     # torque ∝ I about Z
