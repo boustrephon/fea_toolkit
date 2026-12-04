@@ -225,6 +225,20 @@ def test_rotational_mass_without_moment_reduces_to_translational():
     assert result.generalized_rotational_mass == pytest.approx(0.0)
 
 
+def test_rotational_mass_aligned_with_x_rotation_adds_inertia():
+    # The same rotational displacement (rx = 0.5) now has inertia aligned to it
+    # (Ix = 1): the rotational share Σ I·θ² = 1·0.25 joins the translational
+    # share m·dx² = 1 for a generalized mass of 1.25, so ω² = 1 / 1.25 = 0.8.
+    result = rayleigh_period(
+        {"n": 1.0},
+        {"n": (1.0, 0.0, 0.0, 0.5, 0.0, 0.0)},
+        {"n": (1.0, 0.0, 0.0)},
+        rotational_masses={"n": (1.0, 0.0, 0.0)},
+    )
+    assert result.generalized_mass == pytest.approx(1.25)
+    assert result.omega**2 == pytest.approx(0.8)
+
+
 @pytest.mark.parametrize(
     "rotational_masses",
     [{"n": (0.0, 0.0, 0.0)}, {"other": (1.0, 1.0, 1.0)}],

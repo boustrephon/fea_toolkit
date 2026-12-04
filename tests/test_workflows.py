@@ -507,6 +507,8 @@ class TestSeismicMassComponents:
         """``config["rotational_mass"]`` applies inertia to the rotational DOFs."""
         mm = sample_ab.mesh_model
         mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        # MASS SOURCE must select ``Masses`` for joint inertia to apply.
+        next(iter(mm.mass_sources.values())).masses = True
         monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
         sample_ab.build_domain()
         sample_ab.compute_seismic_masses()
@@ -523,6 +525,7 @@ class TestSeismicMassComponents:
         mm = sample_ab.mesh_model
         mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
         mm.added_rotational_mass_coord_sys = {"2": "Local"}
+        next(iter(mm.mass_sources.values())).masses = True
         monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
         sample_ab.build_domain()
         with caplog.at_level(logging.WARNING):
@@ -593,6 +596,7 @@ class TestSeismicMassComponents:
         """Joint inertia and element-derived rotary inertia sum per node."""
         mm = sample_ab.mesh_model
         mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        next(iter(mm.mass_sources.values())).masses = True
         monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
         monkeypatch.setitem(sample_ab.config, "element_rotational_inertia", True)
         sample_ab.build_domain()

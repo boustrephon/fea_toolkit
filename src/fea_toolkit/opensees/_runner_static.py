@@ -482,7 +482,10 @@ class StaticRunnerMixin:
 
         All translational mass contributions are lumped to nodes and assigned
         via ``ops.mass(node, m, m, m, 0, 0, 0)``.  Two opt-in flags add
-        rotational inertia to the three diagonal terms:
+        rotational inertia to the three diagonal terms, each gated in addition
+        by the MASS SOURCE selection — ``Masses`` for joint inertia and
+        ``Elements`` for member inertia (see
+        :meth:`_rotational_mass_by_node`):
         ``config["rotational_mass"]`` applies the parsed joint mass moments of
         inertia (``added_rotational_masses``), and
         ``config["element_rotational_inertia"]`` derives each member's own
@@ -540,7 +543,12 @@ class StaticRunnerMixin:
 
         # Assign masses to OpenSees nodes
         rotational_mass = self._rotational_mass_by_node(mm, g)
-        for nid in set(node_mass) | set(rotational_mass):
+        # Nodes that carried rotational inertia on a previous call but no
+        # longer do (config / source selection changed) must still be
+        # re-assigned so OpenSees replaces their stale rotational terms with
+        # zeros; joints that still contribute keep their normal assignments.
+        prev_rotational = getattr(self, "node_rotational_masses", None) or {}
+        for nid in set(node_mass) | set(rotational_mass) | set(prev_rotational):
             nd = mm.nodes.get(nid)
             if nd is None:
                 continue
@@ -730,7 +738,8 @@ class StaticRunnerMixin:
         ASSIGNMENTS`` table).  The rotational mass moments of inertia
         (``mm.added_rotational_masses``) are handled separately by
         :meth:`_rotational_mass_by_node`, behind the opt-in
-        ``config["rotational_mass"]`` gate.
+        ``config["rotational_mass"]`` flag **and** the MASS SOURCE
+        ``Masses`` selection that gates this method.
 
         Returns:
             Total mass added (model mass units); ``0.0`` when no joint
@@ -751,24 +760,42 @@ class StaticRunnerMixin:
     ) -> dict[str, tuple[float, float, float]]:
         """Return per-node rotational mass to apply, or ``{}`` when disabled.
 
-        Accumulates two opt-in sources into ``{node_id: (Ix, Iy, Iz)}`` (global
-        diagonal rotational mass, model mass·length² units):
+        Accumulates two sources into ``{node_id: (Ix, Iy, Iz)}`` (global
+        diagonal rotational mass, model mass·length² units).  Each source is
+        gated by **both** its opt-in flag and the model's MASS SOURCE
+        selection — the same ``Elements`` / ``Masses`` selection that
+        :meth:`compute_seismic_masses` applies to the translational mass:
 
         * **explicit joint inertia** — ``config["rotational_mass"]`` gates
           ``mm.added_rotational_masses`` (parsed from ``JOINT ADDED MASS
-          ASSIGNMENTS``).  A node authored in a non-``Global`` ``CoordSys`` is
-          skipped with a warning (``ops.mass`` is diagonal-only).
+          ASSIGNMENTS``), applied only when a MASS SOURCE selects ``Masses``.
+          A node authored in a non-``Global`` ``CoordSys`` is skipped with a
+          warning (``ops.mass`` is diagonal-only).
         * **member rotary inertia** — ``config["element_rotational_inertia"]``
           gates :meth:`_element_rotational_inertia`, which derives each frame
-          member's own rotary inertia from its self-mass.
+          member's own rotary inertia from its self-mass, applied only when a
+          MASS SOURCE selects ``Elements``.  An absent MASS SOURCE definition
+          falls back to element self-weight only (no joint masses), matching
+          :meth:`compute_seismic_masses`.
 
         Returns:
-            ``{node_id: (Ix, Iy, Iz)}``; empty when neither flag is set or no
-            rotational mass results.
+            ``{node_id: (Ix, Iy, Iz)}``; empty when neither gated source
+            produces rotational mass.
         """
         out: dict[str, list[float]] = {}
 
-        if self.config.get("rotational_mass"):
+        # MASS SOURCE selection — mirror compute_seismic_masses(): an absent
+        # definition falls back to element self-weight (Elements) with no joint
+        # masses (not Masses).
+        mass_sources = getattr(mm, "mass_sources", {})
+        if mass_sources:
+            elements_selected = any(ms.elements for ms in mass_sources.values())
+            masses_selected = any(ms.masses for ms in mass_sources.values())
+        else:
+            elements_selected = True
+            masses_selected = False
+
+        if self.config.get("rotational_mass") and masses_selected:
             rot = getattr(mm, "added_rotational_masses", None) or {}
             non_global = getattr(mm, "added_rotational_mass_coord_sys", None) or {}
             for nid, (i1, i2, i3) in rot.items():
@@ -788,7 +815,7 @@ class StaticRunnerMixin:
                 acc[1] += i2
                 acc[2] += i3
 
-        if self.config.get("element_rotational_inertia"):
+        if self.config.get("element_rotational_inertia") and elements_selected:
             for nid, (i1, i2, i3) in self._element_rotational_inertia(mm, g).items():
                 acc = out.setdefault(nid, [0.0, 0.0, 0.0])
                 acc[0] += i1
