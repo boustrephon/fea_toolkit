@@ -493,6 +493,45 @@ class TestSeismicMassComponents:
         total = sum(sample_ab.node_masses.values())
         assert sum(components.values()) == pytest.approx(total, rel=1e-9)
 
+    def test_rotational_mass_off_by_default(self, sample_ab):
+        """Joint mass moments of inertia are ignored unless opted in."""
+        mm = sample_ab.mesh_model
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_rotational_masses == {}
+        tag = mm.nodes["2"].node_tag
+        assert list(ops.nodeMass(tag))[3:] == pytest.approx([0.0, 0.0, 0.0])
+
+    def test_rotational_mass_applied_when_enabled(self, sample_ab, monkeypatch):
+        """``config["rotational_mass"]`` applies inertia to the rotational DOFs."""
+        mm = sample_ab.mesh_model
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_rotational_masses == {"2": (1.0, 2.0, 3.0)}
+        m = sample_ab.node_masses["2"]
+        assert m > 0.0
+        tag = mm.nodes["2"].node_tag
+        assert list(ops.nodeMass(tag)) == pytest.approx([m, m, m, 1.0, 2.0, 3.0])
+
+    def test_rotational_mass_non_global_skipped(self, sample_ab, monkeypatch, caplog):
+        """Non-``Global`` inertia cannot be represented and is skipped with a warning."""
+        import logging
+
+        mm = sample_ab.mesh_model
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        mm.added_rotational_mass_coord_sys = {"2": "Local"}
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        sample_ab.build_domain()
+        with caplog.at_level(logging.WARNING):
+            sample_ab.compute_seismic_masses()
+        assert sample_ab.node_rotational_masses == {}
+        assert any("skipped" in r.message for r in caplog.records)
+        tag = mm.nodes["2"].node_tag
+        assert list(ops.nodeMass(tag))[3:] == pytest.approx([0.0, 0.0, 0.0])
+
 
 class TestModalAnalysisWorkflow:
     """End-to-end eigenvalue / modal analysis."""

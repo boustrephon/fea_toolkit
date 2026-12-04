@@ -9,10 +9,13 @@ related: [pushover_analysis.md, report_generation.md, storey_response.md]
 # Modal Analysis Options
 
 The method :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.run_modal_analysis`
-solves the generalised eigenproblem **K φ = ω² M φ** (T = 2π/ω).  The solver and
-the optional gravity pre-step are **separate options**: ``eigen_solver`` chooses
-the OpenSees eigen routine (table below), and ``gravity_prestep`` chooses whether
-to pose the problem on the gravity-loaded (P-Δ) tangent stiffness (§1).
+solves the generalised eigenproblem **K φ = ω² M φ** (T = 2π/ω).  ``eigen_solver``
+chooses the OpenSees eigen routine (table below).  The eigen problem is **always**
+posed on the gravity-loaded tangent stiffness: the runner runs an unconditional
+static self-weight probe (``_static_gravity_ok()``) before the eigen solve to fail
+fast on a singular stiffness, and that probe retains the loaded state.
+``gravity_prestep`` is an **intent-only** flag (§1) — it does not select between
+loaded and unloaded stiffness.
 
 | Value | Solver | Speed | Notes |
 |---|---|---|---|
@@ -28,8 +31,10 @@ values; they are now **deprecated aliases** for ``eigen_solver="default"`` with
 
 ### 1.1 The gravity pre-step (``gravity_prestep``)
 
-``gravity_prestep=True`` runs a static self-weight solve **before** the eigen
-solve, so the eigen problem is posed on the **gravity-loaded** tangent stiffness:
+The eigen problem is posed on the **gravity-loaded** tangent stiffness: the
+runner always runs a static self-weight solve first (a fail-fast singularity
+probe — see below), and ``gravity_prestep`` records the *intent* to read the
+P-Δ-softened periods:
 
 - With a **``PDelta``** (or ``Corotational``) transformation, the gravity axial
   forces change the tangent stiffness, so the periods are **P-Δ-softened**
@@ -89,8 +94,9 @@ for d in ("X", "Y", "Z"):
 ```
 
 **Choosing the load shape — it depends on the mode.**  The Rayleigh quotient is
-**exact when the load shape equals the mode shape**, so the best load is
-**F ∝ M φ₁** (mass times the first mode):
+**exact when the static displacement is proportional to the first mode
+(δ ∝ φ₁)** — equivalently when the load is **F ∝ M φ₁** (mass times the first
+mode, *not* **F ∝ φ₁** in general, since δ = K⁻¹ F):
 
 - The first mode always grows from zero at the base to a maximum at the top, so
   the optimal load is *height-weighted* — a **triangular** (F ∝ m·h) pattern is
@@ -122,13 +128,13 @@ No ``-load`` or Ritz-specific option exists in the standard distribution.
 # Standard ARPACK (default)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="default")
 
-# Generalised banded ARPACK (unloaded stiffness)
+# Generalised banded ARPACK
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="genBandArpack")
 
 # Full LAPACK (robust, slow)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="fullGenLapack")
 
-# ARPACK on the gravity-loaded (P-Δ) stiffness
+# ARPACK with gravity_prestep=True (intent-only; the probe already loaded the model)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="default", gravity_prestep=True)
 
 # Symmetric banded LAPACK (standard eigenproblem only — not recommended)
@@ -144,6 +150,16 @@ load-pattern mass), computed by
 :func:`~fea_toolkit.utils.g_from_units` (never a hardcoded 9.81).
 `run_modal_analysis` calls `compute_seismic_masses` automatically when no nodal
 mass is present, so there is no ``g`` parameter to pass.
+
+Rotational inertia is **opt-in**.  By default the lumped seismic mass is
+translational only (``ops.mass(node, m, m, m, 0, 0, 0)``), so torsional modes
+carry no rotational mass.  Setting ``config["rotational_mass"] = True`` applies
+the parsed joint mass moments of inertia (SAP2000's ``JOINT ADDED MASS
+ASSIGNMENTS`` ``MMI1/2/3`` columns) as the three rotational diagonal terms —
+``ops.mass(node, m, m, m, Ix, Iy, Iz)`` — giving torsional modes their true
+period.  Inertia authored in a non-``Global`` ``CoordSys`` is skipped with a
+warning: OpenSees ``mass`` is diagonal-only, so a rotated local inertia tensor
+cannot be represented faithfully.
 
 ## 5. Over‑requesting modes
 

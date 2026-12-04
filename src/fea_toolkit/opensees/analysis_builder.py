@@ -266,6 +266,10 @@ class AnalysisBuilder(
         # {"elements": ..., "masses": ..., "loads": ...} in the model's
         # consistent mass unit.  Empty until masses have been computed.
         self.mass_components: dict[str, float] = {}
+        # Per-node rotational mass moments of inertia (node_id → (Ix, Iy, Iz))
+        # applied by compute_seismic_masses() behind the opt-in
+        # config["rotational_mass"] gate.  Empty until computed / when off.
+        self.node_rotational_masses: dict[str, tuple[float, float, float]] = {}
         # No hardcoded gravity constant: compute_seismic_masses()
         # overwrites this via g_from_units(units).  None until derived.
         self._mass_g: Optional[float] = None

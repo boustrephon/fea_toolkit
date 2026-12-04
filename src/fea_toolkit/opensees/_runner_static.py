@@ -469,8 +469,7 @@ class StaticRunnerMixin:
         * **elements** — element self-weight from material density
           (``Elements=True``), for frame and area elements.
         * **masses** — masses assigned directly to joints
-          (``Masses=True``).  The toolkit does not yet parse a joint-mass
-          assignment table, so this component is currently always zero.
+          (``Masses=True``), parsed from ``JOINT ADDED MASS ASSIGNMENTS``.
         * **loads** — mass derived from the specified load patterns
           (``Loads=True`` + ``LoadPat`` / ``Multiplier``).  Only the
           **global-Z** component of each load contributes, per SAP2000's
@@ -481,8 +480,12 @@ class StaticRunnerMixin:
         model's consistent mass unit), so callers such as the model review
         can break the seismic mass down into its components.
 
-        All mass contributions are lumped to nodes and assigned via
-        ``ops.mass(node, m, m, m, 0, 0, 0)``.
+        All translational mass contributions are lumped to nodes and assigned
+        via ``ops.mass(node, m, m, m, 0, 0, 0)``.  When the opt-in
+        ``config["rotational_mass"]`` flag is set, the parsed joint mass
+        moments of inertia (``added_rotational_masses``) are applied as the
+        three rotational diagonal terms, so torsional modes carry their true
+        period.
 
         Returns:
             Dictionary mapping node ID → total lumped mass (tonnes).
@@ -534,17 +537,19 @@ class StaticRunnerMixin:
                         )
 
         # Assign masses to OpenSees nodes
-        for nid, m in node_mass.items():
+        rotational_mass = self._rotational_mass_by_node(mm)
+        for nid in set(node_mass) | set(rotational_mass):
             nd = mm.nodes.get(nid)
             if nd is None:
                 continue
             tag = nd.node_tag
-            if m > 0:
-                ops.mass(tag, m, m, m, 0, 0, 0)
-            else:
-                ops.mass(tag, 1e-6, 1e-6, 1e-6, 0, 0, 0)
+            m = node_mass.get(nid, 0.0)
+            rx, ry, rz = rotational_mass.get(nid, (0.0, 0.0, 0.0))
+            tx = m if m > 0 else 1e-6
+            ops.mass(tag, tx, tx, tx, rx, ry, rz)
 
         self.node_masses = node_mass
+        self.node_rotational_masses = rotational_mass
         self.mass_components = components
         self._mass_g = g
 
@@ -718,16 +723,16 @@ class StaticRunnerMixin:
     def _mass_from_added_masses(self, mm, node_mass):
         """Add masses assigned directly to joints (the ``Masses`` flag).
 
-        SAP2000's MASS SOURCE ``Masses`` flag draws on masses assigned
-        directly to joints (added joint mass).  The toolkit does not yet
-        parse a joint-mass assignment table, so nothing is added today;
-        this hook lumps ``mm.added_masses`` (an optional ``{node_id: mass}``
-        mapping) should such a collection ever be populated on the
-        :class:`~fea_toolkit.model.mesh_model.MeshModel`.
+        Consumes the parsed ``mm.added_masses`` (an optional ``{node_id:
+        mass}`` mapping populated from SAP2000's ``JOINT ADDED MASS
+        ASSIGNMENTS`` table).  The rotational mass moments of inertia
+        (``mm.added_rotational_masses``) are handled separately by
+        :meth:`_rotational_mass_by_node`, behind the opt-in
+        ``config["rotational_mass"]`` gate.
 
         Returns:
-            Total mass added (model mass units); ``0.0`` until joint
-            masses are parsed.
+            Total mass added (model mass units); ``0.0`` when no joint
+            masses are assigned.
         """
         added = getattr(mm, "added_masses", None) or {}
         total_mass = 0.0
@@ -736,6 +741,49 @@ class StaticRunnerMixin:
             node_mass[nid] = node_mass.get(nid, 0.0) + value
             total_mass += value
         return total_mass
+
+    def _rotational_mass_by_node(
+        self,
+        mm,
+    ) -> dict[str, tuple[float, float, float]]:
+        """Return per-node rotational mass to apply, or ``{}`` when disabled.
+
+        Gated behind the opt-in ``config["rotational_mass"]`` flag (default
+        off — the lumped seismic mass carries no rotational inertia).  When
+        enabled, ``mm.added_rotational_masses`` (parsed from ``JOINT ADDED
+        MASS ASSIGNMENTS``) is applied as the three diagonal rotational terms
+        of ``ops.mass``.
+
+        A node whose inertia was authored in a non-``Global`` ``CoordSys``
+        (recorded in ``mm.added_rotational_mass_coord_sys``) cannot be
+        represented faithfully: ``ops.mass`` accepts only a diagonal mass, so
+        a rotated local inertia tensor would need off-diagonal
+        product-of-inertia terms.  Such nodes are therefore skipped with a
+        warning rather than silently treated as global.
+
+        Returns:
+            ``{node_id: (Ix, Iy, Iz)}``; empty when the flag is off or no
+            rotational mass is assigned.
+        """
+        if not self.config.get("rotational_mass"):
+            return {}
+        rot = getattr(mm, "added_rotational_masses", None) or {}
+        non_global = getattr(mm, "added_rotational_mass_coord_sys", None) or {}
+        out: dict[str, tuple[float, float, float]] = {}
+        for nid, (i1, i2, i3) in rot.items():
+            coord_sys = non_global.get(nid)
+            if coord_sys:
+                logger.warning(
+                    "Rotational mass on joint %r authored in the %r "
+                    "coordinate system is skipped: OpenSees 'mass' is "
+                    "diagonal-only and cannot represent a rotated inertia "
+                    "tensor.",
+                    nid,
+                    coord_sys,
+                )
+                continue
+            out[nid] = (i1, i2, i3)
+        return out
 
     def _mass_from_area_gravity(self, mm, node_mass, g, lp_name, mult):
         """Add mass from area gravity loads in the given pattern.
