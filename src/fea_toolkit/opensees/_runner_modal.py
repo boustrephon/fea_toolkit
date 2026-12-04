@@ -80,7 +80,11 @@ class ModalRunnerMixin:
         return False
 
     def run_modal_analysis(
-        self, num_modes: int = 30, print_results: bool = True, eigen_solver: str = "default"
+        self,
+        num_modes: int = 30,
+        print_results: bool = True,
+        eigen_solver: str = "default",
+        gravity_prestep: bool = False,
     ) -> dict[str, Any]:
         """Run eigenvalue / modal analysis and return results.
 
@@ -91,18 +95,20 @@ class ModalRunnerMixin:
         Args:
             num_modes: Number of eigenvalues to solve for.
             print_results: If True, print a modal properties table.
-            eigen_solver: Solver strategy.
-
-                ``"default"``
-                    ARPACK (fast), fallback to fullGenLapack.
-                ``"fullGenLapack"``
-                    Robust but slow for large models.
-                ``"genBandArpack"``
-                    Generalized banded ARPACK — requires a Ritz pre-step.
-                ``"symmBandLapack"``
-                    Symmetric banded Lapack solver.
-                ``"ritz"``
-                    Gravity pre-step then ARPACK.
+            eigen_solver: The OpenSees eigenvalue solver — one of ``"default"``
+                (plain ARPACK), ``"genBandArpack"``, ``"symmBandLapack"`` or
+                ``"fullGenLapack"``.  The former ``"ritz"`` / ``"gravity_prestep"``
+                values are deprecated aliases for ``eigen_solver="default"`` with
+                ``gravity_prestep=True``.
+            gravity_prestep: When True, the eigen problem is posed on the
+                **gravity-loaded** tangent stiffness — a static self-weight solve
+                runs first, so a P-Δ (``PDelta``) transformation lengthens the
+                periods.  The runner *always* performs a static self-weight solve
+                as a fail-fast singularity probe; this flag only makes that step's
+                P-Δ effect the explicit purpose rather than an incidental side
+                effect.  With a ``Linear`` transformation the gravity step does not
+                change the stiffness, so the flag has no effect on the modes or
+                periods.
 
         Returns:
             Dictionary with keys:
@@ -115,6 +121,17 @@ class ModalRunnerMixin:
             * ``'nodal_masses'`` — dict of nodal masses ``{tag: (mx, my, mz)}``
                 in model units (tonnes for kN-m models).
         """
+        if eigen_solver in ("ritz", "gravity_prestep"):
+            self._log.warning(
+                "modal",
+                f"eigen_solver={eigen_solver!r} is deprecated — use "
+                "eigen_solver='default' with gravity_prestep=True.  Neither name "
+                "described the method, which is a static gravity pre-step before "
+                "plain ARPACK, not load-dependent Ritz vectors.",
+            )
+            eigen_solver = "default"
+            gravity_prestep = True
+
         self._log.info("modal", f"Running modal analysis for {num_modes} modes...")
 
         # ── Ensure seismic masses are present ────────────────────
@@ -161,15 +178,17 @@ class ModalRunnerMixin:
                 "connectivity, then retry."
             )
 
-        # ── Ritz / pre-load nudge ────────────────────────────────
-        _needs_nudge = eigen_solver in ("genBandArpack", "ritz")
-        if _needs_nudge:
-            self._log.info("modal", "Ritz pre-step (static gravity)...")
-            if not self._static_gravity_ok():
-                self._log.warning(
-                    "modal",
-                    "Ritz pre-step did not converge — continuing with zero initial state",
-                )
+        # ── Gravity pre-step — pose eigen on the loaded tangent stiffness ──
+        # The probe above already ran a static self-weight solve (it must, to
+        # detect a singular stiffness), so the model is already gravity-loaded
+        # and the tangent stiffness already carries any P-Δ effect.  The flag
+        # records the *intent*: with gravity_prestep=True the P-Δ-softened
+        # periods are the answer sought; with a Linear transformation the step
+        # changes nothing, so the flag has no effect either way.
+        if gravity_prestep:
+            self._log.info(
+                "modal", "Posing the eigen problem on the gravity-loaded (P-Δ) tangent stiffness"
+            )
 
         # ── Set constraint handler for eigen analysis ────────────
         try:

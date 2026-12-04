@@ -241,7 +241,7 @@ results = builder.run_static_analysis()
 | 8 | `_create_loads()` | ``ops.pattern()`` + ``ops.eleLoad()`` / ``ops.load()`` |
 | 9 | `_apply_rigid_diaphragms()` | ``ops.rigidDiaphragm()`` per explicit component / requested level |
 | — | `compute_seismic_masses()` | Lumped mass from element self-weight + load patterns |
-| — | `run_modal_analysis()` | Eigenvalue solve (4 solver strategies, Ritz pre-step) |
+| — | `run_modal_analysis()` | Eigenvalue solve (4 solver strategies + optional gravity pre-step) |
 | — | `run_response_spectrum_analysis()` | Mode-by-mode RS with CQC/SRSS combination |
 | — | `run_static_analysis()` | Static solver with auto-retry algorithm chain |
 

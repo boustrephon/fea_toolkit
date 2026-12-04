@@ -384,8 +384,7 @@ def run_modal(
         :func:`~fea_toolkit.plotting.plot_mode_animation`.
     eigen_solver : str
         Solver passed to ``builder.run_modal_analysis()``.
-        ``"genBandArpack"`` (default) — generalised banded ARPACK with
-        a Ritz gravity pre-step for a non-zero starting vector.
+        ``"genBandArpack"`` (default) — generalised banded ARPACK.
         ``"symmBandLapack"`` — symmetric banded Lapack.
         ``"default"`` — plain ARPACK, fallback to fullGenLapack.
 
@@ -1403,9 +1402,9 @@ def main():
     )
     parser.add_argument(
         "--solver",
-        choices=["default", "genBandArpack", "symmBandLapack", "fullGenLapack", "ritz"],
+        choices=["default", "genBandArpack", "symmBandLapack", "fullGenLapack"],
         default="genBandArpack",
-        help="Eigenvalue solver (default: genBandArpack with Ritz pre-step).",
+        help="Eigenvalue solver (default: genBandArpack).",
     )
     parser.add_argument(
         "--cache",

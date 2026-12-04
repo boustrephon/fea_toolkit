@@ -290,9 +290,9 @@ def _elastic_rayleigh_periods(building: int) -> tuple[Optional[float], Optional[
     The default (ARPACK) solver is used: it is exact for the elastic model
     (healthy, non-singular stiffness) and returns in milliseconds, whereas
     ``fullGenLapack`` is needlessly slow here.  :meth:`run_modal_analysis`
-    probes solvability with a static self-weight step first (the "initial load"
-    ARPACK needs) and falls back to ``fullGenLapack`` automatically if ARPACK
-    fails, so no robustness is lost.
+    runs a static self-weight solve first as a fail-fast singularity probe (a
+    singular stiffness would make ARPACK loop forever) and falls back to
+    ``fullGenLapack`` automatically if ARPACK fails, so no robustness is lost.
     """
     from openseespy.opensees import wipe
 

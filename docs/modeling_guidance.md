@@ -359,8 +359,8 @@ Primary URLs: `openseesdigital.com/2020/08/21/a-marathon-not-a-sprint/`,
 
 Bearing/isolator response is **load-state-dependent**, so a transient, pushover
 or other nonlinear analysis must start from the gravity-loaded state — the same
-reason modal analysis applies a gravity pre-step (the `genBandArpack` / `ritz`
-modes in `modal_analysis.md`).  The transient runner's ``gravity_patterns``
+reason modal analysis applies a gravity pre-step (``gravity_prestep=True`` — see
+`modal_analysis.md` §1.1).  The transient runner's ``gravity_patterns``
 stage runs gravity first and retains the P-Δ and yield state; ``None`` skips it
 (**do not** skip it for an isolated model).  Hand-building: apply gravity, then
 ``loadConst``, then start the dynamic integrator.

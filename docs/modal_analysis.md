@@ -9,27 +9,102 @@ related: [pushover_analysis.md, report_generation.md, storey_response.md]
 # Modal Analysis Options
 
 The method :meth:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder.run_modal_analysis`
-supports the following ``eigen_solver`` modes:
+solves the generalised eigenproblem **K φ = ω² M φ** (T = 2π/ω).  The solver and
+the optional gravity pre-step are **separate options**: ``eigen_solver`` chooses
+the OpenSees eigen routine (table below), and ``gravity_prestep`` chooses whether
+to pose the problem on the gravity-loaded (P-Δ) tangent stiffness (§1).
 
 | Value | Solver | Speed | Notes |
 |---|---|---|---|
 | ``"default"`` | ARPACK (implicitly restarted Lanczos) | Fast (~seconds) | Uses ARPACK's iterative Lanczos method. May fail with ``info=-9`` ("Starting vector is zero") when all DOFs are exactly zero. The builder automatically falls back to ``fullGenLapack``. |
-| ``"genBandArpack"`` | ARPACK (generalised banded) | Fast (~seconds) | The **default** solver in OpenSees. More efficient than plain ARPACK for banded stiffness matrices. The builder applies a static gravity pre‑step that changes the current tangent stiffness before the eigen analysis. This is the recommended solver for most models. |
+| ``"genBandArpack"`` | ARPACK (generalised banded) | Fast (~seconds) | The OpenSees default; more efficient than plain ARPACK for banded stiffness matrices. |
 | ``"symmBandLapack"`` | Symmetric banded LAPACK | Fast | ❌ **Not suitable** — only solves standard eigenproblems (Aφ = λφ), not the generalised problem (Kφ = λMφ) needed for structural dynamics. Falls back to ARPACK → fullGenLapack. |
 | ``"fullGenLapack"`` | LAPACK full eigenvalue solve | Very slow (~minutes–hours) | Computes **all** eigenvalues via LAPACK's dense solver. Robust but impractical for models with > 10 000 DOFs. Used as a fallback when ARPACK fails. |
-| ``"ritz"`` | Gravity pre‑step + ARPACK | Fast (~seconds) | Runs a static gravity step under self‑weight **before** the eigen solve. This changes the current tangent stiffness (P‑delta effect from gravity) before the eigen analysis. Not true load‑dependent Ritz vectors — see note below. |
+``"ritz"`` and ``"gravity_prestep"`` were formerly accepted as ``eigen_solver``
+values; they are now **deprecated aliases** for ``eigen_solver="default"`` with
+``gravity_prestep=True``.
 
-## 1. OpenSees Ritz vector support
+## 1. The gravity pre-step, and load-dependent Ritz vectors
 
-OpenSees does **not** have a native ``ritz`` command in the standard distribution (it was never added to the Tcl interpreter). The ``"ritz"`` mode above applies a static gravity pre‑step that changes the current tangent stiffness (P‑delta effect from gravity) before the eigen solve via ARPACK. This is **not** a load‑dependent Ritz vector method — it simply runs the eigen analysis on the gravity‑loaded stiffness matrix rather than the unloaded one.
+### 1.1 The gravity pre-step (``gravity_prestep``)
 
-True Load-Dependent Ritz vectors (Krylov subspace: K⁻¹M applied repeatedly to a starting load pattern) can be generated manually by:
-1. Applying a load pattern and solving static equilibrium
-2. Forming the mass‑proportional load from the resulting displacements
-3. Solving static equilibrium again for the next vector
-4. Orthogonalising and iterating
+``gravity_prestep=True`` runs a static self-weight solve **before** the eigen
+solve, so the eigen problem is posed on the **gravity-loaded** tangent stiffness:
 
-This requires extracting system matrices (not directly available in OpenSeesPy) or running a sequence of static analyses with computed load vectors.
+- With a **``PDelta``** (or ``Corotational``) transformation, the gravity axial
+  forces change the tangent stiffness, so the periods are **P-Δ-softened**
+  (longer) — the meaningful use, for code-compliant modal analysis with P-Δ.
+- With a **``Linear``** transformation the stiffness is independent of the load,
+  so the step does **not** change the periods.
+
+For a `Linear` model the eigen *modes* — shapes as well as periods — are
+therefore identical whether the preload runs or not: the preload only changes
+the displacement state, which ``ops.eigen`` ignores, and it is **not** a
+starting-vector nudge for ARPACK.  The number of genuine modes is likewise
+unaffected (the stiffness is no more or less singular).
+
+The runner *always* performs a static self-weight solve first as a fail-fast
+singularity probe (a singular stiffness would make ARPACK loop forever); that
+probe is what leaves the model gravity-loaded.  ``gravity_prestep`` therefore
+records the *intent* rather than adding a second solve.  This step is **not**
+load-dependent Ritz vectors — see §1.2.
+
+### 1.2 Load-dependent Ritz vectors
+
+OpenSees has **no** native Ritz solver — ``ops.eigen`` accepts only
+``-genBandArpack`` / ``-symmBandLapack`` / ``-fullGenLapack``.  The old toolkit
+``"ritz"`` value was never a Ritz method (it was a gravity pre-step + ARPACK,
+now ``gravity_prestep=True``).  True **load-dependent Ritz vectors** are built by
+repeatedly applying **K⁻¹M** to a starting load vector (a Krylov sequence), so
+the basis is weighted by how much the *load* excites each direction rather than
+by eigenvalue alone.
+
+**The sequence.**  Starting from a spatial load **f = M r** (``r`` the rigid-body
+influence vector — a unit translation in the shaking direction):
+
+1. **v₁ = K⁻¹ f = K⁻¹(M r)** — the first Ritz vector: the static displacement
+   under the mass-proportional load in direction ``r``.
+2. Mass-orthonormalise (v₁ᵀ M v₁ = 1).
+3. **v₂ = K⁻¹(M v₁)**, orthogonalised against v₁; then v₃ = K⁻¹(M v₂), …
+4. Solve the small Rayleigh–Ritz eigenproblem of K restricted to the spanned
+   subspace, giving Ritz periods and participation.
+
+**The first-vector shortcut (already available).**  The first Ritz vector needs
+no iteration — one static solve — and its Rayleigh quotient is the "first-Ritz"
+estimate of the fundamental frequency in that direction:
+
+- `fea_toolkit.analysis.rayleigh.mass_proportional_load(masses, direction)`
+  builds **f = M r** (a unit mass-proportional load in ``direction``).
+- `fea_toolkit.analysis.rayleigh.rayleigh_period(masses, displacements, forces)`
+  computes **ω² = ΣF·δ / Σm δ²** from that solve.
+
+So one static solve per direction gives f_x, f_y, f_z with no eigen solve:
+
+```python
+masses = builder.compute_seismic_masses()
+for d in ("X", "Y", "Z"):
+    F = mass_proportional_load(masses, d)           # f = M r
+    # run a static solve under F -> displacements
+    T = rayleigh_period(masses, displacements, F).period
+```
+
+**Choosing the load shape — it depends on the mode.**  The Rayleigh quotient is
+**exact when the load shape equals the mode shape**, so the best load is
+**F ∝ M φ₁** (mass times the first mode):
+
+- The first mode always grows from zero at the base to a maximum at the top, so
+  the optimal load is *height-weighted* — a **triangular** (F ∝ m·h) pattern is
+  a better generic guess than a **uniform** (F ∝ m) one.
+- **Shear-dominated** structures have a nearly *linear* first mode, so
+  triangular (F ∝ m·h) is a near-perfect match.
+- **Flexural (cantilever)** structures have a more *curved* first mode (most of
+  the deflection near the top), so the optimal load is *more* top-concentrated
+  than triangular — F ∝ m·φ₁, roughly F ∝ m·h^p with p > 1.
+
+The uniform (mass-proportional) load is still a valid Rayleigh upper bound and
+is exactly the first-Ritz *starting vector* — but it is the **starting point** of
+the Krylov sequence, not the best one-shot period estimate; the sequence
+iterates precisely because F ∝ m ≠ φ₁.
 
 ## 2. Built-in eigen solver options
 
@@ -47,33 +122,28 @@ No ``-load`` or Ritz-specific option exists in the standard distribution.
 # Standard ARPACK (default)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="default")
 
-# Generalised banded ARPACK (recommended, with Ritz pre-step)
+# Generalised banded ARPACK (unloaded stiffness)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="genBandArpack")
 
 # Full LAPACK (robust, slow)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="fullGenLapack")
 
-# Ritz vectors (gravity pre‑step)
-modal = builder.run_modal_analysis(num_modes=6, eigen_solver="ritz")
+# ARPACK on the gravity-loaded (P-Δ) stiffness
+modal = builder.run_modal_analysis(num_modes=6, eigen_solver="default", gravity_prestep=True)
 
 # Symmetric banded LAPACK (standard eigenproblem only — not recommended)
 modal = builder.run_modal_analysis(num_modes=6, eigen_solver="symmBandLapack")
 ```
 
-## 4. Gravitational acceleration
+## 4. Mass source and g
 
-The ``g`` parameter controls the value used for mass computation. Set it
-explicitly, or leave as ``None`` to auto‑detect from the model's length unit:
-
-```python
-# Auto-detect from model units (SI: 9.80665 m/s²)
-modal = builder.run_modal_analysis(num_modes=6, g=None)
-
-# Explicit value (for mm units: 9806.65 mm/s²)
-modal = builder.run_modal_analysis(num_modes=6, g=9806.65)
-```
-
-See :func:`~fea_toolkit.utils.g_from_units` for supported units.
+The modal masses come from the model's MASS SOURCE (element self-weight plus
+load-pattern mass), computed by
+:meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.compute_seismic_masses`
+— which derives gravitational acceleration from the model's units via
+:func:`~fea_toolkit.utils.g_from_units` (never a hardcoded 9.81).
+`run_modal_analysis` calls `compute_seismic_masses` automatically when no nodal
+mass is present, so there is no ``g`` parameter to pass.
 
 ## 5. Over‑requesting modes
 
@@ -233,3 +303,29 @@ selecting the eigenvalue solver used during modal analysis:
 ```bash
 python3 local/project_b_linear.py --cache --shapes --animate --solver fullGenLapack
 ```
+
+## 7. Implementing the full Ritz method — plan
+
+OpenSees has no native Ritz solver, so the full Krylov sequence of §1.2 must be
+built from static solves.  The primitives already exist; the plan is:
+
+1. **`analysis/ritz.py`** — a new `run_ritz_analysis(mesh_model, directions=("X","Y","Z"), n_vectors=…)`
+   returning Ritz periods, frequencies and participation (like `run_modal_analysis`),
+   delegating to the two-stage pipeline (a verb stays a thin wrapper).
+2. **The K⁻¹M application** — reuse the static runner to apply
+   `mass_proportional_load` (f = M r) and read the resulting displacements, then
+   form the next load as `M v_k` and solve again.  No reimplementation of the
+   solver; the static path already does this for the Rayleigh shortcut.
+3. **Mass-orthonormalisation** — a Gram–Schmidt pass over `masses` (or NumPy).
+4. **Rayleigh–Ritz reduction** — assemble K_r = Vᵀ K V and M_r = Vᵀ M V in the
+   Ritz basis V = [v₁ … v_n] and solve the small dense generalised eigenproblem
+   (NumPy / `scipy.linalg.eigh` on the M_r-symmetrised form).
+5. **A `ritz` verb + `STEP_SPECS` entry**, a GUI preset, and results fan-out
+   (periods + participation, mirroring `show_modal_result`).
+6. **Validation** — assert the Ritz periods converge to the `run_modal_analysis`
+   eigen periods as `n_vectors` grows, on the benchmark shear building and a
+   flexural wall.
+
+Open items: which directions to sweep by default, whether to expose the load
+shape (uniform vs triangular vs modal) as a parameter, and how the orthogonalised
+vectors map to mode-shape display.
