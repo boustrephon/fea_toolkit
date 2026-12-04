@@ -195,6 +195,42 @@ def test_rotational_sdof_gives_exact_period():
     assert result.generalized_rotational_mass == pytest.approx(1.0)
 
 
+def test_rotational_only_node_without_translational_mass_is_included():
+    # A node carrying only rotational inertia (no translational mass) still
+    # participates in the torsional estimate: I_z = 1 under a torque M_z = 1
+    # producing theta_z = 1 gives omega**2 = 1, with no translational masses.
+    result = rayleigh_period(
+        {},
+        {"n": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0)},
+        {"n": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0)},
+        rotational_masses={"n": (0.0, 0.0, 1.0)},
+    )
+    assert result.omega == pytest.approx(1.0)
+    assert result.generalized_mass == pytest.approx(1.0)
+    assert result.generalized_rotational_mass == pytest.approx(1.0)
+
+
+def test_rotational_only_node_joins_translational_nodes():
+    # Node "a" contributes translation (m = 1, dx = 1, F = 1); node "b" has no
+    # translational mass yet still contributes pure rotation (I_z = 1, rz = 1,
+    # M_z = 1).  Numerator = 1 + 1 = 2, denominator = 1 + 1 = 2 -> omega**2 = 1.
+    result = rayleigh_period(
+        {"a": 1.0},
+        {
+            "a": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "b": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        },
+        {
+            "a": (1.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            "b": (0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        },
+        rotational_masses={"b": (0.0, 0.0, 1.0)},
+    )
+    assert result.omega**2 == pytest.approx(1.0)
+    assert result.generalized_mass == pytest.approx(2.0)
+    assert result.generalized_rotational_mass == pytest.approx(1.0)
+
+
 def test_coupled_translation_and_rotation_exact():
     # m = 1, I_z = 1; load (F = 1, M_z = 1) gives (dx = 1, rz = 1).
     # ω² = (F·dx + M_z·rz) / (m·dx² + I_z·rz²) = 2 / 2 = 1.
