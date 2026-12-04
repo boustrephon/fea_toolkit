@@ -179,6 +179,7 @@ HANDLED_TABLES: frozenset[str] = frozenset(
         "AREA LOADS - GRAVITY",
         "MASS SOURCE",
         "MASSES 1 - MASS SOURCE",
+        "JOINT ADDED MASS ASSIGNMENTS",
         # ── auto load-pattern generators ──
         # `_get_load_patterns()` consumes **any** `AUTO*` table carrying a
         # `LoadPat` column, and the trailing token names the design code, so the

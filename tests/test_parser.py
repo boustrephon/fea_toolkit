@@ -128,6 +128,61 @@ TABLE:  "JOINT COORDINATES"
     assert node2.node_tag == 2
 
 
+def test_parse_joint_added_mass_assignments(tmp_path):
+    """``JOINT ADDED MASS ASSIGNMENTS`` populates translational + rotational mass."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5   Y=0   Z=0
+TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
+   Joint=1   CoordSys=Global   Mass1=10   Mass2=10   Mass3=10   MMI1=1.5   MMI2=2.5   MMI3=3.5
+   Joint=2   CoordSys=Global   Mass1=20   Mass2=20   Mass3=20
+"""
+    s2k = tmp_path / "test_added_mass.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+
+    assert md.added_masses == {"1": 10.0, "2": 20.0}
+    # Joint 2 has no moment columns, so it stays out of the rotational map.
+    assert md.added_rotational_masses == {"1": (1.5, 2.5, 3.5)}
+    # Both rows are Global, so the coord-sys map stays empty.
+    assert md.added_rotational_mass_coord_sys == {}
+
+
+def test_parse_joint_added_mass_coord_sys(tmp_path):
+    """A non-``Global`` rotational-mass assignment is recorded for the builder."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5   Y=0   Z=0
+TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
+   Joint=1   CoordSys=Global   Mass1=10   Mass2=10   Mass3=10   MMI1=1.5   MMI2=2.5   MMI3=3.5
+   Joint=2   CoordSys=Local   Mass1=20   Mass2=20   Mass3=20   MMI1=4   MMI2=5   MMI3=6
+"""
+    s2k = tmp_path / "test_added_mass_coord_sys.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+    assert md.added_rotational_masses == {"1": (1.5, 2.5, 3.5), "2": (4.0, 5.0, 6.0)}
+    # Only the non-Global node's coordinate system is recorded.
+    assert md.added_rotational_mass_coord_sys == {"2": "Local"}
+
+
+def test_joint_added_mass_differing_directional_masses_warn(tmp_path, caplog):
+    """Anisotropic joint mass collapses to ``Mass1`` with a warning."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
+   Joint=1   CoordSys=Global   Mass1=10   Mass2=12   Mass3=10
+"""
+    s2k = tmp_path / "test_added_mass_warn.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+
+    assert md.added_masses == {"1": 10.0}
+    assert "differing directional masses" in caplog.text
+
+
 def test_parse_area_gravity_loads(tmp_path):
     """Parse AREA LOADS - GRAVITY table."""
     content = """File test.s2k was saved on m/d/yy at h:mm:ss

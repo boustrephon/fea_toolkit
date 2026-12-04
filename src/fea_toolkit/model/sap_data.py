@@ -3160,6 +3160,17 @@ class SAPModelData:
     load_combinations: dict[str, LoadCombination] = field(default_factory=dict)
     joint_loads: list[JointLoad] = field(default_factory=list)
     added_masses: dict[str, float] = field(default_factory=dict)
+    # Rotational mass moments of inertia per joint (``JOINT ADDED MASS
+    # ASSIGNMENTS``, columns ``MMI1``/``MMI2``/``MMI3``), keyed by node id —
+    # ``(Ix, Iy, Iz)`` about the joint's local 1/2/3 (or global X/Y/Z) axes.
+    # Consumed by the builder only behind the opt-in ``config["rotational_mass"]``
+    # gate (the lumped seismic mass carries no rotational inertia by default).
+    added_rotational_masses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # Sparse node id → ``CoordSys`` of a rotational-mass assignment, recorded
+    # only when it is **not** ``Global`` (the builder's default assumption).
+    # OpenSees ``mass`` is diagonal-only, so non-global inertia cannot be
+    # rotated faithfully and is skipped at consumption time.
+    added_rotational_mass_coord_sys: dict[str, str] = field(default_factory=dict)
     frame_dist_loads: list[FrameDistributedLoad] = field(default_factory=list)
     frame_point_loads: list[FramePointLoad] = field(default_factory=list)
     area_uniform_loads: list[AreaUniformLoad] = field(default_factory=list)

@@ -32,6 +32,10 @@ Coverage
 * Loads — frame distributed loads (intensity F/L and absolute distances L),
   area uniform loads (F/L2), joint loads (forces F, moments F.L).  Gravity
   load multipliers are dimensionless and unchanged.
+* Mass — ``added_masses`` (lumped translational mass, M) and
+  ``added_rotational_masses`` (mass moments of inertia, M·L² — scaled as
+  mass × length², the same numeric factor as force·length because time is
+  seconds in both systems).
 * Mesh metadata — ``base_z``, ``diaphragm_levels``,
   ``diaphragm_z_tolerance``, diaphragm-component elevations, and
   ``hinge_params`` entries by dimension: hinge-length keys (``lpI``/``lpJ``)
@@ -155,7 +159,7 @@ def unit_multipliers(
     Returns:
         ``{"length", "force", "stress", "force_per_length",
         "force_times_length", "force_per_area", "mass_density",
-        "force_per_length_cubed"}`` factors.
+        "force_per_length_cubed", "mass"}`` factors.
     """
     lsf = length_scale_factor(to_units) / length_scale_factor(from_units)
     fsf = force_scale_factor(to_units) / force_scale_factor(from_units)
@@ -170,6 +174,8 @@ def unit_multipliers(
         "force_per_area": fsf / lsf**2,
         "force_per_length_cubed": fsf / lsf**3,
         "mass_density": mdsf,
+        # Mass (M = F·T²/L, time constant in both systems): force / length.
+        "mass": fsf / lsf,
     }
 
 
@@ -414,6 +420,23 @@ def convert_mesh_units(
 
     # ── Loads ────────────────────────────────────────────────────
     _scale_loads(out, m)
+
+    # ── Mass (added joint mass + rotational mass moments of inertia) ──
+    # ``added_masses`` is a lumped translational mass (M).  The rotational
+    # twin is a mass moment of inertia (M·L²): it scales as mass × length²,
+    # which equals the force·length factor here (time is seconds in both
+    # systems) but is written as mass × length² to state the intent.
+    mass_factor = m["mass"]
+    inertia_factor = m["mass"] * m["length"] ** 2
+    for nid in out.added_masses:
+        out.added_masses[nid] *= mass_factor
+    for nid, (i1, i2, i3) in out.added_rotational_masses.items():
+        out.added_rotational_masses[nid] = (
+            i1 * inertia_factor,
+            i2 * inertia_factor,
+            i3 * inertia_factor,
+        )
+
     # ── Link (connection / isolator) properties ──────────────────
     _scale_link_properties(out, m)
 

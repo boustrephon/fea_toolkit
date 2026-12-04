@@ -416,6 +416,11 @@ class SAP2000Parser:
         constraint_assignments = self._get_constraint_assignments()
         load_patterns = self._get_load_patterns()
         mass_sources = self._get_mass_sources()
+        (
+            added_masses,
+            added_rotational_masses,
+            added_rotational_mass_coord_sys,
+        ) = self._get_added_masses()
         joint_loads = self._get_joint_loads()
         frame_dist_loads = self._get_frame_distributed_loads()
         frame_gravity_loads = self._get_frame_gravity_loads()
@@ -497,6 +502,9 @@ class SAP2000Parser:
             load_patterns=load_patterns,
             mass_sources=mass_sources,
             joint_loads=joint_loads,
+            added_masses=added_masses,
+            added_rotational_masses=added_rotational_masses,
+            added_rotational_mass_coord_sys=added_rotational_mass_coord_sys,
             frame_dist_loads=frame_dist_loads,
             frame_point_loads=frame_point_loads,
             frame_gravity_loads=frame_gravity_loads,
@@ -2797,6 +2805,80 @@ class SAP2000Parser:
             mass_sources[name] = ms
 
         return mass_sources
+
+    def _get_added_masses(
+        self,
+    ) -> tuple[
+        dict[str, float],
+        dict[str, tuple[float, float, float]],
+        dict[str, str],
+    ]:
+        """Parse ``JOINT ADDED MASS ASSIGNMENTS`` into translational and rotational mass.
+
+        Each row assigns a translational mass per direction (``Mass1``/``Mass2``/
+        ``Mass3``) and a rotational mass moment of inertia about each axis
+        (``MMI1``/``MMI2``/``MMI3``) to one joint; SAP2000 allows several rows
+        per joint, so the values are summed.  A missing moment column reads as
+        zero.
+
+        Translational mass is collapsed to a single isotropic scalar (``Mass1``,
+        matching the ``{node_id: mass}`` convention and the builder's
+        ``ops.mass(tag, m, m, m, 0, 0, 0)``); a warning is emitted when the
+        three directional masses differ.  Rotational mass moments of inertia are
+        returned as a sparse per-node ``(I1, I2, I3)`` triple — the
+        ``added_rotational_masses`` field — consumed by the builder only behind
+        the opt-in ``config["rotational_mass"]`` gate (see the mass-model
+        roadmap, Milestone 2).
+
+        A rotational assignment's ``CoordSys`` is recorded only when it is
+        **not** ``Global``, into ``added_rotational_mass_coord_sys``, so the
+        builder can warn-and-skip non-global inertia rather than silently treat
+        it as global.
+
+        Returns:
+            ``(added_masses, added_rotational_masses,
+            added_rotational_mass_coord_sys)`` — translational mass in model
+            mass units, mass moments of inertia in model mass·length² units,
+            and the sparse non-``Global`` coordinate-system map.
+        """
+        added_masses: dict[str, float] = {}
+        rotational_acc: dict[str, list[float]] = {}
+        coord_sys_by_node: dict[str, str] = {}
+        for rec in self._raw_tables.get("JOINT ADDED MASS ASSIGNMENTS", []):
+            nid = str(rec.get("Joint", ""))
+            if not nid:
+                continue
+            m1 = float(rec.get("Mass1", 0.0))
+            m2 = float(rec.get("Mass2", 0.0))
+            m3 = float(rec.get("Mass3", 0.0))
+            mmi1 = float(rec.get("MMI1", 0.0))
+            mmi2 = float(rec.get("MMI2", 0.0))
+            mmi3 = float(rec.get("MMI3", 0.0))
+            if abs(m1 - m2) > 1e-12 or abs(m1 - m3) > 1e-12 or abs(m2 - m3) > 1e-12:
+                logging.warning(
+                    "JOINT ADDED MASS ASSIGNMENTS: joint %r has differing "
+                    "directional masses (%g, %g, %g); using Mass1",
+                    nid,
+                    m1,
+                    m2,
+                    m3,
+                )
+            added_masses[nid] = added_masses.get(nid, 0.0) + m1
+            acc = rotational_acc.setdefault(nid, [0.0, 0.0, 0.0])
+            acc[0] += mmi1
+            acc[1] += mmi2
+            acc[2] += mmi3
+            if mmi1 != 0.0 or mmi2 != 0.0 or mmi3 != 0.0:
+                coord_sys = str(rec.get("CoordSys", "")).strip()
+                if coord_sys.upper() != "GLOBAL":
+                    coord_sys_by_node[nid] = coord_sys
+        added_rotational_masses = {
+            nid: (v[0], v[1], v[2]) for nid, v in rotational_acc.items() if any(x != 0.0 for x in v)
+        }
+        added_rotational_mass_coord_sys = {
+            nid: cs for nid, cs in coord_sys_by_node.items() if nid in added_rotational_masses
+        }
+        return added_masses, added_rotational_masses, added_rotational_mass_coord_sys
 
     @staticmethod
     def _to_bool(val) -> bool:

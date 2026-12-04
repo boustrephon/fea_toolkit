@@ -1325,6 +1325,8 @@ class Preprocessor:
             # Pass through load collections for AnalysisBuilder consumption
             joint_loads=getattr(md, "joint_loads", []),
             added_masses=getattr(md, "added_masses", {}),
+            added_rotational_masses=getattr(md, "added_rotational_masses", {}),
+            added_rotational_mass_coord_sys=getattr(md, "added_rotational_mass_coord_sys", {}),
             frame_point_loads=redistributed_point_loads,
             frame_gravity_loads=getattr(md, "frame_gravity_loads", []),
             area_gravity_loads=getattr(md, "area_gravity_loads", []),

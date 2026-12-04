@@ -159,6 +159,8 @@ def si_mesh():
         diaphragm_levels=[4.0],
         wall_elements={"W1": wall},
         frame_element_properties={"COL1": col_props},
+        added_masses={"1": 5000.0, "2": 8000.0},
+        added_rotational_masses={"2": (120.0, 250.0, 300.0)},
         units=dict(_N_M),
     )
 
@@ -215,6 +217,16 @@ def _assert_mesh_close(a: MeshModel, b: MeshModel, rel: float = 1e-9) -> None:
     for la, lb in zip(a.area_elements.values(), b.area_elements.values()):
         assert la.thickness == pytest.approx(lb.thickness, rel=rel)
 
+    # ── Added joint mass + rotational mass moments of inertia ─────
+    assert a.added_masses.keys() == b.added_masses.keys()
+    for nid in a.added_masses:
+        assert a.added_masses[nid] == pytest.approx(b.added_masses[nid], rel=rel)
+    assert a.added_rotational_masses.keys() == b.added_rotational_masses.keys()
+    for nid in a.added_rotational_masses:
+        assert a.added_rotational_masses[nid] == pytest.approx(
+            b.added_rotational_masses[nid], rel=rel
+        )
+
     # ── Wall macro-elements (thick/width lengths, rho/Density scaled) ──
     assert len(a.wall_elements) == len(b.wall_elements)
     for wid in a.wall_elements:
@@ -263,6 +275,7 @@ class TestUnitMultipliers:
         assert m["stress"] == pytest.approx((1.0 / 4448.0) / 39.37007874**2)
         assert m["force_times_length"] == pytest.approx((1.0 / 4448.0) * 39.37007874)
         assert m["force_per_length"] == pytest.approx((1.0 / 4448.0) / 39.37007874)
+        assert m["mass"] == pytest.approx((1.0 / 4448.0) / 39.37007874)
 
     def test_reverse_is_reciprocal(self):
         fwd = unit_multipliers(_N_M, _KIP_IN)
@@ -270,6 +283,7 @@ class TestUnitMultipliers:
         assert rev["length"] == pytest.approx(1.0 / fwd["length"], rel=1e-12)
         assert rev["force"] == pytest.approx(1.0 / fwd["force"], rel=1e-12)
         assert rev["stress"] == pytest.approx(1.0 / fwd["stress"], rel=1e-12)
+        assert rev["mass"] == pytest.approx(1.0 / fwd["mass"], rel=1e-12)
 
 
 # ═════════════════════════════════════════════════════════════════════
@@ -312,6 +326,15 @@ class TestConvertMeshUnits:
         assert aul.value == pytest.approx(2.0e3 / 4448.0 / 39.37007874**2)
         # Gravity multipliers are dimensionless — unchanged.
         assert out.frame_gravity_loads[0].multiplier_z == -1.0
+
+    def test_mass_and_rotational_inertia(self, si_mesh):
+        out = convert_mesh_units(si_mesh, _KIP_IN)
+        mass_factor = (1.0 / 4448.0) / 39.37007874  # kg -> kip·s²/in
+        assert out.added_masses["2"] == pytest.approx(8000.0 * mass_factor)
+        inertia_factor = mass_factor * 39.37007874**2  # kg·m² -> kip·s²·in
+        assert out.added_rotational_masses["2"] == pytest.approx(
+            (120.0 * inertia_factor, 250.0 * inertia_factor, 300.0 * inertia_factor)
+        )
 
     def test_input_not_mutated(self, si_mesh):
         before = si_mesh.nodes["2"].z

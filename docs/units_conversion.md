@@ -48,6 +48,8 @@ target/source ratios of the unit factors in ``fea_toolkit.utils``:
 | **stress** (E, f'c, fy, tie_fy) | × 1.4504e-4 | 40 MPa (=4e4 kPa) → 5.80 ksi |
 | section A / I / J / Z | × L² / L⁴ / L³ | 0.25 m² → 387.5 in² |
 | mass density (kg/m³) | × 9.356e-11 | 2450 kg/m³ → 2.29e-7 kip·s²/in⁴ |
+| mass (added joint mass, tonne) | × 5.710e-3 | 10 tonne → 5.71e-2 kip·s²/in |
+| mass moment of inertia (tonne·m²) | × 8.852 | 1 tonne·m² → 8.852 kip·s²·in |
 
 Dimensionless quantities — strain, reinforcement ratios, gravity load
 multipliers, parametric positions, restraint flags — are left untouched.
@@ -109,7 +111,10 @@ multipliers, parametric positions, restraint flags — are left untouched.
 
 - **Converted**: nodes, sections (geometry + A/I/J/Z + tie_fy), materials
   (E, G, f'c, fy, weights, mass), frame/area/wall elements, distributed /
-  joint / area loads, diaphragm metadata.
+  joint / area loads, added joint mass (``added_masses`` +
+  ``added_rotational_masses``), diaphragm metadata.  The rotational-mass
+  coordinate-system map (``added_rotational_mass_coord_sys``) is a
+  unit-independent label and passes through unchanged.
 - **Not converted** (a ``UserWarning`` is emitted if present):
   ``nd_materials`` (FSAM nD materials) and ``layered_shell_sections`` —
   their stress fields need a dedicated scaling pass.  Wall FSAM fibre

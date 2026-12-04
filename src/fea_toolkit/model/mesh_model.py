@@ -292,6 +292,14 @@ class MeshModel:
     # (list of tuples — exact format matches builder's edge_loads_from_areas)
     joint_loads: list[JointLoad] = field(default_factory=list)
     added_masses: dict[str, float] = field(default_factory=dict)
+    # Rotational mass moments of inertia per joint (parsed from SAP2000's
+    # ``JOINT ADDED MASS ASSIGNMENTS``) — ``(Ix, Iy, Iz)`` keyed by node id.
+    # Carried through unchanged; consumed by the builder behind the opt-in
+    # ``config["rotational_mass"]`` gate.
+    added_rotational_masses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
+    # Sparse node id → ``CoordSys`` of a rotational-mass assignment, recorded
+    # only when non-``Global`` (see ``SAPModelData``).
+    added_rotational_mass_coord_sys: dict[str, str] = field(default_factory=dict)
     frame_point_loads: list[FramePointLoad] = field(default_factory=list)
     frame_gravity_loads: list[GravityLoad] = field(default_factory=list)
     area_gravity_loads: list[AreaGravityLoad] = field(default_factory=list)
