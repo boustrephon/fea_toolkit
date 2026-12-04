@@ -315,8 +315,10 @@ torsional period almost not at all, because the torsional mode is driven by the
 the centre of rotation — not by the members' own rotary inertia (``ρ·J·L``
 torsional, ``ρ·I·L`` bending, orders of magnitude smaller).  That is why SAP2000
 never auto-generates rotary inertia, why the toolkit applies it only behind
-``config["rotational_mass"]`` (explicit joint inertia) and
-``config["element_rotational_inertia"]`` (member self-mass rotary inertia), and
+``config["rotational_mass"]`` (explicit joint inertia, gated by the MASS SOURCE
+``Masses`` selection) and
+``config["element_rotational_inertia"]`` (member self-mass rotary inertia, gated
+by the ``Elements`` selection), and
 why the default is to ignore it.
 
 ### 9.5 How many modes? (M11)

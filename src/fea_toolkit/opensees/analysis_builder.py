@@ -268,7 +268,9 @@ class AnalysisBuilder(
         self.mass_components: dict[str, float] = {}
         # Per-node rotational mass moments of inertia (node_id → (Ix, Iy, Iz))
         # applied by compute_seismic_masses() behind the opt-in
-        # config["rotational_mass"] gate.  Empty until computed / when off.
+        # config["rotational_mass"] / config["element_rotational_inertia"]
+        # flags plus the MASS SOURCE Masses / Elements selection.  Empty until
+        # computed / when off.
         self.node_rotational_masses: dict[str, tuple[float, float, float]] = {}
         # No hardcoded gravity constant: compute_seismic_masses()
         # overwrites this via g_from_units(units).  None until derived.

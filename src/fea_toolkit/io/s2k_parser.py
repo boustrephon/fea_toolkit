@@ -2827,8 +2827,8 @@ class SAP2000Parser:
         three directional masses differ.  Rotational mass moments of inertia are
         returned as a sparse per-node ``(I1, I2, I3)`` triple — the
         ``added_rotational_masses`` field — consumed by the builder only behind
-        the opt-in ``config["rotational_mass"]`` gate (see the mass-model
-        roadmap, Milestone 2).
+        the opt-in ``config["rotational_mass"]`` flag and the MASS SOURCE
+        ``Masses`` selection (see the mass-model roadmap, Milestone 2).
 
         A rotational assignment's ``CoordSys`` is recorded only when it is
         **not** ``Global``, into ``added_rotational_mass_coord_sys``, so the

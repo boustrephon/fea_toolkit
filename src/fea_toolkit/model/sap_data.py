@@ -3164,7 +3164,8 @@ class SAPModelData:
     # ASSIGNMENTS``, columns ``MMI1``/``MMI2``/``MMI3``), keyed by node id —
     # ``(Ix, Iy, Iz)`` about the joint's local 1/2/3 (or global X/Y/Z) axes.
     # Consumed by the builder only behind the opt-in ``config["rotational_mass"]``
-    # gate (the lumped seismic mass carries no rotational inertia by default).
+    # flag and the MASS SOURCE ``Masses`` selection (the lumped seismic mass
+    # carries no rotational inertia by default).
     added_rotational_masses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     # Sparse node id → ``CoordSys`` of a rotational-mass assignment, recorded
     # only when it is **not** ``Global`` (the builder's default assumption).

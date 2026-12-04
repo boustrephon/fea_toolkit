@@ -295,7 +295,8 @@ class MeshModel:
     # Rotational mass moments of inertia per joint (parsed from SAP2000's
     # ``JOINT ADDED MASS ASSIGNMENTS``) — ``(Ix, Iy, Iz)`` keyed by node id.
     # Carried through unchanged; consumed by the builder behind the opt-in
-    # ``config["rotational_mass"]`` gate.
+    # ``config["rotational_mass"]`` flag and the MASS SOURCE ``Masses``
+    # selection.
     added_rotational_masses: dict[str, tuple[float, float, float]] = field(default_factory=dict)
     # Sparse node id → ``CoordSys`` of a rotational-mass assignment, recorded
     # only when non-``Global`` (see ``SAPModelData``).
