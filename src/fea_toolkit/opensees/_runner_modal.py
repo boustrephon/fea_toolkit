@@ -95,11 +95,14 @@ class ModalRunnerMixin:
         Args:
             num_modes: Number of eigenvalues to solve for.
             print_results: If True, print a modal properties table.
-            eigen_solver: The OpenSees eigenvalue solver — one of ``"default"``
-                (plain ARPACK), ``"genBandArpack"``, ``"symmBandLapack"`` or
-                ``"fullGenLapack"``.  The former ``"ritz"`` / ``"gravity_prestep"``
-                values are deprecated aliases for ``eigen_solver="default"`` with
-                ``gravity_prestep=True``.
+            eigen_solver: The OpenSees eigenvalue solver — one of ``"default"``,
+                ``"genBandArpack"``, ``"symmBandLapack"`` or ``"fullGenLapack"``.
+                ``"default"`` and ``"genBandArpack"`` are two spellings for the
+                same solver (generalised banded ARPACK): ``"default"`` omits the
+                solver argument, which OpenSees resolves to ``-genBandArpack``,
+                while ``"genBandArpack"`` passes that flag explicitly.  The former
+                ``"ritz"`` / ``"gravity_prestep"`` values are deprecated aliases
+                for ``eigen_solver="default"`` with ``gravity_prestep=True``.
             gravity_prestep: When True, the eigen problem is posed on the
                 **gravity-loaded** tangent stiffness — a static self-weight solve
                 runs first, so a P-Δ (``PDelta``) transformation lengthens the
@@ -130,7 +133,7 @@ class ModalRunnerMixin:
                 f"eigen_solver={eigen_solver!r} is deprecated — use "
                 "eigen_solver='default' with gravity_prestep=True.  Neither name "
                 "described the method, which is a static gravity pre-step before "
-                "plain ARPACK, not load-dependent Ritz vectors.",
+                "the default ARPACK solver, not load-dependent Ritz vectors.",
             )
             eigen_solver = "default"
             gravity_prestep = True

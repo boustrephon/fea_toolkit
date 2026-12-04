@@ -384,9 +384,10 @@ def run_modal(
         :func:`~fea_toolkit.plotting.plot_mode_animation`.
     eigen_solver : str
         Solver passed to ``builder.run_modal_analysis()``.
-        ``"genBandArpack"`` (default) — generalised banded ARPACK.
+        ``"genBandArpack"`` — generalised banded ARPACK.
         ``"symmBandLapack"`` — symmetric banded Lapack.
-        ``"default"`` — plain ARPACK, fallback to fullGenLapack.
+        ``"default"`` — same as ``"genBandArpack"`` (omits the solver argument,
+        which OpenSees resolves to ``-genBandArpack``), fallback to fullGenLapack.
 
     Returns
     -------

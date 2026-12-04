@@ -20,7 +20,7 @@ loaded and unloaded stiffness.
 | Value | Solver | Speed | Notes |
 |---|---|---|---|
 | ``"default"`` | ARPACK (implicitly restarted Lanczos) | Fast (~seconds) | Uses ARPACK's iterative Lanczos method. May fail with ``info=-9`` ("Starting vector is zero") when all DOFs are exactly zero. The builder automatically falls back to ``fullGenLapack``. |
-| ``"genBandArpack"`` | ARPACK (generalised banded) | Fast (~seconds) | The OpenSees default; more efficient than plain ARPACK for banded stiffness matrices. |
+| ``"genBandArpack"`` | ARPACK (generalised banded) | Fast (~seconds) | The same solver as ``"default"``: the ``"default"`` spelling omits the solver argument, which OpenSees resolves to ``-genBandArpack``. |
 | ``"symmBandLapack"`` | Symmetric banded LAPACK | Fast | ❌ **Not suitable** — only solves standard eigenproblems (Aφ = λφ), not the generalised problem (Kφ = λMφ) needed for structural dynamics. Falls back to ARPACK → fullGenLapack. |
 | ``"fullGenLapack"`` | LAPACK full eigenvalue solve | Very slow (~minutes–hours) | Computes **all** eigenvalues via LAPACK's dense solver. Robust but impractical for models with > 10 000 DOFs. Used as a fallback when ARPACK fails. |
 ``"ritz"`` and ``"gravity_prestep"`` were formerly accepted as ``eigen_solver``
@@ -115,7 +115,9 @@ T_tors = rayleigh_period(masses, rotations, M, rotational_masses=rot).period
 
 A moment force on a node with no rotational inertia still contributes its
 ``M·θ`` work to the numerator but adds nothing to the generalized mass, so the
-estimate fails only when no node contributes any mass or inertia at all.
+estimate fails only when the generalized mass ``Σ m δ² + Σ I θ²`` over the
+supplied displacement field is zero — not merely because mass or inertia exists
+somewhere in the model.
 
 **Choosing the load shape — it depends on the mode.**  The Rayleigh quotient is
 **exact when the static displacement is proportional to the first mode
