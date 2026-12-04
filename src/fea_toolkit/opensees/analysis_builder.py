@@ -603,6 +603,14 @@ class AnalysisBuilder(
             # The domain has been reset — drop any cached static results so a
             # rebuilt domain cannot expose stale displacements.
             self._last_static_results = None
+            # A rebuilt domain starts with no mass: reset the mass tracking so
+            # the previous build's lumped / rotational mass cannot leak into a
+            # fresh compute_seismic_masses() call (and so the stale-rotational
+            # clearing there does not re-zero nodes from an earlier domain).
+            self.node_masses = {}
+            self.mass_components = {}
+            self.node_rotational_masses = {}
+            self._mass_g = None
             self._edge_constraint_method = None
             self._rigid_link_elems = {}
             # ``ops.wipe()`` destroyed every SP/MP constraint, so the next
