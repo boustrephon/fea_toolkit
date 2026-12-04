@@ -532,6 +532,78 @@ class TestSeismicMassComponents:
         tag = mm.nodes["2"].node_tag
         assert list(ops.nodeMass(tag))[3:] == pytest.approx([0.0, 0.0, 0.0])
 
+    def test_element_rotational_inertia_axis_aligned(self, sample_ab, monkeypatch):
+        """A vertical member's self-mass rotary inertia lands on the global axes."""
+        from fea_toolkit.utils import g_from_units
+
+        mm = sample_ab.mesh_model
+        monkeypatch.setitem(sample_ab.config, "element_rotational_inertia", True)
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+
+        g = g_from_units(mm.units)
+        rho = mm.materials["Steel"].unit_weight / g
+        sec = mm.sections["UB300"]
+        length = 10.0
+        # Vertical column: local 1 → Z, local 2 → X, local 3 → Y, half per node.
+        expected = (
+            rho * length * sec.I22 / 2,
+            rho * length * sec.I33 / 2,
+            rho * length * sec.J / 2,
+        )
+        assert sample_ab.node_rotational_masses["1"] == pytest.approx(expected, rel=1e-9)
+        assert sample_ab.node_rotational_masses["2"] == pytest.approx(expected, rel=1e-9)
+
+    def test_element_rotational_inertia_inclined_warns(self, caplog):
+        """An inclined member drops off-diagonal terms and warns once."""
+        import logging
+        from types import SimpleNamespace
+
+        from fea_toolkit.opensees._runner_static import StaticRunnerMixin
+
+        class _Runner(StaticRunnerMixin):
+            pass
+
+        runner = _Runner()
+        runner.config = {"element_rotational_inertia": True}
+        runner.mesh_model = SimpleNamespace(
+            nodes={
+                "1": SimpleNamespace(x=0.0, y=0.0, z=0.0),
+                "2": SimpleNamespace(x=3.0, y=0.0, z=4.0),
+            },
+            frame_elements={"E1": SimpleNamespace(inactive=False, node_i="1", node_j="2")},
+            frame_assignments={"E1": "S"},
+            sections={"S": SimpleNamespace(material="Steel", A=0.01, I33=3e-4, I22=2e-4, J=1e-5)},
+            materials={"Steel": SimpleNamespace(unit_weight=78500.0)},
+        )
+        with caplog.at_level(logging.WARNING):
+            out = runner._element_rotational_inertia(runner.mesh_model, g=10.0)
+
+        # The trace of the inertia tensor is preserved under rotation, so the
+        # kept diagonal sums to ρ·L·(J + I22 + I33), halved per node.
+        rho = 78500.0 / 10.0
+        trace = rho * 5.0 * (1e-5 + 2e-4 + 3e-4)
+        for nid in ("1", "2"):
+            ixx, iyy, izz = out[nid]
+            assert ixx + iyy + izz == pytest.approx(trace / 2)
+        warnings = [r for r in caplog.records if "diagonalized" in r.message]
+        assert len(warnings) == 1
+
+    def test_element_and_joint_rotational_mass_merge(self, sample_ab, monkeypatch):
+        """Joint inertia and element-derived rotary inertia sum per node."""
+        mm = sample_ab.mesh_model
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        monkeypatch.setitem(sample_ab.config, "element_rotational_inertia", True)
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        base = sample_ab.node_rotational_masses["1"]  # element-derived only
+        top = sample_ab.node_rotational_masses["2"]  # element-derived + joint
+        assert base[0] > 0.0
+        assert (top[0] - base[0], top[1] - base[1], top[2] - base[2]) == pytest.approx(
+            (1.0, 2.0, 3.0)
+        )
+
 
 class TestModalAnalysisWorkflow:
     """End-to-end eigenvalue / modal analysis."""

@@ -481,10 +481,12 @@ class StaticRunnerMixin:
         can break the seismic mass down into its components.
 
         All translational mass contributions are lumped to nodes and assigned
-        via ``ops.mass(node, m, m, m, 0, 0, 0)``.  When the opt-in
-        ``config["rotational_mass"]`` flag is set, the parsed joint mass
-        moments of inertia (``added_rotational_masses``) are applied as the
-        three rotational diagonal terms, so torsional modes carry their true
+        via ``ops.mass(node, m, m, m, 0, 0, 0)``.  Two opt-in flags add
+        rotational inertia to the three diagonal terms:
+        ``config["rotational_mass"]`` applies the parsed joint mass moments of
+        inertia (``added_rotational_masses``), and
+        ``config["element_rotational_inertia"]`` derives each member's own
+        rotary inertia from its self-mass — so torsional modes carry their true
         period.
 
         Returns:
@@ -537,7 +539,7 @@ class StaticRunnerMixin:
                         )
 
         # Assign masses to OpenSees nodes
-        rotational_mass = self._rotational_mass_by_node(mm)
+        rotational_mass = self._rotational_mass_by_node(mm, g)
         for nid in set(node_mass) | set(rotational_mass):
             nd = mm.nodes.get(nid)
             if nd is None:
@@ -745,45 +747,139 @@ class StaticRunnerMixin:
     def _rotational_mass_by_node(
         self,
         mm,
+        g: float,
     ) -> dict[str, tuple[float, float, float]]:
         """Return per-node rotational mass to apply, or ``{}`` when disabled.
 
-        Gated behind the opt-in ``config["rotational_mass"]`` flag (default
-        off — the lumped seismic mass carries no rotational inertia).  When
-        enabled, ``mm.added_rotational_masses`` (parsed from ``JOINT ADDED
-        MASS ASSIGNMENTS``) is applied as the three diagonal rotational terms
-        of ``ops.mass``.
+        Accumulates two opt-in sources into ``{node_id: (Ix, Iy, Iz)}`` (global
+        diagonal rotational mass, model mass·length² units):
 
-        A node whose inertia was authored in a non-``Global`` ``CoordSys``
-        (recorded in ``mm.added_rotational_mass_coord_sys``) cannot be
-        represented faithfully: ``ops.mass`` accepts only a diagonal mass, so
-        a rotated local inertia tensor would need off-diagonal
-        product-of-inertia terms.  Such nodes are therefore skipped with a
-        warning rather than silently treated as global.
+        * **explicit joint inertia** — ``config["rotational_mass"]`` gates
+          ``mm.added_rotational_masses`` (parsed from ``JOINT ADDED MASS
+          ASSIGNMENTS``).  A node authored in a non-``Global`` ``CoordSys`` is
+          skipped with a warning (``ops.mass`` is diagonal-only).
+        * **member rotary inertia** — ``config["element_rotational_inertia"]``
+          gates :meth:`_element_rotational_inertia`, which derives each frame
+          member's own rotary inertia from its self-mass.
 
         Returns:
-            ``{node_id: (Ix, Iy, Iz)}``; empty when the flag is off or no
-            rotational mass is assigned.
+            ``{node_id: (Ix, Iy, Iz)}``; empty when neither flag is set or no
+            rotational mass results.
         """
-        if not self.config.get("rotational_mass"):
-            return {}
-        rot = getattr(mm, "added_rotational_masses", None) or {}
-        non_global = getattr(mm, "added_rotational_mass_coord_sys", None) or {}
-        out: dict[str, tuple[float, float, float]] = {}
-        for nid, (i1, i2, i3) in rot.items():
-            coord_sys = non_global.get(nid)
-            if coord_sys:
-                logger.warning(
-                    "Rotational mass on joint %r authored in the %r "
-                    "coordinate system is skipped: OpenSees 'mass' is "
-                    "diagonal-only and cannot represent a rotated inertia "
-                    "tensor.",
-                    nid,
-                    coord_sys,
-                )
+        out: dict[str, list[float]] = {}
+
+        if self.config.get("rotational_mass"):
+            rot = getattr(mm, "added_rotational_masses", None) or {}
+            non_global = getattr(mm, "added_rotational_mass_coord_sys", None) or {}
+            for nid, (i1, i2, i3) in rot.items():
+                coord_sys = non_global.get(nid)
+                if coord_sys:
+                    logger.warning(
+                        "Rotational mass on joint %r authored in the %r "
+                        "coordinate system is skipped: OpenSees 'mass' is "
+                        "diagonal-only and cannot represent a rotated inertia "
+                        "tensor.",
+                        nid,
+                        coord_sys,
+                    )
+                    continue
+                acc = out.setdefault(nid, [0.0, 0.0, 0.0])
+                acc[0] += i1
+                acc[1] += i2
+                acc[2] += i3
+
+        if self.config.get("element_rotational_inertia"):
+            for nid, (i1, i2, i3) in self._element_rotational_inertia(mm, g).items():
+                acc = out.setdefault(nid, [0.0, 0.0, 0.0])
+                acc[0] += i1
+                acc[1] += i2
+                acc[2] += i3
+
+        return {nid: (a[0], a[1], a[2]) for nid, a in out.items()}
+
+    def _element_rotational_inertia(
+        self,
+        mm,
+        g: float,
+    ) -> dict[str, tuple[float, float, float]]:
+        """Derive per-node rotary inertia from frame element self-mass.
+
+        For each frame element the member's own rotary inertia about its local
+        axes is ``ρ·L·(J, I22, I33)`` — torsional about local 1, minor bending
+        about local 2, major bending about local 3 — with ``ρ = unit_weight / g``
+        the mass density.  Half is lumped to each end node (matching
+        :meth:`_mass_from_elements`), rotated local → global, and only the
+        global diagonal is kept: ``ops.mass`` is diagonal-only, so the
+        off-diagonal product-of-inertia terms are dropped.  Axis-aligned
+        members rotate exactly (a permutation); inclined members are
+        approximated and reported in a single summary warning.
+
+        Returns:
+            ``{node_id: (Ix, Iy, Iz)}`` in model mass·length² units.
+        """
+        acc: dict[str, list[float]] = {}
+        inclined = 0
+        dropped = 0.0
+        kept = 0.0
+        for eid, elem in mm.frame_elements.items():
+            if getattr(elem, "inactive", False):
                 continue
-            out[nid] = (i1, i2, i3)
-        return out
+            sec_name = mm.frame_assignments.get(eid, "")
+            if not sec_name:
+                continue
+            sec = mm.sections.get(sec_name)
+            if sec is None:
+                continue
+            mat = mm.materials.get(sec.material)
+            if mat is None or abs(mat.unit_weight) < 1e-12:
+                continue
+            ni = mm.nodes.get(elem.node_i)
+            nj = mm.nodes.get(elem.node_j)
+            if ni is None or nj is None:
+                continue
+            length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
+            if length < 1e-12:
+                continue
+
+            rho = mat.unit_weight / g
+            i1 = rho * sec.J * length
+            i2 = rho * sec.I22 * length
+            i3 = rho * sec.I33 * length
+
+            vx, vy, vz = self.get_local_axes(elem)
+            ixx = vx[0] ** 2 * i1 + vy[0] ** 2 * i2 + vz[0] ** 2 * i3
+            iyy = vx[1] ** 2 * i1 + vy[1] ** 2 * i2 + vz[1] ** 2 * i3
+            izz = vx[2] ** 2 * i1 + vy[2] ** 2 * i2 + vz[2] ** 2 * i3
+
+            # Off-diagonal (product-of-inertia) magnitude that is dropped.
+            off = 0.0
+            for a in range(3):
+                for b in range(a + 1, 3):
+                    t = vx[a] * i1 * vx[b] + vy[a] * i2 * vy[b] + vz[a] * i3 * vz[b]
+                    off += abs(t)
+            diag = ixx + iyy + izz
+            if diag > 0.0 and off > 1e-9 * diag:
+                inclined += 1
+                dropped += off
+                kept += diag
+
+            for nid in (elem.node_i, elem.node_j):
+                a = acc.setdefault(nid, [0.0, 0.0, 0.0])
+                a[0] += float(ixx * 0.5)
+                a[1] += float(iyy * 0.5)
+                a[2] += float(izz * 0.5)
+
+        if inclined:
+            frac = dropped / kept if kept > 0.0 else 0.0
+            logger.warning(
+                "element rotational inertia: diagonalized %d inclined "
+                "member(s), dropping off-diagonal product-of-inertia terms "
+                "totalling %.3g%% of the kept diagonal (ops.mass is "
+                "diagonal-only)",
+                inclined,
+                100.0 * frac,
+            )
+        return {nid: (a[0], a[1], a[2]) for nid, a in acc.items()}
 
     def _mass_from_area_gravity(self, mm, node_mass, g, lp_name, mult):
         """Add mass from area gravity loads in the given pattern.
