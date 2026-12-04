@@ -294,12 +294,13 @@ def test_rotational_mass_aligned_with_x_rotation_adds_inertia():
     [
         {"a": (0.0, 0.0, 0.0), "b": (0.0, 0.0, 0.0)},
         {"a": (0.0, 0.0, 0.0)},
+        {},
     ],
-    ids=["all-zero", "absent"],
+    ids=["all-zero", "absent", "empty"],
 )
 def test_moment_loaded_massless_node_contributes_to_numerator(rotational_masses):
-    """A moment-loaded node with no (all-zero / absent) inertia contributes its
-    M·θ work to the numerator and zero generalized mass.
+    """A moment-loaded node with no (all-zero / absent / empty-mapping) inertia
+    contributes its M·θ work to the numerator and zero generalized mass.
 
     Node "b" is loaded by a pure moment with no rotational inertia, so it adds
     nothing to the denominator; node "a" supplies the positive mass that keeps

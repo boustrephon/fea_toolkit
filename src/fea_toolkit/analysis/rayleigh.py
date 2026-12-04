@@ -168,10 +168,13 @@ def rayleigh_period(
         rotational_masses: Optional ``{node_id: (Ix, Iy, Iz)}`` — the rotational
             mass moment of inertia per node (model mass·length² units), e.g.
             ``builder.node_rotational_masses``.  When provided, the rotational
-            DOFs are included in both the numerator and denominator.  A node
-            carrying a moment force with no (or all-zero) inertia still
-            contributes its moment–rotation work to the numerator, but adds
-            nothing to the generalized mass.
+            DOFs are included in both the numerator and denominator.  An empty
+            mapping (``{}``) still enables the rotational path — moment
+            components are then accepted — while ``None`` keeps the estimate
+            translational and rejects non-zero moments.  A node carrying a
+            moment force with no (or all-zero) inertia still contributes its
+            moment–rotation work to the numerator, but adds nothing to the
+            generalized mass.
 
     Returns:
         A :class:`RayleighResult`.
@@ -193,7 +196,7 @@ def rayleigh_period(
         >>> forces = joint_load_force_vector(md.joint_loads, pattern="WIND")
         >>> rayleigh_period(masses, displacements, forces).period
     """
-    include_rotations = bool(rotational_masses)
+    include_rotations = rotational_masses is not None
     if not masses and not include_rotations:
         raise ValueError(
             "rayleigh_period: masses are required — run compute_seismic_masses() "
