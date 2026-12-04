@@ -56,6 +56,7 @@ from .rayleigh import (
     RayleighResult,
     joint_load_force_vector,
     mass_proportional_load,
+    mass_proportional_rotation_load,
     rayleigh_period,
 )
 from .rs import run_response_spectrum_analysis
@@ -101,6 +102,7 @@ __all__ = [
     "list_patterns",
     "list_static_cases",
     "mass_proportional_load",
+    "mass_proportional_rotation_load",
     "member_shear_capacity",
     "rayleigh_period",
     "render_load_reaction_rows",
