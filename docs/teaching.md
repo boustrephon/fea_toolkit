@@ -190,14 +190,17 @@ drives them through the builder:
 | `genBandArpack` (default) | generalised banded ARPACK (iterative Lanczos) | the recommended, fast solver |
 | `default` | plain ARPACK | may fail with `info=-9` when all DOFs are exactly zero; the builder falls back to `fullGenLapack` |
 | `fullGenLapack` | dense LAPACK, all eigenvalues | robust but impractical above ~10⁴ DOFs; the fallback |
-| `gravity_prestep` (a separate **bool**, not a solver) | runs a static self-weight solve first | poses eigen on the P-Δ-softened stiffness (no-op for `Linear`); *not* load-dependent Ritz vectors |
+| `gravity_prestep` (a separate **bool**, not a solver) | an intent-only flag — the runner always runs a static self-weight probe first | records that the P-Δ-softened periods are sought (no-op for `Linear`); *not* load-dependent Ritz vectors |
 | `symmBandLapack` | symmetric banded LAPACK | ❌ solves only the standard form A φ = λ φ, not the generalised K φ = λ M φ a structure needs |
 
 The point a learner should keep: the *method* solves K φ = λ M φ once, and
 everything downstream (period, participation, the RS and pushover precursors)
-reads that one solution.  The `gravity_prestep` caveat matters because it is the only
-option that changes K before solving (P-Δ from gravity); the others solve the
-unloaded eigenproblem.  Today the `modal` verb exposes `n_modes` / `name` /
+reads that one solution.  The `gravity_prestep` caveat matters because it records
+the *intent* to read the P-Δ-softened periods: the runner always runs a static
+self-weight probe before the eigen solve (to fail fast on a singular stiffness)
+and that probe leaves the model gravity-loaded, so every solver poses the
+eigenproblem on the loaded stiffness — the flag does not select an unloaded
+stiffness.  Today the `modal` verb exposes `n_modes` / `name` /
 `config` but **not** `eigen_solver`, so this table is a "what is happening under
 the hood" note rather than a control the learner can turn — ⁶.
 
@@ -259,8 +262,9 @@ governing deformation modes give different scaling with height:
 
 The difference is the *shape*: shear periods grow roughly linearly with storeys,
 flexural periods roughly quadratically.  The mode-shape view is the tie-breaker —
-a shear building's first mode is roughly a straight line of storey drift, a
-cantilever's is a quarter-sine.  (Read the shape, don't just read the number.)
+a uniform shear building's first mode is sine-like (rising from the base to the
+roof), a fixed-free flexural cantilever's has zero slope at the base and curves
+toward the roof.  (Read the shape, don't just read the number.)
 
 **Route B — the code's empirical fundamental period.**  Seismic codes give a
 closed form for the approximate period as a function of height alone:
@@ -287,8 +291,10 @@ each level,
 
 (equivalently ω₁² ≈ Σ Fᵢ δᵢ / Σ mᵢ δᵢ², with mᵢ the level mass and Fᵢ the
 applied level force).  Rayleigh's quotient is an **upper bound on ω₁** — so a
-lower bound on T₁ — and it is *exact when the load shape equals the true mode
-shape*, which is the whole point: a good guess gives a good period, and the
+lower bound on T₁ — and it is *exact when the static displacement is
+proportional to the first mode* (δ ∝ φ₁), i.e. when the load is
+**F ∝ M φ₁** (mass times the mode, not **F ∝ φ₁** in general, since δ = K⁻¹ F),
+which is the whole point: a good guess gives a good period, and the
 residual error teaches how good the guess was.  It also makes the philosophy
 concrete: the same "apply loads, read displacement" skill that draws the load
 path in statics now *predicts the frequency*, with no eigenvalue solve at all.

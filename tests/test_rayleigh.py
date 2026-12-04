@@ -88,6 +88,21 @@ def test_intersection_ignores_extra_keys():
     assert result.omega == pytest.approx(1.0)
 
 
+def test_unloaded_massed_node_contributes_to_denominator():
+    # A node with mass and displacement but no entry in the sparse force
+    # mapping still contributes its m·δ² to the denominator (and zero to the
+    # numerator), matching a zero force on that node.
+    result = rayleigh_period(
+        {"a": 1.0, "b": 1.0},
+        {"a": (1.0, 0.0, 0.0), "b": (1.0, 0.0, 0.0)},
+        {"a": (1.0, 0.0, 0.0)},
+    )
+    # F·δ = 1 over node a; Σm δ² = 1·1 + 1·1 = 2 → ω² = 1/2.
+    assert result.generalized_stiffness == pytest.approx(1.0)
+    assert result.generalized_mass == pytest.approx(2.0)
+    assert result.omega**2 == pytest.approx(0.5)
+
+
 def test_joint_load_force_vector_sums_and_filters_by_pattern():
     loads = [
         JointLoad(pattern="WIND", node_id="1", fx=10.0, fy=2.0),
@@ -104,6 +119,32 @@ def test_joint_load_force_vector_sums_and_filters_by_pattern():
 def test_joint_load_force_vector_scales():
     loads = [JointLoad(pattern="WIND", node_id="1", fx=10.0)]
     assert joint_load_force_vector(loads, scale=1.5)["1"] == pytest.approx((15.0, 0.0, 0.0))
+
+
+def test_joint_load_force_vector_rejects_moments():
+    loads = [JointLoad(pattern="WIND", node_id="1", fx=10.0, my=5.0)]
+    with pytest.raises(ValueError, match="moment"):
+        joint_load_force_vector(loads)
+
+
+def test_rayleigh_period_rejects_moment_force():
+    with pytest.raises(ValueError, match="moment"):
+        rayleigh_period(
+            {"n": 1.0},
+            {"n": (1.0, 0.0, 0.0, 0.0, 0.1, 0.0)},
+            {"n": (1.0, 0.0, 0.0, 0.0, 2.0, 0.0)},
+        )
+
+
+def test_rotation_without_moment_is_ignored():
+    # A translational load may produce a rotation on a coupled DOF; the
+    # rotational displacement is ignored and the estimate stays translational.
+    result = rayleigh_period(
+        {"n": 1.0},
+        {"n": (1.0, 0.0, 0.0, 0.5, 0.0, 0.0)},
+        {"n": (1.0, 0.0, 0.0)},
+    )
+    assert result.omega == pytest.approx(1.0)
 
 
 def test_mass_proportional_load_in_three_directions():

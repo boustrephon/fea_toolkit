@@ -9,9 +9,10 @@ fundamental frequency, with **no eigenvalue solve**:
 ``Fᵢ`` is the applied nodal load that produced the displacement ``δᵢ`` (so
 ``F = K δ`` at equilibrium) and ``mᵢ`` the nodal mass.  The result is an
 **upper bound on ω₁** — hence a lower bound on T₁ — and is *exact when the
-load shape equals the first mode shape*.  That is why the load is chosen to
-*resemble* the first mode: wind, notional loads, or a triangular story-force
-distribution (see ``docs/teaching.md`` §9.4).
+static displacement is proportional to the first mode* (δ ∝ φ₁), equivalently
+when the load is **F ∝ M φ₁** (mass times the mode, not F ∝ φ₁ in general).
+That is why the load is chosen to *resemble* the first mode: wind, notional
+loads, or a triangular story-force distribution (see ``docs/teaching.md`` §9.4).
 
 The one hard requirement is **mass**: no mass, no period.  The mass is the
 *lumped seismic mass* from the model's MASS SOURCE — see
@@ -62,6 +63,31 @@ def _xyz(values: Sequence[float]) -> tuple[float, float, float]:
     return vals + (0.0,) * (3 - len(vals))
 
 
+def _reject_moment_components(
+    forces: Mapping[str, Sequence[float]],
+    nodes: set[str],
+) -> None:
+    """Raise if any participating node's force carries a non-zero moment.
+
+    The Rayleigh estimate is translational only — the lumped seismic mass has
+    no rotational inertia — so a non-zero moment component in the applied load
+    would contribute moment–rotation work this module cannot account for.  It
+    is rejected rather than silently dropped.
+    """
+    for node in nodes:
+        comps = forces.get(node)
+        if comps is None:
+            continue
+        for comp in comps[3:]:
+            if float(comp) != 0.0:
+                raise ValueError(
+                    f"rayleigh_period: force on node {node!r} carries a moment "
+                    "component — the lumped seismic mass has no rotational "
+                    "inertia, so a translational period cannot include moment "
+                    "work; supply translational (fx, fy, fz) forces only"
+                )
+
+
 def rayleigh_period(
     masses: Mapping[str, float],
     displacements: Mapping[str, Sequence[float]],
@@ -69,11 +95,16 @@ def rayleigh_period(
 ) -> RayleighResult:
     """Estimate the fundamental period from a static solution by Rayleigh's quotient.
 
-    ``ω² = Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)``, summed over the nodes present in all
-    three mappings (their intersection).  Only the three translational
-    components of ``displacements`` and ``forces`` contribute — the lumped
-    seismic mass carries no rotational inertia, so a translational period
-    ignores rotations.
+    ``ω² = Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)``, summed over the nodes present in both
+    ``masses`` and ``displacements`` (their intersection).  A node absent from
+    ``forces`` contributes zero to the numerator yet still counts toward the
+    denominator, so the generalized mass is accumulated over the full
+    participating displacement field.  Only the three translational components
+    of ``displacements`` and ``forces`` contribute — the lumped seismic mass
+    carries no rotational inertia, so a translational period ignores rotations.
+    A non-zero *moment* component in a force vector is rejected outright (see
+    the ``Raises`` section), because silently dropping it would omit the
+    moment–rotation work it performs.
 
     Args:
         masses: ``{node_id: mass}`` — lumped seismic mass per node (model mass
@@ -82,16 +113,23 @@ def rayleigh_period(
         forces: ``{node_id: (fx, fy, fz)}`` — the applied load that produced the
             displacements (e.g. the lateral pattern's joint loads, assembled
             with :func:`joint_load_force_vector`).  Must be the load that the
-            displacement is the *response* to, in the same sign convention.
+            displacement is the *response* to, in the same sign convention.  A
+            node missing from the mapping is treated as unloaded (zero force),
+            since :func:`joint_load_force_vector` omits unloaded nodes.  A
+            non-zero moment component (a 4th–6th element) raises
+            :class:`ValueError`; rotational components in ``displacements`` are
+            ignored, not required.
 
     Returns:
         A :class:`RayleighResult`.
 
     Raises:
-        ValueError: If no mass is given, if the three mappings share no node,
-            if the displacement field has no magnitude on any massed node, or
-            if the load does no work on the displacements (a load that is not
-            the one that produced them, or whose sign is reversed).
+        ValueError: If no mass is given, if ``masses`` and ``displacements``
+            share no node, if the displacement field has no magnitude on any
+            massed node, if the load does no work on the displacements (a load
+            that is not the one that produced them, or whose sign is reversed),
+            or if a participating node's force carries a non-zero moment
+            component.
 
     Examples:
         >>> builder.build_domain()
@@ -106,19 +144,21 @@ def rayleigh_period(
             "rayleigh_period: masses are required — run compute_seismic_masses() "
             "(the Rayleigh quotient needs nodal mass, not just displacements)"
         )
-    nodes = set(masses) & set(displacements) & set(forces)
+    nodes = set(masses) & set(displacements)
     if not nodes:
         raise ValueError(
-            "rayleigh_period: masses, displacements and forces share no node ids — "
-            "key all three by the same node identifier"
+            "rayleigh_period: masses and displacements share no node ids — "
+            "key both by the same node identifier"
         )
+
+    _reject_moment_components(forces, nodes)
 
     stiffness_sum = 0.0
     mass_sum = 0.0
     for node in nodes:
         mass = masses[node]
         dx, dy, dz = _xyz(displacements[node])
-        fx, fy, fz = _xyz(forces[node])
+        fx, fy, fz = _xyz(forces.get(node, (0.0, 0.0, 0.0)))
         stiffness_sum += fx * dx + fy * dy + fz * dz
         mass_sum += mass * (dx * dx + dy * dy + dz * dz)
 
@@ -150,10 +190,12 @@ def joint_load_force_vector(
 ) -> dict[str, tuple[float, float, float]]:
     """Assemble global translational nodal forces from joint loads.
 
-    Sums each joint load's ``(fx, fy, fz)`` per node; the ``mx/my/mz`` moments
-    are ignored (the lumped seismic mass carries no rotational inertia).  Loads
-    are read as-authored in global coordinates — a non-``GLOBAL`` ``coord_sys``
-    is not rotated.
+    Sums each joint load's ``(fx, fy, fz)`` per node.  A joint load carrying a
+    non-zero moment (``mx``/``my``/``mz``) is rejected with
+    :class:`ValueError` rather than silently dropped — the lumped seismic mass
+    carries no rotational inertia, so a translational Rayleigh estimate cannot
+    account for the moment–rotation work.  Loads are read as-authored in global
+    coordinates — a non-``GLOBAL`` ``coord_sys`` is not rotated.
 
     Args:
         loads: The joint loads (e.g. ``SAPModelData.joint_loads``).
@@ -162,11 +204,21 @@ def joint_load_force_vector(
 
     Returns:
         ``{node_id: (fx, fy, fz)}`` in model force units.
+
+    Raises:
+        ValueError: If a matching joint load carries a non-zero moment.
     """
     out: dict[str, list[float]] = {}
     for load in loads:
         if pattern is not None and load.pattern != pattern:
             continue
+        if load.mx != 0.0 or load.my != 0.0 or load.mz != 0.0:
+            raise ValueError(
+                f"joint_load_force_vector: joint load on node {load.node_id!r} "
+                "carries a moment (mx/my/mz) — this helper assembles "
+                "translational forces only, and the lumped seismic mass has no "
+                "rotational inertia to form a rotational Rayleigh estimate"
+            )
         acc = out.setdefault(load.node_id, [0.0, 0.0, 0.0])
         acc[0] += load.fx * scale
         acc[1] += load.fy * scale
