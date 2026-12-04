@@ -104,6 +104,20 @@ def test_unloaded_massed_node_contributes_to_denominator():
     assert result.omega**2 == pytest.approx(0.5)
 
 
+def test_loaded_massless_node_contributes_to_numerator():
+    # A node that is loaded and displaced but has no mass still contributes its
+    # F·δ work to the numerator; only the denominator is mass-filtered.
+    result = rayleigh_period(
+        {"a": 1.0},
+        {"a": (1.0, 0.0, 0.0), "b": (1.0, 0.0, 0.0)},
+        {"a": (1.0, 0.0, 0.0), "b": (1.0, 0.0, 0.0)},
+    )
+    # F·δ = 1 (node a) + 1 (node b) = 2; Σm δ² = 1 (node a only) = 1 → ω² = 2.
+    assert result.generalized_stiffness == pytest.approx(2.0)
+    assert result.generalized_mass == pytest.approx(1.0)
+    assert result.omega**2 == pytest.approx(2.0)
+
+
 def test_joint_load_force_vector_sums_and_filters_by_pattern():
     loads = [
         JointLoad(pattern="WIND", node_id="1", fx=10.0, fy=2.0),

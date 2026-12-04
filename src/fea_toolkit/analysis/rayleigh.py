@@ -152,15 +152,17 @@ def rayleigh_period(
 ) -> RayleighResult:
     """Estimate the fundamental period from a static solution by Rayleigh's quotient.
 
-    ``ω² = Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)``, summed over the nodes present in both
-    ``masses`` and ``displacements`` (their intersection).  When
-    ``rotational_masses`` is supplied, the participant set widens to the
-    intersection of ``displacements`` with ``masses`` **or**
-    ``rotational_masses``, so a node carrying only rotational inertia (no
-    translational mass) still contributes its ``I·θ·θ`` / ``M·θ`` terms.  A
-    node absent from ``forces`` contributes zero to the numerator yet still
-    counts toward the denominator, so the generalized mass is accumulated over
-    the full participating displacement field.
+    ``ω² = Σᵢ Fᵢ·δᵢ / Σᵢ mᵢ (δᵢ·δᵢ)``.  The **numerator** (the applied load's
+    work ``Σ F·δ``) is accumulated over the **full supplied displacement
+    field** — every node in ``displacements``, with a node absent from
+    ``forces`` treated as unloaded (zero force) — so a loaded node that carries
+    no mass still contributes its ``F·δ`` work.  The **denominator** (the
+    generalized mass ``Σ m δ·δ``) is accumulated over the **mass-filtered**
+    set — the intersection of ``displacements`` with ``masses`` (widened, when
+    ``rotational_masses`` is supplied, to also admit ``rotational_masses``) —
+    so a node carrying only rotational inertia (no translational mass) still
+    contributes its ``I·θ·θ`` / ``M·θ`` terms while a massless node adds
+    nothing to the generalized mass.
 
     By default the estimate is **translational only** — the lumped seismic mass
     carries no rotational inertia, so a translational period ignores rotations
@@ -205,12 +207,12 @@ def rayleigh_period(
 
     Raises:
         ValueError: If no mass (neither translational nor rotational) is given,
-            if the participating node set and ``displacements`` share no node,
-            if the displacement field has no magnitude on any massed node, if
-            the load does no work on the displacements (a load that is not the
-            one that produced them, or whose sign is reversed), if a
-            participating node's force carries a non-zero moment component and
-            no ``rotational_masses`` was given, or if ``rotational_masses`` was
+            if the massed node set and ``displacements`` share no node, if the
+            displacement field has no magnitude on any massed node, if the load
+            does no work on the displacements (a load that is not the one that
+            produced them, or whose sign is reversed), if a displaced node's
+            force carries a non-zero moment component and no
+            ``rotational_masses`` was given, or if ``rotational_masses`` was
             given but a moment-loaded node has no rotational inertia.
 
     Examples:
@@ -230,35 +232,45 @@ def rayleigh_period(
         )
 
     if include_rotations:
-        nodes = (set(masses) | set(rotational_masses)) & set(displacements)
+        mass_nodes = (set(masses) | set(rotational_masses)) & set(displacements)
     else:
-        nodes = set(masses) & set(displacements)
-    if not nodes:
+        mass_nodes = set(masses) & set(displacements)
+    if not mass_nodes:
         raise ValueError(
             "rayleigh_period: masses (and rotational masses) and displacements "
             "share no node ids — key both by the same node identifier"
         )
 
+    # The numerator is the applied load's work, so it is accumulated over the
+    # full displacement field (a loaded node without mass still does F·δ work);
+    # the denominator is the generalized mass, so it stays mass-filtered.
+    work_nodes = set(displacements)
+
     if include_rotations:
-        _require_rotational_inertia(forces, nodes, rotational_masses)
+        _require_rotational_inertia(forces, work_nodes, rotational_masses)
     else:
-        _reject_moment_components(forces, nodes)
+        _reject_moment_components(forces, work_nodes)
 
     stiffness_sum = 0.0
-    mass_sum = 0.0
     rot_stiffness_sum = 0.0
-    rot_mass_sum = 0.0
-    for node in nodes:
-        mass = masses.get(node, 0.0)
+    for node in work_nodes:
         dx, dy, dz = _xyz(displacements[node])
         fx, fy, fz = _xyz(forces.get(node, (0.0, 0.0, 0.0)))
         stiffness_sum += fx * dx + fy * dy + fz * dz
-        mass_sum += mass * (dx * dx + dy * dy + dz * dz)
         if include_rotations:
             rx, ry, rz = _rxyz(displacements[node])
             mx, my, mz = _rxyz(forces.get(node, (0.0, 0.0, 0.0)))
-            ix, iy, iz = _xyz(rotational_masses.get(node, (0.0, 0.0, 0.0)))
             rot_stiffness_sum += mx * rx + my * ry + mz * rz
+
+    mass_sum = 0.0
+    rot_mass_sum = 0.0
+    for node in mass_nodes:
+        mass = masses.get(node, 0.0)
+        dx, dy, dz = _xyz(displacements[node])
+        mass_sum += mass * (dx * dx + dy * dy + dz * dz)
+        if include_rotations:
+            rx, ry, rz = _rxyz(displacements[node])
+            ix, iy, iz = _xyz(rotational_masses.get(node, (0.0, 0.0, 0.0)))
             rot_mass_sum += ix * rx * rx + iy * ry * ry + iz * rz * rz
 
     total_stiffness = stiffness_sum + rot_stiffness_sum
