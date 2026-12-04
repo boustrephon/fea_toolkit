@@ -188,8 +188,8 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
     and each area queries only the grid cells overlapping its offset surface's
     expanded bounding box, so the expensive plane + projection checks run only
     for near-surface candidates — except when that box spans more cells than
-    the grid actually occupies, in which case the query falls back to scanning
-    every node (the per-node filters below keep the result identical).  The
+    there are nodes, in which case the query falls back to scanning every node
+    (the per-node filters below keep the result identical).  The
     cheap plane pre-filter uses a
     scale-aware tolerance (a fraction of the area's corner-to-corner span plus
     the surface's own deviation from the reference plane for a warped quad), so
@@ -301,11 +301,11 @@ def _unconnected_plane_nodes(md: SAPModelData) -> list[dict[str, Any]]:
             * (hi_cell[2] - lo_cell[2] + 1)
         )
         candidates: list[tuple[str, np.ndarray]] = []
-        if n_query_cells > len(node_grid):
-            # The query box spans more cells than the whole grid occupies — a
-            # full-range cell walk would iterate mostly empty cells.  Scan every
-            # node instead; the per-node bbox/plane filters below keep the
-            # result identical.
+        if n_query_cells > len(node_coords):
+            # The query box spans more cells than there are nodes — walking that
+            # many (mostly empty) cells costs more than scanning every node
+            # directly.  Scan every node instead; the per-node bbox/plane filters
+            # below keep the result identical.
             candidates = node_coords
         else:
             for cx in range(lo_cell[0], hi_cell[0] + 1):
