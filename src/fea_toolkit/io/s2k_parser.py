@@ -77,6 +77,22 @@ _PARAMETRIC_FALLBACK_SHAPES: frozenset[str] = frozenset(
     {"R", "C", "CHS", "RHS", "I", "CH", "A", "AA", "T"}
 )
 
+#: Recomputed section-property key → the CSI source column it derives from.
+#: The P59 fallback fills a property only when its source column is *absent*
+#: from the ``FRAME SECTION PROPERTIES 01 - GENERAL`` row, so an explicitly
+#: supplied value (including an intentional zero and the S33/S22/Z33/Z22
+#: section moduli) is preserved rather than overwritten.
+_RECOMPUTED_KEY_SOURCE_COLUMN: dict[str, str] = {
+    "A": "Area",
+    "I33": "I33",
+    "I22": "I22",
+    "J": "TorsConst",
+    "S33": "S33",
+    "S22": "S22",
+    "Z33": "Z33",
+    "Z22": "Z22",
+}
+
 
 def _recompute_section_props(
     canonical: str,
@@ -2353,11 +2369,18 @@ class SAP2000Parser:
             # ``Shape``/``t3``/``t2`` and omit the ``Area``/``I33``/``I22``/
             # ``TorsConst`` columns, so the explicit reads above default to
             # 0.0 (zero stiffness and zero self-weight).  Recompute the
-            # derived properties from the dimensions and warn once.  An
-            # explicit value — including an intentional all-zero — and any
-            # non-parametric shape (``General``, ``SD``) is left as read.
+            # derived properties from the dimensions and warn once.  A
+            # recomputed value fills only the property whose source column is
+            # absent, so an explicit value — including an intentional all-zero
+            # and the S33/S22/Z33/Z22 section moduli — is preserved; a
+            # dimension-only row (every column absent) receives every
+            # recomputed property.  A non-parametric shape (``General``,
+            # ``SD``) is left as read.
             if canonical in _PARAMETRIC_FALLBACK_SHAPES and "Area" not in sec:
-                common.update(_recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec))
+                computed = _recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec)
+                for _key, _value in computed.items():
+                    if _RECOMPUTED_KEY_SOURCE_COLUMN[_key] not in sec:
+                        common[_key] = _value
                 warnings.warn(
                     f"Section '{name}' omits the Area/I33/I22/TorsConst columns; "
                     f"recomputed A/I/J/S/Z from its {canonical} dimensions.  "

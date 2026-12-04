@@ -1492,6 +1492,27 @@ def test_p59_explicit_zero_row_preserved(tmp_path):
     assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
 
 
+def test_p59_explicit_section_modulus_preserved(tmp_path):
+    """An explicitly supplied section modulus is preserved when other columns are absent."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+        "S33": 0.123,
+    }
+    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, RectangularSection)
+    # Absent columns are recomputed from the dimensions.
+    assert pytest.approx(0.5 * 0.3) == sec.A
+    assert pytest.approx(0.3 * 0.5**3 / 12) == sec.I33
+    # The explicitly supplied elastic section modulus is preserved, not overwritten.
+    assert pytest.approx(0.123) == sec.S33
+
+
 def test_p59_general_section_not_recomputed(tmp_path):
     """A ``General`` section with only dimensions is left as read (zeros)."""
     row = {
