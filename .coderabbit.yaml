@@ -46,6 +46,14 @@ reviews:
         already listed as a known limitation (docs/_pending_work.md P49) or a
         settled decision (docs/nonlinear_link_plan.md D1-D10) is tracked work,
         not a bug — do not re-report it.
+        Checks and fixes run in the project's OpenSees environment (including
+        Qt features and local `mkdocs`) via
+        `source "$VENV/bin/activate"`, where `$VENV` is the project's OpenSees
+        virtualenv — see `docs/llm_guide.md` §8.7.  Confirm the GitHub Actions
+        still operate without error:
+        https://github.com/boustrephon/fea_toolkit/actions.  Take this into
+        account when reviewing, and include the same basis in your fix
+        instructions to the coding agent (Cline).
     - path: "src/fea_toolkit/**"
       instructions: |
         Review against the project guardrails in `.clinerules` (read the top-level
