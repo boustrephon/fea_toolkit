@@ -122,6 +122,35 @@ def test_section_shape_defaults_to_general_and_override():
     assert mesh.sections["W12x26"].shape == "I/Wide Flange"
 
 
+def test_section_dict_spec_dimensions_and_override():
+    from fea_toolkit.model.sap_data import ISection
+
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+
+    spec = {"shape": "I/Wide Flange", "depth": 0.3, "bf": 0.2, "tf": 0.02, "tw": 0.01}
+
+    # override=True: dims + recomputed A/I/J.
+    mesh = import_femodel3d(py_model, section_shapes={"SEC1": {**spec, "override": True}})
+    sec = mesh.sections["SEC1"]
+    assert isinstance(sec, ISection)
+    assert sec.depth == pytest.approx(0.3)
+    assert sec.bf == pytest.approx(0.2)
+    assert pytest.approx(0.0106) == sec.A  # recomputed from the dims
+
+    # override=False (default): dims kept for display, PyNite's A/I/J preserved.
+    mesh = import_femodel3d(py_model, section_shapes={"SEC1": spec})
+    sec = mesh.sections["SEC1"]
+    assert isinstance(sec, ISection)
+    assert sec.depth == pytest.approx(0.3)
+    assert pytest.approx(0.005) == sec.A  # PyNite's A preserved
+    assert pytest.approx(8.0e-5) == sec.I33
+
+
 def test_resolve_backend():
     from fea_toolkit.pynite import resolve_backend
 

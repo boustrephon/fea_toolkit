@@ -22,18 +22,33 @@ from typing import Optional
 
 from ..model.mesh_model import MeshModel
 from ..model.sap_data import (
+    SHAPE_NAMES,
+    BoxSection,
+    ChannelSection,
+    CircularSection,
     FrameDistributedLoad,
     FrameElement,
     FramePointLoad,
     FrameRelease,
+    ISection,
     JointLoad,
     LoadCombination,
     LoadCombinationEntry,
     LoadPattern,
     Material,
     Node,
+    PipeSection,
+    RectangularSection,
     Restraint,
     Section,
+)
+from ..model.section_properties import (
+    box_props,
+    channel_props,
+    circle_props,
+    i_props,
+    pipe_props,
+    rect_props,
 )
 from ..utils import g_from_units
 from .builder import from_pynite_point, from_pynite_vec6
@@ -72,9 +87,15 @@ def import_femodel3d(
         units: The model's consistent unit system (``{"F", "L", "T"}``); PyNite
             models are unit-agnostic, so the caller must state them.  Defaults
             to SI (``N`` / ``m`` / ``C``).
-        section_shapes: Optional ``{pynite_section_name: fea_toolkit_shape}`` —
-            names the FEA_TK shape for a PyNite section (e.g. ``"W12x26":
-            "I/Wide Flange"``).  A section absent here imports as ``"General"``.
+        section_shapes: Optional ``{pynite_section_name: str | dict}`` — names
+            the FEA_TK shape for a PyNite section.  A ``str`` value is just the
+            shape name (e.g. ``"I/Wide Flange"``).  A ``dict`` value also
+            supplies the section dimensions — ``{"shape": "I/Wide Flange",
+            "depth": 0.3, "bf": 0.2, "tf": 0.02, "tw": 0.01}`` — so the viewer
+            draws the true profile, and may set ``"override": True`` to recompute
+            ``A/I/J/S/Z`` from those dimensions via
+            :mod:`~fea_toolkit.model.section_properties`.  A section absent here
+            imports as ``"General"``.
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
 
     Returns:
@@ -153,7 +174,102 @@ def import_femodel3d(
     )
 
 
-def _import_sections(model, section_shapes: dict[str, str]):
+def _rect_props(depth: float, bf: float) -> dict[str, float]:
+    """``rect_props`` under the section field names (``bf`` → ``width``)."""
+    return rect_props(depth, bf)
+
+
+#: canonical shape id → (Section subclass, spec dim keys, properties function).
+#: The properties function recomputes A/I/J/S/Z from the dims when ``override``.
+_SHAPE_SPECS = {
+    "I": (ISection, ("depth", "bf", "tf", "tw"), i_props),
+    "CHS": (PipeSection, ("od", "t"), pipe_props),
+    "RHS": (BoxSection, ("depth", "bf", "tf", "tw"), box_props),
+    "CH": (ChannelSection, ("depth", "bf", "tf", "tw"), channel_props),
+    "C": (CircularSection, ("diameter",), circle_props),
+    "R": (RectangularSection, ("depth", "bf"), _rect_props),
+}
+
+
+def _build_section(name, material, sec, spec):
+    """Build a fea_toolkit ``Section`` from a PyNite section and its spec.
+
+    * a ``str`` spec → a bare :class:`~fea_toolkit.model.sap_data.Section` with
+      that shape name (PyNite's ``A/Iy/Iz/J`` kept; display back-calculated);
+    * a ``dict`` spec → the shape-specific subclass (``{"shape": …, <dims…>,
+      "override": bool}``), so the viewer draws the true profile.
+      ``override=True`` recomputes ``A/I/J/S/Z`` from the dimensions via
+      :mod:`~fea_toolkit.model.section_properties`; otherwise PyNite's values
+      are kept and the dims are display-only.
+    """
+    A = getattr(sec, "A", 0.0) or 0.0
+    I22 = getattr(sec, "Iy", 0.0) or 0.0
+    I33 = getattr(sec, "Iz", 0.0) or 0.0
+    J = getattr(sec, "J", 0.0) or 0.0
+    Z33 = getattr(sec, "Zz", None)
+    Z22 = getattr(sec, "Zy", None)
+
+    if isinstance(spec, str):
+        return Section(
+            name=name,
+            shape=spec,
+            material=material,
+            A=A,
+            I22=I22,
+            I33=I33,
+            J=J,
+            Z33=Z33,
+            Z22=Z22,
+        )
+
+    shape = spec.get("shape", "General")
+    entry = _SHAPE_SPECS.get(SHAPE_NAMES.get(shape, "GEN"))
+    override = bool(spec.get("override", False))
+    if entry is None:
+        return Section(
+            name=name,
+            shape=shape,
+            material=material,
+            A=A,
+            I22=I22,
+            I33=I33,
+            J=J,
+            Z33=Z33,
+            Z22=Z22,
+        )
+
+    subclass, dim_names, props_fn = entry
+    dims = {k: float(spec[k]) for k in dim_names if k in spec}
+
+    S33 = S22 = None
+    if override and props_fn is not None:
+        props = props_fn(**dims)
+        A = props.get("A", A)
+        I22 = props.get("I22", I22)
+        I33 = props.get("I33", I33)
+        J = props.get("J", J)
+        S33 = props.get("S33")
+        S22 = props.get("S22")
+        Z33 = props.get("Z33")
+        Z22 = props.get("Z22")
+
+    return subclass(
+        name=name,
+        shape=shape,
+        material=material,
+        A=A,
+        I22=I22,
+        I33=I33,
+        J=J,
+        S33=S33,
+        S22=S22,
+        Z33=Z33,
+        Z22=Z22,
+        **dims,
+    )
+
+
+def _import_sections(model, section_shapes):
     """Build fea_toolkit sections, resolving the material PyNite keeps per-member.
 
     PyNite ties material to the *member* (``add_member(..., material, section)``)
@@ -169,20 +285,10 @@ def _import_sections(model, section_shapes: dict[str, str]):
     key_map: dict[tuple[str, str], str] = {}
     for sec_name, mat_names in section_materials.items():
         sec = model.sections[sec_name]
-        shape = section_shapes.get(sec_name, "General")
+        spec = section_shapes.get(sec_name, "General")
         for mat_name in sorted(mat_names):
             ft_name = sec_name if len(mat_names) == 1 else f"{sec_name} [{mat_name}]"
-            sections[ft_name] = Section(
-                name=ft_name,
-                shape=shape,
-                material=mat_name,
-                A=sec.A,
-                I22=sec.Iy,
-                I33=sec.Iz,
-                J=sec.J,
-                Z33=getattr(sec, "Zz", None),
-                Z22=getattr(sec, "Zy", None),
-            )
+            sections[ft_name] = _build_section(ft_name, mat_name, sec, spec)
             key_map[(sec_name, mat_name)] = ft_name
     return sections, key_map
 

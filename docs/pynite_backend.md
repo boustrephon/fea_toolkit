@@ -54,9 +54,13 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
 - **The reverse direction — an importer.**  `pynite/importer.py` maps a PyNite
   `FEModel3D` *back* into a `MeshModel` (the exact inverse of `PyniteBuilder`),
   so a PyNite user can author in PyNite and then view / cross-validate / analyse
-  in fea_toolkit.  PyNite sections carry no shape, so `import_femodel3d(...,
-  section_shapes={"W12x26": "I/Wide Flange"})` names the FEA_TK shape per
-  section, defaulting to `"General"`.
+  in fea_toolkit.  PyNite sections carry no shape or dimensions, so
+  `import_femodel3d(..., section_shapes={...})` supplies them: a `str` names the
+  shape (`"I/Wide Flange"`), or a `dict` also gives the dimensions
+  (`{"shape": "I/Wide Flange", "depth": 0.3, "bf": 0.2, "tf": 0.02, "tw":
+  0.01}`) — so the viewer draws the true profile — and `"override": True`
+  recomputes `A/I/J/S/Z` from those dimensions.  Omitted sections default to
+  `"General"` (back-calculated display box).
 - **Backend seam.**  `analysis.run_modal_analysis(..., backend="pynite")`
   dispatches to `run_modal_pynite` (PyNite's native consistent self-mass) with
   the same `AnalysisResult` contract, so a caller can switch solver without
