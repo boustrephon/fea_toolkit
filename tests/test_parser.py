@@ -3265,6 +3265,51 @@ class TestStiffnessModifiers:
         md = parser.get_model_data()
         assert md.sections["PlainBeam"].modifiers == {}
 
+    def test_mass_weight_and_shear_modifiers_parsed(self, tmp_path):
+        """MMod/WMod (mass/weight) and A2Mod/A3Mod (shear) are parsed too."""
+        data = {
+            "PROGRAM CONTROL": [
+                {"ProgramName": "SAP2000", "Version": "25", "CurrUnits": "N, mm, C"}
+            ],
+            "JOINT COORDINATES": [
+                {"Joint": 1, "XorR": 0, "Y": 0, "Z": 0},
+                {"Joint": 2, "XorR": 6, "Y": 0, "Z": 0},
+            ],
+            "FRAME SECTION PROPERTIES 01 - GENERAL": [
+                {
+                    "SectionName": "Beam",
+                    "Material": "CONC",
+                    "Shape": "Rectangular",
+                    "t3": 400,
+                    "t2": 200,
+                    "Area": 80000,
+                    "I33": 1.067e9,
+                    "I22": 2.667e8,
+                    "TorsConst": 1.0,
+                    "A2Mod": 0.6,
+                    "A3Mod": 0.6,
+                    "MMod": 0.5,
+                    "WMod": 1.2,
+                }
+            ],
+            "FRAME SECTION ASSIGNMENTS": [
+                {"Frame": 1, "AnalSect": "Beam"},
+            ],
+            "CONNECTIVITY - FRAME": [
+                {"Frame": 1, "JointI": 1, "JointJ": 2},
+            ],
+        }
+        json_path = tmp_path / "mw_modifiers.json"
+        with open(json_path, "w") as f:
+            json.dump(data, f)
+        parser = SAP2000Parser.from_json(json_path)
+        md = parser.get_model_data()
+        sec = md.sections["Beam"]
+        assert sec.modifiers.get("A2Mod") == 0.6
+        assert sec.modifiers.get("A3Mod") == 0.6
+        assert sec.modifiers.get("MMod") == 0.5
+        assert sec.modifiers.get("WMod") == 1.2
+
 
 # ============================================================================
 # Mass-source parsing

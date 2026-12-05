@@ -689,7 +689,8 @@ class StaticRunnerMixin:
             if L < 1e-12:
                 continue
             weight = getattr(sec, "A", 0.0) * mat.unit_weight * L
-            mass = weight / g
+            mmod = float((getattr(sec, "modifiers", {}) or {}).get("MMod", 1.0) or 1.0)
+            mass = weight / g * mmod
             node_mass[elem.node_i] = node_mass.get(elem.node_i, 0.0) + mass * 0.5
             node_mass[elem.node_j] = node_mass.get(elem.node_j, 0.0) + mass * 0.5
             total_mass += mass

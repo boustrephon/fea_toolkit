@@ -134,7 +134,8 @@ class LoadMixin:
         if ni is None or nj is None:
             return 0.0
         L = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        return a * mat.unit_weight * L
+        wmod = float((getattr(sec, "modifiers", {}) or {}).get("WMod", 1.0) or 1.0)
+        return a * mat.unit_weight * L * wmod
 
     def _member_vertical_gravity_load(self, eid: str, grav_patterns: set) -> float:
         """Total vertical gravity load on a member (model force, downward +).

@@ -2346,10 +2346,15 @@ class SAP2000Parser:
                 if common[_mod] is not None:
                     common[_mod] = float(common[_mod])
 
-            # Stiffness modifiers from FRAME SECTION PROPERTIES 01 - GENERAL
-            # (default = 1.0 meaning no modification; used for elastic builds)
+            # Stiffness / mass / weight modifiers from FRAME SECTION PROPERTIES
+            # 01 - GENERAL (default = 1.0 meaning no modification).  AMod/JMod/
+            # I2Mod/I3Mod scale the elastic section; A2Mod/A3Mod (the shear-area
+            # modifiers) are parsed but *not* applied — the elastic frame elements
+            # (``elasticBeamColumn``, PyNite's 12-DOF frame) are Euler–Bernoulli and
+            # carry no shear deformation.  MMod scales the member mass (modal) and
+            # WMod the member self-weight (dead load), applied by the builders.
             modifiers = {}
-            for mk in ("AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod"):
+            for mk in ("AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod"):
                 mv = sec.get(mk)
                 if mv is not None:
                     with contextlib.suppress(ValueError, TypeError):
