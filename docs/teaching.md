@@ -170,8 +170,10 @@ Each line is a recipe step; the recipe is the lesson plan, and
    mass source and restraints, not a bug.
 7. **`Recipe.to_python()`** — end with a version-able script, not just a screen.
 8. **Extend** — prepend nothing, just add `response_spectrum` with its
-   `modal_case` prefilled: the spectrum reads its input at T₁, closing the loop
-   from "how does it move" to "how hard is it shaken".
+   `modal_case` prefilled: a single-mode response reads the spectrum at the
+   first-mode period T₁, whereas a multimode response-spectrum analysis
+   evaluates it at each mode's own period — closing the loop from "how does it
+   move" to "how hard is it shaken".
 
 ### 9.2 The method — the generalised eigenproblem and the solvers (M6)
 
@@ -232,7 +234,11 @@ For mode n:
   mass.
 - **Effective stiffness**  K_eff,ₙ = ωₙ² M_eff,ₙ  — so each mode is an SDOF
   oscillator whose period is **Tₙ = 2π √(M_eff,ₙ / K_eff,ₙ)**, the same formula
-  as a single mass on a spring.
+  as a single mass on a spring.  That formula holds only for a mode with
+  nonzero participation in the chosen direction (M_eff,ₙ > 0): a
+  zero-participation mode has M_eff,ₙ = 0 in that direction, yet it still has a
+  finite period Tₙ = 2π/ωₙ = 2π √(mₙ / kₙ) from its (generalised) modal mass
+  mₙ and stiffness kₙ.
 
 Two things fall out of this that the learner should be able to say in their own
 words:
@@ -313,9 +319,13 @@ that "Rayleigh" elsewhere in the toolkit's API means Rayleigh *damping*,
 `rayleigh_coefficients`, not this frequency estimate — ⁸.
 
 **Rotary inertia — opt-in, and usually unnecessary.**  The same hand-check
-estimates the *torsional* period by swapping mass for rotational inertia: apply a
-mass-proportional torque `mass_proportional_rotation_load(...)`, read the
-rotations, and call `rayleigh_period(..., rotational_masses=...)`.  The teaching
+estimates the *torsional* period by applying a mass-proportional torque
+`mass_proportional_rotation_load(...)`, reading the rotations, and calling
+`rayleigh_period(..., masses=..., displacements=..., rotational_masses=...)` —
+the translational ``masses`` and their ``displacements`` supply the gyratory
+``Σ m·δ²`` contribution (the polar moment of the translational mass about the
+centre of rotation) while ``rotational_masses`` adds the members' intrinsic
+rotary inertia; the two are summed, never swapped.  The teaching
 payoff is negative: for a typical building, turning rotary inertia on changes the
 torsional period almost not at all, because the torsional mode is driven by the
 **distribution** of the translational mass — the polar moment ``Σ m·r²`` about
