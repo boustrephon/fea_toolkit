@@ -12,12 +12,14 @@ from .builder import (
     to_pynite_point,
     to_pynite_vec6,
 )
+from .importer import import_femodel3d
 from .runner import run_modal_pynite, run_static_pynite
 
 __all__ = [
     "PyniteBuilder",
     "from_pynite_point",
     "from_pynite_vec6",
+    "import_femodel3d",
     "run_modal_pynite",
     "run_static_pynite",
     "to_pynite_point",

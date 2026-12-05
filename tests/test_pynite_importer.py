@@ -1,0 +1,122 @@
+"""PyNite importer tests — skipped when PyNiteFEA is unavailable.
+
+The importer is the inverse of ``PyniteBuilder``; the round-trip test proves the
+pair is lossless for the analysis-relevant fields (coordinates, section
+properties, material properties, connectivity, supports, loads).
+"""
+
+import pytest
+
+Pynite = pytest.importorskip("Pynite")
+
+from fea_toolkit.model.mesh_model import MeshModel
+from fea_toolkit.model.sap_data import (
+    FrameElement,
+    JointLoad,
+    LoadPattern,
+    Material,
+    Node,
+    Restraint,
+    Section,
+)
+from fea_toolkit.pynite import PyniteBuilder, import_femodel3d
+
+
+def _mesh():
+    return MeshModel(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=10.0),
+        },
+        frame_elements={
+            "1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2", angle=30.0)
+        },
+        frame_assignments={"1": "COL"},
+        area_elements={},
+        area_assignments={},
+        frame_dist_loads=[],
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=2.0e11,
+                G_mod=7.7e10,
+                nu=0.3,
+                unit_weight=78500.0,
+                Fy=2.5e8,
+            )
+        },
+        sections={
+            "COL": Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="Steel",
+                A=0.1,
+                I22=1.0e-3,
+                I33=2.0e-3,
+                J=1.0e-5,
+            )
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        joint_loads=[JointLoad(pattern="LAT", node_id="2", fx=1.0e4, fy=-2.0e3, fz=-3.0e3)],
+        load_patterns={"LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0)},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+
+
+def test_round_trip_through_builder():
+    mesh = _mesh()
+    py_model = PyniteBuilder(mesh).build()
+    mesh2 = import_femodel3d(py_model, units=mesh.units)
+
+    # Nodes: coordinates round-trip through the Z↔Y transform.
+    for nid in mesh.nodes:
+        assert mesh2.nodes[nid].x == pytest.approx(mesh.nodes[nid].x)
+        assert mesh2.nodes[nid].y == pytest.approx(mesh.nodes[nid].y)
+        assert mesh2.nodes[nid].z == pytest.approx(mesh.nodes[nid].z)
+
+    # Sections: A/I22/I33/J round-trip (Iy↔I22, Iz↔I33).
+    sec, sec2 = mesh.sections["COL"], mesh2.sections["COL"]
+    assert pytest.approx(sec.A) == sec2.A
+    assert pytest.approx(sec.I22) == sec2.I22
+    assert pytest.approx(sec.I33) == sec2.I33
+    assert pytest.approx(sec.J) == sec2.J
+    assert sec2.material == "Steel"
+
+    # Materials: E/G/nu/unit_weight round-trip (rho = unit_weight).
+    mat, mat2 = mesh.materials["Steel"], mesh2.materials["Steel"]
+    assert mat2.E_mod == pytest.approx(mat.E_mod)
+    assert mat2.G_mod == pytest.approx(mat.G_mod)
+    assert mat2.nu == pytest.approx(mat.nu)
+    assert mat2.unit_weight == pytest.approx(mat.unit_weight)
+
+    # Members: connectivity + roll angle round-trip.
+    e, e2 = mesh.frame_elements["1"], mesh2.frame_elements["1"]
+    assert e2.node_i == e.node_i and e2.node_j == e.node_j
+    assert e2.angle == pytest.approx(e.angle)
+
+    # Supports: restraint DOFs round-trip.
+    assert mesh2.restraints["1"].dofs == mesh.restraints["1"].dofs
+
+    # Joint loads: the 6-vector round-trips through the inverse transform.
+    jl, jl2 = mesh.joint_loads[0], mesh2.joint_loads[0]
+    assert jl2.fx == pytest.approx(jl.fx)
+    assert jl2.fy == pytest.approx(jl.fy)
+    assert jl2.fz == pytest.approx(jl.fz)
+
+
+def test_section_shape_defaults_to_general_and_override():
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("W12x26", 0.1, 1.0e-3, 2.0e-3, 1.0e-5)
+    py_model.add_member("M1", "1", "2", "Steel", "W12x26")
+
+    # Default: shape is "General".
+    mesh = import_femodel3d(py_model)
+    assert mesh.sections["W12x26"].shape == "General"
+
+    # Override via section_shapes.
+    mesh = import_femodel3d(py_model, section_shapes={"W12x26": "I/Wide Flange"})
+    assert mesh.sections["W12x26"].shape == "I/Wide Flange"

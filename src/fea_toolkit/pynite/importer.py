@@ -1,0 +1,365 @@
+"""Import a PyNite ``FEModel3D`` into a fea_toolkit :class:`MeshModel`.
+
+This is the inverse of :class:`~fea_toolkit.pynite.builder.PyniteBuilder`: it
+converts a PyNite model (Y-up, ``rho`` = weight density) back into a frozen
+``MeshModel`` (Z-up, ``unit_weight``), so a PyNite user can author their model in
+PyNite and then view, cross-validate or analyse it in fea_toolkit.
+
+PyNite sections carry only ``A/Iy/Iz/J`` — no shape.  The optional
+``section_shapes`` mapping lets the caller name the FEA_TK shape for each PyNite
+section; a section absent from the mapping becomes ``"General"`` (whose display
+box is back-calculated from ``A/Iy/Iz``).
+
+Coordinate convention (see ``docs/pynite_backend.md`` §3): the same rigid −90°
+rotation about X is applied in reverse — PyNite ``(X, Y, Z) → fea_toolkit
+(X, −Z, Y)``.
+"""
+
+from __future__ import annotations
+
+from collections import defaultdict
+from typing import Optional
+
+from ..model.mesh_model import MeshModel
+from ..model.sap_data import (
+    FrameDistributedLoad,
+    FrameElement,
+    FramePointLoad,
+    FrameRelease,
+    JointLoad,
+    LoadCombination,
+    LoadCombinationEntry,
+    LoadPattern,
+    Material,
+    Node,
+    Restraint,
+    Section,
+)
+from ..utils import g_from_units
+from .builder import from_pynite_point, from_pynite_vec6
+
+__all__ = ["import_femodel3d"]
+
+#: fea_toolkit's default unit system (SI), used when the caller does not say.
+_DEFAULT_UNITS = {"F": "N", "L": "m", "T": "C"}
+
+#: PyNite global force direction → (fea_toolkit direction, intensity sign).
+#: PyNite 'FY' (+Y = up) is our +Z, so it maps to 'Z'; PyNite 'FZ' is our −Y.
+_DIST_DIR_INV: dict[str, tuple[str, float]] = {
+    "FX": ("X", 1.0),
+    "FY": ("Z", 1.0),
+    "FZ": ("Y", -1.0),
+    "Fx": ("LocalX", 1.0),
+    "Fy": ("LocalY", 1.0),
+    "Fz": ("LocalZ", 1.0),
+}
+
+#: Global force/moment direction → 6-vector slot in PyNite's frame.
+_FORCE_SLOT = {"FX": 0, "FY": 1, "FZ": 2}
+_MOMENT_SLOT = {"MX": 3, "MY": 4, "MZ": 5}
+
+
+def import_femodel3d(
+    model,
+    units: Optional[dict] = None,
+    section_shapes: Optional[dict[str, str]] = None,
+    log=None,
+) -> MeshModel:
+    """Convert a PyNite ``FEModel3D`` into a frozen :class:`MeshModel`.
+
+    Args:
+        model: A PyNite ``FEModel3D`` (from ``Pynite.FEModel3D``).
+        units: The model's consistent unit system (``{"F", "L", "T"}``); PyNite
+            models are unit-agnostic, so the caller must state them.  Defaults
+            to SI (``N`` / ``m`` / ``C``).
+        section_shapes: Optional ``{pynite_section_name: fea_toolkit_shape}`` —
+            names the FEA_TK shape for a PyNite section (e.g. ``"W12x26":
+            "I/Wide Flange"``).  A section absent here imports as ``"General"``.
+        log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
+
+    Returns:
+        A :class:`~fea_toolkit.model.mesh_model.MeshModel` whose topology and
+        properties mirror the PyNite model (in the fea_toolkit Z-up frame).
+
+    Notes:
+        PyNite's section ``shape`` is not stored, so a ``"General"`` section has
+        no display shape or fiber conversion; its 3-D envelope is
+        back-calculated from ``A/Iy/Iz`` by the viewer.  PyNite's ``rho`` is
+        weight density and maps to ``Material.unit_weight``; ``unit_mass`` is
+        derived via :func:`~fea_toolkit.utils.g_from_units`.
+    """
+    units = dict(units or _DEFAULT_UNITS)
+    section_shapes = dict(section_shapes or {})
+    g = g_from_units(units)
+
+    # ── Nodes (inverse coordinate transform) ──────────────────────
+    nodes = {}
+    for tag, (name, node) in enumerate(model.nodes.items(), start=1):
+        x, y, z = from_pynite_point(node.X, node.Y, node.Z)
+        nodes[name] = Node(node_id=name, node_tag=tag, x=x, y=y, z=z)
+
+    # ── Materials (rho = weight density → unit_weight) ─────────────
+    materials = {}
+    for name, mat in model.materials.items():
+        materials[name] = Material(
+            name=name,
+            type="Steel",  # PyNite stores no material type
+            E_mod=mat.E,
+            G_mod=mat.G,
+            nu=mat.nu,
+            unit_weight=mat.rho,
+            unit_mass=(mat.rho / g) if g else 0.0,
+            Fy=mat.fy,
+        )
+
+    # ── Sections (Iy→I22, Iz→I33; shape from the optional mapping) ─
+    sections, section_key_map = _import_sections(model, section_shapes)
+
+    # ── Members ───────────────────────────────────────────────────
+    frame_elements = {}
+    frame_assignments = {}
+    for tag, (name, member) in enumerate(model.members.items(), start=1):
+        frame_elements[name] = FrameElement(
+            elem_id=name,
+            elem_tag=tag,
+            node_i=member.i_node.name,
+            node_j=member.j_node.name,
+            angle=member.rotation,
+        )
+        frame_assignments[name] = section_key_map[(member.section.name, member.material.name)]
+
+    restraints = _import_supports(model)
+    frame_releases = _import_releases(model)
+    joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors = _import_loads(model)
+    load_patterns = _import_patterns(model, self_weight_factors)
+    load_combinations = _import_combos(model)
+
+    return MeshModel(
+        nodes=nodes,
+        frame_elements=frame_elements,
+        frame_assignments=frame_assignments,
+        area_elements={},
+        area_assignments={},
+        frame_dist_loads=frame_dist_loads,
+        materials=materials,
+        sections=sections,
+        restraints=restraints,
+        frame_releases=frame_releases,
+        joint_loads=joint_loads,
+        frame_point_loads=frame_point_loads,
+        load_patterns=load_patterns,
+        load_combinations=load_combinations,
+        units=units,
+    )
+
+
+def _import_sections(model, section_shapes: dict[str, str]):
+    """Build fea_toolkit sections, resolving the material PyNite keeps per-member.
+
+    PyNite ties material to the *member* (``add_member(..., material, section)``)
+    while fea_toolkit ties material to the *section* (``Section.material``).  A
+    PyNite section used with several materials is split into one fea_toolkit
+    section per material (suffixed ``[material]``).
+    """
+    section_materials: dict[str, set[str]] = defaultdict(set)
+    for member in model.members.values():
+        section_materials[member.section.name].add(member.material.name)
+
+    sections: dict[str, Section] = {}
+    key_map: dict[tuple[str, str], str] = {}
+    for sec_name, mat_names in section_materials.items():
+        sec = model.sections[sec_name]
+        shape = section_shapes.get(sec_name, "General")
+        for mat_name in sorted(mat_names):
+            ft_name = sec_name if len(mat_names) == 1 else f"{sec_name} [{mat_name}]"
+            sections[ft_name] = Section(
+                name=ft_name,
+                shape=shape,
+                material=mat_name,
+                A=sec.A,
+                I22=sec.Iy,
+                I33=sec.Iz,
+                J=sec.J,
+                Z33=getattr(sec, "Zz", None),
+                Z22=getattr(sec, "Zy", None),
+            )
+            key_map[(sec_name, mat_name)] = ft_name
+    return sections, key_map
+
+
+def _import_supports(model) -> dict[str, Restraint]:
+    restraints: dict[str, Restraint] = {}
+    for name, node in model.nodes.items():
+        if not any(
+            (
+                node.support_DX,
+                node.support_DY,
+                node.support_DZ,
+                node.support_RX,
+                node.support_RY,
+                node.support_RZ,
+            )
+        ):
+            continue
+        # Inverse of the builder's Z→Y swap: [U1,U2,U3,R1,R2,R3] ← [DX,DZ,DY,RX,RZ,RY].
+        restraints[name] = Restraint(
+            [
+                int(node.support_DX),
+                int(node.support_DZ),
+                int(node.support_DY),
+                int(node.support_RX),
+                int(node.support_RZ),
+                int(node.support_RY),
+            ]
+        )
+    return restraints
+
+
+def _import_releases(model) -> dict[str, FrameRelease]:
+    releases: dict[str, FrameRelease] = {}
+    for name, member in model.members.items():
+        flags = list(member.Releases)
+        if any(flags):
+            releases[name] = FrameRelease(
+                frame_id=name,
+                end_i=[int(x) for x in flags[0:6]],
+                end_j=[int(x) for x in flags[6:12]],
+            )
+    return releases
+
+
+#: PyNite global moment direction → (fea_toolkit axis, sign) — the moment
+#: vector transforms like the force vector under the inverse rotation.
+_MOMENT_DIR_INV = {"MX": ("X", 1.0), "MY": ("Z", -1.0), "MZ": ("Y", 1.0)}
+
+
+def _import_loads(model):
+    """Return ``(joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors)``."""
+    joint_loads: list[JointLoad] = []
+    frame_dist_loads: list[FrameDistributedLoad] = []
+    frame_point_loads: list[FramePointLoad] = []
+    self_weight_factors: dict[str, list[float]] = defaultdict(list)
+
+    # ── Nodal loads (full 6-vector inverse transform; coalesced per node+case) ──
+    joint_load_map: dict[tuple[str, str], list[float]] = {}
+    for node_name, node in model.nodes.items():
+        for direction, P, case in node.NodeLoads:
+            vec = [0.0] * 6
+            slot = _FORCE_SLOT.get(direction, _MOMENT_SLOT.get(direction))
+            if slot is None:
+                continue
+            vec[slot] = P
+            fx, fy, fz, mx, my, mz = from_pynite_vec6(*vec)
+            acc = joint_load_map.setdefault((node_name, case), [0.0] * 6)
+            acc[0] += fx
+            acc[1] += fy
+            acc[2] += fz
+            acc[3] += mx
+            acc[4] += my
+            acc[5] += mz
+
+    joint_loads = [
+        JointLoad(
+            pattern=case,
+            node_id=nid,
+            fx=v[0],
+            fy=v[1],
+            fz=v[2],
+            mx=v[3],
+            my=v[4],
+            mz=v[5],
+        )
+        for (nid, case), v in joint_load_map.items()
+    ]
+
+    # ── Member loads ──────────────────────────────────────────────
+    for member in model.members.values():
+        length = member.L() or 1.0
+        for dist in member.DistLoads:
+            direction, w1, w2, x1, x2, case, self_weight = dist
+            if self_weight:
+                # Reconstruct the pattern's self-weight factor (builder applies
+                # w = -factor·rho·A in 'FY'); the sign is reversed below.
+                rho_a = member.material.rho * member.section.A
+                if rho_a:
+                    self_weight_factors[case].append(-(w1 / rho_a))
+                continue
+            mapped = _DIST_DIR_INV.get(direction)
+            if mapped is None:
+                continue
+            ft_dir, sign = mapped
+            frame_dist_loads.append(
+                FrameDistributedLoad(
+                    pattern=case,
+                    frame_id=member.name,
+                    direction=ft_dir,
+                    load_type="Force",
+                    shape="Uniform" if w1 == w2 else "Linear",
+                    val_a=w1 * sign,
+                    val_b=w2 * sign,
+                    rdist_a=x1 / length,
+                    rdist_b=x2 / length,
+                    dist_a=x1,
+                    dist_b=x2,
+                )
+            )
+
+        for pt in member.PtLoads:
+            direction, P, x, case = pt
+            mapped = _DIST_DIR_INV.get(direction)
+            if mapped is not None:
+                ft_dir, sign, load_type = mapped[0], mapped[1], "Force"
+            else:
+                moment = _MOMENT_DIR_INV.get(direction)
+                if moment is None:
+                    continue
+                ft_dir, sign, load_type = moment[0], moment[1], "Moment"
+            frame_point_loads.append(
+                FramePointLoad(
+                    pattern=case,
+                    frame_id=member.name,
+                    direction=ft_dir,
+                    load_type=load_type,
+                    value=P * sign,
+                    rdist=x / length,
+                    dist=x,
+                )
+            )
+
+    # Collapse per-member self-weight factors to one per pattern (they are equal).
+    factors = {case: sum(vals) / len(vals) for case, vals in self_weight_factors.items() if vals}
+    return joint_loads, frame_dist_loads, frame_point_loads, factors
+
+
+def _import_patterns(model, self_weight_factors: dict[str, float]) -> dict[str, LoadPattern]:
+    """Create one LoadPattern per load case, carrying the self-weight factor."""
+    case_names: set[str] = set(self_weight_factors)
+    for node in model.nodes.values():
+        case_names.update(case for _, _, case in node.NodeLoads)
+    for member in model.members.values():
+        case_names.update(d[5] for d in member.DistLoads)
+        case_names.update(p[3] for p in member.PtLoads)
+    for combo in model.load_combos.values():
+        case_names.update(combo.factors.keys())
+
+    patterns: dict[str, LoadPattern] = {}
+    for name in sorted(case_names):
+        patterns[name] = LoadPattern(
+            name=name,
+            pattern_type="Other",
+            self_weight_factor=self_weight_factors.get(name, 0.0),
+        )
+    return patterns
+
+
+def _import_combos(model) -> dict[str, LoadCombination]:
+    combos: dict[str, LoadCombination] = {}
+    for name, combo in model.load_combos.items():
+        if combo.combo_tags:  # skip modal-mode combos (tagged)
+            continue
+        entries = [
+            LoadCombinationEntry(name=case, factor=factor, kind="case")
+            for case, factor in combo.factors.items()
+        ]
+        combos[name] = LoadCombination(name=name, combo_type="Linear Add", entries=entries)
+    return combos
