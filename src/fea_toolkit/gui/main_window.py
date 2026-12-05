@@ -4933,6 +4933,10 @@ class MainWindow(QMainWindow):
         """
         self._save_view_state()  # preserve the outgoing model's view before switching
         self._remember_source(model, source=source)
+        if source:
+            # Echo the model path to the terminal (in addition to the GUI log),
+            # so a scripted or headless launch also reports which model opened.
+            print(f"Opened model: {source}")
         if clear_recipe:
             panel = self._recipe_controller.panel
             if panel is not None:

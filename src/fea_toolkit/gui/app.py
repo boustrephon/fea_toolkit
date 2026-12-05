@@ -219,6 +219,10 @@ def main(argv: Optional[list] = None) -> int:
         app = QApplication([argv[0] if argv else "fea-gui"])
 
     model = _load_model(model_path) if model_path else _demo_model()
+    if model_path:
+        # Echo the model path to the terminal so a `fea-gui path` launch is
+        # unambiguous even before the window opens.
+        print(f"Opened model: {model_path}")
 
     from .main_window import MainWindow
 
