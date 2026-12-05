@@ -12,7 +12,8 @@ related: [checklist/ETABS_checklist.md, model_review.md]
 > 🚧 **Borrador** — primer artefacto de localización al español. Todavía **no**
 > forma parte del pipeline de generación (`docs/checklist/build.py`); cuando se
 > integre, se emitirá desde `ETABS_checklist_src.md` con una etiqueta de
-> jurisdicción `es`/`la` (por programa, como las ediciones existentes). Aplica a
+> idioma `es` además de la de jurisdicción (por programa, como las ediciones
+> existentes). Aplica a
 > ETABS® y SAP2000®; confirme la ruta de menú en su programa.
 
 > Esta lista sigue la secuencia natural del flujo de trabajo del análisis
@@ -80,7 +81,7 @@ related: [checklist/ETABS_checklist.md, model_review.md]
 | 1.4 | ¿Los ejes globales coinciden con los ejes principales del edificio? |  | Verifique que los ejes X e Y globales se alinean con la planta; ejes desalineados producen cargas y lecturas incorrectas. |
 | 1.5 | ¿Se ha seleccionado el código de diseño correcto (ACI 318 / AISC 360, o la norma nacional: NSR-10, NCh, NTE E.060, NTC)? |  | Seleccione el código que exige el proyecto y confirme que la categoría sísmica y el factor de importancia coinciden con la norma sismorresistente nacional. |
 | 1.6 | ¿Se han asumido las reducciones de rigidez correctas (sección agrietada) para cada tipo de elemento? |  | Los modificadores modelan el agrietamiento del concreto. Para concreto armado, los factores típicos de ACI 318 (vigas ≈ 0.35, columnas ≈ 0.70, muros ≈ 0.70, losas ≈ 0.25) son una referencia habitual; confirme los valores exigidos por su norma y manténgalos coherentes entre el modelo de derivas y el de diseño. |
-| 1.7 | ¿Se ha definido correctamente la fuente de masa (peso sísmico)? |  | El peso sísmico es la carga gravitatoria representativa: carga muerta más una fracción de la carga viva (por ejemplo, 25 % en ASCE 7; verifique su norma). Compruebe que la masa del modelo coincide con un cálculo manual y que la carga muerta no se cuenta dos veces. |
+| 1.7 | ¿Se ha definido correctamente la fuente de masa (peso sísmico)? |  | El peso sísmico es la carga gravitatoria representativa: carga muerta más una fracción de la carga viva. Por ejemplo, ASCE 7-16 §12.7.2 (peso sísmico efectivo) incluye el 25 % de la carga viva de piso en áreas de almacenamiento — no toda la carga viva de piso — y excluye, por ejemplo, la carga viva de piso en estacionamientos públicos y estructuras de estacionamiento abiertas; verifique su norma y considere las demás contribuciones aplicables. Compruebe que la masa del modelo coincide con un cálculo manual y que la carga muerta no se cuenta dos veces. |
 
 ---
 
@@ -150,7 +151,7 @@ related: [checklist/ETABS_checklist.md, model_review.md]
 | 5.1 | ¿Se seleccionaron los casos de análisis correctos (estático, modal, espectro de respuesta, P-Delta, no lineal)? |  | Confirme que todos los casos requeridos están seleccionados y que los casos modales, de espectro y no lineales están incluidos. |
 | 5.2 | ¿Se configuró correctamente el análisis modal (tipo de eigensolver y vectores de carga de Ritz)? |  | Ajuste la amortiguación según el sistema (habitualmente ζ = 0.05 para concreto armado) y asegúrese de que los vectores de carga incluyan las direcciones de aceleración relevantes. |
 | 5.3 | ¿Se consideró el efecto P-Delta donde se requiere? |  | Active P-Delta cuando el coeficiente de estabilidad lo indique (véase 5.4). La combinación P-Delta debe incluir las cargas gravitatorias apropiadas. |
-| 5.4 | ¿Se calculó y verificó el coeficiente de estabilidad θ? |  | θ = (P·Δ)/(V·h). Con θ ≤ 0.10 el efecto es despreciable; 0.10 < θ ≤ θmáx exige amplificación o análisis de segundo orden; θ > θmáx exige rediseño. θmáx = 0.5/(β·Cd) ≤ 0.25 según ASCE 7 (adoptado por NSR-10); confirme la definición de su norma. |
+| 5.4 | ¿Se calculó y verificó el coeficiente de estabilidad θ? |  | θ = P·Δ·Ie/(V·h·Cd) cuando Δ es la deriva de diseño (ASCE 7-16 §12.8.7); la forma simplificada θ = (P·Δ)/(V·h) aplica solo cuando Δ es la deriva elástica. Con θ ≤ 0.10 el efecto es despreciable; 0.10 < θ ≤ θmáx exige amplificación o análisis de segundo orden; θ > θmáx exige rediseño. θmáx = 0.5/(β·Cd) ≤ 0.25 según ASCE 7-16 (adoptado por NSR-10); identifique la edición aplicable y confirme sus definiciones de deriva y de θmáx antes de aplicar el límite. |
 | 5.5 | Si se realiza análisis no lineal, ¿se definieron las rótulas plásticas y los criterios de convergencia? |  | Defina las rótulas en línea con la norma (ACI 318 / ASCE 41, o la norma nacional) y revise el registro de convergencia. |
 | 5.6 | ¿Las opciones del solver y la convergencia son adecuadas? |  | Revise el tipo de solver, las tolerancias y los límites de iteración; para modelos mal condicionados o no lineales, ajuste las tolerancias. |
 
