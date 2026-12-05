@@ -443,14 +443,21 @@ class RecipeController:
 
         ``apply_run_outcomes`` writes ``(index, verb, status)`` against the
         *current* recipe, so a completion whose recipe the user edited while the
-        run was in flight must not be applied.  When no run is being tracked
+        run was in flight must not be applied.  Only an *authoring* edit (a
+        changed verb, selection or params) counts; the run-state keys
+        (``enabled`` / ``status``) also change when a step is skipped for being
+        already done, which is not a real edit.  When no run is being tracked
         (``_recipe_starting_recipe`` is ``None`` — the tests drive the completion
         handlers directly), there is nothing to guard and the recipe is treated
         as current.
         """
         if self._recipe_starting_recipe is None:
             return True
-        return self._window._session.recipe.to_dict() == self._recipe_starting_recipe
+        from ...workflow.recipe import _strip_run_state
+
+        return _strip_run_state(self._window._session.recipe.to_dict()) == _strip_run_state(
+            self._recipe_starting_recipe
+        )
 
     def _store_is_current(self) -> bool:
         """Whether the recipe run's document is still the one the window shows.

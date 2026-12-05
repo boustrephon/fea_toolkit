@@ -188,6 +188,43 @@ class TestDocumentAdoption:
         assert "no longer open" in window._message_log.toPlainText()
 
 
+class TestRecipeCurrentness:
+    """The recipe-changed guard ignores run-state, not authoring edits.
+
+    A run that auto-skips an already-done precursor changes only the step's
+    ``enabled`` / ``status`` (run-state), so it must not be reported as a stale
+    recipe — that was the cosmetic "recipe changed" warning on a ``[mesh,
+    run_static]`` run whose ``mesh`` step was already done.  A real edit (verb,
+    selection or params) must still be detected.
+    """
+
+    def test_a_run_state_only_change_stays_current(self, window):
+        from dataclasses import replace
+
+        panel = window._recipe_controller.panel
+        panel.add_step("mesh")
+        panel.add_step("run_static")
+        window._recipe_controller._recipe_starting_recipe = window._session.recipe.to_dict()
+
+        # The auto-skip marks the already-done mesh step done: run-state only.
+        window._session.recipe.steps[0] = replace(
+            window._session.recipe.steps[0], enabled=False, status="ok"
+        )
+        assert window._recipe_controller._recipe_is_current() is True
+
+    def test_an_authoring_edit_is_still_detected(self, window):
+        from dataclasses import replace
+
+        panel = window._recipe_controller.panel
+        panel.add_step("mesh")
+        window._recipe_controller._recipe_starting_recipe = window._session.recipe.to_dict()
+
+        window._session.recipe.steps[0] = replace(
+            window._session.recipe.steps[0], params={"detect_stories": True}
+        )
+        assert window._recipe_controller._recipe_is_current() is False
+
+
 class TestExampleChooser:
     """The "Open example" chooser presets a builder/benchmark recipe (P46)."""
 
