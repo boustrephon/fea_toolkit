@@ -1517,6 +1517,31 @@ def test_p59_explicit_section_modulus_preserved(tmp_path):
     assert pytest.approx(0.123) == sec.S33
 
 
+def test_p59_partial_row_derives_modulus_from_resolved_inertia(tmp_path):
+    """Absent elastic moduli derive from the resolved inertia, not the dims."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+        "I33": 0.002,  # explicit — differs from 0.3·0.5³/12 ≈ 0.003125
+    }
+    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, RectangularSection)
+    # Retained inertia; recomputed area and weak-axis inertia.
+    assert pytest.approx(0.002) == sec.I33
+    assert pytest.approx(0.5 * 0.3) == sec.A
+    assert pytest.approx(0.5 * 0.3**3 / 12) == sec.I22
+    # The absent strong-axis modulus derives from the resolved I33
+    # (2·I33/t3 = 0.008), not the dimension-derived 0.3·0.5²/6 = 0.0125.
+    assert pytest.approx(2.0 * 0.002 / 0.5) == sec.S33
+    # The absent weak-axis modulus derives from the resolved I22 (2·I22/t2).
+    assert pytest.approx(2.0 * (0.5 * 0.3**3 / 12) / 0.3) == sec.S22
+
+
 def test_p59_general_section_not_recomputed(tmp_path):
     """A ``General`` section with only dimensions is left as read (zeros)."""
     row = {

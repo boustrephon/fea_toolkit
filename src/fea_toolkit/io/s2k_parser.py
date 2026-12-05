@@ -2375,7 +2375,9 @@ class SAP2000Parser:
             # absent, so an explicit value — including an intentional all-zero
             # and the S33/S22/Z33/Z22 section moduli — is preserved; a
             # dimension-only row (every column absent) receives every
-            # recomputed property.  A non-parametric shape (``General``,
+            # recomputed property.  An absent elastic modulus (``S33``/``S22``)
+            # is then re-derived from the resolved inertia on the symmetric
+            # axes (see the loop below).  A non-parametric shape (``General``,
             # ``SD``) is left as read.
             if canonical in _PARAMETRIC_FALLBACK_SHAPES and any(
                 _col not in sec for _col in _RECOMPUTED_KEY_SOURCE_COLUMN.values()
@@ -2384,6 +2386,23 @@ class SAP2000Parser:
                 for _key, _value in computed.items():
                     if _RECOMPUTED_KEY_SOURCE_COLUMN[_key] not in sec:
                         common[_key] = _value
+                # On the symmetric axes the elastic moduli are S33 = 2·I33/t3 and
+                # S22 = 2·I22/t2.  Derive an absent modulus from the *resolved*
+                # inertia (the explicit value when supplied, else the one just
+                # recomputed) so a partial row that supplies I33 but omits S33
+                # keeps them consistent, rather than falling back to the
+                # dimension-derived inertia.  Asymmetric axes (extreme fibre not
+                # at t3/2 / t2/2) are never invented: ``_recompute_section_props``
+                # returns 0.0 for them (and for an invalid dimension set), so a
+                # nonzero recomputed modulus marks the axes where the
+                # relationship holds.
+                for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", t2)):
+                    if (
+                        _RECOMPUTED_KEY_SOURCE_COLUMN[_mod] not in sec
+                        and computed.get(_mod, 0.0) != 0.0
+                        and _dim > 0.0
+                    ):
+                        common[_mod] = 2.0 * common[_inertia] / _dim
                 warnings.warn(
                     f"Section '{name}' omits one or more section-property columns "
                     f"(Area/I33/I22/TorsConst/S33/S22/Z33/Z22); recomputed A/I/J/S/Z "
