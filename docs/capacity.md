@@ -32,8 +32,11 @@ without name clashes.
   with zero ambiguity, and adding a new code is just a new file.
 
 Shared plumbing lives in `fea_toolkit.capacity._common`:
-`CapacityResult` (dataclass), `capacity_dcr()` (demand/capacity ratio),
-`safe_float()` and unit-label helpers.
+`CapacityResult` (dataclass — carries the English `governing_clause` display
+**and** the language-independent `clause_key`, with
+`governing_clause_display()` rendering the localized form via
+`fea_toolkit.i18n`), `capacity_dcr()` (demand/capacity ratio), `safe_float()`
+and unit-label helpers.
 
 ## 2. Unit convention
 
@@ -47,8 +50,10 @@ compared against.
 from fea_toolkit.capacity.gb50010 import moment_capacity
 
 result = moment_capacity(section, concrete_mat, steel_mat, md.units)
-print(result.value, result.units)          # e.g. "472.1 kN·m"
-print(result.governing_clause)            # e.g. "GB 50010 §6.2.10"
+print(result.value, result.units)            # e.g. "472.1 kN·m"
+print(result.clause_key)                     # stable key: "GB50010:6.2.10"
+print(result.governing_clause)               # English display: "GB 50010 §6.2.10"
+print(result.governing_clause_display("es")) # localized display from the catalog
 dcr = capacity_dcr(demand_moment, result.value)
 ```
 
@@ -86,8 +91,12 @@ in SI (Pa) per the capacity convention.
 2. Import `CapacityResult` / `capacity_dcr` / `safe_float` from `._common`.
 3. Name functions by structural action (`moment_capacity`, `shear_capacity`,
    `acceptance_criteria`, ...).
-4. Add `tests/test_capacity_<code>.py` (no OpenSees needed).
-5. Register the public names in `src/fea_toolkit/capacity/__init__.py`,
+4. Attach a **stable `clause_key`** (`"<CODE>:<clause>"`, e.g.
+   `"GB50010:6.2.10"`) to every `CapacityResult` beside the English
+   `governing_clause`, and add its per-language display to
+   `fea_toolkit.i18n.CLAUSE_DISPLAYS` (`docs/milestones.md` §5 rule 1).
+5. Add `tests/test_capacity_<code>.py` (no OpenSees needed).
+6. Register the public names in `src/fea_toolkit/capacity/__init__.py`,
    add `docs/capacity.md` + `docs/api/capacity.md` and a nav entry in
    `mkdocs.yml`.
 

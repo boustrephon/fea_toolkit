@@ -45,6 +45,7 @@ builder = AnalysisBuilder(mesh, {}).build_domain()
 | Workflow | `from fea_toolkit.workflow import Recipe, Step, run_recipe` | Declarative recipes — verbs (`mesh`, `scale_sections`, `run_static`, `combine`) applied to a `Selection`, saved as JSON and exportable to Python. See `docs/workflow_authoring.md` |
 | Model | `from fea_toolkit.model import ...` | Geometry, stories, checks, CSM |
 | Utilities | `from fea_toolkit.utils import ...` | Facade over `_unit_scaling`, `_loads_infer`, `_flags`, `_cqc` — units, load inference, CQC |
+| i18n | `from fea_toolkit.i18n import ...` | `translate()` / `set_language()` / `clause_display()` — the interface-language shim (see §11) |
 
 ---
 
@@ -276,7 +277,7 @@ even when θ and `B1` are low.  See `docs/philosophy.md`.
 | **Storey drift** — `storey_displacements` / `storey_drifts` / `modal_storey_drifts` | Drift ratio = inter-storey displacement ÷ storey height, computed via a CM-based rigid-body fit.  The toolkit computes the ratio (see `docs/storey_response.md`) but does **not** encode a code limit — quote GB 50011 / ASCE 7 by clause and compare. |
 | **Response spectrum** — base shear / overturning / roof displacement (via `model.review --response-spectrum` or `run_response_spectrum_analysis`) | CQC combines the modal responses (reducing to SRSS when modes are well separated); overturning is the moment of the storey shears about the base.  See `docs/model_review.md`, `docs/results_schema.md`. |
 | **Pushover** — `pushover_curves[dir] = {disp, force}` → `pushover_to_adrs` → `compute_performance_point` | The capacity curve's plateau is the structure's strength; convert to ADRS and intersect the demand spectrum to read the performance point and ductility demand.  See `docs/pushover_analysis.md`. |
-| **DCR** — `capacity_dcr(demand, capacity)` against `moment_capacity` / `shear_capacity` / `wall_shear_check` (each returns a `CapacityResult` with `.value`, `.units`, `.governing_clause`) | **DCR ≤ 1 satisfied; DCR > 1 = demand exceeds capacity** — the member is overstressed.  Report the governing clause from the result; don't re-derive it.  See `docs/capacity.md`. |
+| **DCR** — `capacity_dcr(demand, capacity)` against `moment_capacity` / `shear_capacity` / `wall_shear_check` (each returns a `CapacityResult` with `.value`, `.units`, `.governing_clause`, `.clause_key`, and `.governing_clause_display()`) | **DCR ≤ 1 satisfied; DCR > 1 = demand exceeds capacity** — the member is overstressed.  Report the governing clause from the result (render it with `.governing_clause_display()` — §11); don't re-derive it.  See `docs/capacity.md`. |
 | **Euler brace buckling** — `check_brace_buckling` / `brace_buckling_check` (`P_cr`, `P_demand`, `ratio`) | `ratio = demand / P_cr`; approaching 1 means buckling governs.  The checker flags `ratio > 0.5` as worth attention. |
 | **Self-weight consistency** — `check_self_weight_consistency` (`expected`, `applied`, `discrepancy`, `passed`) | `expected` is computed from section geometry × unit weight, `applied` from the load totals.  A large `discrepancy` is a *model bug* (missing/mis-scaled self-weight), not an analysis artefact. |
 | **Connectivity** — `check_model_connectivity` (`orphan_nodes`, `shell_only_base_nodes`, `duplicate_coords`, `zero_area_sections`, `floating_components`, `n_components`) | These are the defects that make the stiffness matrix singular — fix them before analysing.  A `floating_components` entry is a *disconnected sub-assembly* (e.g. a pile-cap shell whose corner joints reach no frame/link/constraint/restraint). |
@@ -292,8 +293,10 @@ even when θ and `B1` are low.  See `docs/philosophy.md`.
 ### 3.5 Guardrails for the consultative role
 
 - **Cite, don't invent.**  Quote limits with the code and clause, or the
-  `governing_clause` the capacity module already attached.  Do not assert a
-  threshold the toolkit does not compute.
+  `governing_clause` / `clause_key` the capacity module already attached
+  (render it with `.governing_clause_display()` — never machine-translate a
+  clause citation, §11).  Do not assert a threshold the toolkit does not
+  compute.
 - **Units first.**  Results are in the model's unit system (`md.units`); derive
   gravity with `g_from_units()` — never hardcode (§5).
 - **Consistency ≠ compliance.**  A passing review means *internally coherent*,
@@ -623,6 +626,8 @@ subset = sel.filter_model(model)
 | Never put analysis logic in `builder.py` (Tcl export only) | Legacy; use `analysis_builder.py` |
 | Never use 8-arg trapezoidal `eleLoad` | Broken in OpenSeesPy |
 | Never hardcode `9.81` for gravity | Must derive from model units |
+| Never hardcode English in new user-facing strings (report / GUI / error / caption) | Route them through `fea_toolkit.i18n.translate()` (alias `tr`); English is the msgid and the fallback — see §11 |
+| Never machine-translate a clause citation or code identifier | Clause keys / config keys / dataclass field names / NPZ keys stay English & stable; render the clause *display* from the catalog (`clause_display()` / `governing_clause_display()`) — see §11 |
 | Always call `ops.wipe()` in test teardown | OpenSees global state persists |
 | Use `field(default_factory=...)` for mutable defaults in dataclasses | Prevents shared mutable state |
 | Use PEP 585 built-in generics (`dict`, `list`, `tuple`, `set`) in annotations; import only `Optional`/`Union`/`Any`/`ClassVar`/`NamedTuple`/`TYPE_CHECKING` from `typing` | Python 3.9 floor already supports PEP 585; ruff `UP006`/`UP035` flag `typing.Dict`/`List`/`Tuple`/`Set` |
@@ -859,4 +864,45 @@ but never reimplements analysis or topology.
   with the `[gui]` extra installed — `pip install -e ".[gui]"`.
 - **Unit-agnostic**: never hardcode `g` or material constants in the window —
   everything derives from the model's unit system (§4.6).
+
+---
+
+## 11. Internationalization — what to translate vs. what to look up
+
+The toolkit separates two things that are easy to conflate (see
+`docs/milestones.md` §5): the **design-code axis** (which *codes* are
+implemented — a physics/coverage concern) and the **interface-language axis**
+(which *language* the user sees — a presentation concern).  The single seam
+between them is a clause **key** (stable, language-independent) rendered as a
+**display** string (localized).  The shim is `fea_toolkit/i18n.py`; English is
+the msgid and the fallback, so the mechanism is a no-op with an empty catalog.
+
+### 11.1 Look up — never translate a citation or a stable identifier
+
+- **Clause citations.**  A `CapacityResult` carries a stable `clause_key`
+  (`"GB50010:6.2.10"`) and an English `governing_clause` display
+  (`"GB 50010 §6.2.10"`).  Render it with `result.governing_clause_display()`
+  (or `i18n.clause_display(key)`) — the catalog returns that language's form
+  and falls back to English.  **Never** machine-translate a clause string and
+  never invent a clause number: quote the `governing_clause` / `clause_key`
+  the capacity module attached (§3).
+- **Code identifiers, config keys, dataclass field names, NPZ schema keys, the
+  `Selection` string grammar, recipe verb names.**  These are the *API* — they
+  stay English and unchanged.  Localizing them breaks serialization, recipes
+  and the one-to-one task→function mapping.  Look them up, don't translate
+  them.
+
+### 11.2 Translate — route new user-facing text through the catalog
+
+- New **report / GUI / error / caption** strings go through
+  `fea_toolkit.i18n.translate(msgid, language=None)` (alias `tr`) — never
+  hardcoded English.  English is the msgid; an untranslated string falls back
+  to English automatically, so adding a string never requires a translation.
+- The current language: `set_language(lang)` / `get_language()`;
+  `set_language_from_config()` reads the `display.language` setting
+  (`{"language": "es"}` or `{"display": {"language": "es"}}`).
+- Developer log text and tracebacks stay English — they are not user-facing.
+- **GUI**: PySide6 ships `tr()` + `QTranslator`; wrap new GUI strings in Qt
+  `tr()` from day one, and use the library-side `translate()` for non-Qt
+  surfaces (report renderer, CLI, error messages).
 
