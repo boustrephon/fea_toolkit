@@ -223,7 +223,8 @@ user-facing surface that must be born localizable rather than retrofitted.
 - The user-facing message catalog — the `fea_toolkit/i18n.py` shim and the
   clause key/display split (§5 rule 1) are already seeded; M7 applies them to
   the report renderer and grows the catalogs.
-- GUI groundwork: new GUI strings wrapped in Qt `tr()` from day one.
+- GUI groundwork: new GUI strings routed through `fea_toolkit.i18n.translate()`
+  from day one (the shared toolkit catalog, not a separate Qt `tr()` catalog).
 
 **Owner.** I/O & report + GUI + Docs.
 
@@ -310,16 +311,19 @@ clause key** (Axis A) that is rendered as a **localized display string**
    translation).  `capacity/gb50010.py` is retrofitted; M4/M6 modules are born
    with the key.  **Do not let the display string be the only identifier.**
 2. **No hardcoded English in new user-facing output.**  Route new report / GUI /
-   error strings through a single catalog (`_()`-style).  Code identifiers,
-   config keys, enum values, developer log text and tracebacks stay English.
+   error strings through `fea_toolkit.i18n.translate()` (the single catalog).
+   Code identifiers, config keys, enum values, developer log text and
+   tracebacks stay English.
 3. **Keep the API contract in English.**  Function names, config keys, dataclass
    field names, NPZ schema keys, the `Selection` string grammar, and recipe verb
    names are the *API* — never localize them (doing so breaks serialization,
    recipes, and the LLM one-to-one "task → function" mapping).  Only
    *presentation* strings localize.
 4. **The GUI is the natural first surface.**  It already uses `qtpy`/PySide6,
-   which ships `tr()` + `QTranslator` + Qt Linguist.  Wrap new GUI strings in
-   `tr()` from day one — the expensive part is retrofitting, not wrapping.
+   but new GUI strings go through `fea_toolkit.i18n.translate()` like every
+   other surface — the shared toolkit catalog, not a separate Qt `tr()` /
+   `QTranslator` catalog (an adapter, if ever added, must read the shared
+   `CATALOGS`).  The expensive part is retrofitting, not wrapping.
 5. **Docs localize through mkdocs.**  The site already sets `lang: ["en"]`;
    multi-language docs go through the mkdocs i18n plugin (`mkdocs-static-i18n`)
    or per-language builds — a docs-only concern with no code implication.

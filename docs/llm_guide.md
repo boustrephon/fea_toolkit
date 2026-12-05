@@ -277,7 +277,8 @@ even when θ and `B1` are low.  See `docs/philosophy.md`.
 | **Storey drift** — `storey_displacements` / `storey_drifts` / `modal_storey_drifts` | Drift ratio = inter-storey displacement ÷ storey height, computed via a CM-based rigid-body fit.  The toolkit computes the ratio (see `docs/storey_response.md`) but does **not** encode a code limit — quote GB 50011 / ASCE 7 by clause and compare. |
 | **Response spectrum** — base shear / overturning / roof displacement (via `model.review --response-spectrum` or `run_response_spectrum_analysis`) | CQC combines the modal responses (reducing to SRSS when modes are well separated); overturning is the moment of the storey shears about the base.  See `docs/model_review.md`, `docs/results_schema.md`. |
 | **Pushover** — `pushover_curves[dir] = {disp, force}` → `pushover_to_adrs` → `compute_performance_point` | The capacity curve's plateau is the structure's strength; convert to ADRS and intersect the demand spectrum to read the performance point and ductility demand.  See `docs/pushover_analysis.md`. |
-| **DCR** — `capacity_dcr(demand, capacity)` against `moment_capacity` / `shear_capacity` / `wall_shear_check` (each returns a `CapacityResult` with `.value`, `.units`, `.governing_clause`, `.clause_key`, and `.governing_clause_display()`) | **DCR ≤ 1 satisfied; DCR > 1 = demand exceeds capacity** — the member is overstressed.  Report the governing clause from the result (render it with `.governing_clause_display()` — §11); don't re-derive it.  See `docs/capacity.md`. |
+| **DCR** — `capacity_dcr(demand, capacity)` against `moment_capacity` / `shear_capacity` (each returns a `CapacityResult` with `.value`, `.units`, `.governing_clause`, `.clause_key`, and `.governing_clause_display()`) | **DCR ≤ 1 satisfied; DCR > 1 = demand exceeds capacity** — the member is overstressed.  Report the governing clause from the result (render it with `.governing_clause_display()` — §11); don't re-derive it.  See `docs/capacity.md`. |
+| **Wall shear** — `wall_shear_check(Nxy, Ny, t, concrete, units)` returns a `WallShearCheckResult` with stress-check fields `.tau`, `.sigma`, `.tau_limit`, `.sigma_limit`, `.ok_shear`, `.ok_normal` | Compare the in-plane stresses against their limits: `tau ≤ tau_limit` (`.ok_shear`) and `sigma ≤ sigma_limit` (`.ok_normal`).  It is a stress check, not a `CapacityResult` — it has no `.value` / `.governing_clause` / `.governing_clause_display()`.  See `docs/capacity.md`. |
 | **Euler brace buckling** — `check_brace_buckling` / `brace_buckling_check` (`P_cr`, `P_demand`, `ratio`) | `ratio = demand / P_cr`; approaching 1 means buckling governs.  The checker flags `ratio > 0.5` as worth attention. |
 | **Self-weight consistency** — `check_self_weight_consistency` (`expected`, `applied`, `discrepancy`, `passed`) | `expected` is computed from section geometry × unit weight, `applied` from the load totals.  A large `discrepancy` is a *model bug* (missing/mis-scaled self-weight), not an analysis artefact. |
 | **Connectivity** — `check_model_connectivity` (`orphan_nodes`, `shell_only_base_nodes`, `duplicate_coords`, `zero_area_sections`, `floating_components`, `n_components`) | These are the defects that make the stiffness matrix singular — fix them before analysing.  A `floating_components` entry is a *disconnected sub-assembly* (e.g. a pile-cap shell whose corner joints reach no frame/link/constraint/restraint). |
@@ -902,7 +903,10 @@ the msgid and the fallback, so the mechanism is a no-op with an empty catalog.
   `set_language_from_config()` reads the `display.language` setting
   (`{"language": "es"}` or `{"display": {"language": "es"}}`).
 - Developer log text and tracebacks stay English — they are not user-facing.
-- **GUI**: PySide6 ships `tr()` + `QTranslator`; wrap new GUI strings in Qt
-  `tr()` from day one, and use the library-side `translate()` for non-Qt
-  surfaces (report renderer, CLI, error messages).
+- **GUI**: route new GUI strings through `fea_toolkit.i18n.translate()` like
+  every other surface — the shared toolkit catalog, not a separate Qt `tr()`
+  catalog.  Qt widgets take a concrete `str`, not a callable, so translate
+  eagerly at the call site (e.g. ``label.setText(translate("base shear"))``);
+  any Qt-side adapter, if ever added, must read the shared `CATALOGS` /
+  `translate()` rather than maintain a parallel `.qm` catalog.
 
