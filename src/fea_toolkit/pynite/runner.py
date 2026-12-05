@@ -110,13 +110,15 @@ def run_modal_pynite(
 ) -> dict:
     """Build the frozen ``MeshModel`` in PyNite and run a modal (eigen) solve.
 
-    Mass comes from two sources, mirroring how OpenSees poses the eigenproblem:
+    Mass comes from **either** source, so they never double-count:
 
-    * **member self-mass** — the builder's ``rho = unit_weight`` gives PyNite a
-      consistent member mass in all directions;
-    * **lumped nodal mass** — *masses* (``{node_id: mass}``, model mass units)
+    * **member self-mass** (``masses=None``) — the builder's ``rho = unit_weight``
+      gives PyNite a consistent member mass in all directions;
+    * **lumped nodal mass** (``masses`` given) — PyNite's self-mass is zeroed
+      (``ignore_self_mass``) and *masses* (``{node_id: mass}``, model mass units)
       is mapped to ``F = m·g`` nodal loads in *mass_direction*, which PyNite
-      converts back to lumped translational mass (``node.M``, translation only).
+      converts back to lumped translational mass (``node.M``, translation only)
+      — the same diagonal mass OpenSees poses.
 
     Because PyNite's ``analyze_modal`` converts loads to mass in a *single*
     direction, a full three-direction mass is obtained by calling this once per
@@ -127,7 +129,8 @@ def run_modal_pynite(
         num_modes: Number of modes to extract.
         masses: Optional lumped translational mass per node (model mass units),
             e.g. ``{node_id: m}`` from ``added_masses``.  ``None`` uses member
-            self-mass only.
+            self-mass only; when given, member self-mass is ignored so the two
+            never double-count.
         mass_direction: Direction to lump *masses* into — ``"X"``, ``"Y"`` or
             ``"Z"`` in the fea_toolkit (Z-up) frame.  Default ``"X"``.
         gravity: Acceleration due to gravity; ``None`` derives it from the
@@ -158,7 +161,9 @@ def run_modal_pynite(
     if gravity is None:
         gravity = g_from_units(mesh_model.units)
 
-    builder = PyniteBuilder(mesh_model, config=config, log=log)
+    builder = PyniteBuilder(
+        mesh_model, config={**(config or {}), "ignore_self_mass": bool(masses)}, log=log
+    )
     model = builder.build()
 
     mass_combo = None

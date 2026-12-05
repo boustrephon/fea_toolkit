@@ -203,3 +203,64 @@ def test_cantilever_modal_period_agrees_with_opensees():
     assert os_modal["periods"][0] == pytest.approx(T_expected, rel=1e-4)
     assert pn_modal["periods"][0] == pytest.approx(T_expected, rel=1e-4)
     assert pn_modal["periods"][0] == pytest.approx(os_modal["periods"][0], rel=1e-4)
+
+
+def test_distributed_mass_modal_agrees_with_opensees_lumped():
+    # A realistic two-story column whose mass comes from member self-weight.
+    # OpenSees lumps it to the nodes (compute_seismic_masses); PyNite is fed the
+    # *same* lumped masses as nodal loads with its own self-mass zeroed, so the
+    # two diagonal mass matrices are identical and the first sway period matches.
+    import openseespy.opensees as ops
+
+    L = 5.0
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=L),
+            "3": Node(node_id="3", node_tag=3, x=0.0, y=0.0, z=2.0 * L),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=E,
+                G_mod=E / 2.6,
+                nu=0.3,
+                unit_weight=77000.0,
+                Fy=2.5e8,  # steel weight density (N/m³)
+            )
+        },
+        sections={
+            "COL": Section(
+                name="COL", shape="I/Wide Flange", material="Steel", A=A, I33=1e-3, I22=1e-3, J=1e-5
+            )
+        },
+        frame_elements={
+            "1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2"),
+            "2": FrameElement(elem_id="2", elem_tag=2, node_i="2", node_j="3"),
+        },
+        area_elements={},
+        frame_assignments={"1": "COL", "2": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={},
+        frame_dist_loads=[],
+        joint_loads=[],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    ops.wipe()
+    ab = AnalysisBuilder(mesh, {})
+    ab.build_domain()
+    masses = ab.compute_seismic_masses()  # {node_id: lumped translational mass}
+    os_modal = ab.run_modal_analysis(num_modes=4, print_results=False)
+    pn_modal = run_modal_pynite(mesh, num_modes=4, masses=masses, mass_direction="X")
+    ops.wipe()
+
+    # First (X-sway) period: identical lumped mass + identical stiffness.
+    assert pn_modal["periods"][0] == pytest.approx(os_modal["periods"][0], rel=1e-5)
+    assert pn_modal["periods"][0] > 0.0

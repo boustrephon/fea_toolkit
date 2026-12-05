@@ -139,9 +139,11 @@ class PyniteBuilder:
                 nu = DEFAULT_NU_C if (mat.type or "").lower() == "concrete" else DEFAULT_NU_S
             # PyNite's `rho` is *weight density* (force/volume), not mass — see
             # its `add_member_self_weight` (rho·A) and `consistent_m` (rho·L·A/g).
-            self.model.add_material(
-                name, mat.E_mod, mat.shear_modulus(), nu, mat.unit_weight, mat.Fy
-            )
+            # `ignore_self_mass` zeroes it so the caller can supply lumped mass as
+            # nodal loads (matching OpenSees) without double-counting PyNite's
+            # consistent self-mass.
+            rho = 0.0 if self.config.get("ignore_self_mass") else mat.unit_weight
+            self.model.add_material(name, mat.E_mod, mat.shear_modulus(), nu, rho, mat.Fy)
 
     def _add_sections(self) -> None:
         for name, sec in self.mesh_model.sections.items():
