@@ -253,6 +253,50 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ### Tier 3 — Feature gaps (placeholders / partial)
 
+#### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
+
+Source: `docs/modal_analysis.md` §1.2–§1.3 and §7; `.clinerules` §3.12 (a `ritz` verb
+must stay a thin wrapper over the two-stage pipeline, never a second path).
+
+**Status: 🚧 Aim — not started.**  OpenSees has no native Ritz solver, so the full Krylov
+sequence of `docs/modal_analysis.md` §1.2 is built from static solves.  The first-vector
+half is already available (`mass_proportional_load` = f = M·r, `rayleigh_period` = the
+Rayleigh quotient); the full load-dependent basis is planned but unimplemented.
+
+**What.**  SAP2000/ETABS default their modal cases to **load-dependent Ritz vectors**, and
+the GB 50011 checklist (cl. 5.2) asks the engineer to confirm the Ritz load vectors cover
+the relevant acceleration directions.  A native `ritz` step lets fea_toolkit reproduce the
+CSi Ritz basis for cross-checking response-spectrum results rather than silently differ from
+them — a *parity/verification* feature, not a speed win (OpenSees' ARPACK already returns
+all modes fast).  Ritz is load-specific and approximate (§1.3): a mode orthogonal to every
+starting load (canonically, torsion under X/Y/Z ground-acceleration vectors) is absent, and
+Ritz frequencies are upper bounds (periods lower bounds).
+
+**Outline steps** (the full plan lives in `docs/modal_analysis.md` §7):
+
+1. Add a small `_apply_nodal_force_pattern(forces)` primitive (a `Plain` pattern over a
+   `Linear` time-series, one `ops.load` per node — the plumbing already in
+   `opensees/_loads.py`) so the K⁻¹M application can pose an arbitrary per-node force
+   vector; the current static runner is model-load-pattern driven and exposes no such
+   entry point.
+2. `analysis/ritz.py` — `run_ritz_analysis(mesh_model, directions=("X","Y","Z"),
+   n_vectors=…)` returning Ritz periods, frequencies and participation (like
+   `run_modal_analysis`), delegating to the two-stage pipeline.
+3. Mass-orthonormalise the vectors, then the Rayleigh–Ritz reduction with **NumPy only**
+   (no `scipy`, which is not a dependency): assemble M_r = Vᵀ M V from the diagonal lumped
+   mass, K_r via the recurrence `K_r[i,j] = v_iᵀ M v_{j-1}` (since `K v_j = M v_{j-1}`) —
+   no explicit K assembly — then Cholesky `M_r = L Lᵀ` + `numpy.linalg.eigh` on
+   L⁻¹ K_r L⁻ᵀ.
+4. A `ritz` verb + `STEP_SPECS` entry and a GUI preset (mirroring the `modal` verb and
+   `show_modal_result`), with results fan-out.
+5. **Validation** — assert Ritz periods converge to the `run_modal_analysis` eigen periods
+   as `n_vectors` grows (shear building + flexural/cantilever benchmarks), and assert the
+   two load-dependence properties from §1.3.
+
+**Where.** `analysis/ritz.py`; `opensees/_loads.py` (the nodal-force primitive);
+`workflow/verbs/ritz.py` + `workflow/registry.py`; `tests/test_ritz.py`;
+`tests/test_benchmark_shear_building.py` / `test_benchmark_cantilever.py` (validation).
+
 #### P59 — S2K parametric-section property fallback (recompute A/I/J from dims)
 
 Source: this register — user report 2026-12-03 (a hand-edited `.s2k` section that
