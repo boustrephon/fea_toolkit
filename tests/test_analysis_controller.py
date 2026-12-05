@@ -25,6 +25,14 @@ def test_static_steps_copies_cases_and_config():
     assert steps[0].params["config"] is not config
 
 
+def test_static_steps_carries_the_backend_engine():
+    steps = AnalysisController.static_steps({"DEAD": {"self": 1.0}})
+    assert steps[0].params["backend"] == "auto"
+
+    steps = AnalysisController.static_steps({"DEAD": {"self": 1.0}}, backend="pynite")
+    assert steps[0].params["backend"] == "pynite"
+
+
 def test_preset_prefill_names_the_modal_case():
     assert AnalysisController.preset_prefill("modal", "MODAL") == {"name": "MODAL"}
 

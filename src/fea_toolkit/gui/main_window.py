@@ -2693,14 +2693,25 @@ class MainWindow(QMainWindow):
         One line at start-up tells the user whether the "separate" build found
         OpenSeesPy in-process or will delegate to the configured interpreter —
         including the OpenSeesPy version, so a wrong or stale environment is
-        visible immediately instead of at the first failed solve.
+        visible immediately instead of at the first failed solve.  When *no*
+        solver is available (neither OpenSeesPy nor PyNiteFEA), a warning is
+        logged so an analysis attempt that would fail is explained up front.
         """
-        from ..opensees.runtime import describe_opensees_runtime
+        from ..opensees.runtime import describe_opensees_runtime, opensees_runnable
+        from ..pynite.runtime import pynite_available
 
+        explicit = load_opensees_setting()
         try:
-            self.log(describe_opensees_runtime(load_opensees_setting()))
+            self.log(describe_opensees_runtime(explicit))
         except Exception as exc:  # a broken interpreter must not break start-up
             self.log(f"Could not detect the OpenSeesPy runtime: {exc}", "warn")
+        if not opensees_runnable(explicit) and not pynite_available():
+            self.log(
+                "No solver is available: OpenSeesPy is not installed (in-process "
+                "or as a delegate interpreter) and PyNiteFEA is not installed.  "
+                "Install one before running an analysis.",
+                "warn",
+            )
 
     def log(self, message: str, level: str = "info") -> None:
         """Append a line to the message log (``info`` | ``warn`` | ``error``)."""
@@ -5145,14 +5156,22 @@ class MainWindow(QMainWindow):
             list_combinations(md),
             list_patterns(md),
             self,
+            mesh_model=mesh,
+            md=md,
         )
         if request is None:  # cancelled
             return
 
-        self.run_static_analysis(request.cases, request.combinations, config=request.config)
+        self.run_static_analysis(
+            request.cases, request.combinations, config=request.config, backend=request.backend
+        )
 
     def run_static_analysis(
-        self, cases: dict, combinations: Optional[list] = None, config: Optional[dict] = None
+        self,
+        cases: dict,
+        combinations: Optional[list] = None,
+        config: Optional[dict] = None,
+        backend: str = "auto",
     ) -> bool:
         """Solve *cases* (and reduce *combinations*) via the verbs — dialog-free.
 
@@ -5169,6 +5188,8 @@ class MainWindow(QMainWindow):
                 model's definitions by the ``combine`` verb.
             config: Optional ``AnalysisBuilder`` config overrides, applied to
                 both the solve and the summary's standalone re-solve fallback.
+            backend: Solver engine for the ``run_static`` step — ``"auto"`` /
+                ``"opensees"`` / ``"pynite"`` (default ``"auto"``).
 
         Returns:
             ``True`` when the run started; ``False`` when it cannot yet (no
@@ -5187,7 +5208,7 @@ class MainWindow(QMainWindow):
             self.log("An analysis is already running.", "warn")
             return False
 
-        steps = AnalysisController.static_steps(cases, combinations, config)
+        steps = AnalysisController.static_steps(cases, combinations, config, backend)
         self._recipe_controller.run_steps(steps, "Static analysis")
         return True
 

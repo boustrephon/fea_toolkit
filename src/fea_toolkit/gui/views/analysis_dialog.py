@@ -28,6 +28,7 @@ from typing import Any, Optional
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import (
     QCheckBox,
+    QComboBox,
     QDialog,
     QDialogButtonBox,
     QDoubleSpinBox,
@@ -89,15 +90,22 @@ class _Request:
         combinations: Combination names to reduce from those case results.
         config: OpenSees builder overrides (a partial ``AnalysisBuilder`` config
             dict), empty when the user left the Configuration group untouched.
+        backend: The chosen solver engine — ``"auto"`` / ``"opensees"`` /
+            ``"pynite"``.
     """
 
     cases: dict[str, dict[str, float]] = field(default_factory=dict)
     combinations: list[str] = field(default_factory=list)
     config: dict[str, Any] = field(default_factory=dict)
+    backend: str = "auto"
 
 
 class AnalysisDialog(QDialog):
     """Pick cases and combinations to solve, with a per-case load multiplier.
+
+    The dialog also selects the solver engine (``auto`` / ``opensees`` /
+    ``pynite``); an engine that is not installed or cannot model the opened
+    model is greyed out rather than offered.
 
     Args:
         cases: ``{case_name: {pattern: factor}}`` — the static cases the model
@@ -108,6 +116,9 @@ class AnalysisDialog(QDialog):
         parent: Optional Qt parent widget.
         config: Optional initial builder-config overrides (default ``{}``),
             used to prefill the Configuration editor.
+        mesh_model: Optional preprocessed ``MeshModel``, for the solver-capability
+            check that greys out an engine that cannot model the model.
+        md: Optional parsed ``SAPModelData``, supplementing the capability check.
     """
 
     def __init__(
@@ -117,12 +128,18 @@ class AnalysisDialog(QDialog):
         patterns: Any,
         parent: Optional[QWidget] = None,
         config: Optional[dict] = None,
+        mesh_model: Any = None,
+        md: Any = None,
     ) -> None:
         super().__init__(parent)
         self.setWindowTitle("Run analysis")
         self._cases = {name: dict(pats) for name, pats in cases.items()}
         self._combinations = list(combinations)
         self._patterns = list(patterns)
+        # The preprocessed mesh and source model, for the solver-capability
+        # check that greys out an engine that cannot model this model.
+        self._mesh_model = mesh_model
+        self._md = md
         # The Configuration editor's starting values — ``{}`` when constructed
         # directly, or the saved ``analysis`` settings when opened through
         # :meth:`get_request`.
@@ -148,6 +165,7 @@ class AnalysisDialog(QDialog):
         body_layout.addWidget(self._build_combo_group())
         body_layout.addWidget(self._build_custom_group())
         body_layout.addWidget(self._build_config_group())
+        body_layout.addWidget(self._build_solver_group())
         body_layout.addStretch(1)
 
         scroll = QScrollArea(self)
@@ -220,7 +238,12 @@ class AnalysisDialog(QDialog):
         if custom_name and custom:
             run[custom_name] = custom
 
-        return _Request(cases=run, combinations=combos, config=self._config_editor.value())
+        return _Request(
+            cases=run,
+            combinations=combos,
+            config=self._config_editor.value(),
+            backend=self._backend_combo.currentData(),
+        )
 
     # ── Buttons ──────────────────────────────────────────────────────
 
@@ -363,6 +386,66 @@ class AnalysisDialog(QDialog):
         )
         return self._config_editor
 
+    def _build_solver_group(self) -> QGroupBox:
+        """The solver engine — greyed when an engine cannot model this model."""
+        from ...opensees.runtime import opensees_runnable
+        from ...pynite.runtime import pynite_available, pynite_unsupported
+        from ..controllers.settings import load_opensees_setting
+
+        group = QGroupBox("Solver engine", self)
+        grid = QGridLayout(group)
+        self._backend_combo = QComboBox(self)
+
+        os_ok = opensees_runnable(load_opensees_setting())
+        pn_available = pynite_available()
+        pn_reasons = pynite_unsupported(self._mesh_model, self._md) if pn_available else None
+        pn_ok = pn_available and not pn_reasons
+        auto_ok = os_ok or pn_ok
+
+        def _add(value: str, label: str, enabled: bool, tooltip: str = "") -> None:
+            self._backend_combo.addItem(label, value)
+            item = self._backend_combo.model().item(self._backend_combo.count() - 1)
+            item.setEnabled(enabled)
+            if tooltip:
+                item.setToolTip(tooltip)
+
+        _add(
+            "auto", "auto", auto_ok, "Prefer OpenSees, fall back to PyNite when OpenSees is absent"
+        )
+        _add(
+            "opensees",
+            "opensees" if os_ok else "opensees is not available",
+            os_ok,
+            "" if os_ok else "OpenSeesPy is not installed in-process or as a delegate interpreter",
+        )
+        if not pn_available:
+            _add(
+                "pynite",
+                "pynite is not available",
+                False,
+                "PyNiteFEA is not installed (pip install -e '.[pynite]')",
+            )
+        elif not pn_ok:
+            _add(
+                "pynite",
+                "pynite cannot solve this model",
+                False,
+                "PyNite cannot model: " + "; ".join(pn_reasons),
+            )
+        else:
+            _add("pynite", "pynite", True)
+
+        # Default to the first selectable engine ("auto" when any solver can run).
+        for index in range(self._backend_combo.count()):
+            if self._backend_combo.model().item(index).isEnabled():
+                self._backend_combo.setCurrentIndex(index)
+                break
+
+        self._backend_combo.setToolTip("Solver engine for the run")
+        grid.addWidget(QLabel("Engine"), 0, 0)
+        grid.addWidget(self._backend_combo, 0, 1, Qt.AlignmentFlag.AlignLeft)
+        return group
+
     # ── Entry point ──────────────────────────────────────────────────
 
     @staticmethod
@@ -371,6 +454,8 @@ class AnalysisDialog(QDialog):
         combinations: Any,
         patterns: Any,
         parent: Optional[Any] = None,
+        mesh_model: Any = None,
+        md: Any = None,
     ) -> Optional[_Request]:
         """Run the dialog modally and return the request, or ``None``.
 
@@ -379,6 +464,10 @@ class AnalysisDialog(QDialog):
             combinations: The model's :class:`CombinationSpec` list.
             patterns: The model's load-pattern names.
             parent: Optional Qt parent widget.
+            mesh_model: Optional preprocessed ``MeshModel`` — drives the
+                solver-capability check that greys out an engine.
+            md: Optional parsed ``SAPModelData`` — supplements the capability
+                check (joint constraints).
 
         Returns:
             The ticked :class:`_Request`, or ``None`` when cancelled.
@@ -386,7 +475,13 @@ class AnalysisDialog(QDialog):
         from ..controllers.settings import load_analysis_config, save_analysis_config
 
         dialog = AnalysisDialog(
-            cases, combinations, patterns, parent, config=load_analysis_config()
+            cases,
+            combinations,
+            patterns,
+            parent,
+            config=load_analysis_config(),
+            mesh_model=mesh_model,
+            md=md,
         )
         if dialog.exec() != QDialog.DialogCode.Accepted:
             return None

@@ -19,7 +19,10 @@ class AnalysisController:
 
     @staticmethod
     def static_steps(
-        cases: dict, combinations: Optional[list] = None, config: Optional[dict] = None
+        cases: dict,
+        combinations: Optional[list] = None,
+        config: Optional[dict] = None,
+        backend: str = "auto",
     ) -> list:
         """The ``[run_static, combine, load_verification]`` recipe for a static solve.
 
@@ -29,13 +32,22 @@ class AnalysisController:
                 model's definitions by the ``combine`` verb.
             config: Optional ``AnalysisBuilder`` config overrides, applied to
                 both the solve and the summary's standalone re-solve fallback.
+            backend: The ``run_static`` solver engine — ``"auto"`` /
+                ``"opensees"`` / ``"pynite"`` (default ``"auto"``).
 
         Returns:
             The ordered steps; ``combine`` is present only when *combinations*
             is named.
         """
         steps = [
-            Step(verb="run_static", params={"cases": dict(cases), "config": dict(config or {})})
+            Step(
+                verb="run_static",
+                params={
+                    "cases": dict(cases),
+                    "config": dict(config or {}),
+                    "backend": backend,
+                },
+            )
         ]
         if combinations:
             steps.append(Step(verb="combine", params={"combinations": list(combinations)}))

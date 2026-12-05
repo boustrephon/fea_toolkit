@@ -226,11 +226,13 @@ class RecipeController:
         self._pending_label = None
 
         # One PipelineLog for the run: recipe progress (``context.log``) and the
-        # structured analysis events share it, and its sink collects them into
-        # ``messages`` for the GUI-thread flush in ``_finished``.
+        # structured analysis events share it, and its sinks collect them into
+        # ``messages`` for the GUI-thread flush in ``_finished`` *and* echo them
+        # to the terminal, so a run is auditable from the console too (e.g. which
+        # solver the backend resolution picked).
         from ...io.log import PipelineLog, render_entry
 
-        pipeline_log = PipelineLog(verbose=True, collect=False, _stdout=False)
+        pipeline_log = PipelineLog(verbose=True, collect=False, _stdout=True)
 
         def _collect(entry: dict) -> None:
             if entry["level"] != "DEBUG":
