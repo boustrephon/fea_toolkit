@@ -39,6 +39,16 @@ MODAL_PARAMS: dict[str, ParamSpec] = {
         help="Result label.",
         label="Result name",
     ),
+    "backend": ParamSpec(
+        default="auto",
+        type=str,
+        choices=("auto", "opensees", "pynite"),
+        help=(
+            "Solver engine: 'auto' prefers OpenSees and falls back to PyNite, "
+            "'opensees' always uses OpenSees, 'pynite' always uses PyNiteFEA."
+        ),
+        label="Solver engine",
+    ),
     "config": ParamSpec(
         default={},
         type=dict,
@@ -163,11 +173,24 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
         RuntimeError: If the out-of-process solve fails.
     """
     from ...opensees.runtime import opensees_available
+    from ...pynite.runtime import resolve_backend
 
     params: dict[str, Any] = validate_params("modal", MODAL_PARAMS, step.params)
     maybe_export_tcl(context, "modal", params)
 
-    if opensees_available():
+    backend = resolve_backend(params.get("backend", "auto"))
+    if backend == "pynite":
+        from ...analysis.modal import run_modal_analysis
+
+        result = run_modal_analysis(
+            context.model,
+            n_modes=params["n_modes"],
+            name=params["name"],
+            config=params["config"] or None,
+            log=context.pipeline_log,
+            backend="pynite",
+        )
+    elif opensees_available():
         from ...analysis.modal import run_modal_analysis
 
         result = run_modal_analysis(

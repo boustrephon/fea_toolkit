@@ -59,8 +59,12 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   section, defaulting to `"General"`.
 - **Backend seam.**  `analysis.run_modal_analysis(..., backend="pynite")`
   dispatches to `run_modal_pynite` (PyNite's native consistent self-mass) with
-  the same `AnalysisResult` contract, so a caller — or the GUI — can switch
-  solver without changing the result shape.  Static and RS stay as the separate
+  the same `AnalysisResult` contract, so a caller can switch solver without
+  changing the result shape.  At the workflow/GUI level the `modal` verb exposes
+  a `backend` parameter (`"auto"` | `"opensees"` | `"pynite"`; default
+  `"auto"`), resolved by `pynite.resolve_backend()` — `"auto"` prefers OpenSees
+  and falls back to PyNite, so the GUI's *Analysis ▸ Modal* preset runs PyNite
+  automatically when OpenSees is absent.  Static and RS stay as the separate
   `run_static_pynite` / `run_modal_pynite` functions (their result shapes — a
   pandas frame vs. a dict — differ enough that a shared facade is a leaky
   abstraction).

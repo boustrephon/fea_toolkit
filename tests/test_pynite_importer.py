@@ -122,6 +122,16 @@ def test_section_shape_defaults_to_general_and_override():
     assert mesh.sections["W12x26"].shape == "I/Wide Flange"
 
 
+def test_resolve_backend():
+    from fea_toolkit.pynite import resolve_backend
+
+    assert resolve_backend("opensees") == "opensees"
+    assert resolve_backend("pynite") == "pynite"  # PyNite present (file importorskip'd)
+    assert resolve_backend("auto") in ("opensees", "pynite")
+    with pytest.raises(ValueError):
+        resolve_backend("bogus")
+
+
 def test_modal_analysis_backend_dispatch():
     from fea_toolkit.analysis import run_modal_analysis
 

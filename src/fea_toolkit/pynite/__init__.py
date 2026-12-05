@@ -14,12 +14,15 @@ from .builder import (
 )
 from .importer import import_femodel3d
 from .runner import run_modal_pynite, run_static_pynite
+from .runtime import pynite_available, resolve_backend
 
 __all__ = [
     "PyniteBuilder",
     "from_pynite_point",
     "from_pynite_vec6",
     "import_femodel3d",
+    "pynite_available",
+    "resolve_backend",
     "run_modal_pynite",
     "run_static_pynite",
     "to_pynite_point",
