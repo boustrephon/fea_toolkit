@@ -23,9 +23,13 @@ from typing import Optional
 from ..model.mesh_model import MeshModel
 from ..model.sap_data import (
     SHAPE_NAMES,
+    AngleSection,
     BoxSection,
     ChannelSection,
     CircularSection,
+    ConcreteCircularSection,
+    ConcreteRectangularSection,
+    DoubleAngleSection,
     FrameDistributedLoad,
     FrameElement,
     FramePointLoad,
@@ -41,14 +45,18 @@ from ..model.sap_data import (
     RectangularSection,
     Restraint,
     Section,
+    TeeSection,
 )
 from ..model.section_properties import (
+    angle_props,
     box_props,
     channel_props,
     circle_props,
+    double_angle_props,
     i_props,
     pipe_props,
     rect_props,
+    tee_props,
 )
 from ..utils import g_from_units
 from .builder import from_pynite_point, from_pynite_vec6
@@ -179,15 +187,20 @@ def _rect_props(depth: float, bf: float) -> dict[str, float]:
     return rect_props(depth, bf)
 
 
-#: canonical shape id → (Section subclass, spec dim keys, properties function).
-#: The properties function recomputes A/I/J/S/Z from the dims when ``override``.
+#: canonical shape id → (steel subclass, concrete subclass-or-None, spec dim
+#: keys, properties function).  The properties function recomputes A/I/J/S/Z
+#: from the dims when ``override``; a concrete shape (its ``shape`` string
+#: contains "concrete") uses the concrete subclass for the same dims/props.
 _SHAPE_SPECS = {
-    "I": (ISection, ("depth", "bf", "tf", "tw"), i_props),
-    "CHS": (PipeSection, ("od", "t"), pipe_props),
-    "RHS": (BoxSection, ("depth", "bf", "tf", "tw"), box_props),
-    "CH": (ChannelSection, ("depth", "bf", "tf", "tw"), channel_props),
-    "C": (CircularSection, ("diameter",), circle_props),
-    "R": (RectangularSection, ("depth", "bf"), _rect_props),
+    "I": (ISection, None, ("depth", "bf", "tf", "tw"), i_props),
+    "CHS": (PipeSection, None, ("od", "t"), pipe_props),
+    "RHS": (BoxSection, None, ("depth", "bf", "tf", "tw"), box_props),
+    "CH": (ChannelSection, None, ("depth", "bf", "tf", "tw"), channel_props),
+    "C": (CircularSection, ConcreteCircularSection, ("diameter",), circle_props),
+    "R": (RectangularSection, ConcreteRectangularSection, ("depth", "bf"), _rect_props),
+    "A": (AngleSection, None, ("depth", "bf", "tf", "tw"), angle_props),
+    "AA": (DoubleAngleSection, None, ("depth", "bf", "tf", "tw", "dis"), double_angle_props),
+    "T": (TeeSection, None, ("depth", "bf", "tf", "tw"), tee_props),
 }
 
 
@@ -238,7 +251,9 @@ def _build_section(name, material, sec, spec):
             Z22=Z22,
         )
 
-    subclass, dim_names, props_fn = entry
+    steel_cls, concrete_cls, dim_names, props_fn = entry
+    concrete = "concrete" in shape.lower()
+    subclass = concrete_cls if (concrete and concrete_cls is not None) else steel_cls
     dims = {k: float(spec[k]) for k in dim_names if k in spec}
 
     S33 = S22 = None

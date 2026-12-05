@@ -151,6 +151,45 @@ def test_section_dict_spec_dimensions_and_override():
     assert pytest.approx(8.0e-5) == sec.I33
 
 
+def test_section_dict_spec_extra_shapes():
+    from fea_toolkit.model.sap_data import (
+        AngleSection,
+        ConcreteCircularSection,
+        ConcreteRectangularSection,
+        DoubleAngleSection,
+        TeeSection,
+    )
+
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    specs = {
+        "A": {"shape": "Angle", "depth": 0.1, "bf": 0.1, "tf": 0.01, "tw": 0.01},
+        "AA": {
+            "shape": "Double Angle",
+            "depth": 0.1,
+            "bf": 0.1,
+            "tf": 0.01,
+            "tw": 0.01,
+            "dis": 0.01,
+        },
+        "T": {"shape": "Tee", "depth": 0.1, "bf": 0.1, "tf": 0.01, "tw": 0.01},
+        "CR": {"shape": "Concrete Rectangular", "depth": 0.3, "bf": 0.2},
+        "CC": {"shape": "Concrete Circular", "diameter": 0.4},
+    }
+    for name in specs:
+        py_model.add_section(name, 0.01, 1.0e-5, 1.0e-5, 1.0e-6)
+        py_model.add_member(f"M{name}", "1", "2", "Steel", name)
+
+    mesh = import_femodel3d(py_model, section_shapes=specs)
+    assert isinstance(mesh.sections["A"], AngleSection)
+    assert isinstance(mesh.sections["AA"], DoubleAngleSection)
+    assert isinstance(mesh.sections["T"], TeeSection)
+    assert isinstance(mesh.sections["CR"], ConcreteRectangularSection)
+    assert isinstance(mesh.sections["CC"], ConcreteCircularSection)
+
+
 def test_resolve_backend():
     from fea_toolkit.pynite import resolve_backend
 
