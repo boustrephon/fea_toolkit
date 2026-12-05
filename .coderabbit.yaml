@@ -4,7 +4,7 @@
 # `.clinerules` (also registered explicitly under `knowledge_base` below, since
 # CodeRabbit's built-in auto-detection only matches `**/.clinerules/*` as a
 # directory pattern, not a single root file).  The decision & known-limitation
-# registers (docs/llm_guide.md, docs/modeling_guidance.md,
+# registers (docs/llm_guide.md, docs/milestones.md, docs/modeling_guidance.md,
 # docs/nonlinear_link_plan.md, docs/triple_pendulum_backbone_plan.md,
 # docs/_pending_work.md) are registered alongside it so settled choices and
 # tracked "not a bug" items are not re-reported as fresh findings.
@@ -25,8 +25,9 @@ knowledge_base:
       # tracked "not a bug" items are not re-reported as fresh findings (the P49
       # "Deferred — known limitations" list and "Interim import policy for
       # unverified CSI columns" in _pending_work.md; the D1-D10 decisions in
-      # nonlinear_link_plan.md).
+      # nonlinear_link_plan.md; the i18n seam rules in milestones.md §5.3).
       - "docs/llm_guide.md"
+      - "docs/milestones.md"
       - "docs/modeling_guidance.md"
       - "docs/nonlinear_link_plan.md"
       - "docs/triple_pendulum_backbone_plan.md"
