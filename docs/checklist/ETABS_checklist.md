@@ -4,7 +4,7 @@ description: "Per-program, per-jurisdiction structural FEA model-review checklis
 status: "complete"
 tags: [checklist, review, qa, etabs, sap2000, model-review]
 category: [checklists]
-related: [checklist/ETABS_checklist_is.md, checklist/ETABS_checklist_gb.md, checklist/ETABS_checklist_hk.md, checklist/SAP2000_checklist_gb.md, checklist/SAP2000_checklist_hk.md, model_review.md]
+related: [checklist/ETABS_checklist_is.md, checklist/ETABS_checklist_gb.md, checklist/ETABS_checklist_hk.md, checklist/SAP2000_checklist_gb.md, checklist/SAP2000_checklist_hk.md, checklist/checklist_es.md, model_review.md]
 ---
 
 # Structural FEA Model Review Checklist (ETABS & SAP2000)
@@ -27,6 +27,10 @@ Every edition carries the same *Disclaimer and legal notices* section (see
 below) and the same eight-phase workflow; only the code references and the
 program-specific menu paths and tables differ.
 
+A first **Spanish-language (Latin America)** draft exists at
+[`checklist_es.md`](checklist_es.md) — the first localization artefact, not yet
+in the generation pipeline; its header records the integration path.
+
 ## 2. Disclaimer and legal notices
 
 > **Not a design authority.** This checklist is a quality-assurance aid. It is
@@ -48,17 +52,25 @@ program-specific menu paths and tables differ.
 
 ## 3. Source of truth
 
-`ETABS_checklist_src.md` is the single source. Every checklist row carries two
+`ETABS_checklist_src.md` is the single source. Every checklist row carries three
 trailing tags:
 
 - **`Jurisdiction`** - `general`, `IS`, `GB` or `HK`.
 - **`Program`** - `general`, `etabs` or `sap2000`.
+- **`Language`** - `general` or `en` (`es` editions to follow once Spanish rows
+  are added to the source).
 
-A row is emitted into an edition when **both** its tags are `general` or match
+A row is emitted into an edition when **each** of its tags is `general` or match
 that edition's target. Where a provision differs, the source holds one row per
 variant sharing the same `Ref`, so numbering stays aligned across editions.
 Tables without a tag column (the phase summary and the key-resources summary)
 pass through unchanged.
+
+The system is now *program × jurisdiction × language* — the first two are the
+**design-code axis** (`docs/milestones.md` §5.1), the third is the
+**interface-language axis** (§5.2).  `checklist_es.md` is the first Spanish
+artefact, currently hand-authored outside the pipeline; adding `es` source rows
+will let `build.py` emit a generated Spanish edition.
 
 ## 4. Build
 

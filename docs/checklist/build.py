@@ -1,10 +1,11 @@
-"""Generate the per-program, per-jurisdiction model-review checklist editions.
+"""Generate the per-program, per-jurisdiction, per-language checklist editions.
 
 Reads the single tagged source (``docs/checklist/ETABS_checklist_src.md``) and writes one
 markdown document per entry in :data:`OUTPUTS`.  A filterable table is any
 markdown table whose header contains one or more tag-dimension columns
-(``Jurisdiction`` and/or ``Program``); only rows whose tag matches the target
-for every such column are kept, and those columns are dropped from the output.
+(``Jurisdiction``, ``Program`` and/or ``Language``); only rows whose tag matches
+the target for every such column are kept, and those columns are dropped from
+the output.
 Tables without a tag column pass through unchanged, and ``{placeholder}``
 tokens are substituted per edition.
 
@@ -24,14 +25,14 @@ import sys
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 SRC = ROOT / "docs" / "checklist" / "ETABS_checklist_src.md"
 GENERAL = "general"
-TAG_DIMS = ("jurisdiction", "program")
+TAG_DIMS = ("jurisdiction", "program", "language")
 
 OUTPUTS: dict[str, dict[str, str]] = {
-    "ETABS_checklist_is.md": {"jurisdiction": "is", "program": "etabs"},
-    "ETABS_checklist_gb.md": {"jurisdiction": "gb", "program": "etabs"},
-    "ETABS_checklist_hk.md": {"jurisdiction": "hk", "program": "etabs"},
-    "SAP2000_checklist_gb.md": {"jurisdiction": "gb", "program": "sap2000"},
-    "SAP2000_checklist_hk.md": {"jurisdiction": "hk", "program": "sap2000"},
+    "ETABS_checklist_is.md": {"jurisdiction": "is", "program": "etabs", "language": "en"},
+    "ETABS_checklist_gb.md": {"jurisdiction": "gb", "program": "etabs", "language": "en"},
+    "ETABS_checklist_hk.md": {"jurisdiction": "hk", "program": "etabs", "language": "en"},
+    "SAP2000_checklist_gb.md": {"jurisdiction": "gb", "program": "sap2000", "language": "en"},
+    "SAP2000_checklist_hk.md": {"jurisdiction": "hk", "program": "sap2000", "language": "en"},
 }
 
 DISPLAY = {
@@ -41,6 +42,7 @@ DISPLAY = {
         "hk": "Hong Kong (Codes of Practice)",
     },
     "program": {"etabs": "ETABS", "sap2000": "SAP2000"},
+    "language": {"en": "English", "es": "Español"},
 }
 
 TRADEMARK = {
@@ -109,6 +111,7 @@ def render(target: dict[str, str]) -> str:
     substitutions = {
         "{jurisdiction}": DISPLAY["jurisdiction"][target["jurisdiction"]],
         "{program}": DISPLAY["program"][target["program"]],
+        "{language}": DISPLAY["language"][target["language"]],
         "{trademark}": TRADEMARK[target["program"]],
         "{code_notice}": CODE_NOTICE[target["jurisdiction"]],
     }

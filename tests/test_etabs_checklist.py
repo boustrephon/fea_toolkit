@@ -12,6 +12,7 @@ BUILD = ROOT / "docs" / "checklist" / "build.py"
 TAG_VALUES = {
     "jurisdiction": {"general", "is", "gb", "hk"},
     "program": {"general", "etabs", "sap2000"},
+    "language": {"general", "en"},
 }
 SEP_RE = re.compile(r"^\|[\s\-:|]+\|$")
 IS_REFS = ("IS 456", "IS 1893", "IS 875", "IS 800", "IS 1786", "IS 13920", "IS 16700")
@@ -124,6 +125,7 @@ def test_tag_columns_removed():
         text = _text(filename)
         assert "| Jurisdiction |" not in text
         assert "| Program |" not in text
+        assert "| Language |" not in text
 
 
 def test_refs_unique_per_edition():
@@ -137,6 +139,7 @@ def test_source_tags_valid():
     for row in _checklist_rows(SRC.read_text(encoding="utf-8")):
         assert row[4].lower() in TAG_VALUES["jurisdiction"], f"bad jurisdiction tag {row[4]!r}"
         assert row[5].lower() in TAG_VALUES["program"], f"bad program tag {row[5]!r}"
+        assert row[6].lower() in TAG_VALUES["language"], f"bad language tag {row[6]!r}"
 
 
 def test_general_rows_shared_by_all_editions():
