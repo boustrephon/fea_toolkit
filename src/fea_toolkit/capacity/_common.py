@@ -41,22 +41,22 @@ class CapacityResult:
         units: Short label for ``value`` (e.g. ``"kN"``, ``"kN·m"``).
         governing_clause: English display of the code clause that governed
             (e.g. ``"GB 50010 §6.2.10"``).
+        demand: Optional demand in the same units as ``value``.
+        dcr: Demand/capacity ratio (``demand / value``) when *demand* is set.
+        extra: Additional derived quantities (``h0``, ``x``, ``a_s``, ...).
         clause_key: Language-independent, machine-readable clause identifier
             (e.g. ``"GB50010:6.2.10"``).  The *key* is stable and must never be
             machine-translated; only its display is localized — see
             :meth:`governing_clause_display`.
-        demand: Optional demand in the same units as ``value``.
-        dcr: Demand/capacity ratio (``demand / value``) when *demand* is set.
-        extra: Additional derived quantities (``h0``, ``x``, ``a_s``, ...).
     """
 
     value: float
     units: str
     governing_clause: str = ""
-    clause_key: str = ""
     demand: Optional[float] = None
     dcr: Optional[float] = None
     extra: dict[str, Any] = field(default_factory=dict)
+    clause_key: str = ""
 
     def governing_clause_display(self, language: Optional[str] = None) -> str:
         """Return the localized display of the governing clause.
