@@ -211,6 +211,34 @@ Full write-up and the 5(b) conclusion (parallelization/thinning **not**
 warranted — `pushover_step_stride` and the per-block flags are the answer):
 `docs/dev_notes.md` → *Pushover profiling*.
 
+## Milestone sequence
+
+> The phased sequence — with owners and acceptance criteria — lives in
+> [`docs/milestones.md`](milestones.md), and this register points at it.  That
+> document owns exactly one fact: **the sequence, its owners and its acceptance
+> criteria**; this log keeps the item-level status (one owner per fact —
+> `.clinerules` §7.4).
+
+| # | Milestone | Closes (aims) | Primary P-items / clusters |
+|---|---|---|---|
+| M1 | Steel design close-out (DAM + P-δ in the analysis) | flagship material's *design* story; the second-order core | `dam_steel_frames.md`, P52 deferred |
+| M2 | RC frame fidelity — joints + native time-history | empty joint row; RC NLTHA/IDA; drops the Tcl/Xara dependency | P13, P7, roadmap §4 |
+| M3 | RC shear-wall workstream | wall row modal/RS/NLTHA/IDA | roadmap §5 + §1 |
+| M4 | Masonry/infill + timber | the material-coverage aim (P53) | P53, roadmap §6 |
+| M5 | Collapse-capacity calibration | the benchmark *foundation* | P42b |
+| M6 | RC design round-out + SD-section fidelity | complete the RC design path | P53 item 3, P6b, P39 |
+| M7 | Reporting capstone + i18n foundation | the three-jobs capstone; keeps the language path open | `report_generation.md`, `milestones.md` §5 |
+
+`milestones.md` §5 splits "language" into two independent axes: the
+**design-code axis** (which codes are implemented — English-source
+ASCE/ACI/EuroCode roots and their national derivatives, then the non-English
+majors GB / TBDY / AIJ / 2800) and the **interface-language axis** (English
+base, then Chinese — population + OpenSees adoption — then Spanish, then
+Bahasa / Turkish / Farsi, then Japanese).  The single seam between them is the
+stable clause *key* vs its localized *display*.  Nothing in M1–M7 blocks either
+axis: keep code identifiers/clause keys English and stable, route new
+user-facing strings through a catalog, and localize only the presentation layer.
+
 ## PENDING (active — not yet done)
 
 > Priority-ordered register of **open** work (maintained 2026-12-03).  Every

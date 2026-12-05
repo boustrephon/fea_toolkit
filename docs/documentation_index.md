@@ -344,7 +344,7 @@ for automated cross-referencing.
 - [Model-Review Checklists (ETABS & SAP2000)](checklist/ETABS_checklist.md) — ✅ Complete
   > Per-program, per-jurisdiction structural FEA model-review checklists, generated from a single tagged source so shared content cannot drift.
   Tags: `checklist`, `review`, `qa`, `etabs`, `sap2000`, `model-review`
-  Related: [Model-Review Checklist — ETABS (India (IS))](checklist/ETABS_checklist_is.md) · [Model-Review Checklist — ETABS (Mainland China (GB / JGJ))](checklist/ETABS_checklist_gb.md) · [Model-Review Checklist — ETABS (Hong Kong (Codes of Practice))](checklist/ETABS_checklist_hk.md) · [Model-Review Checklist — SAP2000 (Mainland China (GB / JGJ))](checklist/SAP2000_checklist_gb.md) · [Model-Review Checklist — SAP2000 (Hong Kong (Codes of Practice))](checklist/SAP2000_checklist_hk.md) · [SAP2000 Model Review & Checks](model_review.md)
+  Related: [Model-Review Checklist — ETABS (India (IS))](checklist/ETABS_checklist_is.md) · [Model-Review Checklist — ETABS (Mainland China (GB / JGJ))](checklist/ETABS_checklist_gb.md) · [Model-Review Checklist — ETABS (Hong Kong (Codes of Practice))](checklist/ETABS_checklist_hk.md) · [Model-Review Checklist — SAP2000 (Mainland China (GB / JGJ))](checklist/SAP2000_checklist_gb.md) · [Model-Review Checklist — SAP2000 (Hong Kong (Codes of Practice))](checklist/SAP2000_checklist_hk.md) · [Lista de verificación — Revisión de modelos FEA (español, América Latina)](checklist/checklist_es.md) · [SAP2000 Model Review & Checks](model_review.md)
 
 - [Model-Review Checklist — ETABS (Mainland China (GB / JGJ))](checklist/ETABS_checklist_gb.md) — ✅ Complete
   > A workflow-oriented structural FEA model-review checklist for ETABS in Mainland China (GB / JGJ). A quality-assurance aid, not a design authority — verify every code reference before relying on it.
@@ -365,6 +365,11 @@ for automated cross-referencing.
 - [Model-Review Checklist — SAP2000 (Hong Kong (Codes of Practice))](checklist/SAP2000_checklist_hk.md) — ✅ Complete
   > A workflow-oriented structural FEA model-review checklist for SAP2000 in Hong Kong (Codes of Practice). A quality-assurance aid, not a design authority — verify every code reference before relying on it.
   Tags: `checklist`, `review`, `qa`, `model-review`
+
+- [Lista de verificación — Revisión de modelos FEA (español, América Latina)](checklist/checklist_es.md) — 🚧 Draft
+  > Lista de verificación en español para la revisión de modelos de análisis estructural (ETABS / SAP2000) en América Latina, con referencias a NCh433, NSR-10, NTE E.030, NTC, NEC-SE-DS, ACI 318, AISC 360 y ASCE 7. Primer borrador de localización — ayuda de aseguramiento de calidad, no una autoridad de diseño.
+  Tags: `checklist`, `review`, `qa`, `model-review`, `español`, `spanish`, `latinoamérica`, `localization`, `seismic-regions`
+  Related: [Model-Review Checklists (ETABS & SAP2000)](checklist/ETABS_checklist.md) · [SAP2000 Model Review & Checks](model_review.md)
 
 
 ## 🛠️ Tool-Specific Workflows
@@ -468,6 +473,11 @@ for automated cross-referencing.
 - [Member-Interior Force Reconstruction](member_force_reconstruction.md) — ✅ Complete
   > Design note: a per-element-type strategy for reporting interior member forces (reconstruct vs split vs store).
   Tags: `planning`, `results`, `plotting`, `member-forces`
+
+- [Development Milestones — phase sequence, owners & acceptance criteria](milestones.md) — 🚧 Draft
+  > The strategic development sequence for closing the gap between the project's material-agnostic philosophy and its current steel-first implementation, with owners and testable acceptance criteria, plus the non-blocking path to multi-language (seismic-region) availability.
+  Tags: `planning`, `milestones`, `roadmap`, `sequencing`, `strategy`, `materials`, `masonry`, `timber`, `rc`, `steel`, `benchmark`, `collapse`, `i18n`, `internationalization`, `localization`, `accessibility`, `seismic-regions`
+  Related: [_pending_work.md](_pending_work.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Benchmark & Validation Model Register](benchmark_register.md) · [Modelling & Analysis Philosophy](philosophy.md) · [Direct Analysis Method (DAM) — steel-frame second-order analysis and design](dam_steel_frames.md) · [Structural Modeling Guidance](modeling_guidance.md) · [LLM & AI Assistant Guide](llm_guide.md) · [Report Generation — Design Proposal](report_generation.md)
 
 - [Model Quantities (Takeoff) Panel](model_quantities_plan.md) — ⚠️ Partial
   > Design for the repurposed Property Tree: a Quantities/Takeoff panel aggregating count, length, area, volume and weight by material, section and group, with unit handling.
@@ -578,6 +588,7 @@ Tags across all documentation files:
 - **`NLTHA`** — [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md)
 - **`OpenSees`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`TPB`** — [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
+- **`accessibility`** — [milestones.md](milestones.md)
 - **`aci-318`** — [stiffness_factors.md](stiffness_factors.md)
 - **`ai`** — [llm_guide.md](llm_guide.md)
 - **`analysis`** — [analysis.md](analysis.md), [dam_steel_frames.md](dam_steel_frames.md), [load_cases_and_combinations.md](load_cases_and_combinations.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
@@ -599,7 +610,7 @@ Tags across all documentation files:
 - **`beam-column-joint`** — [benchmark_register.md](benchmark_register.md)
 - **`beam-with-hinges`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`beams`** — [element_classification.md](element_classification.md)
-- **`benchmark`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [fema355c_schedules.md](fema355c_schedules.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_member_classification.md](imk_member_classification.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [tcl_import.md](tcl_import.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`benchmark`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [fema355c_schedules.md](fema355c_schedules.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_member_classification.md](imk_member_classification.md), [milestones.md](milestones.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [tcl_import.md](tcl_import.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`benchmarks`** — [philosophy.md](philosophy.md)
 - **`bilin`** — [imk_deterioration_model.md](imk_deterioration_model.md)
 - **`bilinearization`** — [csm_bilinearization.md](csm_bilinearization.md)
@@ -615,7 +626,7 @@ Tags across all documentation files:
 - **`capacity-spectrum`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [csm_bilinearization.md](csm_bilinearization.md)
 - **`cardinal-point`** — [member_offsets.md](member_offsets.md)
 - **`cft`** — [cft_confinement_plan.md](cft_confinement_plan.md)
-- **`checklist`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md)
+- **`checklist`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`checks`** — [model_review.md](model_review.md)
 - **`ci`** — [ground_motion_data.md](ground_motion_data.md)
 - **`classification`** — [element_classification.md](element_classification.md)
@@ -624,7 +635,7 @@ Tags across all documentation files:
 - **`closed-form`** — [cantilever_benchmark.md](cantilever_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`clough`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`codes`** — [capacity.md](capacity.md)
-- **`collapse`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_deterioration_model.md](imk_deterioration_model.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
+- **`collapse`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_deterioration_model.md](imk_deterioration_model.md), [milestones.md](milestones.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
 - **`columns`** — [element_classification.md](element_classification.md)
 - **`combination`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md)
 - **`command`** — [workflow_palette.md](workflow_palette.md)
@@ -676,6 +687,7 @@ Tags across all documentation files:
 - **`elwood`** — [units_conversion.md](units_conversion.md)
 - **`end-to-end`** — [workflow.md](workflow.md)
 - **`environment`** — [llm_guide.md](llm_guide.md)
+- **`español`** — [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`etabs`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [e2k_import_plan.md](e2k_import_plan.md)
 - **`execution`** — [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`export`** — [rhino_export.md](rhino_export.md), [tcl_export.md](tcl_export.md)
@@ -707,6 +719,7 @@ Tags across all documentation files:
 - **`hinges`** — [element_properties_config.md](element_properties_config.md), [pushover_analysis.md](pushover_analysis.md)
 - **`html-export`** — [viewer.md](viewer.md)
 - **`hysteretic`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
+- **`i18n`** — [milestones.md](milestones.md)
 - **`ibarra-krawinkler`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_deterioration_model.md](imk_deterioration_model.md), [imk_member_classification.md](imk_member_classification.md)
 - **`icon`** — [build_nuitka.md](build_nuitka.md)
 - **`ida`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md)
@@ -721,6 +734,7 @@ Tags across all documentation files:
 - **`interaction`** — [gui.md](gui.md)
 - **`interactive`** — [viewer.md](viewer.md)
 - **`internal`** — [parser_coverage.md](parser_coverage.md)
+- **`internationalization`** — [milestones.md](milestones.md)
 - **`interoperability`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`io`** — [e2k_import_plan.md](e2k_import_plan.md), [ground_motion_formats.md](ground_motion_formats.md), [json_serialization.md](json_serialization.md), [model_stage_file.md](model_stage_file.md), [pipeline_logging.md](pipeline_logging.md), [results_schema.md](results_schema.md), [safe_import.md](safe_import.md), [tcl_import.md](tcl_import.md)
 - **`isolators`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
@@ -729,6 +743,7 @@ Tags across all documentation files:
 - **`json`** — [json_serialization.md](json_serialization.md)
 - **`kip-in`** — [units_conversion.md](units_conversion.md)
 - **`lateral`** — [system_identification.md](system_identification.md)
+- **`latinoamérica`** — [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`legal`** — [licence.md](licence.md)
 - **`lessons-learned`** — [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`licence`** — [licence.md](licence.md)
@@ -742,11 +757,12 @@ Tags across all documentation files:
 - **`load-case`** — [load_cases_and_combinations.md](load_cases_and_combinations.md)
 - **`load-redistribution`** — [element_splitting.md](element_splitting.md)
 - **`loads`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md)
+- **`localization`** — [checklist/checklist_es.md](checklist/checklist_es.md), [milestones.md](milestones.md)
 - **`logging`** — [pipeline_logging.md](pipeline_logging.md)
 - **`macos`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`mander`** — [mander_confinement_validation.md](mander_confinement_validation.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md)
-- **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [philosophy.md](philosophy.md)
-- **`materials`** — [model_quantities_plan.md](model_quantities_plan.md), [system_identification.md](system_identification.md)
+- **`masonry`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [milestones.md](milestones.md), [philosophy.md](philosophy.md)
+- **`materials`** — [milestones.md](milestones.md), [model_quantities_plan.md](model_quantities_plan.md), [system_identification.md](system_identification.md)
 - **`mcft`** — [duong_benchmark.md](duong_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`medina`** — [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md)
 - **`member-classification`** — [imk_member_classification.md](imk_member_classification.md)
@@ -755,10 +771,11 @@ Tags across all documentation files:
 - **`meshing`** — [area_meshing_strategy.md](area_meshing_strategy.md), [constraint_detection.md](constraint_detection.md), [element_splitting.md](element_splitting.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
 - **`metadata`** — [rhino_attributes.md](rhino_attributes.md)
 - **`migration`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md)
+- **`milestones`** — [milestones.md](milestones.md)
 - **`modal`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [modal_analysis.md](modal_analysis.md), [sac_benchmark.md](sac_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`model`** — [load_combinations.md](load_combinations.md)
 - **`model-codec`** — [json_serialization.md](json_serialization.md)
-- **`model-review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md)
+- **`model-review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`modeling`** — [model_authoring.md](model_authoring.md), [modeling_guidance.md](modeling_guidance.md), [opensees_modeling_sources.md](opensees_modeling_sources.md)
 - **`modelling`** — [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`modifiers`** — [stiffness_factors.md](stiffness_factors.md)
@@ -789,7 +806,7 @@ Tags across all documentation files:
 - **`philosophy`** — [philosophy.md](philosophy.md)
 - **`pipeline`** — [pipeline_logging.md](pipeline_logging.md), [workflow.md](workflow.md)
 - **`plan`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
-- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [model_quantities_plan.md](model_quantities_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
+- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [milestones.md](milestones.md), [model_quantities_plan.md](model_quantities_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
 - **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md), [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`post-processing`** — [storey_response.md](storey_response.md)
 - **`precast`** — [benchmark_register.md](benchmark_register.md)
@@ -801,10 +818,10 @@ Tags across all documentation files:
 - **`pyside6`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md)
 - **`pyvista`** — [viewer.md](viewer.md)
 - **`pyvistaqt`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md)
-- **`qa`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md)
+- **`qa`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`qt`** — [gui_roadmap.md](gui_roadmap.md)
 - **`quantities`** — [model_quantities_plan.md](model_quantities_plan.md)
-- **`rc`** — [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`rc`** — [milestones.md](milestones.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`rc-frame`** — [benchmark_roadmap.md](benchmark_roadmap.md), [duong_benchmark.md](duong_benchmark.md)
 - **`recipe`** — [recipe_cli.md](recipe_cli.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`refactor`** — [force_diagram_unification.md](force_diagram_unification.md)
@@ -818,13 +835,13 @@ Tags across all documentation files:
 - **`research`** — [cft_confinement_plan.md](cft_confinement_plan.md), [philosophy.md](philosophy.md)
 - **`response-spectrum`** — [benchmark_register.md](benchmark_register.md), [ground_motion_data.md](ground_motion_data.md), [ground_motion_formats.md](ground_motion_formats.md), [model_review.md](model_review.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`results`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md), [member_force_reconstruction.md](member_force_reconstruction.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [results_schema.md](results_schema.md)
-- **`review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [model_review.md](model_review.md)
+- **`review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md), [model_review.md](model_review.md)
 - **`rhino`** — [model_stage_file.md](model_stage_file.md), [rhino_attributes.md](rhino_attributes.md), [rhino_export.md](rhino_export.md)
 - **`rigid-end-offset`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`rigid-links`** — [area_offsets.md](area_offsets.md)
 - **`rigid-zones`** — [member_offsets.md](member_offsets.md)
 - **`rigidDiaphragm`** — [diaphragm_constraints.md](diaphragm_constraints.md)
-- **`roadmap`** — [gui_roadmap.md](gui_roadmap.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [sd_sections.md](sd_sections.md)
+- **`roadmap`** — [gui_roadmap.md](gui_roadmap.md), [milestones.md](milestones.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [sd_sections.md](sd_sections.md)
 - **`round-trip`** — [model_stage_file.md](model_stage_file.md)
 - **`runtime`** — [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`s2k`** — [model_review.md](model_review.md), [nonlinear_link_plan.md](nonlinear_link_plan.md)
@@ -837,9 +854,11 @@ Tags across all documentation files:
 - **`second-order`** — [philosophy.md](philosophy.md)
 - **`section`** — [cft_confinement_plan.md](cft_confinement_plan.md)
 - **`sections`** — [model_quantities_plan.md](model_quantities_plan.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [sd_sections.md](sd_sections.md)
+- **`seismic-regions`** — [checklist/checklist_es.md](checklist/checklist_es.md), [milestones.md](milestones.md)
 - **`selection`** — [gui.md](gui.md), [model_authoring.md](model_authoring.md), [workflow_authoring.md](workflow_authoring.md)
 - **`self-weight`** — [model_review.md](model_review.md)
 - **`semver`** — [versioning.md](versioning.md)
+- **`sequencing`** — [milestones.md](milestones.md)
 - **`serialisation`** — [model_stage_file.md](model_stage_file.md), [project_bundle.md](project_bundle.md)
 - **`serialization`** — [json_serialization.md](json_serialization.md)
 - **`session`** — [project_bundle.md](project_bundle.md)
@@ -858,18 +877,19 @@ Tags across all documentation files:
 - **`solver`** — [modal_analysis.md](modal_analysis.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`source`** — [fema355c_schedules.md](fema355c_schedules.md)
 - **`sources`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
+- **`spanish`** — [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`splitting`** — [element_splitting.md](element_splitting.md)
 - **`springs`** — [safe_import.md](safe_import.md)
 - **`ssi`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`stability`** — [dam_steel_frames.md](dam_steel_frames.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`static`** — [cantilever_benchmark.md](cantilever_benchmark.md)
-- **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_deterioration_model.md](imk_deterioration_model.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
+- **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_deterioration_model.md](imk_deterioration_model.md), [milestones.md](milestones.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`steel02`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`steps`** — [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`stiffness`** — [stiffness_factors.md](stiffness_factors.md)
 - **`storage`** — [pushover_results_storage_viz.md](pushover_results_storage_viz.md)
 - **`storey`** — [diaphragm_constraints.md](diaphragm_constraints.md), [storey_response.md](storey_response.md)
-- **`strategy`** — [area_meshing_strategy.md](area_meshing_strategy.md)
+- **`strategy`** — [area_meshing_strategy.md](area_meshing_strategy.md), [milestones.md](milestones.md)
 - **`structured`** — [area_meshing_strategy.md](area_meshing_strategy.md)
 - **`survey`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
 - **`system`** — [system_identification.md](system_identification.md)
@@ -878,7 +898,7 @@ Tags across all documentation files:
 - **`teaching`** — [teaching.md](teaching.md)
 - **`test-model`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md)
 - **`theory`** — [mander_confinement_validation.md](mander_confinement_validation.md)
-- **`timber`** — [philosophy.md](philosophy.md)
+- **`timber`** — [milestones.md](milestones.md), [philosophy.md](philosophy.md)
 - **`time-history`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md)
 - **`traceability`** — [parser_coverage.md](parser_coverage.md)
 - **`training`** — [philosophy.md](philosophy.md)

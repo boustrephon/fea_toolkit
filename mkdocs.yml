@@ -150,9 +150,11 @@ nav:
       - ETABS — Hong Kong: checklist/ETABS_checklist_hk.md
       - SAP2000 — Mainland China: checklist/SAP2000_checklist_gb.md
       - SAP2000 — Hong Kong: checklist/SAP2000_checklist_hk.md
+      - Español — América Latina (borrador): checklist/checklist_es.md
   - Planning & Reference:
       - Development Notes: dev_notes.md
       - Pending Work Log: _pending_work.md
+      - Development Milestones: milestones.md
       - Benchmark Roadmap: benchmark_roadmap.md
       - Benchmark Register: benchmark_register.md
       - Ground-Motion Data & Sources: ground_motion_data.md
