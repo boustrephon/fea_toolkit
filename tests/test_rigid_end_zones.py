@@ -480,6 +480,37 @@ def test_shell_section_widths_rejects_area_with_missing_node():
     assert pytest.approx(6.0**0.5) == widths["TRI"]
 
 
+def test_shell_section_widths_excludes_loads_only_area():
+    """A loads-only area sharing a section must not inflate the shell's width."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.opensees._elements import _shell_section_widths
+
+    # A 2 m × 2 m shell and a 100 m × 100 m loads-only area share "SLAB"; the
+    # loads-only area must not push the characteristic width up to 100.
+    mesh = SimpleNamespace(
+        area_elements={
+            "A1": AreaElement(area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"]),
+            "A2": AreaElement(area_id="A2", area_tag=2, node_ids=["5", "6", "7", "8"]),
+        },
+        area_assignments={"A1": "SLAB", "A2": "SLAB"},
+        loads_only_area_ids={"A2"},
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 2.0, 0.0, 0.0),
+            "3": Node("3", 3, 2.0, 2.0, 0.0),
+            "4": Node("4", 4, 0.0, 2.0, 0.0),
+            "5": Node("5", 5, 0.0, 0.0, 0.0),
+            "6": Node("6", 6, 100.0, 0.0, 0.0),
+            "7": Node("7", 7, 100.0, 100.0, 0.0),
+            "8": Node("8", 8, 0.0, 100.0, 0.0),
+        },
+    )
+    widths = _shell_section_widths(mesh)
+    assert set(widths) == {"SLAB"}
+    assert pytest.approx(2.0) == widths["SLAB"]
+
+
 def test_unknown_offset_method_raises():
     """An unrecognised ``rigid_offset_method`` fails loudly before any path."""
     from fea_toolkit.opensees.preprocessor import _resolve_rigid_offset_method

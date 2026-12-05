@@ -55,21 +55,31 @@ def _shell_section_widths(mesh_model) -> dict[str, float]:
 
     Args:
         mesh_model: A :class:`~fea_toolkit.model.mesh_model.MeshModel` (or any
-            object exposing ``area_elements``, ``area_assignments`` and
-            ``nodes``).
+            object exposing ``area_elements``, ``area_assignments``,
+            ``loads_only_area_ids`` and ``nodes``).
 
     Returns:
         ``{section_name: width}`` for every section assigned to at least one
-        active area whose corner nodes all resolve and whose in-plane area is
-        positive; ``{}`` when the mesh carries no usable area geometry.  An area
-        with a missing corner node is skipped entirely rather than accepted as
-        a smaller (partial) polygon.
+        active, stiffness-bearing area whose corner nodes all resolve and whose
+        in-plane area is positive; ``{}`` when the mesh carries no usable area
+        geometry.  Loads-only, opening and null areas are excluded (they carry
+        no shell stiffness), matching ``_create_shell_elements``; an area with
+        a missing corner node is skipped entirely rather than accepted as a
+        smaller (partial) polygon.
     """
     area_elements = getattr(mesh_model, "area_elements", None) or {}
     area_assignments = getattr(mesh_model, "area_assignments", None) or {}
     nodes = getattr(mesh_model, "nodes", None) or {}
+    loads_only = getattr(mesh_model, "loads_only_area_ids", None) or set()
     widths: dict[str, float] = {}
     for area in area_elements.values():
+        # Skip loads-only areas (mass but no shell stiffness) and opening /
+        # null (void / geometric) areas, mirroring _create_shell_elements —
+        # none of these contributes to a shell section's physical width.
+        if area.area_id in loads_only:
+            continue
+        if getattr(area, "opening", False) or getattr(area, "null", False):
+            continue
         if getattr(area, "inactive", False):
             continue
         sec_name = area_assignments.get(area.area_id)
