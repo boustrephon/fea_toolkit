@@ -200,3 +200,23 @@ class TestDescribeOpenseesRuntime:
 
     def test_version_of_returns_empty_for_a_missing_interpreter(self):
         assert runtime.opensees_version_of("/nonexistent/python/interpreter") == ""
+
+
+class TestOpenseesRunnable:
+    def test_true_in_process(self, monkeypatch):
+        monkeypatch.setattr(runtime, "opensees_available", lambda: True)
+        assert runtime.opensees_runnable() is True
+
+    def test_true_when_the_delegate_has_openseespy(self, monkeypatch):
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
+        monkeypatch.setattr(runtime, "opensees_available", lambda: False)
+        monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
+        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "3.8.0")
+        assert runtime.opensees_runnable() is True
+
+    def test_false_when_no_usable_delegate(self, monkeypatch):
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
+        monkeypatch.setattr(runtime, "opensees_available", lambda: False)
+        monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
+        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "")
+        assert runtime.opensees_runnable() is False

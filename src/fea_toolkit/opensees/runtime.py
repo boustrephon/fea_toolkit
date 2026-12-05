@@ -39,6 +39,7 @@ __all__ = [
     "ENV_VAR",
     "describe_opensees_runtime",
     "opensees_available",
+    "opensees_runnable",
     "opensees_version",
     "opensees_version_of",
     "resolve_opensees_python",
@@ -119,6 +120,40 @@ def resolve_opensees_python(explicit: Optional[str] = None) -> str:
 def should_delegate() -> bool:
     """Return True when analysis must run out-of-process."""
     return not opensees_available()
+
+
+#: Cache of the delegate probe, keyed by the explicit interpreter path (``""`` =
+#: the default resolution) — the subprocess probe runs once per interpreter per
+#: process, and its (runnable, version) result is shared by
+#: :func:`opensees_runnable` and :func:`describe_opensees_runtime`.
+_opensees_probe_cache: dict[str, tuple[bool, str]] = {}
+
+
+def _probe_opensees(explicit: Optional[str] = None) -> tuple[bool, str]:
+    """Probe OpenSeesPy availability once, cached: ``(runnable, version_or_empty)``.
+
+    In-process availability short-circuits without a subprocess; otherwise the
+    resolved delegate interpreter is probed for an ``openseespy`` install.
+    """
+    if opensees_available():
+        return True, opensees_version()
+    key = explicit or ""
+    if key not in _opensees_probe_cache:
+        python = resolve_opensees_python(explicit)
+        version = opensees_version_of(python)
+        _opensees_probe_cache[key] = (bool(version), version)
+    return _opensees_probe_cache[key]
+
+
+def opensees_runnable(explicit: Optional[str] = None) -> bool:
+    """Return True when an OpenSeesPy interpreter can actually run analyses.
+
+    True when ``opensees_available()`` (in-process) or when the resolved delegate
+    interpreter has an ``openseespy`` install (probed once, cached).  A
+    "separate" build with no usable delegate therefore returns ``False`` — the
+    signal the GUI uses to grey out the OpenSees backend and warn at start-up.
+    """
+    return _probe_opensees(explicit)[0]
 
 
 def run_python(
@@ -239,7 +274,7 @@ def describe_opensees_runtime(explicit: Optional[str] = None) -> str:
             return f"OpenSeesPy {version} available in-process."
         return "OpenSeesPy available in-process."
     python = resolve_opensees_python(explicit)
-    version = opensees_version_of(python)
+    _runnable, version = _probe_opensees(explicit)
     if version:
         return f"OpenSeesPy not bundled — analyses delegate to {python} (OpenSeesPy {version})."
     return f"OpenSeesPy not bundled — analyses delegate to {python}."
