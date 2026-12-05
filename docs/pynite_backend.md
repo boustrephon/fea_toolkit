@@ -115,7 +115,7 @@ Consequences that the mapping below relies on:
 | `Material.nu` | `add_material(nu)` | |
 | `Material.unit_weight` | `add_material(rho)` | PyNite `rho` is **weight density**, not mass |
 | `Material.Fy` | `add_material(fy=…)` | unused by elastic analysis; carried for provenance |
-| `Section.A / I22 / I33 / J` | `add_section(A, Iy=I22, Iz=I33, J)` | stiffness modifiers `AMod/I2Mod/I3Mod/JMod` applied |
+| `Section.A / I22 / I33 / J` | `add_section(A, Iy=I22, Iz=I33, J)` | stiffness modifiers `AMod`/`I2Mod`/`I3Mod`/`JMod` folded in (see the modifier shortcut below) |
 | `FrameElement` (active) | `add_member(id, i, j, mat, sec, rotation=angle)` | inactive parents skipped |
 | `FrameRelease` | `def_releases(...)` | released DOF flag → `True` |
 | `JointLoad` | `add_node_load('FX'/'FY'/'FZ'/'MX'…)` | 6-vector transformed, emitted per non-zero comp |
@@ -134,6 +134,17 @@ Distributed-load direction mapping (the +value convention is preserved):
 | `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` |
 | `Projected` | — | skipped (warn) — needs horizontal projection |
 | `Moment` load type | — | skipped (warn) — PyNite dist loads are force-only |
+
+**Section-modifier shortcut.**  PyNite's `add_section(name, A, Iy, Iz, J)` takes no
+modifier argument, so the builder folds the four *stiffness* modifiers into the
+section properties before the call — `A·AMod`, `I22·I2Mod`, `I33·I3Mod`, `J·JMod`
+(the same convention as OpenSees's `Elastic` section).  The *shear-area* modifiers
+`A2Mod`/`A3Mod` are parsed but not applied, because elastic frame elements carry no
+shear deformation (again matching OpenSees).  The *mass* and *weight* modifiers
+`MMod`/`WMod` are **not** applied by this backend: self-weight and consistent
+self-mass read the material's weight density (`rho = unit_weight`) directly, so a
+section with `MMod`/`WMod ≠ 1.0` diverges from the OpenSees result — a documented
+fidelity gap, not a bug.
 
 ## 5. Results seam
 
