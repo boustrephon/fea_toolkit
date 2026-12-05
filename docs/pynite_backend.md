@@ -1,0 +1,159 @@
+---
+title: "PyNite backend"
+description: "Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal/RS) tier, built over the frozen MeshModel."
+status: "draft"
+tags: [analysis-type, solver, pynite, verification, cross-validation, static, modal]
+category: [analysis-types]
+related: [modal_analysis.md, results_schema.md, workflow.md, philosophy.md]
+---
+# PyNite backend — design note
+
+> **Status: 🚧 Draft** — the design is agreed; only the first slice (the
+> `PyniteBuilder` over frames) is implemented.  Static/modal runners, RS
+> post-processing, the workflow verb and the GUI preset are planned, not yet
+> built.
+
+## 1. What this is, and why
+
+[`PyNiteFEA`](https://github.com/JWock82/Pynite) (import `Pynite`) is a pure-Python,
+**MIT-licensed** 3-D elastic finite-element library.  This backend maps a frozen
+:class:`~fea_toolkit.model.mesh_model.MeshModel` onto a PyNite `FEModel3D` and solves it
+as an **independent verification** of the OpenSees results — a second, separately-written
+solver (different element formulations, `scipy.sparse.linalg.eigsh` Lanczos instead of
+ARPACK) that must agree on displacements, reactions, modal periods and (later)
+response-spectrum base shear.
+
+The headline value is **cross-validation / QA**, not speed or feature breadth:
+
+- **Independent implementation.** Agreement between OpenSees and PyNite on the same
+  frozen topology is genuine evidence (the two codebases share no formulation code), and
+  it catches axis-convention, unit and mass-model bugs that neither finds alone.
+- **Redistributable linear tier.** PyNite is pip-installable, pure Python and MIT, so it
+  removes OpenSeesPy's licence/install friction for *linear* static/modal/RS work — a
+  practical on-ramp before someone installs OpenSeesPy for the nonlinear tier.
+
+PyNite is **complementary, not a replacement**: it is elastic (frames, plates/quads,
+springs, shear walls) with no fiber sections, hinges, rigid links, panel zones or rigid
+diaphragms.  The nonlinear tier (pushover / NLTHA / IDA) stays OpenSees-only.
+
+## 2. The architecture seam
+
+The integration follows the same two-stage contract as the OpenSees path (`.clinerules`
+§3.1/§3.2): the **Preprocessor** (`SAPModelData → MeshModel`) stays the single meshing
+stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using PyNite's
+*primitive* elements only.
+
+- **Do not re-mesh.** PyNite's super-elements (`PhysMember`, `ShearWall`,
+  `add_rectangle_mesh`, …) would create a second source of truth for topology.  They are
+  not used; the frozen `MeshModel` is consumed as-is.
+- **Primitive elements only.** Each active `FrameElement` → one `add_member`; each
+  `AreaElement` → one `add_quad` (deferred); supports → `def_support`; releases →
+  `def_releases`; loads → `add_node_load` / `add_member_dist_load` / `add_member_self_weight`.
+- **`[pynite]` optional extra**, guarded import (PyNite requires Python ≥ 3.11 and
+  `numpy ≥ 2.4` — above the core 3.9 / 2.0 floors).
+
+## 3. Coordinate convention: PyNite is Y-up
+
+PyNite's default is **Y-vertical**: its `Member3D.T()` treats a member with constant X/Z
+as "vertical" (along Y), a member with constant Y as "horizontal", and orients the strong
+axis in the global **XZ** plane with local **y** = up.  fea_toolkit (and SAP2000) is
+**Z-up**.  Feeding a Z-up model in raw would mis-classify a column as horizontal and swap
+the strong/weak axes.
+
+The builder therefore applies a **rigid rotation of −90° about the global X axis**:
+
+```
+to_pynite   (x, y, z) -> (x,  z, -y)     # Z-up -> Y-up (right-handed)
+from_pynite (X, Y, Z) -> (X, -Z,  Y)     # inverse
+```
+
+Applied to node coordinates and to global force/moment vectors, and reversed when reading
+displacements, reactions and nodal loads back.  The transform is a **proper rotation**, so
+handedness (and therefore every cross-product / roll-angle sign in both solvers) is
+preserved.
+
+Consequences that the mapping below relies on:
+
+- Member **roll angle** (`FrameElement.angle`, degrees about the member axis) is intrinsic
+  and unchanged — `rotation = angle`.
+- Member-local axes stay aligned: PyNite local `x,y,z` ↔ SAP local `1,2,3`, so member-local
+  force vectors read back **1:1 with no sign flip**.
+- Section moments of inertia map `I22 → Iy` (weak) and `I33 → Iz` (strong) — the same
+  convention as OpenSees's `elasticSection(E, A, Iz, Iy, G, J)`.
+- Self-weight is applied with `add_member_self_weight('FY', -self_weight_factor, case)`
+  (SAP self-weight is +down = −Z, which is −Y in PyNite).
+
+## 4. Mapping reference
+
+| fea_toolkit | PyNite | Notes |
+|---|---|---|
+| `Node(x,y,z)` | `add_node(id, x, z, -y)` | node **id** string is the PyNite name |
+| `Restraint.dofs` (U1..R3) | `def_support(..., DX,DY,DZ,RX,RY,RZ)` | DY←U3, DZ←U2, RY←R3, RZ←R2 under the transform |
+| `Material.E_mod` | `add_material(E)` | already model units (`apply_material_defaults`) |
+| `Material.shear_modulus()` | `add_material(G)` | derives `G = E/2(1+ν)` when unset |
+| `Material.nu` | `add_material(nu)` | |
+| `Material.unit_weight` | `add_material(rho)` | PyNite `rho` is **weight density**, not mass |
+| `Material.Fy` | `add_material(fy=…)` | unused by elastic analysis; carried for provenance |
+| `Section.A / I22 / I33 / J` | `add_section(A, Iy=I22, Iz=I33, J)` | stiffness modifiers `AMod/I2Mod/I3Mod/JMod` applied |
+| `FrameElement` (active) | `add_member(id, i, j, mat, sec, rotation=angle)` | inactive parents skipped |
+| `FrameRelease` | `def_releases(...)` | released DOF flag → `True` |
+| `JointLoad` | `add_node_load('FX'/'FY'/'FZ'/'MX'…)` | 6-vector transformed, emitted per non-zero comp |
+| `FrameDistributedLoad` (Force) | `add_member_dist_load(dir, w1, w2, dist_a, dist_b, case)` | see direction table below |
+| `LoadPattern.self_weight_factor` | `add_member_self_weight('FY', -factor, case)` | |
+| `LoadCombination` (Linear Add) | `add_load_combo(name, {case: factor})` | non-linear combos skipped with a warning |
+
+Distributed-load direction mapping (the +value convention is preserved):
+
+| fea_toolkit direction | PyNite direction | intensity |
+|---|---|---|
+| `X` | `FX` | `w` |
+| `Y` | `FZ` | `-w` |
+| `Z` | `FY` | `w` |
+| `Gravity` | `FY` | `-w` |
+| `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` |
+| `Projected` | — | skipped (warn) — needs horizontal projection |
+| `Moment` load type | — | skipped (warn) — PyNite dist loads are force-only |
+
+## 5. Results seam
+
+PyNite runs **in-process**, so results are plain Python objects; the return path is a thin
+adapter, not a reimplementation:
+
+- `AnalysisResult` (`analysis/base.py`) is a trivial dataclass with no OpenSees coupling.
+- The NPZ writer already accepts dicts keyed by node **id** (string) or **tag** (int), so
+  the builder keys results by `node_id` directly (`_collect_static` line 334).
+- Static: `nodal_displacements` ← `node.DX/DY/DZ/RX/RY/RZ[combo]` (inverse-transformed);
+  `element_forces` ← `member.f()` (12-comp local, mapped 1:1); `reactions` ← `node.Rxn…`.
+- Modal: `frequencies` ← `model.frequencies`; shapes ← the `'Mode N'` combos;
+  **participation factors / effective mass must be computed** from `model.M()` + the
+  eigenvectors (PyNite provides none).
+
+The only non-mechanical piece is modal participation — small, well-understood FE math.
+
+## 6. Deferred (documented fidelity gaps)
+
+- **Area/shell elements** (`add_quad` / `add_plate`) — later; frames first.
+- **Triangles** — PyNite's `Tri3D` is a stub (no `add_triangle`, no K/M assembly); not
+  needed until a 3-node area appears (fea_toolkit's own meshers are quad-oriented).
+- **Rigid links, panel zones, wall macro-elements, springs/links, rigid diaphragms** — no
+  PyNite primitive; omitted (the comparison is restricted to the supported subset).
+- **`Projected` / moment distributed loads, non-linear combos** — skipped with warnings.
+
+## 7. Decisions carried over from planning
+
+- **RS seam** — first cut post-processes PyNite modal results in fea_toolkit (reuse
+  `spectrum.py` + `_cqc.py`; factor the CQC core out of the OpenSees-coupled `rs.py`).
+  A generic RS + participation in PyNite is an optional later upstream contribution.
+- **Backend API** — separate `run_*_pynite()` functions (mirroring `pushover_tcl.py`); a
+  thin `backend="pynite"` dispatcher may be added later over them, never a merged path.
+- **Validation** — reuse `test_benchmark_cantilever.py` and
+  `test_benchmark_shear_building.py`, plus a strong/weak-axis orientation check that
+  exercises the Y↔Z transform (I33 ≠ I22).
+
+## 8. References
+
+- Wilson–Yuan–Dickens (1982) and the load-dependent-Ritz literature — see
+  `docs/modal_analysis.md` §1.3 (the Ritz method is orthogonal; PyNite uses Lanczos).
+- PyNite upstream: <https://github.com/JWock82/Pynite> (MIT).  The installed target is
+  `PyNiteFEA 3.2.1`.
+

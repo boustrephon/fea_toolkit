@@ -45,6 +45,11 @@ report = [
     "imageio>=2.36",   # animated GIF export (report figures / examples)
     "tabulate>=0.9",   # gridded/pipe tables in model.review (optional)
     ]
+pynite = [
+    # Independent MIT-licensed verification backend (import ``Pynite``).
+    # Requires Python >= 3.11 (above the core 3.9 floor) — guarded import.
+    "PyNiteFEA>=3.2.0; python_version >= '3.11'",
+    ]
 gui = [
     "PySide6>=6.10",      # Qt 6 application shell
     "pyvistaqt>=0.13.1",  # QtInteractor viewport bridge (requires Python >=3.10)

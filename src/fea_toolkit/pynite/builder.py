@@ -1,0 +1,331 @@
+"""Map a frozen :class:`~fea_toolkit.model.mesh_model.MeshModel` onto a PyNite model.
+
+This is the PyNite analogue of the OpenSees ``AnalysisBuilder``: a **one-way**
+function ``MeshModel → FEModel3D`` that reads the frozen topology and its
+declarative modelling specs and emits PyNite primitive elements.  It never
+writes back to the mesh, and it does **not** use PyNite's super-elements
+(``PhysMember`` / ``ShearWall`` / parametric meshers) — those would re-derive
+topology the Preprocessor already froze.
+
+Coordinate convention (see ``docs/pynite_backend.md`` §3): PyNite is Y-up while
+fea_toolkit is Z-up, so the whole model is carried across by a rigid rotation of
+−90° about the global X axis — ``(x, y, z) → (x, z, −y)`` — and results are read
+back through its inverse.  Member-local axes stay aligned under this rotation, so
+member-local force vectors map 1:1 with no sign flip.
+"""
+
+from __future__ import annotations
+
+from typing import Optional
+
+from ..model.sap_data import DEFAULT_NU_C, DEFAULT_NU_S, apply_material_defaults
+
+__all__ = [
+    "PyniteBuilder",
+    "from_pynite_point",
+    "from_pynite_vec6",
+    "to_pynite_point",
+    "to_pynite_vec6",
+]
+
+
+# ── Coordinate transform: Z-up (fea_toolkit) → Y-up (PyNite) ──
+
+
+def to_pynite_point(x: float, y: float, z: float) -> tuple[float, float, float]:
+    """Rotate a point from fea_toolkit (Z-up) into PyNite (Y-up) coordinates."""
+    return (x, z, -y)
+
+
+def from_pynite_point(x: float, y: float, z: float) -> tuple[float, float, float]:
+    """Inverse of :func:`to_pynite_point` — read a PyNite point back."""
+    return (x, -z, y)
+
+
+def to_pynite_vec6(fx, fy, fz, mx, my, mz):
+    """Rotate a global (force, moment) 6-vector into PyNite's Y-up frame."""
+    return (fx, fz, -fy, mx, mz, -my)
+
+
+def from_pynite_vec6(fx, fy, fz, mx, my, mz):
+    """Inverse of :func:`to_pynite_vec6`."""
+    return (fx, -fz, fy, mx, -mz, my)
+
+
+# ── Distributed-load direction mapping ──
+# fea_toolkit direction → (PyNite direction, intensity sign).  The +value
+# convention is preserved: a positive 'Gravity' load (downward, −Z) becomes −Y.
+_DIST_DIR_MAP: dict[str, tuple[str, float]] = {
+    "X": ("FX", 1.0),
+    "Y": ("FZ", -1.0),
+    "Z": ("FY", 1.0),
+    "Gravity": ("FY", -1.0),
+    "LocalX": ("Fx", 1.0),
+    "LocalY": ("Fy", 1.0),
+    "LocalZ": ("Fz", 1.0),
+}
+
+
+class PyniteBuilder:
+    """One-way mapping of a frozen ``MeshModel`` onto a PyNite ``FEModel3D``.
+
+    Args:
+        mesh_model: Pre-processed topology from the Preprocessor (the same
+            frozen ``MeshModel`` the ``AnalysisBuilder`` consumes).
+        config: Optional flat builder-config dict (reserved; unused in the
+            first slice, kept for signature parity with ``AnalysisBuilder``).
+        log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or ``bool``);
+            ``None`` silently collects skipped-load warnings on
+            :attr:`warnings`.
+
+    Attributes:
+        warnings: Human-readable list of mapping caveats (skipped loads /
+            unsupported features) accumulated during :meth:`build`.
+    """
+
+    def __init__(self, mesh_model, config: Optional[dict] = None, log=None) -> None:
+        self.mesh_model = mesh_model
+        self.config = dict(config or {})
+        self.log = log
+        self.model = None
+        self.warnings: list[str] = []
+
+    def _warn(self, message: str) -> None:
+        self.warnings.append(message)
+        log = self.log
+        if log is not None and hasattr(log, "warning"):
+            log.warning("pynite", message)
+
+    # ── Build ──────────────────────────────────────────────────────
+
+    def build(self):
+        """Create and return the PyNite ``FEModel3D`` for the frozen topology.
+
+        Raises:
+            ImportError: If PyNiteFEA is not installed (or Python < 3.11).
+        """
+        from Pynite import FEModel3D  # heavy import stays inside
+
+        mm = self.mesh_model
+        # Idempotent: guarantee non-zero model-unit E/G/unit_weight so the
+        # mapping below can read them directly (same contract the OpenSees
+        # builder relies on).
+        apply_material_defaults(mm.materials, mm.units)
+
+        model = FEModel3D()
+        self.model = model
+
+        self._add_nodes()
+        self._add_materials()
+        self._add_sections()
+        self._add_members()
+        self._add_supports()
+        self._add_releases()
+        self._add_loads()
+        self._add_combos()
+        return model
+
+    # ── Nodes / materials / sections ───────────────────────────────
+
+    def _add_nodes(self) -> None:
+        for nid, node in self.mesh_model.nodes.items():
+            x, y, z = to_pynite_point(node.x, node.y, node.z)
+            self.model.add_node(nid, x, y, z)
+
+    def _add_materials(self) -> None:
+        for name, mat in self.mesh_model.materials.items():
+            nu = mat.nu
+            if not nu:
+                nu = DEFAULT_NU_C if (mat.type or "").lower() == "concrete" else DEFAULT_NU_S
+            # PyNite's `rho` is *weight density* (force/volume), not mass — see
+            # its `add_member_self_weight` (rho·A) and `consistent_m` (rho·L·A/g).
+            self.model.add_material(
+                name, mat.E_mod, mat.shear_modulus(), nu, mat.unit_weight, mat.Fy
+            )
+
+    def _add_sections(self) -> None:
+        for name, sec in self.mesh_model.sections.items():
+            A = getattr(sec, "A", 0.0) or 0.0
+            I22 = getattr(sec, "I22", 0.0) or 0.0
+            I33 = getattr(sec, "I33", 0.0) or 0.0
+            J = getattr(sec, "J", 0.0) or 0.0
+            mods = getattr(sec, "modifiers", {}) or {}
+            amod = mods.get("AMod", 1.0)
+            i22mod = mods.get("I2Mod", 1.0)
+            i33mod = mods.get("I3Mod", 1.0)
+            jmod = mods.get("JMod", 1.0)
+            # I22 → Iy (weak), I33 → Iz (strong) — same convention as OpenSees
+            # `elasticSection(E, A, Iz, Iy, G, J)`.
+            self.model.add_section(name, A * amod, I22 * i22mod, I33 * i33mod, J * jmod)
+
+    # ── Members / supports / releases ─────────────────────────────
+
+    def _add_members(self) -> None:
+        mm = self.mesh_model
+        for eid, elem in mm.frame_elements.items():
+            if getattr(elem, "inactive", False):
+                continue
+            sec_name = mm.frame_assignments.get(eid)
+            if not sec_name:
+                self._warn(f"frame {eid}: no section assignment — skipped")
+                continue
+            sec = mm.sections.get(sec_name)
+            if sec is None:
+                self._warn(f"frame {eid}: unknown section {sec_name!r} — skipped")
+                continue
+            if sec.material not in mm.materials:
+                self._warn(f"frame {eid}: unknown material {sec.material!r} — skipped")
+                continue
+            self.model.add_member(
+                eid,
+                elem.node_i,
+                elem.node_j,
+                sec.material,
+                sec_name,
+                rotation=getattr(elem, "angle", 0.0) or 0.0,
+            )
+
+    def _add_supports(self) -> None:
+        mm = self.mesh_model
+        for nid, restraint in mm.restraints.items():
+            if nid not in mm.nodes:
+                continue
+            dofs = restraint.dofs  # [U1, U2, U3, R1, R2, R3]
+            # Under the Z→Y rotation: DX←U1, DY←U3, DZ←U2, RX←R1, RY←R3, RZ←R2.
+            self.model.def_support(
+                nid,
+                bool(dofs[0]),
+                bool(dofs[2]),
+                bool(dofs[1]),
+                bool(dofs[3]),
+                bool(dofs[5]),
+                bool(dofs[4]),
+            )
+
+    def _add_releases(self) -> None:
+        mm = self.mesh_model
+        for eid, rel in mm.frame_releases.items():
+            if eid not in mm.frame_elements:
+                continue
+            # end_i / end_j order [P, V2, V3, T, M2, M3] ↔ PyNite
+            # (Dx, Dy, Dz, Rx, Ry, Rz) — local axes aligned, so 1:1.
+            ei, ej = rel.end_i, rel.end_j
+            self.model.def_releases(
+                eid,
+                bool(ei[0]),
+                bool(ei[1]),
+                bool(ei[2]),
+                bool(ei[3]),
+                bool(ei[4]),
+                bool(ei[5]),
+                bool(ej[0]),
+                bool(ej[1]),
+                bool(ej[2]),
+                bool(ej[3]),
+                bool(ej[4]),
+                bool(ej[5]),
+            )
+
+    # ── Loads / combinations ───────────────────────────────────────
+
+    def _add_loads(self) -> None:
+        self._add_joint_loads()
+        self._add_member_dist_loads()
+        self._add_member_point_loads()
+        self._add_self_weights()
+
+    def _add_joint_loads(self) -> None:
+        for jl in self.mesh_model.joint_loads:
+            if str(jl.coord_sys or "").upper() not in ("", "GLOBAL"):
+                self._warn(
+                    f"joint load on {jl.node_id}: non-GLOBAL coord_sys {jl.coord_sys!r} skipped"
+                )
+                continue
+            fx, fy, fz, mx, my, mz = to_pynite_vec6(jl.fx, jl.fy, jl.fz, jl.mx, jl.my, jl.mz)
+            for comp, direction in (
+                (fx, "FX"),
+                (fy, "FY"),
+                (fz, "FZ"),
+                (mx, "MX"),
+                (my, "MY"),
+                (mz, "MZ"),
+            ):
+                if comp != 0.0:
+                    self.model.add_node_load(jl.node_id, direction, comp, jl.pattern)
+
+    def _add_member_dist_loads(self) -> None:
+        for ld in self.mesh_model.frame_dist_loads:
+            if getattr(ld, "inactive", False):
+                continue
+            if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
+                self._warn(
+                    f"distributed {ld.load_type!r} load on {ld.frame_id} skipped "
+                    "(PyNite distributed loads are force-only)"
+                )
+                continue
+            direction = str(ld.direction or "").strip()
+            if direction == "Projected":
+                self._warn(
+                    f"distributed 'Projected' load on {ld.frame_id} skipped "
+                    "(needs horizontal-projection scaling)"
+                )
+                continue
+            mapped = _DIST_DIR_MAP.get(direction)
+            if mapped is None:
+                self._warn(
+                    f"distributed load on {ld.frame_id}: unknown direction {direction!r} skipped"
+                )
+                continue
+            pdir, sign = mapped
+            self.model.add_member_dist_load(
+                ld.frame_id,
+                pdir,
+                ld.val_a * sign,
+                ld.val_b * sign,
+                ld.dist_a,
+                ld.dist_b,
+                ld.pattern,
+            )
+
+    def _add_member_point_loads(self) -> None:
+        for pl in getattr(self.mesh_model, "frame_point_loads", []) or []:
+            if getattr(pl, "inactive", False):
+                continue
+            direction = str(pl.direction or "").strip()
+            if direction == "Projected":
+                self._warn(f"point 'Projected' load on {pl.frame_id} skipped")
+                continue
+            mapped = _DIST_DIR_MAP.get(direction)
+            if mapped is None:
+                self._warn(f"point load on {pl.frame_id}: unknown direction {direction!r} skipped")
+                continue
+            pdir, sign = mapped
+            self.model.add_member_pt_load(pl.frame_id, pdir, pl.value * sign, pl.dist, pl.pattern)
+
+    def _add_self_weights(self) -> None:
+        for pname, lp in self.mesh_model.load_patterns.items():
+            swf = getattr(lp, "self_weight_factor", 0.0) or 0.0
+            if swf != 0.0:
+                # SAP self-weight is +down (−Z); PyNite applies factor·rho·A in
+                # the given global direction, so −factor in 'FY' is downward.
+                self.model.add_member_self_weight("FY", -swf, pname)
+
+    def _add_combos(self) -> None:
+        for cname, combo in self.mesh_model.load_combinations.items():
+            ctype = str(combo.combo_type or "").strip().lower()
+            if ctype not in ("linear add", "linearadd"):
+                self._warn(
+                    f"combination {cname} ({combo.combo_type!r}) skipped "
+                    "(PyNite combinations are linear-add only)"
+                )
+                continue
+            factors: dict[str, float] = {}
+            for entry in combo.entries:
+                if entry.kind == "combo":
+                    self._warn(
+                        f"combination {cname}: nested combo reference {entry.name!r} skipped"
+                    )
+                    continue
+                factors[entry.name] = factors.get(entry.name, 0.0) + entry.factor
+            if factors:
+                self.model.add_load_combo(cname, factors)

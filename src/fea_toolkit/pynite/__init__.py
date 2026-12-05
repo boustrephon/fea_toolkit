@@ -1,0 +1,22 @@
+"""PyNite backend — map a frozen MeshModel onto a PyNiteFEA model.
+
+Optional dependency: ``PyNiteFEA`` (import ``Pynite``), Python ≥ 3.11.  The
+heavy import is inside :meth:`PyniteBuilder.build` so that importing this
+subpackage never requires PyNite.  See ``docs/pynite_backend.md``.
+"""
+
+from .builder import (
+    PyniteBuilder,
+    from_pynite_point,
+    from_pynite_vec6,
+    to_pynite_point,
+    to_pynite_vec6,
+)
+
+__all__ = [
+    "PyniteBuilder",
+    "from_pynite_point",
+    "from_pynite_vec6",
+    "to_pynite_point",
+    "to_pynite_vec6",
+]

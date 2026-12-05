@@ -112,6 +112,11 @@ for automated cross-referencing.
   Tags: `analysis-type`, `pushover`, `nonlinear`, `fiber`, `hinges`, `brace`, `csm`
   Related: [Modal Analysis Options](modal_analysis.md) · [Tcl Export for Nonlinear Analysis](tcl_export.md) · [Per-type Stiffness Factors (ACI 318 Cracked-Section Simulation)](stiffness_factors.md) · [Element Properties Configuration](element_properties_config.md) · [Storey-level Response Methodology](storey_response.md)
 
+- [PyNite backend](pynite_backend.md) — 🚧 Draft
+  > Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal/RS) tier, built over the frozen MeshModel.
+  Tags: `analysis-type`, `solver`, `pynite`, `verification`, `cross-validation`, `static`, `modal`
+  Related: [Modal Analysis Options](modal_analysis.md) · [Unified Results Schema](results_schema.md) · [Analysis Workflow](workflow.md) · [Modelling & Analysis Philosophy](philosophy.md)
+
 - [Report Generation — Design Proposal](report_generation.md) — 🚧 Draft
   > Design proposal for a YAML-driven report generation pipeline with HDF5 storage.
   Tags: `reporting`, `design-proposal`, `yaml-config`, `hdf5`
@@ -593,7 +598,7 @@ Tags across all documentation files:
 - **`ai`** — [llm_guide.md](llm_guide.md)
 - **`analysis`** — [analysis.md](analysis.md), [dam_steel_frames.md](dam_steel_frames.md), [load_cases_and_combinations.md](load_cases_and_combinations.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`analysis-builder`** — [builder_reference.md](builder_reference.md), [layered_analysis_workflow.md](layered_analysis_workflow.md)
-- **`analysis-type`** — [modal_analysis.md](modal_analysis.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [pushover_analysis.md](pushover_analysis.md), [storey_response.md](storey_response.md)
+- **`analysis-type`** — [modal_analysis.md](modal_analysis.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [pushover_analysis.md](pushover_analysis.md), [pynite_backend.md](pynite_backend.md), [storey_response.md](storey_response.md)
 - **`analysis-types`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`api-reference`** — [llm_guide.md](llm_guide.md)
 - **`app-name`** — [build_nuitka.md](build_nuitka.md)
@@ -651,6 +656,7 @@ Tags across all documentation files:
 - **`conversion`** — [units_conversion.md](units_conversion.md)
 - **`cqc`** — [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`cracked-section`** — [stiffness_factors.md](stiffness_factors.md)
+- **`cross-validation`** — [pynite_backend.md](pynite_backend.md)
 - **`csi`** — [shell_openings.md](shell_openings.md)
 - **`csm`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [csm_bilinearization.md](csm_bilinearization.md), [pushover_analysis.md](pushover_analysis.md)
 - **`dampers`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
@@ -772,7 +778,7 @@ Tags across all documentation files:
 - **`metadata`** — [rhino_attributes.md](rhino_attributes.md)
 - **`migration`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md)
 - **`milestones`** — [milestones.md](milestones.md)
-- **`modal`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [modal_analysis.md](modal_analysis.md), [sac_benchmark.md](sac_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
+- **`modal`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [modal_analysis.md](modal_analysis.md), [pynite_backend.md](pynite_backend.md), [sac_benchmark.md](sac_benchmark.md), [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`model`** — [load_combinations.md](load_combinations.md)
 - **`model-codec`** — [json_serialization.md](json_serialization.md)
 - **`model-review`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md)
@@ -814,6 +820,7 @@ Tags across all documentation files:
 - **`project`** — [project_bundle.md](project_bundle.md)
 - **`purpose`** — [philosophy.md](philosophy.md)
 - **`pushover`** — [benchmark_register.md](benchmark_register.md), [csm_bilinearization.md](csm_bilinearization.md), [duong_benchmark.md](duong_benchmark.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [pushover_analysis.md](pushover_analysis.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
+- **`pynite`** — [pynite_backend.md](pynite_backend.md)
 - **`pyright`** — [archive/linting_fix_plan.md](archive/linting_fix_plan.md)
 - **`pyside6`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md)
 - **`pyvista`** — [viewer.md](viewer.md)
@@ -874,7 +881,7 @@ Tags across all documentation files:
 - **`shells`** — [area_meshing_strategy.md](area_meshing_strategy.md), [area_offsets.md](area_offsets.md)
 - **`si`** — [units_conversion.md](units_conversion.md)
 - **`slabs`** — [element_classification.md](element_classification.md)
-- **`solver`** — [modal_analysis.md](modal_analysis.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
+- **`solver`** — [modal_analysis.md](modal_analysis.md), [pynite_backend.md](pynite_backend.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md)
 - **`source`** — [fema355c_schedules.md](fema355c_schedules.md)
 - **`sources`** — [opensees_modeling_sources.md](opensees_modeling_sources.md)
 - **`spanish`** — [checklist/checklist_es.md](checklist/checklist_es.md)
@@ -882,7 +889,7 @@ Tags across all documentation files:
 - **`springs`** — [safe_import.md](safe_import.md)
 - **`ssi`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
 - **`stability`** — [dam_steel_frames.md](dam_steel_frames.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
-- **`static`** — [cantilever_benchmark.md](cantilever_benchmark.md)
+- **`static`** — [cantilever_benchmark.md](cantilever_benchmark.md), [pynite_backend.md](pynite_backend.md)
 - **`steel`** — [dam_steel_frames.md](dam_steel_frames.md), [fema355c_schedules.md](fema355c_schedules.md), [imk_deterioration_model.md](imk_deterioration_model.md), [milestones.md](milestones.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`steel02`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`steps`** — [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
@@ -910,6 +917,7 @@ Tags across all documentation files:
 - **`userstrings`** — [rhino_attributes.md](rhino_attributes.md)
 - **`validation`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [mander_confinement_validation.md](mander_confinement_validation.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [shear_failure_modelling.md](shear_failure_modelling.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`verbs`** — [workflow_authoring.md](workflow_authoring.md)
+- **`verification`** — [pynite_backend.md](pynite_backend.md)
 - **`versioning`** — [versioning.md](versioning.md)
 - **`videos`** — [teaching.md](teaching.md)
 - **`viewer`** — [viewer.md](viewer.md)
