@@ -275,3 +275,339 @@ def test_distributed_mass_modal_agrees_with_opensees_lumped():
     # Identical lumped mass + identical stiffness → the whole spectrum matches
     # (two degenerate sway modes, their second pair, and the two axial modes).
     _assert_spectra_agree(os_modal["periods"], pn_modal["periods"])
+
+
+_FORCE_KEYS = (
+    "fx_i",
+    "fy_i",
+    "fz_i",
+    "mx_i",
+    "my_i",
+    "mz_i",
+    "fx_j",
+    "fy_j",
+    "fz_j",
+    "mx_j",
+    "my_j",
+    "mz_j",
+)
+
+
+def _element_forces_both(sap):
+    """OpenSees and PyNite element forces for one lateral-load pattern."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+    ops.wipe()
+    ab = AnalysisBuilder(mesh, {})
+    ab.build_domain()
+    ab.run_static_analysis(pattern_scales={"LAT": 1.0})
+    os_ef = ab.static_element_force_arrays()
+    ops.wipe()
+    pn_ef = run_static_pynite(mesh, {"LAT": 1.0})["element_forces"]
+    return os_ef, pn_ef
+
+
+def _assert_element_forces_agree(os_ef, pn_ef):
+    for key in _FORCE_KEYS:
+        assert pn_ef[key] == pytest.approx(os_ef[key], rel=1e-4, abs=1e-9), key
+
+
+def test_vertical_column_element_forces_agree_with_opensees():
+    # An upward-vertical cantilever exercises the 180° roll between PyNite's and
+    # CSI's vertical-member local-axis conventions (see runner._transverse_flip).
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=10.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"Steel": _steel()},
+        sections={"COL": _section(2.0e-3, 1.0e-3)},
+        frame_elements={"1": _frame("1", "2", 1)},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0)},
+        frame_dist_loads=[],
+        joint_loads=[JointLoad(pattern="LAT", node_id="2", fx=P)],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    _assert_element_forces_agree(*_element_forces_both(sap))
+
+
+def test_horizontal_beam_element_forces_agree_with_opensees():
+    # A horizontal beam (no vertical-member special case) must map 1:1.
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=10.0, y=0.0, z=0.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"Steel": _steel()},
+        sections={"COL": _section(2.0e-3, 1.0e-3)},
+        frame_elements={"1": _frame("1", "2", 1)},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0)},
+        frame_dist_loads=[],
+        joint_loads=[JointLoad(pattern="LAT", node_id="2", fz=P)],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    _assert_element_forces_agree(*_element_forces_both(sap))
+
+
+_SUMMARY_KEYS = ("fx", "fy", "fz", "mx", "my", "mz")
+
+
+def _self_weight_and_lateral_model():
+    """A vertical column with self-weight (DEAD) and a lateral joint load (LAT)."""
+    return SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=10.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=E,
+                G_mod=E / 2.6,
+                nu=0.3,
+                unit_weight=77000.0,
+                Fy=2.5e8,
+            )
+        },
+        sections={"COL": _section(2.0e-3, 1.0e-3)},
+        frame_elements={"1": _frame("1", "2", 1)},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={
+            "DEAD": LoadPattern(name="DEAD", pattern_type="DEAD", self_weight_factor=1.0),
+            "LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0.0),
+        },
+        frame_dist_loads=[],
+        joint_loads=[JointLoad(pattern="LAT", node_id="2", fx=P)],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+
+
+def test_applied_load_totals_match_opensees():
+    """The PyNite applied-load account matches the OpenSees builder's."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.analysis.linear import _applied_load_totals
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import applied_load_totals
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    ops.wipe()
+    ab = AnalysisBuilder(mesh, {})
+    ab.build_domain()
+    ab.create_loads()
+    os_totals = _applied_load_totals(ab)
+    ops.wipe()
+
+    pn = applied_load_totals(mesh)
+    assert set(pn) == set(os_totals)
+    for pname in pn:
+        for comp in _SUMMARY_KEYS:
+            assert pn[pname][comp] == pytest.approx(os_totals[pname][comp], rel=1e-6, abs=1e-9), (
+                pname,
+                comp,
+            )
+
+
+def test_run_static_pynite_cases_solves_and_summarizes():
+    """The per-case PyNite solver returns the ``run_case_set`` result shape."""
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite_cases
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    result = run_static_pynite_cases(sap, mesh, {"DEAD": {"DEAD": 1.0}, "LAT": {"LAT": 1.0}})
+    assert result["cases"] == ["DEAD", "LAT"]
+    assert result["failed"] == []
+    assert result["cancelled"] is False
+    assert result["unreduced"] == []
+
+    # Per-case summaries: applied force balances the summed base reaction.
+    assert [s["analysis"] for s in result["summaries"]] == ["DEAD", "LAT"]
+    for summary in result["summaries"]:
+        for comp in ("fx", "fy", "fz"):
+            assert summary["applied"][comp] == pytest.approx(
+                -summary["summed"][comp], rel=1e-4, abs=1e-9
+            ), (summary["analysis"], comp)
+
+    # Archive carries per-case displacements and frame forces.
+    assert "static/DEAD/node_dx" in result["arrays"]
+    assert "static/DEAD/fx_i" in result["arrays"]
+    assert "static/LAT/node_dx" in result["arrays"]
+    assert "static/LAT/mz_i" in result["arrays"]
+
+
+def test_pynite_unsupported_lists_unmodellable_specs():
+    """Shells/quads and springs are now supported; the remaining gaps are flagged."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.pynite.runtime import pynite_unsupported
+
+    mesh = SimpleNamespace(
+        offset_rigid_links=[("r1", "n1", "n2", 1)],
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[3.0],
+        area_elements={},
+    )
+    reasons = pynite_unsupported(mesh, None)
+    assert "member end offsets" in reasons
+    assert "rigid diaphragms" in reasons
+
+    # A 3-node (triangular) area is flagged — PyNite's Tri3D is a stub.
+    tri = SimpleNamespace(
+        offset_rigid_links=[],
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[],
+        area_elements={
+            "T1": SimpleNamespace(
+                node_ids=["1", "2", "3"], inactive=False, opening=False, null=False
+            )
+        },
+    )
+    assert "triangular area elements" in pynite_unsupported(tri, None)
+
+    # A bare frame-only mesh is fully supported (no reasons).
+    ok = SimpleNamespace(
+        offset_rigid_links=[],
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[],
+        area_elements={},
+    )
+    assert pynite_unsupported(ok, None) == []
+
+
+def test_run_static_pynite_refuses_member_end_offsets():
+    """An unmodellable spec must fail fast with a clear reason, not silently drop."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.pynite.runner import run_static_pynite_cases
+
+    mesh = SimpleNamespace(offset_rigid_links=[("r1", "n1", "n2", 1)])
+    with pytest.raises(RuntimeError, match="member end offsets"):
+        run_static_pynite_cases(None, mesh, {"DEAD": {"DEAD": 1.0}})
+
+
+def _shell_wall_model():
+    """A vertical 4-node wall (a quad shell), fixed at its two base nodes."""
+    from fea_toolkit.model.sap_data import AreaElement, ShellSection
+
+    return SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=5.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=5.0, y=0.0, z=3.0),
+            "4": Node(node_id="4", node_tag=4, x=0.0, y=0.0, z=3.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1]), "2": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={
+            "Conc": Material(
+                name="Conc",
+                type="Concrete",
+                E_mod=3e10,
+                G_mod=1.25e10,
+                nu=0.2,
+                unit_weight=0.0,
+                Fy=0.0,
+            )
+        },
+        sections={"SLAB": ShellSection(shape="Shell", name="SLAB", material="Conc", thickness=0.3)},
+        frame_elements={},
+        area_elements={
+            "A1": AreaElement(
+                area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"], thickness=0.3
+            )
+        },
+        area_assignments={"A1": "SLAB"},
+        frame_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0)},
+        frame_dist_loads=[],
+        joint_loads=[JointLoad(pattern="LAT", node_id="4", fy=P)],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+
+
+def test_shell_wall_solves_via_pynite():
+    """A 4-node shell is mapped to a PyNite quad and solves (no refusal)."""
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite_cases
+
+    sap = _shell_wall_model()
+    mesh = preprocess_model(sap, {"create_shells": True, "element_type": "elasticBeamColumn"})
+
+    result = run_static_pynite_cases(sap, mesh, {"LAT": {"LAT": 1.0}})
+    assert result["cases"] == ["LAT"]
+    assert result["failed"] == []
+    # Applied +Y load balances the summed base reaction.
+    summary = result["summaries"][0]
+    assert summary["applied"]["fy"] == pytest.approx(-summary["summed"]["fy"], rel=1e-4)
+
+
+def test_nodal_spring_stiffens_the_tip():
+    """A nodal (soil) spring is mapped to a PyNite support spring."""
+    from fea_toolkit.model.mesh_model import NodalSpring
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    free = run_static_pynite(mesh, {"LAT": 1.0})["nodal_displacements"]["2"][0]
+
+    mesh.point_springs = [NodalSpring(node_id="2", stiffness=[5.0e6, 0, 0, 0, 0, 0])]
+    sprung = run_static_pynite(mesh, {"LAT": 1.0})["nodal_displacements"]["2"][0]
+
+    assert sprung < free  # the spring resists the lateral load
+
+
+def test_run_static_verb_announces_the_solver():
+    """The ``run_static`` verb logs which engine the backend resolution picked."""
+    from fea_toolkit.io.log import PipelineLog
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.workflow import Recipe, run_recipe
+    from fea_toolkit.workflow.steps import Step
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    log = PipelineLog(collect=True, _stdout=False)
+    recipe = Recipe(
+        steps=[
+            Step(verb="run_static", params={"backend": "pynite", "cases": {"LAT": {"LAT": 1.0}}})
+        ]
+    )
+    run_recipe(recipe, sap, model=mesh, pipeline_log=log)
+
+    solver_msgs = [e["msg"] for e in log._entries if e["msg"].startswith("Solver:")]
+    assert solver_msgs == ["Solver: PyNiteFEA"]

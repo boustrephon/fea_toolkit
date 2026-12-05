@@ -1,61 +1,267 @@
-"""Static runner for the PyNite backend.
+"""Static and modal runners for the PyNite backend.
 
 Wraps :class:`~fea_toolkit.pynite.builder.PyniteBuilder` + PyNite's
-``analyze_linear``, returning the same result shape as the OpenSees
-``AnalysisBuilder.run_static_analysis`` so the two backends can be compared
-directly (see ``docs/pynite_backend.md`` §5).
+``analyze_linear`` / ``analyze_modal``, returning the same result shapes as the
+OpenSees ``AnalysisBuilder`` so the two backends can be compared directly (see
+``docs/pynite_backend.md`` §5).  :func:`run_static_pynite_cases` is the per-case
+solver the ``run_static`` verb dispatches to, and :func:`applied_load_totals`
+is the frame-load account its load/reaction summary reads.
 """
 
 from __future__ import annotations
 
+import math
 from typing import Optional
 
+import numpy as np
+
+from ..utils import sum_reactions_with_overturning
 from .builder import PyniteBuilder, from_pynite_point, from_pynite_vec6
 
-__all__ = ["run_static_pynite"]
+__all__ = ["applied_load_totals", "run_static_pynite", "run_static_pynite_cases"]
+
+#: The six global force/moment components, in the order the applied-load and
+#: reaction summaries carry them.
+_FORCE_KEYS = ("fx", "fy", "fz", "mx", "my", "mz")
+
+#: PyNite's 12 local end-force components, in ``Member3D.f()`` order, mapped to
+#: the NPZ frame-force array keys.  Member-local axes stay aligned under the
+#: Z→Y rotation (docs/pynite_backend.md §3), so the mapping is 1:1 with no sign
+#: flip.
+_END_FORCE_KEYS = (
+    "fx_i",
+    "fy_i",
+    "fz_i",
+    "mx_i",
+    "my_i",
+    "mz_i",
+    "fx_j",
+    "fy_j",
+    "fz_j",
+    "mx_j",
+    "my_j",
+    "mz_j",
+)
+
+#: Indices into PyNite's 12-component local end-force vector whose sign must be
+#: negated for an upward-vertical member (see :func:`_transverse_flip`).  Local 1
+#: (axial ``fx`` / torsion ``mx``) is always aligned, so it is never flipped.
+_TRANSVERSE_FLIP = frozenset((1, 2, 4, 5, 7, 8, 10, 11))
 
 
-def run_static_pynite(
-    mesh_model,
-    pattern_scales: Optional[dict[str, float]] = None,
-    config: Optional[dict] = None,
-    log=None,
-) -> dict:
-    """Build the frozen ``MeshModel`` in PyNite and run a linear static solve.
+def _member_length(mm, elem) -> float:
+    """Straight-line length of a frame element (model length units)."""
+    ni = mm.nodes.get(elem.node_i)
+    nj = mm.nodes.get(elem.node_j)
+    if ni is None or nj is None:
+        return 0.0
+    return math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
 
-    The requested load patterns are combined into a single PyNite load
-    combination (named ``"PYNITE"``) and solved with ``analyze_linear``.
-    Displacements and reactions are read back into the fea_toolkit Z-up frame,
-    so the returned dict is directly comparable with
-    ``AnalysisBuilder.run_static_analysis(pattern_scales=...)``.
 
-    Args:
-        mesh_model: Pre-processed topology from the Preprocessor.
-        pattern_scales: Load-pattern name → factor (default: every pattern at
-            1.0).  Combined into one superposition, so a single-pattern call
-            reproduces a single OpenSees case.
-        config: Optional builder-config dict forwarded to
-            :class:`~fea_toolkit.pynite.builder.PyniteBuilder`.
-        log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
+def _assert_supported(mesh_model, md=None) -> None:
+    """Refuse to solve a model PyNite cannot faithfully model.
 
-    Returns:
-        ``{"nodal_displacements": {node_id: [dx, dy, dz, rx, ry, rz]},
-        "reactions": {node_id: {"fx", "fy", "fz", "mx", "my", "mz"}}}`` in
-        model units and the fea_toolkit (Z-up) frame.
-
-    Raises:
-        ImportError: If PyNiteFEA is not installed (or Python < 3.11).
+    The builder maps frames, quads (4-node shells) and nodal springs, but has no
+    primitive for member end offsets, wall macro-elements, panel-zone springs,
+    rigid diaphragms, joint constraints or triangular areas — any of those would
+    be *silently dropped*, producing a silently-different model (guardrails §9
+    anti-pattern 18).  Failing fast with an actionable message is deliberate.
     """
-    builder = PyniteBuilder(mesh_model, config=config, log=log)
-    model = builder.build()
+    from .runtime import pynite_unsupported
 
-    if pattern_scales is None:
-        pattern_scales = dict.fromkeys(mesh_model.load_patterns, 1.0)
+    reasons = pynite_unsupported(mesh_model, md)
+    if reasons:
+        raise RuntimeError(
+            "PyNite cannot solve this model: "
+            + "; ".join(reasons)
+            + ".  Run with the OpenSees backend "
+            "(backend='opensees', or 'auto' when OpenSees is available)."
+        )
 
-    combo_name = "PYNITE"
-    model.add_load_combo(combo_name, dict(pattern_scales))
-    model.analyze_linear()
 
+def _transverse_flip(mm, elem) -> bool:
+    """Whether this member's transverse force components must be negated.
+
+    PyNite and fea_toolkit (CSI/OpenSees) agree on the local 1-axis (member axis,
+    I→J) but choose *opposite* local 2/3 orientations for an **upward-vertical**
+    member: CSI's ``vecxz`` is ``+global_Y`` while PyNite's vertical-member
+    convention puts local 2 on ``−X``, so local y/z (and the moments about them)
+    come back 180° rolled.  For every other orientation the two conventions
+    align, so only the transverse components of an upward-vertical member are
+    negated.
+    """
+    ni = mm.nodes.get(elem.node_i)
+    nj = mm.nodes.get(elem.node_j)
+    if ni is None or nj is None:
+        return False
+    dx = nj.x - ni.x
+    dy = nj.y - ni.y
+    dz = nj.z - ni.z
+    length = math.hypot(dx, dy, dz)
+    if length < 1e-12:
+        return False
+    return dz / length > 0.9999
+
+
+def _direction_global(mm, elem, direction: str) -> tuple[float, float, float]:
+    """Resolve a frame-load direction to a global unit vector.
+
+    Global directions (``X`` / ``Y`` / ``Z`` / ``Gravity``) are constants; local
+    directions (``LocalX`` / ``LocalY`` / ``LocalZ``) are rotated to global by
+    the member's CSI local axes — the same transform the OpenSees builder uses.
+    """
+    local_map = {
+        "LocalX": (1.0, 0.0, 0.0),
+        "LocalY": (0.0, 1.0, 0.0),
+        "LocalZ": (0.0, 0.0, 1.0),
+    }
+    dir_map = {
+        "Gravity": (0.0, 0.0, -1.0),
+        "X": (1.0, 0.0, 0.0),
+        "Y": (0.0, 1.0, 0.0),
+        "Z": (0.0, 0.0, 1.0),
+    }
+    if direction in local_map:
+        from ..model.geometry_core import get_local_axes
+
+        ni = mm.nodes.get(elem.node_i)
+        nj = mm.nodes.get(elem.node_j)
+        axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z], dtype=float)
+        vx, vy, vz = get_local_axes(axis, getattr(elem, "angle", 0.0) or 0.0)
+        t = np.column_stack([vx, vy, vz])
+        return tuple((t @ np.array(local_map[direction])).tolist())
+    return dir_map.get(direction, (0.0, 0.0, 0.0))
+
+
+def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] = None) -> dict:
+    """Per-pattern applied-load totals ``{pattern: {fx, fy, fz, mx, my, mz}}``.
+
+    A backend-agnostic account of the loads the *frame* solver applies, read
+    straight from the frozen ``MeshModel`` — self-weight, joint loads, frame
+    gravity, distributed and point loads.  Area (shell) pressure is not summed
+    here: it is carried by the quad elements, not by the frame-load lists this
+    helper walks.  Each total is the load's own contribution (already scaled by
+    its pattern factor), so summing a case's patterns gives the case's factored
+    applied load — the same contract ``AnalysisBuilder._applied_load_totals``
+    exposes, computed here without an OpenSees build.
+    """
+
+    def _empty():
+        return dict.fromkeys(_FORCE_KEYS, 0.0)
+
+    def _scale(pname: str) -> float:
+        if pattern_scales is None:
+            return 1.0
+        return float(pattern_scales.get(pname, 1.0))
+
+    totals: dict[str, dict[str, float]] = {}
+
+    def add(pname: str, **comps: float) -> None:
+        d = totals.setdefault(pname, _empty())
+        for k, v in comps.items():
+            d[k] += v
+
+    mm = mesh_model
+
+    # Self-weight — one −Z total per active member carrying a weight density.
+    for pname, lp in mm.load_patterns.items():
+        swf = getattr(lp, "self_weight_factor", 0.0) or 0.0
+        if abs(swf) < 1e-12:
+            continue
+        fz = 0.0
+        for eid, elem in mm.frame_elements.items():
+            if getattr(elem, "inactive", False):
+                continue
+            sec = mm.sections.get(mm.frame_assignments.get(eid, ""))
+            if sec is None:
+                continue
+            mat = mm.materials.get(sec.material)
+            if mat is None:
+                continue
+            fz -= (
+                (getattr(sec, "A", 0.0) or 0.0)
+                * (mat.unit_weight or 0.0)
+                * _member_length(mm, elem)
+            )
+        add(pname, fz=fz * swf * _scale(pname))
+
+    # Joint loads (global, already six-component).
+    for jl in getattr(mm, "joint_loads", []):
+        s = _scale(jl.pattern)
+        add(
+            jl.pattern,
+            fx=jl.fx * s,
+            fy=jl.fy * s,
+            fz=jl.fz * s,
+            mx=jl.mx * s,
+            my=jl.my * s,
+            mz=jl.mz * s,
+        )
+
+    # Frame gravity loads (explicit multipliers on member self-weight).
+    for gl in getattr(mm, "frame_gravity_loads", []):
+        elem = mm.frame_elements.get(gl.frame_id)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        sec = mm.sections.get(mm.frame_assignments.get(gl.frame_id, ""))
+        if sec is None:
+            continue
+        mat = mm.materials.get(sec.material)
+        if mat is None:
+            continue
+        w = (getattr(sec, "A", 0.0) or 0.0) * (mat.unit_weight or 0.0) * _member_length(mm, elem)
+        s = _scale(gl.pattern)
+        add(
+            gl.pattern,
+            fx=w * gl.multiplier_x * s,
+            fy=w * gl.multiplier_y * s,
+            fz=w * gl.multiplier_z * s,
+        )
+
+    # Distributed loads (force type) — total = average intensity × span × length.
+    for ld in getattr(mm, "frame_dist_loads", []):
+        if getattr(ld, "inactive", False):
+            continue
+        if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
+            continue
+        elem = mm.frame_elements.get(ld.frame_id)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        gdir = _direction_global(mm, elem, str(ld.direction or "").strip())
+        span = abs((ld.rdist_b or 0.0) - (ld.rdist_a or 0.0))
+        avg = (ld.val_a + ld.val_b) * 0.5 * span * _member_length(mm, elem)
+        s = _scale(ld.pattern)
+        add(ld.pattern, fx=avg * gdir[0] * s, fy=avg * gdir[1] * s, fz=avg * gdir[2] * s)
+
+    # Point loads (force / moment).
+    for pl in getattr(mm, "frame_point_loads", []):
+        if getattr(pl, "inactive", False):
+            continue
+        elem = mm.frame_elements.get(pl.frame_id)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        gdir = _direction_global(mm, elem, str(pl.direction or "").strip())
+        s = _scale(pl.pattern)
+        if str(getattr(pl, "load_type", "Force")).strip().lower() == "moment":
+            add(
+                pl.pattern,
+                mx=pl.value * gdir[0] * s,
+                my=pl.value * gdir[1] * s,
+                mz=pl.value * gdir[2] * s,
+            )
+        else:
+            add(
+                pl.pattern,
+                fx=pl.value * gdir[0] * s,
+                fy=pl.value * gdir[1] * s,
+                fz=pl.value * gdir[2] * s,
+            )
+
+    return totals
+
+
+def _extract_case(model, mesh_model, combo_name: str) -> dict:
+    """Read displacements, element forces and reactions for one solved combo."""
     displacements: dict[str, list[float]] = {}
     for nid, node in model.nodes.items():
         if combo_name not in node.DX:
@@ -69,6 +275,21 @@ def run_static_pynite(
             node.RZ[combo_name],
         )
         displacements[nid] = [dx, dy, dz, rx, ry, rz]
+
+    element_forces: dict[str, list[float]] = {key: [] for key in _END_FORCE_KEYS}
+    for eid, elem in mesh_model.frame_elements.items():
+        if getattr(elem, "inactive", False):
+            continue
+        member = model.members.get(eid)
+        if member is None:
+            continue
+        f = np.asarray(member.f(combo_name)).reshape(-1)
+        flip = _transverse_flip(mesh_model, elem)
+        for index, key in enumerate(_END_FORCE_KEYS):
+            value = float(f[index])
+            if flip and index in _TRANSVERSE_FLIP:
+                value = -value
+            element_forces[key].append(value)
 
     reactions: dict[str, dict[str, float]] = {}
     for nid in mesh_model.restraints:
@@ -85,7 +306,153 @@ def run_static_pynite(
         )
         reactions[nid] = {"fx": fx, "fy": fy, "fz": fz, "mx": mx, "my": my, "mz": mz}
 
-    return {"nodal_displacements": displacements, "reactions": reactions}
+    return {
+        "nodal_displacements": displacements,
+        "element_forces": element_forces,
+        "reactions": reactions,
+    }
+
+
+def run_static_pynite(
+    mesh_model,
+    pattern_scales: Optional[dict[str, float]] = None,
+    config: Optional[dict] = None,
+    log=None,
+) -> dict:
+    """Build the frozen ``MeshModel`` in PyNite and run a linear static solve.
+
+    The requested load patterns are combined into a single PyNite load
+    combination (named ``"PYNITE"``) and solved with ``analyze_linear``.
+    Displacements, element forces and reactions are read back into the
+    fea_toolkit Z-up frame, so the returned dict is directly comparable with
+    ``AnalysisBuilder.run_static_analysis(pattern_scales=...)``.
+
+    Args:
+        mesh_model: Pre-processed topology from the Preprocessor.
+        pattern_scales: Load-pattern name → factor (default: every pattern at
+            1.0).  Combined into one superposition, so a single-pattern call
+            reproduces a single OpenSees case.
+        config: Optional builder-config dict forwarded to
+            :class:`~fea_toolkit.pynite.builder.PyniteBuilder`.
+        log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
+
+    Returns:
+        ``{"nodal_displacements": {node_id: [dx, dy, dz, rx, ry, rz]},
+        "element_forces": {key: [per-active-element floats]},
+        "reactions": {node_id: {"fx", "fy", "fz", "mx", "my", "mz"}}}`` in
+        model units and the fea_toolkit (Z-up) frame.
+
+    Raises:
+        ImportError: If PyNiteFEA is not installed (or Python < 3.11).
+    """
+    _assert_supported(mesh_model)
+    builder = PyniteBuilder(mesh_model, config=config, log=log)
+    model = builder.build()
+
+    if pattern_scales is None:
+        pattern_scales = dict.fromkeys(mesh_model.load_patterns, 1.0)
+
+    combo_name = "PYNITE"
+    model.add_load_combo(combo_name, dict(pattern_scales))
+    model.analyze_linear()
+    return _extract_case(model, mesh_model, combo_name)
+
+
+def run_static_pynite_cases(
+    md,
+    mesh_model,
+    cases: dict[str, dict[str, float]],
+    *,
+    config: Optional[dict] = None,
+    raw_out: Optional[dict] = None,
+    should_cancel=None,
+    on_progress=None,
+    log=None,
+) -> dict:
+    """Solve each ``{case: {pattern: factor}}`` entry with PyNite, in one pass.
+
+    The PyNite analogue of ``analysis.linear.run_case_set`` for the solver half:
+    it builds the model once, adds one load combination per case, solves them in
+    a single ``analyze_linear``, then assembles the same result contract the
+    ``run_static`` verb expects — per-case ``nodal_displacements`` and
+    ``element_forces`` for :func:`~fea_toolkit.io.npz_writer.results_arrays`, and
+    a per-case ``{analysis, applied, summed}`` summary for
+    :func:`~fea_toolkit.analysis.linear.render_load_reaction_rows`.  Combination
+    reduction stays the ``combine`` verb's job, exactly as on the OpenSees path.
+
+    Args:
+        md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData` — supplies
+            the unit labels for the archive.
+        mesh_model: Pre-processed topology from the Preprocessor.
+        cases: ``{case_name: {pattern: factor}}`` to solve, in run order.
+        config: Optional builder-config dict forwarded to ``PyniteBuilder``.
+        raw_out: Optional dict filled with each case's raw payload
+            (``nodal_displacements`` / ``element_forces``) — the shape
+            :func:`~fea_toolkit.analysis.combinations.build_combination_results`
+            reduces, so a later ``combine`` step works on the PyNite path.
+        should_cancel: Optional zero-argument callable polled before the solve.
+        on_progress: Optional ``(index, case_name, total)`` callback, called per
+            case during extraction (the solve itself is a single pass).
+        log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
+
+    Returns:
+        ``{"arrays", "cases", "failed", "unreduced", "cancelled", "summaries"}``
+        — the same shape :func:`~fea_toolkit.analysis.linear.run_case_set`
+        returns (``"unreduced"`` is always empty here; reduction is the
+        ``combine`` verb's concern).
+    """
+    from ..io.npz_writer import results_arrays
+
+    _assert_supported(mesh_model, md)
+    builder = PyniteBuilder(mesh_model, config=config, log=log)
+    model = builder.build()
+
+    case_items: list[tuple[str, dict[str, float], str]] = []
+    for index, (case_name, patterns) in enumerate(cases.items(), start=1):
+        if should_cancel is not None and should_cancel():
+            break
+        combo = f"PYNITE:{index}:{case_name}"
+        model.add_load_combo(combo, dict(patterns))
+        case_items.append((case_name, patterns, combo))
+
+    model.analyze_linear()
+
+    raw: dict = {} if raw_out is None else raw_out
+    summaries: list = []
+    failed: list = []
+    total = len(case_items)
+    for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
+        if on_progress is not None:
+            on_progress(index, case_name, total)
+        try:
+            out = _extract_case(model, mesh_model, combo)
+            summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
+            totals = applied_load_totals(mesh_model, patterns)
+            applied = dict.fromkeys(_FORCE_KEYS, 0.0)
+            for pname in patterns:
+                t = totals.get(pname)
+                if t:
+                    for k in _FORCE_KEYS:
+                        applied[k] += t[k]
+            summaries.append({"analysis": case_name, "applied": applied, "summed": dict(summed)})
+            raw[case_name] = {
+                "nodal_displacements": out["nodal_displacements"],
+                "element_forces": out["element_forces"],
+            }
+        except Exception as exc:
+            failed.append(case_name)
+            if log is not None and hasattr(log, "warning"):
+                log.warning("pynite", f"{case_name} failed — {exc}")
+
+    arrays = results_arrays(md, static_results=raw, mesh_model=mesh_model)
+    return {
+        "arrays": arrays,
+        "cases": list(raw),
+        "failed": failed,
+        "unreduced": [],
+        "cancelled": len(case_items) < len(cases),
+        "summaries": summaries,
+    }
 
 
 # ── Modal ──────────────────────────────────────────────────────────
@@ -161,6 +528,7 @@ def run_modal_pynite(
     if gravity is None:
         gravity = g_from_units(mesh_model.units)
 
+    _assert_supported(mesh_model)
     builder = PyniteBuilder(
         mesh_model, config={**(config or {}), "ignore_self_mass": bool(masses)}, log=log
     )

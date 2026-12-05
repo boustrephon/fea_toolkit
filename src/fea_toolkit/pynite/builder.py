@@ -65,6 +65,11 @@ _DIST_DIR_MAP: dict[str, tuple[str, float]] = {
     "LocalZ": ("Fz", 1.0),
 }
 
+#: fea_toolkit (Z-up) nodal-spring DOF → PyNite support-spring DOF, under the
+#: same Z→Y rotation as :meth:`PyniteBuilder._add_supports` (DX←UX, DY←UZ,
+#: DZ←UY, RX←RX, RY←RZ, RZ←RY).
+_SPRING_DOF_MAP: tuple[str, ...] = ("DX", "DZ", "DY", "RX", "RZ", "RY")
+
 
 class PyniteBuilder:
     """One-way mapping of a frozen ``MeshModel`` onto a PyNite ``FEModel3D``.
@@ -72,8 +77,10 @@ class PyniteBuilder:
     Args:
         mesh_model: Pre-processed topology from the Preprocessor (the same
             frozen ``MeshModel`` the ``AnalysisBuilder`` consumes).
-        config: Optional flat builder-config dict (reserved; unused in the
-            first slice, kept for signature parity with ``AnalysisBuilder``).
+        config: Optional flat builder-config dict — recognised keys include
+            ``ignore_self_mass`` (zero PyNite's consistent self-mass so a caller
+            can supply lumped nodal mass, e.g. the modal runner); unknown keys
+            are ignored.
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or ``bool``);
             ``None`` silently collects skipped-load warnings on
             :attr:`warnings`.
@@ -119,7 +126,9 @@ class PyniteBuilder:
         self._add_materials()
         self._add_sections()
         self._add_members()
+        self._add_quads()
         self._add_supports()
+        self._add_springs()
         self._add_releases()
         self._add_loads()
         self._add_combos()
@@ -203,6 +212,56 @@ class PyniteBuilder:
                 bool(dofs[5]),
                 bool(dofs[4]),
             )
+
+    def _add_quads(self) -> None:
+        """Map area (shell) elements onto PyNite quads (``add_quad``)."""
+        mm = self.mesh_model
+        loads_only = set(getattr(mm, "loads_only_area_ids", set()))
+        for aid, area in mm.area_elements.items():
+            if aid in loads_only:
+                continue
+            if getattr(area, "opening", False) or getattr(area, "null", False):
+                continue
+            if getattr(area, "inactive", False):
+                continue
+            nids = area.node_ids
+            if len(nids) != 4:
+                self._warn(
+                    f"area {aid}: {len(nids)}-node shell has no PyNite quad equivalent — skipped"
+                )
+                continue
+            sec_name = mm.area_assignments.get(aid, "")
+            sec = mm.sections.get(sec_name) if sec_name else None
+            if sec is None:
+                self._warn(f"area {aid}: no section assignment — skipped")
+                continue
+            material = getattr(sec, "material", "")
+            if material not in mm.materials:
+                self._warn(f"area {aid}: unknown material {material!r} — skipped")
+                continue
+            thickness = getattr(area, "thickness", 0.0) or 0.0
+            if thickness <= 0.0:
+                self._warn(f"area {aid}: zero thickness — skipped")
+                continue
+            # Membrane (in-plane) stiffness modifiers default to 1.0 — PyNite's
+            # kx_mod/ky_mod map only the membrane f11/f22 modifiers, so the
+            # bending modifiers are not represented.
+            self.model.add_quad(aid, nids[0], nids[1], nids[2], nids[3], thickness, material)
+
+    def _add_springs(self) -> None:
+        """Map resolved nodal (soil) springs onto PyNite support springs."""
+        mm = self.mesh_model
+        for spring in getattr(mm, "point_springs", []) or []:
+            nid = spring.node_id
+            if nid not in mm.nodes:
+                continue
+            stiffness = getattr(spring, "stiffness", None) or [0.0] * 6
+            for index, dof in enumerate(_SPRING_DOF_MAP):
+                k = stiffness[index] if index < len(stiffness) else 0.0
+                if k:
+                    self.model.def_support_spring(nid, dof, k)
+            if getattr(spring, "compression_only", None):
+                self._warn(f"spring on {nid}: compression-only DOFs mapped as bidirectional linear")
 
     def _add_releases(self) -> None:
         mm = self.mesh_model
