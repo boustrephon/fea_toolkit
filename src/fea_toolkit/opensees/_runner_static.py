@@ -258,7 +258,10 @@ class StaticRunnerMixin:
         # Retained characteristic mass (set by compute_seismic_masses and kept
         # across build_domain() rebuilds), so the weight-scaled tolerance does
         # not silently collapse to test_tol × 10 after a rebuild cleared
-        # self.node_masses.
+        # self.node_masses.  Static analysis applies no per-node mass
+        # overrides, so the retained scalar is the correct value here; the
+        # pushover fallback instead prefers node_masses (to reflect
+        # node_mass_overrides) via _fallback_total_mass().
         _fb_total_mass = getattr(self, "_total_seismic_mass", 0.0)
         if _fb_total_mass > 0:
             # 1e-4 of the total weight — a relative NormUnbalance budget

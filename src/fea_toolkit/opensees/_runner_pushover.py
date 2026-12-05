@@ -797,7 +797,7 @@ class PushoverRunnerMixin:
                 )
                 # Units-aware fallback tolerance (see run_static_analysis).
                 _g = g_from_units(self.units)
-                _fb_total_mass = sum(self.node_masses.values()) if self.node_masses else 0.0
+                _fb_total_mass = self._fallback_total_mass()
                 if _fb_total_mass > 0:
                     # 1e-4 of total weight — a relative NormUnbalance budget
                     # a large model can actually satisfy (the 1e-6 factor
@@ -948,6 +948,19 @@ class PushoverRunnerMixin:
             direction=direction,
             pushover_results=pushover_results,
         )
+
+    def _fallback_total_mass(self) -> float:
+        """Total mass for the pushover fallback tolerance.
+
+        ``node_masses`` is preferred because it reflects the per-node mass
+        overrides applied after ``compute_seismic_masses``; only when a
+        rebuild has cleared that map do we fall back to the retained
+        ``_total_seismic_mass`` scalar (which survives rebuilds but does not
+        include the overrides).
+        """
+        if self.node_masses:
+            return sum(self.node_masses.values())
+        return getattr(self, "_total_seismic_mass", 0.0)
 
     def _compute_fallback_masses(self) -> dict[str, float]:
         """Compute nodal masses from element self‑weight when no MASS SOURCE.

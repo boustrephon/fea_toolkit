@@ -188,3 +188,19 @@ class TestGenerateReportManagerPath:
         from fea_toolkit.report import _DEFAULT_CONFIG
 
         assert "run_via_manager" not in _DEFAULT_CONFIG
+
+
+def test_pushover_fallback_total_mass_prefers_node_masses():
+    """Populated ``node_masses`` win; a cleared map falls back to the scalar."""
+    from fea_toolkit.opensees._runner_pushover import PushoverRunnerMixin
+
+    class _Runner(PushoverRunnerMixin):
+        pass
+
+    r = _Runner()
+    r.node_masses = {"1": 2.0, "2": 3.0}
+    r._total_seismic_mass = 99.0
+    assert r._fallback_total_mass() == 5.0
+
+    r.node_masses = {}
+    assert r._fallback_total_mass() == 99.0
