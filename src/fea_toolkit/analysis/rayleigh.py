@@ -407,9 +407,11 @@ def mass_proportional_rotation_load(
     masses about the rotation centre (the gyratory ``Σ m·r²`` term), which this
     helper does **not** build.  Feeding this torque (together with the static
     solution's rotations) to :func:`rayleigh_period` with ``rotational_masses``
-    still gives a valid upper-bound estimate of the fundamental *torsional*
-    frequency — the rotation it induces carries the tangential displacements —
-    but the full mass-proportional torsional load is the sum of both parts.
+    still gives a valid Rayleigh upper bound on the **lowest** frequency — not
+    on the torsion-dominated frequency — because a torque excites a *coupled*
+    translational and torsional response (the rotation it induces carries the
+    tangential displacements of the off-axis masses).  The full mass-proportional
+    torsional load is the sum of both parts.
 
     Args:
         rotational_masses: ``{node_id: (Ix, Iy, Iz)}`` (e.g.

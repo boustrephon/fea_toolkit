@@ -106,21 +106,39 @@ opt-in rotational mass — but the torsional load has **two parts**, one per mas
 term in the quotient, and only the moment half is turnkey:
 `mass_proportional_rotation_load(rotational_masses, axis)` builds the moment
 half, a mass-proportional torque `M = I·ê_axis` from the members' intrinsic
-rotary inertia; the other half is the gyratory term, tangential forces on the
-translational masses about the rotation centre (`F ∝ m·r`), which
-`rayleigh_period` captures through `masses` and the tangential displacements a
-rigid rotation produces (`Σ m·δ² = θ²·Σ m·r²`).  A pure torque is still a valid
-Rayleigh upper bound — the rotation it induces carries the tangential
-displacements — but it is not the full mass-proportional torsional load:
+rotary inertia — the ``element_rotational_inertia`` option (§4), which derives
+each member's own rotary inertia gated by the MASS SOURCE ``Elements``
+selection, unlike ``rotational_mass``, which applies authored joint inertia
+from ``JOINT ADDED MASS ASSIGNMENTS`` gated by ``Masses``.  The other half is
+the gyratory term, tangential forces on the translational masses about the
+rotation centre (`F ∝ m·r`), which `rayleigh_period` captures through `masses`
+and the tangential displacements a rigid rotation produces
+(`Σ m·δ² = θ²·Σ m·r²`).  A pure torque is still a valid Rayleigh upper bound on
+the **lowest** frequency — not the torsion-dominated one, since a torque excites
+a *coupled* translational and torsional response (the rotation it induces
+carries the tangential displacements of the off-axis masses) — but it is not
+the full mass-proportional torsional load:
 
 ```python
-builder.config["rotational_mass"] = True           # opt-in (see §4)
-# (requires the MASS SOURCE to select Masses, else `rot` is {})
+builder.config["element_rotational_inertia"] = True   # member rotary inertia (see §4)
+# (requires the MASS SOURCE to select Elements, else `rot` is {})
 masses = builder.compute_seismic_masses()
-rot = builder.node_rotational_masses               # {node_id: (Ix, Iy, Iz)}
-M = mass_proportional_rotation_load(rot, "RZ")     # moment half: torque ∝ I about Z
-# apply the gyratory half alongside — tangential F ∝ m·r about Z — then run a
-# static solve under the assembled load and read the rotations (and tangential δ)
+rot = builder.node_rotational_masses                  # {node_id: (Ix, Iy, Iz)}
+M = mass_proportional_rotation_load(rot, "RZ")        # moment half: torque ∝ I about Z
+
+# Combine M with the gyratory half.  `mass_proportional_rotation_load` is the
+# turnkey moment half only; the tangential gyratory forces (F ∝ m·r about Z,
+# for a rigid rotation about the centre (cx, cy)) are built by hand and merged
+# into the same six-component per-node vector.
+cx = cy = 0.0
+load = {}
+for nid, m in masses.items():
+    n = builder.mesh_model.nodes[nid]
+    mx, my, mz = M.get(nid, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))[3:]
+    load[nid] = (-m * (n.y - cy), m * (n.x - cx), 0.0, mx, my, mz)
+
+# run a static solve under the assembled `load` -> displacements, then read the
+# rotations (and tangential δ) it produced:
 T_tors = rayleigh_period(masses, displacements, load, rotational_masses=rot).period
 ```
 
