@@ -39,6 +39,16 @@ RUN_STATIC_PARAMS: dict[str, ParamSpec] = {
         ),
         manifest=BUILDER_CONFIG_KEYS,
     ),
+    "backend": ParamSpec(
+        default="auto",
+        type=str,
+        choices=("auto", "opensees", "pynite"),
+        help=(
+            "Solver engine: 'auto' prefers OpenSees and falls back to PyNite, "
+            "'opensees' always uses OpenSees, 'pynite' always uses PyNiteFEA."
+        ),
+        label="Solver engine",
+    ),
     **EXPORT_TCL_PARAMS,
 }
 
@@ -46,12 +56,15 @@ RUN_STATIC_PARAMS: dict[str, ParamSpec] = {
 def run_static(context: StepContext, step: Step) -> list[StepResult]:
     """Solve the requested static cases against the prepared topology.
 
-    In the "separate" build (no bundled ``openseespy``) the solve is delegated
-    to the interpreter resolved by
-    :func:`~fea_toolkit.opensees.runtime.resolve_opensees_python` — the
-    configured ``opensees.python`` setting, the
-    ``FEA_TOOLKIT_OPENSEES_PYTHON`` environment variable, or an auto-detected
-    ``python3`` — via :func:`~fea_toolkit.opensees.delegate.run_static_out_of_process`.
+    The ``backend`` parameter (``"auto"`` / ``"opensees"`` / ``"pynite"``)
+    selects the solver: ``"auto"`` prefers OpenSees and falls back to PyNite via
+    :func:`~fea_toolkit.pynite.runtime.resolve_backend`, ``"pynite"`` dispatches
+    to :func:`~fea_toolkit.pynite.runner.run_static_pynite_cases`, and
+    ``"opensees"`` runs :func:`~fea_toolkit.analysis.linear.run_case_set`.  In
+    the "separate" build (no bundled ``openseespy``) the OpenSees solve is
+    delegated to the interpreter resolved by
+    :func:`~fea_toolkit.opensees.runtime.resolve_opensees_python` via
+    :func:`~fea_toolkit.opensees.delegate.run_static_out_of_process`.
 
     Args:
         context: The run's working state.  Its ``model`` must already be
@@ -78,12 +91,16 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
     case_names = ", ".join(cases)
 
     raw: dict = {}
-    from ...opensees.runtime import opensees_available
+    from ...pynite.runtime import resolve_backend
 
-    if opensees_available():
-        from ...analysis.linear import run_case_set
+    backend = resolve_backend(
+        params.get("backend", "auto"), mesh_model=context.model, md=context.model_data
+    )
+    context.log(f"Solver: {'PyNiteFEA' if backend == 'pynite' else 'OpenSees'}")
+    if backend == "pynite":
+        from ...pynite.runner import run_static_pynite_cases
 
-        result = run_case_set(
+        result = run_static_pynite_cases(
             context.model_data,
             context.model,
             cases,
@@ -93,9 +110,24 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
             on_progress=context.progress,
         )
     else:
-        from ...opensees.delegate import run_static_out_of_process
+        from ...opensees.runtime import opensees_available
 
-        raw, result = run_static_out_of_process(context, cases, params["config"] or {})
+        if opensees_available():
+            from ...analysis.linear import run_case_set
+
+            result = run_case_set(
+                context.model_data,
+                context.model,
+                cases,
+                config=params["config"] or None,
+                raw_out=raw,
+                should_cancel=context.cancel,
+                on_progress=context.progress,
+            )
+        else:
+            from ...opensees.delegate import run_static_out_of_process
+
+            raw, result = run_static_out_of_process(context, cases, params["config"] or {})
     context.case_results.update(raw)
     # Per-case applied + summed summaries — what a later load_verification step
     # formats into the load/reaction table without a second solve.

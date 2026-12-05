@@ -118,7 +118,7 @@ class TestVerbDelegation:
 
         recipe = Recipe(name="Cantilever")
         recipe.add("mesh")
-        recipe.add("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}})
+        recipe.add("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}, "backend": "opensees"})
         run = run_recipe(recipe, make_sample_model(), opensees_python=sys.executable)
 
         assert [result.kind for result in run.results] == ["geometry", "cases"]
@@ -139,7 +139,7 @@ class TestVerbDelegation:
 
         recipe = Recipe(name="Cantilever")
         recipe.add("mesh")
-        recipe.add("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}})
+        recipe.add("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}, "backend": "opensees"})
         with pytest.raises(StepError) as info:
             run_recipe(recipe, make_sample_model())
         assert "out-of-process static analysis failed" in str(info.value.cause)
@@ -152,7 +152,7 @@ class TestVerbDelegation:
 
         recipe = Recipe(name="Cantilever")
         recipe.add("mesh")
-        recipe.add("modal", params={"n_modes": 3, "name": "M"})
+        recipe.add("modal", params={"n_modes": 3, "name": "M", "backend": "opensees"})
         run = run_recipe(recipe, make_sample_model(), opensees_python=sys.executable)
 
         assert [result.kind for result in run.results] == ["geometry", "modal"]
@@ -168,7 +168,7 @@ class TestVerbDelegation:
 
         recipe = Recipe(name="Cantilever")
         recipe.add("mesh")
-        recipe.add("modal", params={"n_modes": 3, "name": "M"})
+        recipe.add("modal", params={"n_modes": 3, "name": "M", "backend": "opensees"})
         recipe.add(
             "response_spectrum",
             params={
@@ -191,7 +191,7 @@ class TestVerbDelegation:
 
         recipe = Recipe(name="Cantilever")
         recipe.add("mesh")
-        recipe.add("modal", params={"n_modes": 3, "name": "M"})
+        recipe.add("modal", params={"n_modes": 3, "name": "M", "backend": "opensees"})
         recipe.add(
             "pushover",
             params={

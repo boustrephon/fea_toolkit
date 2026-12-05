@@ -150,7 +150,12 @@ def resolve_default_modal_case(model_data: Any) -> str:
 def run_modal(context: StepContext, step: Step) -> list[StepResult]:
     """Solve the eigenvalue problem against the prepared topology.
 
-    In the "separate" build (no bundled ``openseespy``) the solve is delegated
+    The ``backend`` parameter (``"auto"`` / ``"opensees"`` / ``"pynite"``)
+    selects the solver: ``"auto"`` prefers OpenSees and falls back to PyNite via
+    :func:`~fea_toolkit.pynite.runtime.resolve_backend`, ``"pynite"`` dispatches
+    to :func:`~fea_toolkit.pynite.runner.run_modal_pynite`, and ``"opensees"``
+    runs :func:`~fea_toolkit.analysis.modal.run_modal_analysis`.  In the
+    "separate" build (no bundled ``openseespy``) the OpenSees solve is delegated
     to the interpreter resolved by
     :func:`~fea_toolkit.opensees.runtime.resolve_opensees_python` via
     :func:`~fea_toolkit.opensees.delegate.run_modal_out_of_process`.
@@ -178,7 +183,10 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
     params: dict[str, Any] = validate_params("modal", MODAL_PARAMS, step.params)
     maybe_export_tcl(context, "modal", params)
 
-    backend = resolve_backend(params.get("backend", "auto"))
+    backend = resolve_backend(
+        params.get("backend", "auto"), mesh_model=context.model, md=context.model_data
+    )
+    context.log(f"Solver: {'PyNiteFEA' if backend == 'pynite' else 'OpenSees'}")
     if backend == "pynite":
         from ...analysis.modal import run_modal_analysis
 
