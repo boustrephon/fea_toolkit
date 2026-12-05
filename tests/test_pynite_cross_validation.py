@@ -81,6 +81,17 @@ def _assert_reactions_agree(os_rxn, pn_rxn):
             assert pn_rxn[nid][comp] == pytest.approx(os_rxn[nid][comp], rel=1e-4, abs=1e-9)
 
 
+def _assert_spectra_agree(os_periods, pn_periods, rel=1e-5):
+    """Compare the full sorted period spectra (degenerate modes are order-independent)."""
+    os_sorted = sorted(os_periods)
+    pn_sorted = sorted(pn_periods)
+    assert len(os_sorted) == len(pn_sorted), (
+        f"mode count differs: OpenSees {len(os_sorted)} vs PyNite {len(pn_sorted)}"
+    )
+    for i, (o, p) in enumerate(zip(os_sorted, pn_sorted)):
+        assert p == pytest.approx(o, rel=rel), f"mode {i}: PyNite {p} vs OpenSees {o}"
+
+
 def test_cantilever_static_agrees_with_opensees():
     sap = SAPModelData(
         nodes={
@@ -257,10 +268,10 @@ def test_distributed_mass_modal_agrees_with_opensees_lumped():
     ab = AnalysisBuilder(mesh, {})
     ab.build_domain()
     masses = ab.compute_seismic_masses()  # {node_id: lumped translational mass}
-    os_modal = ab.run_modal_analysis(num_modes=4, print_results=False)
-    pn_modal = run_modal_pynite(mesh, num_modes=4, masses=masses, mass_direction="X")
+    os_modal = ab.run_modal_analysis(num_modes=6, print_results=False)
+    pn_modal = run_modal_pynite(mesh, num_modes=6, masses=masses, mass_direction="X")
     ops.wipe()
 
-    # First (X-sway) period: identical lumped mass + identical stiffness.
-    assert pn_modal["periods"][0] == pytest.approx(os_modal["periods"][0], rel=1e-5)
-    assert pn_modal["periods"][0] > 0.0
+    # Identical lumped mass + identical stiffness → the whole spectrum matches
+    # (two degenerate sway modes, their second pair, and the two axial modes).
+    _assert_spectra_agree(os_modal["periods"], pn_modal["periods"])
