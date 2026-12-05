@@ -311,7 +311,8 @@ fallback.  `section_properties` now returns *plastic* `Z33`/`Z22` plus new
 `units.py`, mapped in `sections.py`, read/written in `table_import.py` and the
 `.s2k` importer); and `s2k_parser._get_frame_sections` recomputes
 `A`/`I33`/`I22`/`J`/`S33`/`S22`/`Z33`/`Z22` from the shape dimensions (with a
-one-time warning) when a recognised parametric shape omits the property
+single consolidated summary warning naming the affected sections) when a
+recognised parametric shape omits the property
 columns — an explicit value (including all-zero) and `General`/`SD` are left
 as read.  An absent elastic modulus (`S33`/`S22`) is then derived from the
 *resolved* inertia on the symmetric axes (`2·I33/t3`, and `2·I22/t2` — or

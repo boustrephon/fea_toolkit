@@ -2321,6 +2321,7 @@ class SAP2000Parser:
         )
 
         sections = {}
+        recomputed: list[str] = []
         for sec in self._raw_tables.get("FRAME SECTION PROPERTIES 01 - GENERAL", []):
             name = sec.get("SectionName", "Unknown")
             shape: str = sec.get("Shape", "Unknown")
@@ -2429,13 +2430,7 @@ class SAP2000Parser:
                 for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", weak_dim)):
                     if common[_mod] is None and computed.get(_mod, 0.0) != 0.0 and _dim > 0.0:
                         common[_mod] = 2.0 * common[_inertia] / _dim
-                warnings.warn(
-                    f"Section '{name}' omits one or more section-property columns "
-                    f"(Area/I33/I22/TorsConst/S33/S22/Z33/Z22); recomputed A/I/J/S/Z "
-                    f"from its {canonical} dimensions.  {REPORT_URL}",
-                    UserWarning,
-                    stacklevel=2,
-                )
+                recomputed.append(name)
 
             if shape == "Shell":
                 sec_data = ShellSection(**common, thickness=float(sec.get("thickness", 0)))
@@ -2622,6 +2617,15 @@ class SAP2000Parser:
                 thickness=thickness,
                 shell_type=shell_type,
                 rebar_material=area_rebar_mat.get(name),
+            )
+
+        if recomputed:
+            preview = ", ".join(recomputed[:5]) + ("…" if len(recomputed) > 5 else "")
+            warnings.warn(
+                f"Recomputed section properties for {len(recomputed)} dimension-only "
+                f"section(s) — {preview} — from their shape dimensions.",
+                UserWarning,
+                stacklevel=2,
             )
 
         return sections

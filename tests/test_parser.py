@@ -1456,7 +1456,7 @@ def test_p59_dimension_only_rectangular_recomputed(tmp_path):
         "t3": 0.5,
         "t2": 0.3,
     }
-    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+    with pytest.warns(UserWarning, match="Recomputed section properties"):
         md = _parse_p59_section(tmp_path, row)
     sec = md.sections["SEC1"]
     assert isinstance(sec, RectangularSection)
@@ -1493,7 +1493,7 @@ def test_p59_explicit_zero_row_preserved(tmp_path):
     assert sec.I33 == 0.0
     assert sec.I22 == 0.0
     assert sec.J == 0.0
-    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
 
 
 def test_p59_explicit_section_modulus_preserved(tmp_path):
@@ -1507,7 +1507,7 @@ def test_p59_explicit_section_modulus_preserved(tmp_path):
         "S33Top": 0.123,
         "S33Bot": 0.123,
     }
-    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+    with pytest.warns(UserWarning, match="Recomputed section properties"):
         md = _parse_p59_section(tmp_path, row)
     sec = md.sections["SEC1"]
     assert isinstance(sec, RectangularSection)
@@ -1551,7 +1551,7 @@ def test_p59_full_section_with_s33top_bot_reads_as_is(tmp_path):
     assert pytest.approx(0.0031288) == sec.S33
     assert pytest.approx(0.001081) == sec.S22
     assert pytest.approx(0.0036666) == sec.Z33
-    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
 
 
 def test_p59_partial_row_derives_modulus_from_resolved_inertia(tmp_path):
@@ -1564,7 +1564,7 @@ def test_p59_partial_row_derives_modulus_from_resolved_inertia(tmp_path):
         "t2": 0.3,
         "I33": 0.002,  # explicit — differs from 0.3·0.5³/12 ≈ 0.003125
     }
-    with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+    with pytest.warns(UserWarning, match="Recomputed section properties"):
         md = _parse_p59_section(tmp_path, row)
     sec = md.sections["SEC1"]
     assert isinstance(sec, RectangularSection)
@@ -1593,7 +1593,7 @@ def test_p59_circular_weak_modulus_uses_diameter(tmp_path):
             "I22": 0.002,  # explicit — differs from the dimension-derived value
             **extra,
         }
-        with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+        with pytest.warns(UserWarning, match="Recomputed section properties"):
             md = _parse_p59_section(tmp_path, row)
         sec = md.sections["SEC1"]
         assert isinstance(sec, section_type)
@@ -1616,7 +1616,7 @@ def test_p59_general_section_not_recomputed(tmp_path):
     sec = md.sections["SEC1"]
     assert sec.A == 0.0
     assert sec.I33 == 0.0
-    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
 
 
 def test_new_tables_empty_when_missing(tmp_path):
