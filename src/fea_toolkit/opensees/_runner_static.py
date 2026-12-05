@@ -522,7 +522,11 @@ class StaticRunnerMixin:
 
         All translational mass contributions are lumped to nodes and assigned
         via ``ops.mass(node, m, m, m, 0, 0, 0)``, so torsional modes carry
-        only the gyratory inertia of the off-axis translational masses.  Two
+        only the gyratory inertia of the off-axis translational masses.  A node
+        whose contributions net to a **negative** mass (upward loads
+        outnumbering downward ones) is excluded from the solver — its
+        translational DOFs are written as exact zero — while the signed value is
+        retained in ``node_masses`` for net accounting.  Two
         opt-in flags add **direct** rotational inertia to the three diagonal
         terms, each gated in addition by the MASS SOURCE selection — ``Masses``
         for joint inertia and ``Elements`` for member inertia (see
@@ -610,7 +614,14 @@ class StaticRunnerMixin:
             tag = nd.node_tag
             m = node_mass.get(nid, 0.0)
             rx, ry, rz = rotational_mass.get(nid, (0.0, 0.0, 0.0))
-            ops.mass(tag, m, m, m, rx, ry, rz)
+            # A net-negative translational mass (upward loads outnumbering the
+            # downward ones) is excluded from the solver — OpenSees cannot pose a
+            # meaningful eigenproblem on a negative mass — by writing exact zero to
+            # the translational DOFs.  The signed value in ``node_masses`` is kept
+            # (never floored to zero) so a later positive contribution can still
+            # offset a negative one, and ``_total_seismic_mass`` reflects the net.
+            solver_m = max(m, 0.0)
+            ops.mass(tag, solver_m, solver_m, solver_m, rx, ry, rz)
 
         self.node_masses = node_mass
         self.node_rotational_masses = rotational_mass

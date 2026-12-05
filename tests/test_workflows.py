@@ -670,6 +670,38 @@ class TestSeismicMassComponents:
         # The domain must show exact zero, matching node_masses (not 1e-6).
         assert list(ops.nodeMass(tag))[:3] == pytest.approx([0.0, 0.0, 0.0])
 
+    def test_net_negative_mass_excluded_from_solver(self, sample_ab):
+        """A node whose loads net to negative mass is excluded from the solver."""
+        from fea_toolkit.model.sap_data import JointLoad, MassSource
+
+        mm = sample_ab.mesh_model
+        # Isolate mass to the joint-loads source only (no self-weight / added mass).
+        mm.mass_sources = {"MS": MassSource(name="MS", loads=True, load_pattern={"UP": 1.0})}
+        mm.joint_loads = [JointLoad(pattern="UP", node_id="2", fz=+20.0)]  # upward → negative mass
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        tag = mm.nodes["2"].node_tag
+        # The signed (net-negative) value is kept for net accounting ...
+        assert sample_ab.node_masses["2"] < 0.0
+        # ... but the solver sees exact zero, never a negative mass.
+        assert list(ops.nodeMass(tag))[:3] == pytest.approx([0.0, 0.0, 0.0])
+
+    def test_negative_mass_canceled_by_positive(self, sample_ab):
+        """Equal downward and upward joint loads cancel to zero, not negative."""
+        from fea_toolkit.model.sap_data import JointLoad, MassSource
+
+        mm = sample_ab.mesh_model
+        mm.mass_sources = {"MS": MassSource(name="MS", loads=True, load_pattern={"PAT": 1.0})}
+        mm.joint_loads = [
+            JointLoad(pattern="PAT", node_id="2", fz=-20.0),  # downward → +mass
+            JointLoad(pattern="PAT", node_id="2", fz=+20.0),  # upward → -mass
+        ]
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        tag = mm.nodes["2"].node_tag
+        assert sample_ab.node_masses["2"] == pytest.approx(0.0, abs=1e-12)
+        assert list(ops.nodeMass(tag))[:3] == pytest.approx([0.0, 0.0, 0.0])
+
 
 class TestModalAnalysisWorkflow:
     """End-to-end eigenvalue / modal analysis."""
