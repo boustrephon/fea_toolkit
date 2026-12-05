@@ -232,9 +232,12 @@ user-facing surface that must be born localizable rather than retrofitted.
 1. `generate_report` emits a self-contained HTML/PDF from a run.
 2. New report/GUI/error strings are catalog-backed (no hardcoded English); an
    extraction check (e.g. `xgettext`/a lint) is in place.
-3. `governing_clause` carries a language-independent key plus a localized display
-   form (✅ already landed — rule 1) and one pilot translation (one
-   seismic-region language) demonstrates the catalog end-to-end.
+3. `CapacityResult.clause_key` stores the language-independent clause
+   identifier, `governing_clause` retains the English display, and
+   `governing_clause_display()` renders the localized display — the display
+   string is never the sole identifier (✅ already landed — rule 1) — and one
+   pilot translation (one seismic-region language) demonstrates the catalog
+   end-to-end.
 
 ## 4. Ordering and dependencies
 
