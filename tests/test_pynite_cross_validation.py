@@ -25,7 +25,7 @@ from fea_toolkit.model.sap_data import (
 )
 from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 from fea_toolkit.opensees.preprocessor import preprocess_model
-from fea_toolkit.pynite.runner import run_static_pynite
+from fea_toolkit.pynite.runner import run_modal_pynite, run_static_pynite
 
 E = 2.0e11
 A = 0.1
@@ -136,3 +136,70 @@ def test_two_story_column_static_agrees_with_opensees():
     os_result, pn_result = _run_both(sap)
     _assert_displacements_agree(os_result["nodal_displacements"], pn_result["nodal_displacements"])
     _assert_reactions_agree(os_result["reactions"], pn_result["reactions"])
+
+
+def test_cantilever_modal_period_agrees_with_opensees():
+    # Massless column (unit_weight negligible) + a tip point mass → a true SDOF,
+    # so the fundamental sway period is exact and identical for lumped (OpenSees)
+    # and load-derived lumped (PyNite) mass.
+    import math
+
+    import openseespy.opensees as ops
+
+    m = 1.0e5  # tip mass (kg)
+    I_sec = 1.0e-3
+    L = 10.0
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=L),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=E,
+                G_mod=E / 2.6,
+                nu=0.3,
+                unit_weight=1e-9,
+                Fy=2.5e8,
+            )
+        },
+        sections={
+            "COL": Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="Steel",
+                A=A,
+                I33=I_sec,
+                I22=I_sec,
+                J=1e-5,
+            )
+        },
+        frame_elements={"1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2")},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={},
+        frame_dist_loads=[],
+        joint_loads=[],
+        mass_sources={},
+        added_masses={"2": m},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    ops.wipe()
+    ab = AnalysisBuilder(mesh, {})
+    ab.build_domain()
+    os_modal = ab.run_modal_analysis(num_modes=2, print_results=False)
+    pn_modal = run_modal_pynite(mesh, num_modes=2, masses={"2": m}, mass_direction="X")
+    ops.wipe()
+
+    T_expected = 2.0 * math.pi * math.sqrt(m * L**3 / (3.0 * E * I_sec))
+    assert os_modal["periods"][0] == pytest.approx(T_expected, rel=1e-4)
+    assert pn_modal["periods"][0] == pytest.approx(T_expected, rel=1e-4)
+    assert pn_modal["periods"][0] == pytest.approx(os_modal["periods"][0], rel=1e-4)
