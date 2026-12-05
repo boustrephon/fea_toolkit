@@ -22,7 +22,7 @@ Coverage
 * Nodes and orphan nodes (coordinates).
 * Sections — geometry (depth, width, cover, bar/tie diameters and spacing,
   plate/web/flange thicknesses) and derived properties (``A`` x L2,
-  ``I33``/``I22``/``J`` x L4, ``Z33``/``Z22`` x L3, ``tie_fy`` x stress).
+  ``I33``/``I22``/``J`` x L4, ``S33``/``S22``/``Z33``/``Z22`` x L3, ``tie_fy`` x stress).
 * Materials — stress-valued fields (``E_mod``, ``G_mod``, ``Fy``, ``Fu``,
   ``Fc``, ``eFc``, ``eff_Fy``, ``eff_Fu``), ``unit_weight`` (F/L3) and
   ``unit_mass`` (M/L3).  Stress-strain curve parameters are strains or
