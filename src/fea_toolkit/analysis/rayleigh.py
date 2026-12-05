@@ -152,10 +152,14 @@ def rayleigh_period(
     ``ω² = (Σ F·δ + Σ M·θ) / (Σ m δ·δ + Σ I θ·θ)``
 
     with ``M·θ = mx·rx + my·ry + mz·rz`` and ``I θ·θ = Ix·rx² + Iy·ry² +
-    Iz·rz²``.  This lets the same hand-check estimate a *torsional* period:
-    apply a mass-proportional torque with
-    :func:`mass_proportional_rotation_load`, read the rotations, and call with
-    ``rotational_masses``.
+    Iz·rz²``.  This lets the same hand-check estimate a *torsional* period.
+    A torsional load has two parts, one per mass term: tangential forces on the
+    translational masses about the rotation centre — the gyratory ``Σ m·δ²``
+    term, equal to ``θ²·Σ m·r²`` for a rigid rotation through ``θ``, so the
+    polar moment ``Σ m·r²`` is recovered only by dividing by ``θ²`` — and the
+    moments :func:`mass_proportional_rotation_load` supplies from intrinsic
+    rotary inertia (``M = I·ê_axis``); read the resulting displacements and
+    call with ``rotational_masses``.
 
     Args:
         masses: ``{node_id: mass}`` — lumped seismic mass per node (model mass
@@ -394,14 +398,18 @@ def mass_proportional_rotation_load(
     rotational_masses: Mapping[str, Sequence[float]],
     axis: str = "RZ",
 ) -> dict[str, tuple[float, float, float, float, float, float]]:
-    """The mass-proportional torque about *axis* — the first-Ritz torsional vector.
+    """The mass-proportional torque about *axis* — the moment half of a torsional load.
 
     ``Mᵢ = Iᵢ · ê_axis`` (a uniform angular-acceleration field), keyed by the
     same node id as ``rotational_masses``.  This is the rotational analogue of
-    :func:`mass_proportional_load`: the first Ritz vector for a torsional mode
-    is the static solution under this torque, so feeding it (together with that
+    :func:`mass_proportional_load`, but it supplies only the *moment* part of a
+    torsional load: the other part is tangential forces on the translational
+    masses about the rotation centre (the gyratory ``Σ m·r²`` term), which this
+    helper does **not** build.  Feeding this torque (together with the static
     solution's rotations) to :func:`rayleigh_period` with ``rotational_masses``
-    gives the "first-Ritz" estimate of the fundamental *torsional* frequency.
+    still gives a valid upper-bound estimate of the fundamental *torsional*
+    frequency — the rotation it induces carries the tangential displacements —
+    but the full mass-proportional torsional load is the sum of both parts.
 
     Args:
         rotational_masses: ``{node_id: (Ix, Iy, Iz)}`` (e.g.

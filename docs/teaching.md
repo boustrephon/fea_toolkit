@@ -319,13 +319,22 @@ that "Rayleigh" elsewhere in the toolkit's API means Rayleigh *damping*,
 `rayleigh_coefficients`, not this frequency estimate — ⁸.
 
 **Rotary inertia — opt-in, and usually unnecessary.**  The same hand-check
-estimates the *torsional* period by applying a mass-proportional torque
-`mass_proportional_rotation_load(...)`, reading the rotations, and calling
-`rayleigh_period(..., masses=..., displacements=..., rotational_masses=...)` —
-the translational ``masses`` and their ``displacements`` supply the gyratory
-``Σ m·δ²`` contribution (the polar moment of the translational mass about the
-centre of rotation) while ``rotational_masses`` adds the members' intrinsic
-rotary inertia; the two are summed, never swapped.  The teaching
+estimates the *torsional* period by applying a load pattern that resembles the
+torsional mode and reading the static solution's rotations.  That pattern has
+two parts, one per mass term in the quotient: forces from the **translational
+masses about the centre of rotation** — a tangential force on each node
+proportional to ``m·r`` (its mass times its distance from the rotation axis),
+the gyratory term — and, when members carry intrinsic rotary inertia, the
+**moments** ``mass_proportional_rotation_load(rotational_masses, axis=…)``
+supplies (``M = I·ê_axis``, the rotational analogue of ``mass_proportional_load``).
+Feed the displacements and the assembled load to
+``rayleigh_period(..., masses=..., displacements=..., forces=...,
+rotational_masses=...)``: the translational ``masses`` and their displacements
+supply the ``Σ m·δ²`` generalized-mass term — for a rigid rotation through an
+angle ``θ`` that term is ``θ²·Σ m·r²``, so the polar moment ``Σ m·r²`` is
+recovered only by dividing by ``θ²`` — while ``rotational_masses`` adds
+``Σ I·θ²`` from the members' intrinsic rotary inertia; the two are summed, never
+swapped.  The teaching
 payoff is negative: for a typical building, turning rotary inertia on changes the
 torsional period almost not at all, because the torsional mode is driven by the
 **distribution** of the translational mass — the polar moment ``Σ m·r²`` about
