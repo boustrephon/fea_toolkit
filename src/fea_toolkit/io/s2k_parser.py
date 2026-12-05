@@ -80,15 +80,16 @@ _PARAMETRIC_FALLBACK_SHAPES: frozenset[str] = frozenset(
 #: Recomputed section-property key → the CSI source column it derives from.
 #: The P59 fallback fills a property only when its source column is *absent*
 #: from the ``FRAME SECTION PROPERTIES 01 - GENERAL`` row, so an explicitly
-#: supplied value (including an intentional zero and the S33/S22/Z33/Z22
-#: section moduli) is preserved rather than overwritten.
+#: supplied value (including an intentional zero) is preserved.  The elastic
+#: moduli ``S33``/``S22`` are **not** in this map — SAP2000 stores them as
+#: ``S33Top``/``S33Bot`` and ``S22Left``/``S22Right``, which are read separately
+#: into ``common["S33"]``/``common["S22"]``, and the fallback derives an absent
+#: modulus from the resolved inertia (see the loop below).
 _RECOMPUTED_KEY_SOURCE_COLUMN: dict[str, str] = {
     "A": "Area",
     "I33": "I33",
     "I22": "I22",
     "J": "TorsConst",
-    "S33": "S33",
-    "S22": "S22",
     "Z33": "Z33",
     "Z22": "Z22",
 }
@@ -130,6 +131,26 @@ def _recompute_section_props(
     if canonical == "T":
         return sp.tee_props(t3, t2, tf, tw)
     return {}
+
+
+def _elastic_modulus(sec: dict[str, Any], *cols: str) -> Optional[float]:
+    """The controlling (minimum) elastic section modulus across *cols*.
+
+    SAP2000 stores the elastic moduli as ``S33Top``/``S33Bot`` and
+    ``S22Left``/``S22Right`` — the extreme fibres of an asymmetric section, so a
+    doubly-symmetric section has equal values.  The controlling modulus is the
+    smaller of the pair.  Returns ``None`` when none of the columns is present.
+    """
+    values: list[float] = []
+    for col in cols:
+        raw = sec.get(col)
+        if raw is None:
+            continue
+        try:
+            values.append(float(raw))
+        except (ValueError, TypeError):
+            continue
+    return min(values) if values else None
 
 
 def _normalise_frame_dir(direction: Any) -> str:
@@ -2316,8 +2337,8 @@ class SAP2000Parser:
                 "I33": float(sec.get("I33", 0)),
                 "I22": float(sec.get("I22", 0)),
                 "J": float(sec.get("TorsConst", 0)),
-                "S33": sec.get("S33", None),
-                "S22": sec.get("S22", None),
+                "S33": _elastic_modulus(sec, "S33Top", "S33Bot"),
+                "S22": _elastic_modulus(sec, "S22Left", "S22Right"),
                 "Z33": sec.get("Z33", None),
                 "Z22": sec.get("Z22", None),
             }
@@ -2383,9 +2404,9 @@ class SAP2000Parser:
                 _col not in sec for _col in _RECOMPUTED_KEY_SOURCE_COLUMN.values()
             ):
                 computed = _recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec)
-                for _key, _value in computed.items():
-                    if _RECOMPUTED_KEY_SOURCE_COLUMN[_key] not in sec:
-                        common[_key] = _value
+                for _key, _col in _RECOMPUTED_KEY_SOURCE_COLUMN.items():
+                    if _col not in sec and _key in computed:
+                        common[_key] = computed[_key]
                 # On the symmetric axes the elastic moduli are S33 = 2·I33/t3 and
                 # S22 = 2·I22/t2.  Derive an absent modulus from the *resolved*
                 # inertia (the explicit value when supplied, else the one just
@@ -2401,11 +2422,7 @@ class SAP2000Parser:
                 # modulus marks the axes where the relationship holds.
                 weak_dim = t3 if canonical in ("C", "CHS") else t2
                 for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", weak_dim)):
-                    if (
-                        _RECOMPUTED_KEY_SOURCE_COLUMN[_mod] not in sec
-                        and computed.get(_mod, 0.0) != 0.0
-                        and _dim > 0.0
-                    ):
+                    if common[_mod] is None and computed.get(_mod, 0.0) != 0.0 and _dim > 0.0:
                         common[_mod] = 2.0 * common[_inertia] / _dim
                 warnings.warn(
                     f"Section '{name}' omits one or more section-property columns "

@@ -1497,14 +1497,15 @@ def test_p59_explicit_zero_row_preserved(tmp_path):
 
 
 def test_p59_explicit_section_modulus_preserved(tmp_path):
-    """An explicitly supplied section modulus is preserved when other columns are absent."""
+    """An explicitly supplied section modulus (S33Top/S33Bot) is preserved."""
     row = {
         "SectionName": "SEC1",
         "Material": "Steel",
         "Shape": "Rectangular",
         "t3": 0.5,
         "t2": 0.3,
-        "S33": 0.123,
+        "S33Top": 0.123,
+        "S33Bot": 0.123,
     }
     with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
         md = _parse_p59_section(tmp_path, row)
@@ -1515,6 +1516,42 @@ def test_p59_explicit_section_modulus_preserved(tmp_path):
     assert pytest.approx(0.3 * 0.5**3 / 12) == sec.I33
     # The explicitly supplied elastic section modulus is preserved, not overwritten.
     assert pytest.approx(0.123) == sec.S33
+
+
+def test_p59_full_section_with_s33top_bot_reads_as_is(tmp_path):
+    """A fully-specified section (S33Top/S33Bot/S22Left/S22Right) is read, not recomputed."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "I/Wide Flange",
+        "t3": 0.3379,
+        "t2": 0.3254,
+        "tf": 0.0305,
+        "tw": 0.0305,
+        "Area": 0.02852589,
+        "TorsConst": 9.062216e-6,
+        "I33": 0.0005286137,
+        "I22": 0.0001758866,
+        "S33Top": 0.0031288,
+        "S33Bot": 0.0031288,
+        "S22Left": 0.001081,
+        "S22Right": 0.001081,
+        "Z33": 0.0036666,
+        "Z22": 0.0016835,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, ISection)
+    assert pytest.approx(0.02852589) == sec.A
+    assert pytest.approx(0.0005286137) == sec.I33
+    assert pytest.approx(0.0001758866) == sec.I22
+    # Elastic moduli read from S33Top/S33Bot and S22Left/S22Right (controlling min).
+    assert pytest.approx(0.0031288) == sec.S33
+    assert pytest.approx(0.001081) == sec.S22
+    assert pytest.approx(0.0036666) == sec.Z33
+    assert not [w for w in caught if "recomputed A/I/J/S/Z" in str(w.message)]
 
 
 def test_p59_partial_row_derives_modulus_from_resolved_inertia(tmp_path):
