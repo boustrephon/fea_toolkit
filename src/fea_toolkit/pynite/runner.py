@@ -166,15 +166,25 @@ def run_modal_pynite(
     )
     model = builder.build()
 
-    mass_combo = None
     if masses:
+        # Lumped-mass path: PyNite's self-mass is zeroed (ignore_self_mass) and
+        # the lumped masses are fed as nodal loads, converted back by node.M().
         for nid, m in masses.items():
             if m:
                 model.add_node_load(nid, load_dir, m * gravity, "MASS")
         model.add_load_combo("MASS", {"MASS": 1.0})
-        mass_combo = "MASS"
+    else:
+        # Self-mass path: a mass combo over the self-weight load cases (the
+        # builder emits one per pattern with self_weight_factor != 0), which
+        # PyNite's consistent_m() converts to member self-mass.
+        sw_cases = {
+            pname: 1.0
+            for pname, lp in mesh_model.load_patterns.items()
+            if getattr(lp, "self_weight_factor", 0.0) != 0.0
+        }
+        model.add_load_combo("MASS", sw_cases)
 
-    model.analyze_modal(num_modes, mass_combo, pynite_dir, gravity)
+    model.analyze_modal(num_modes, "MASS", pynite_dir, gravity)
 
     frequencies = list(model.frequencies)
     periods = [1.0 / f for f in frequencies if f > 0.0]

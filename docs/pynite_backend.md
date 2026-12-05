@@ -51,6 +51,19 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   `def_releases`; loads → `add_node_load` / `add_member_dist_load` / `add_member_self_weight`.
 - **`[pynite]` optional extra**, guarded import (PyNite requires Python ≥ 3.11 and
   `numpy ≥ 2.4` — above the core 3.9 / 2.0 floors).
+- **The reverse direction — an importer.**  `pynite/importer.py` maps a PyNite
+  `FEModel3D` *back* into a `MeshModel` (the exact inverse of `PyniteBuilder`),
+  so a PyNite user can author in PyNite and then view / cross-validate / analyse
+  in fea_toolkit.  PyNite sections carry no shape, so `import_femodel3d(...,
+  section_shapes={"W12x26": "I/Wide Flange"})` names the FEA_TK shape per
+  section, defaulting to `"General"`.
+- **Backend seam.**  `analysis.run_modal_analysis(..., backend="pynite")`
+  dispatches to `run_modal_pynite` (PyNite's native consistent self-mass) with
+  the same `AnalysisResult` contract, so a caller — or the GUI — can switch
+  solver without changing the result shape.  Static and RS stay as the separate
+  `run_static_pynite` / `run_modal_pynite` functions (their result shapes — a
+  pandas frame vs. a dict — differ enough that a shared facade is a leaky
+  abstraction).
 
 ## 3. Coordinate convention: PyNite is Y-up
 
@@ -144,8 +157,10 @@ The only non-mechanical piece is modal participation — small, well-understood 
 - **RS seam** — first cut post-processes PyNite modal results in fea_toolkit (reuse
   `spectrum.py` + `_cqc.py`; factor the CQC core out of the OpenSees-coupled `rs.py`).
   A generic RS + participation in PyNite is an optional later upstream contribution.
-- **Backend API** — separate `run_*_pynite()` functions (mirroring `pushover_tcl.py`); a
-  thin `backend="pynite"` dispatcher may be added later over them, never a merged path.
+- **Backend API** — separate `run_*_pynite()` functions (mirroring `pushover_tcl.py`),
+  plus a thin `backend="pynite"` dispatcher on `run_modal_analysis` (landed).  A
+  `backend` on the static/RS facades is **not** planned — their result shapes
+  differ too much; the separate functions stay the spelling there.
 - **Validation** — reuse `test_benchmark_cantilever.py` and
   `test_benchmark_shear_building.py`, plus a strong/weak-axis orientation check that
   exercises the Y↔Z transform (I33 ≠ I22).

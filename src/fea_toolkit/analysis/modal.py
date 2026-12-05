@@ -18,6 +18,7 @@ def run_modal_analysis(
     name: str = "ModalAnalysis",
     config: Optional[dict] = None,
     log: Optional["PipelineLog"] = None,
+    backend: str = "opensees",
 ) -> AnalysisResult:
     """Run an eigenvalue (modal) analysis.
 
@@ -29,6 +30,11 @@ def run_modal_analysis(
             and recorded in the result metadata.
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or a ``bool``)
             forwarded to the modal builder.
+        backend: Which solver to use — ``"opensees"`` (default) or ``"pynite"``.
+            The ``"pynite"`` backend runs
+            :func:`~fea_toolkit.pynite.runner.run_modal_pynite` (PyNite's native
+            consistent self-mass), so it needs no OpenSees — see
+            ``docs/pynite_backend.md``.
 
     Returns:
         :class:`AnalysisResult` whose ``data`` holds the modal result dict
@@ -40,14 +46,25 @@ def run_modal_analysis(
         >>> md = SAP2000Parser("model.s2k").parse().get_model_data()
         >>> mesh = preprocess_model(md, {"element_type": "elasticBeamColumn"})
         >>> result = run_modal_analysis(mesh, n_modes=12)
-        >>> result.data["periods"][:3]  # first three natural periods
+        >>> result.data["modal"]["periods"][:3]  # first three natural periods
+        >>> result = run_modal_analysis(mesh, n_modes=12, backend="pynite")  # no OpenSees
     """
-    from fea_toolkit.opensees.analysis_builder import run_modal
+    if backend == "opensees":
+        from fea_toolkit.opensees.analysis_builder import run_modal
 
-    result = run_modal(mesh_model, n_modes=n_modes, config=config, log=log)
+        result = run_modal(mesh_model, n_modes=n_modes, config=config, log=log)
+        metadata = {"n_modes": n_modes, "config": config or {}, "backend": "opensees"}
+    elif backend == "pynite":
+        from fea_toolkit.pynite.runner import run_modal_pynite
+
+        pn = run_modal_pynite(mesh_model, num_modes=n_modes, config=config, log=log)
+        result = {"modal": pn, "shapes": pn.get("shapes", {})}
+        metadata = {"n_modes": n_modes, "config": config or {}, "backend": "pynite"}
+    else:
+        raise ValueError(f"backend must be 'opensees' or 'pynite' (got {backend!r})")
     return AnalysisResult(
         name=name,
         analysis_type="ModalAnalysis",
         data=result,
-        metadata={"n_modes": n_modes, "config": config or {}},
+        metadata=metadata,
     )

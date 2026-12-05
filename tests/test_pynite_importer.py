@@ -120,3 +120,20 @@ def test_section_shape_defaults_to_general_and_override():
     # Override via section_shapes.
     mesh = import_femodel3d(py_model, section_shapes={"W12x26": "I/Wide Flange"})
     assert mesh.sections["W12x26"].shape == "I/Wide Flange"
+
+
+def test_modal_analysis_backend_dispatch():
+    from fea_toolkit.analysis import run_modal_analysis
+
+    mesh = _mesh()
+    # Give it a self-weight pattern so the PyNite backend has member mass.
+    mesh.load_patterns["DEAD"] = LoadPattern(
+        name="DEAD", pattern_type="Dead", self_weight_factor=1.0
+    )
+    result = run_modal_analysis(mesh, n_modes=3, backend="pynite")
+    assert result.analysis_type == "ModalAnalysis"
+    assert result.metadata["backend"] == "pynite"
+    assert len(result.data["modal"]["periods"]) == 3
+
+    with pytest.raises(ValueError):
+        run_modal_analysis(mesh, n_modes=3, backend="bogus")
