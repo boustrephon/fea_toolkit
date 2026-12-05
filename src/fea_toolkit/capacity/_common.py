@@ -24,6 +24,7 @@ model's force (or force × length) units.
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+from ..i18n import clause_display
 from ..utils import (
     force_unit_label,  # re-exported canonical label (normalises "KN"→"kN")
     length_unit_label,
@@ -38,7 +39,12 @@ class CapacityResult:
     Attributes:
         value: Capacity in model force or force × length units.
         units: Short label for ``value`` (e.g. ``"kN"``, ``"kN·m"``).
-        governing_clause: Code clause that governed (e.g. ``"GB 50010 §6.2.10"``).
+        governing_clause: English display of the code clause that governed
+            (e.g. ``"GB 50010 §6.2.10"``).
+        clause_key: Language-independent, machine-readable clause identifier
+            (e.g. ``"GB50010:6.2.10"``).  The *key* is stable and must never be
+            machine-translated; only its display is localized — see
+            :meth:`governing_clause_display`.
         demand: Optional demand in the same units as ``value``.
         dcr: Demand/capacity ratio (``demand / value``) when *demand* is set.
         extra: Additional derived quantities (``h0``, ``x``, ``a_s``, ...).
@@ -47,9 +53,28 @@ class CapacityResult:
     value: float
     units: str
     governing_clause: str = ""
+    clause_key: str = ""
     demand: Optional[float] = None
     dcr: Optional[float] = None
     extra: dict[str, Any] = field(default_factory=dict)
+
+    def governing_clause_display(self, language: Optional[str] = None) -> str:
+        """Return the localized display of the governing clause.
+
+        Uses the stable ``clause_key`` (through
+        :func:`fea_toolkit.i18n.clause_display`) when set; otherwise returns the
+        English ``governing_clause`` string unchanged.
+
+        Args:
+            language: Target language code (defaults to the current language).
+
+        Returns:
+            The localized clause display, or the English ``governing_clause``
+            when no ``clause_key`` is present.
+        """
+        if self.clause_key:
+            return clause_display(self.clause_key, language)
+        return self.governing_clause
 
 
 def capacity_dcr(demand: float, capacity: float) -> float:

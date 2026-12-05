@@ -126,7 +126,9 @@ def moment_capacity(
     """
     d, b = _depth_and_width(section)
     if b <= 0.0 or d <= 0.0:
-        return CapacityResult(0.0, force_length_unit_label(units), "GB 50010 §6.2")
+        return CapacityResult(
+            0.0, force_length_unit_label(units), "GB 50010 §6.2", clause_key="GB50010:6.2"
+        )
 
     fy = _model_stress(_strength_pa(steel, "Fy", fy_pa), units)
 
@@ -157,16 +159,25 @@ def moment_capacity(
                     fy * s_el,
                     force_length_unit_label(units),
                     "GB 50010 §6.2 (elastic fallback)",
+                    clause_key="GB50010:6.2",
                     extra={"h0": h0},
                 )
         return CapacityResult(
-            0.0, force_length_unit_label(units), "GB 50010 §6.2", extra={"h0": h0}
+            0.0,
+            force_length_unit_label(units),
+            "GB 50010 §6.2",
+            clause_key="GB50010:6.2",
+            extra={"h0": h0},
         )
 
     fc = _model_stress(_strength_pa(concrete, "Fc", fc_pa), units)
     if fc <= 0.0:
         return CapacityResult(
-            0.0, force_length_unit_label(units), "GB 50010 §6.2", extra={"h0": h0}
+            0.0,
+            force_length_unit_label(units),
+            "GB 50010 §6.2",
+            clause_key="GB50010:6.2",
+            extra={"h0": h0},
         )
 
     a_top = n_top * math.pi * (t_dia / 2.0) ** 2 if t_dia > 0.0 else 0.0
@@ -188,6 +199,7 @@ def moment_capacity(
         mu,
         force_length_unit_label(units),
         "GB 50010 §6.2.10",
+        clause_key="GB50010:6.2.10",
         extra={"h0": h0, "x": x, "a_top": a_top, "a_bot": a_bot},
     )
 
@@ -236,6 +248,7 @@ def axial_capacity(
         nu,
         force_unit_label(units),
         "GB 50010 §6.2.15",
+        clause_key="GB50010:6.2.15",
         extra={"a_gross": ag, "a_steel": a_steel, "rho": rho},
     )
 
@@ -297,7 +310,9 @@ def shear_capacity(
         cv = 0.04
     h0 = d - cv
     if b <= 0.0 or h0 <= 0.0:
-        return CapacityResult(0.0, force_unit_label(units), "GB 50010 §6.3.4")
+        return CapacityResult(
+            0.0, force_unit_label(units), "GB 50010 §6.3.4", clause_key="GB50010:6.3.4"
+        )
 
     fc_pa_val = _strength_pa(concrete, "Fc", fc_pa)
     fc = _model_stress(fc_pa_val, units)
@@ -335,6 +350,7 @@ def shear_capacity(
         vu,
         force_unit_label(units),
         "GB 50010 §6.3.4",
+        clause_key="GB50010:6.3.4",
         extra={"h0": h0, "vc": vc, "vs": vs, "lambda": lam},
     )
 
