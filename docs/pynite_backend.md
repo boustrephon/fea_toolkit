@@ -1,17 +1,18 @@
 ---
 title: "PyNite backend"
 description: "Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal/RS) tier, built over the frozen MeshModel."
-status: "draft"
+status: "partial"
 tags: [analysis-type, solver, pynite, verification, cross-validation, static, modal]
 category: [analysis-types]
 related: [modal_analysis.md, results_schema.md, workflow.md, philosophy.md]
 ---
 # PyNite backend — design note
 
-> **Status: 🚧 Draft** — the design is agreed; only the first slice (the
-> `PyniteBuilder` over frames) is implemented.  Static/modal runners, RS
-> post-processing, the workflow verb and the GUI preset are planned, not yet
-> built.
+> **Status: ⚠️ Partial** — the `PyniteBuilder` maps frames, 4-node quads (shells)
+> and nodal springs; the static/modal runners, the `run_static`/`modal` verb
+> `backend` parameter and the GUI "Solver engine" selector are landed.  RS
+> post-processing is still the deferred slice, and the backend refuses (and the
+> GUI greys out) any model it cannot faithfully represent — see §6.
 
 ## 1. What this is, and why
 
@@ -47,7 +48,8 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   `add_rectangle_mesh`, …) would create a second source of truth for topology.  They are
   not used; the frozen `MeshModel` is consumed as-is.
 - **Primitive elements only.** Each active `FrameElement` → one `add_member`; each
-  `AreaElement` → one `add_quad` (deferred); supports → `def_support`; releases →
+  active 4-node `AreaElement` → one `add_quad`; each resolved `NodalSpring` →
+  one `def_support_spring` per non-zero DOF; supports → `def_support`; releases →
   `def_releases`; loads → `add_node_load` / `add_member_dist_load` / `add_member_self_weight`.
 - **`[pynite]` optional extra**, guarded import (PyNite requires Python ≥ 3.11 and
   `numpy ≥ 2.4` — above the core 3.9 / 2.0 floors).
@@ -68,10 +70,14 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   a `backend` parameter (`"auto"` | `"opensees"` | `"pynite"`; default
   `"auto"`), resolved by `pynite.resolve_backend()` — `"auto"` prefers OpenSees
   and falls back to PyNite, so the GUI's *Analysis ▸ Modal* preset runs PyNite
-  automatically when OpenSees is absent.  Static and RS stay as the separate
-  `run_static_pynite` / `run_modal_pynite` functions (their result shapes — a
-  pandas frame vs. a dict — differ enough that a shared facade is a leaky
-  abstraction).
+  automatically when OpenSees is absent.  The `run_static` verb gained the same
+  `backend` parameter (landed 2026-12): `"pynite"` / the `"auto"` fallback
+  dispatch to `run_static_pynite_cases`, which solves **per case** (one combo
+  per case, a single `analyze_linear`) and returns the *same* result contract as
+  `run_case_set` — per-case `nodal_displacements` + `element_forces` for the
+  archive, and per-case applied/summed summaries for the load/reaction table —
+  so `combine` and `load_verification` work unchanged on the PyNite path.  RS
+  stays a post-process over modal results (no separate RS backend).
 
 ## 3. Coordinate convention: PyNite is Y-up
 
@@ -155,7 +161,9 @@ adapter, not a reimplementation:
 - The NPZ writer already accepts dicts keyed by node **id** (string) or **tag** (int), so
   the builder keys results by `node_id` directly (`_collect_static` line 334).
 - Static: `nodal_displacements` ← `node.DX/DY/DZ/RX/RY/RZ[combo]` (inverse-transformed);
-  `element_forces` ← `member.f()` (12-comp local, mapped 1:1); `reactions` ← `node.Rxn…`.
+  `element_forces` ← `member.f()` (12-comp local, mapped 1:1 except the transverse
+  components of an upward-vertical member, which are negated — PyNite's and CSI's
+  vertical-member local-axis conventions differ by 180°); `reactions` ← `node.Rxn…`.
 - Modal: `frequencies` ← `model.frequencies`; shapes ← the `'Mode N'` combos;
   **participation factors / effective mass must be computed** from `model.M()` + the
   eigenvectors (PyNite provides none).
@@ -164,11 +172,16 @@ The only non-mechanical piece is modal participation — small, well-understood 
 
 ## 6. Deferred (documented fidelity gaps)
 
-- **Area/shell elements** (`add_quad` / `add_plate`) — later; frames first.
-- **Triangles** — PyNite's `Tri3D` is a stub (no `add_triangle`, no K/M assembly); not
-  needed until a 3-node area appears (fea_toolkit's own meshers are quad-oriented).
-- **Rigid links, panel zones, wall macro-elements, springs/links, rigid diaphragms** — no
-  PyNite primitive; omitted (the comparison is restricted to the supported subset).
+The PyNite backend now maps **frames, 4-node quads (shells) and nodal springs**.
+Everything else it cannot model is a *silently-dropped* candidate, so the runner
+refuses the model with a clear reason (and the GUI greys out the PyNite selector
+with "pynite cannot solve this model") rather than returning a wrong answer:
+
+- **Triangles** — PyNite's `Tri3D` is a stub (no `add_triangle`, no K/M assembly); a
+  3-node area is flagged unsupported (fea_toolkit's own meshers are quad-oriented).
+- **Member end offsets, rigid links / joint constraints, rigid diaphragms, wall
+  macro-elements, panel-zone springs** — no PyNite primitive.  These are detected by
+  `pynite.pynite_unsupported()` and refuse the run.
 - **`Projected` / moment distributed loads, non-linear combos** — skipped with warnings.
 
 ## 7. Decisions carried over from planning
@@ -177,9 +190,13 @@ The only non-mechanical piece is modal participation — small, well-understood 
   `spectrum.py` + `_cqc.py`; factor the CQC core out of the OpenSees-coupled `rs.py`).
   A generic RS + participation in PyNite is an optional later upstream contribution.
 - **Backend API** — separate `run_*_pynite()` functions (mirroring `pushover_tcl.py`),
-  plus a thin `backend="pynite"` dispatcher on `run_modal_analysis` (landed).  A
-  `backend` on the static/RS facades is **not** planned — their result shapes
-  differ too much; the separate functions stay the spelling there.
+  plus a thin `backend="pynite"` dispatcher on `run_modal_analysis` (landed).
+  The `run_static` verb now also carries a `backend` parameter dispatching to
+  `run_static_pynite_cases` (landed 2026-12) — the earlier "not planned"
+  restriction on the static facade was lifted by extending the PyNite runner to
+  per-case solves + element forces and reusing the shared archive/summary
+  assembly.  RS still has no backend: its result shape stays an OpenSees CQC
+  post-process.
 - **Validation** — reuse `test_benchmark_cantilever.py` and
   `test_benchmark_shear_building.py`, plus a strong/weak-axis orientation check that
   exercises the Y↔Z transform (I33 ≠ I22).

@@ -112,7 +112,7 @@ for automated cross-referencing.
   Tags: `analysis-type`, `pushover`, `nonlinear`, `fiber`, `hinges`, `brace`, `csm`
   Related: [Modal Analysis Options](modal_analysis.md) · [Tcl Export for Nonlinear Analysis](tcl_export.md) · [Per-type Stiffness Factors (ACI 318 Cracked-Section Simulation)](stiffness_factors.md) · [Element Properties Configuration](element_properties_config.md) · [Storey-level Response Methodology](storey_response.md)
 
-- [PyNite backend](pynite_backend.md) — 🚧 Draft
+- [PyNite backend](pynite_backend.md) — ⚠️ Partial
   > Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal/RS) tier, built over the frozen MeshModel.
   Tags: `analysis-type`, `solver`, `pynite`, `verification`, `cross-validation`, `static`, `modal`
   Related: [Modal Analysis Options](modal_analysis.md) · [Unified Results Schema](results_schema.md) · [Analysis Workflow](workflow.md) · [Modelling & Analysis Philosophy](philosophy.md)
