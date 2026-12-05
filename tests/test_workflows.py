@@ -621,6 +621,55 @@ class TestSeismicMassComponents:
             (1.0, 2.0, 3.0)
         )
 
+    def test_mass_enable_disable_enable_on_same_domain(self, sample_ab, monkeypatch):
+        """Enable→disable→enable the rotational-mass flag on one domain.
+
+        The reset path must re-assign stale nodes with exact zeros (no 1e-6
+        regularization), keeping the OpenSees domain consistent with
+        ``node_masses`` / ``_total_seismic_mass``.
+        """
+        mm = sample_ab.mesh_model
+        mm.added_rotational_masses = {"2": (1.0, 2.0, 3.0)}
+        next(iter(mm.mass_sources.values())).masses = True
+        tag = mm.nodes["2"].node_tag
+
+        sample_ab.build_domain()
+
+        # Enable.
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        sample_ab.compute_seismic_masses()
+        assert list(ops.nodeMass(tag))[3:] == pytest.approx([1.0, 2.0, 3.0])
+
+        # Disable on the same domain (no rebuild) — exact zeros.
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", False)
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_rotational_masses == {}
+        assert list(ops.nodeMass(tag))[3:] == pytest.approx([0.0, 0.0, 0.0])
+
+        # Re-enable on the same domain.
+        monkeypatch.setitem(sample_ab.config, "rotational_mass", True)
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_rotational_masses == {"2": (1.0, 2.0, 3.0)}
+        assert list(ops.nodeMass(tag))[3:] == pytest.approx([1.0, 2.0, 3.0])
+
+    def test_removed_translational_mass_resets_to_exact_zero(self, sample_ab):
+        """A node that loses its translational mass is re-assigned exact zero."""
+        mm = sample_ab.mesh_model
+        source = next(iter(mm.mass_sources.values()))
+        tag = mm.nodes["2"].node_tag
+
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_masses["2"] > 0.0
+
+        # Disable the only mass source (element self-weight) on the same domain.
+        source.elements = False
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.node_masses == {}
+        assert sample_ab._total_seismic_mass == 0.0
+        # The domain must show exact zero, matching node_masses (not 1e-6).
+        assert list(ops.nodeMass(tag))[:3] == pytest.approx([0.0, 0.0, 0.0])
+
 
 class TestModalAnalysisWorkflow:
     """End-to-end eigenvalue / modal analysis."""

@@ -595,7 +595,10 @@ class StaticRunnerMixin:
         # Nodes that carried translational mass or rotational inertia on a
         # previous call but no longer do (config / source selection changed)
         # must still be re-assigned so OpenSees replaces their stale terms with
-        # zeros; joints that still contribute keep their normal assignments.
+        # exact zeros — a removed translational mass is written as 0.0 (not a
+        # small regularization), keeping the domain consistent with
+        # ``node_masses`` and ``_total_seismic_mass``; joints that still
+        # contribute keep their normal assignments.
         prev_translational = getattr(self, "node_masses", None) or {}
         prev_rotational = getattr(self, "node_rotational_masses", None) or {}
         for nid in (
@@ -607,8 +610,7 @@ class StaticRunnerMixin:
             tag = nd.node_tag
             m = node_mass.get(nid, 0.0)
             rx, ry, rz = rotational_mass.get(nid, (0.0, 0.0, 0.0))
-            tx = m if m > 0 else 1e-6
-            ops.mass(tag, tx, tx, tx, rx, ry, rz)
+            ops.mass(tag, m, m, m, rx, ry, rz)
 
         self.node_masses = node_mass
         self.node_rotational_masses = rotational_mass
