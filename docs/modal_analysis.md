@@ -23,9 +23,12 @@ loaded and unloaded stiffness.
 | ``"genBandArpack"`` | ARPACK (generalised banded) | Fast (~seconds) | The same solver as ``"default"``: the ``"default"`` spelling omits the solver argument, which OpenSees resolves to ``-genBandArpack``. |
 | ``"symmBandLapack"`` | Symmetric banded LAPACK | Fast | ❌ **Not suitable** — only solves standard eigenproblems (Aφ = λφ), not the generalised problem (Kφ = λMφ) needed for structural dynamics. Falls back to ARPACK → fullGenLapack. |
 | ``"fullGenLapack"`` | LAPACK full eigenvalue solve | Very slow (~minutes–hours) | Computes **all** eigenvalues via LAPACK's dense solver. Robust but impractical for models with > 10 000 DOFs. Used as a fallback when ARPACK fails. |
-``"ritz"`` and ``"gravity_prestep"`` were formerly accepted as ``eigen_solver``
-values; they are now **deprecated aliases** for ``eigen_solver="default"`` with
-``gravity_prestep=True``.
+``"ritz"`` is **not** an ``eigen_solver`` value, and neither is
+``"gravity_prestep"`` (a former solver spelling).  "Ritz" names
+**load-dependent Ritz vectors** — a separate modal basis (§1.2) that is planned
+but not yet implemented (§7) — and the gravity pre-step is requested with the
+``gravity_prestep=True`` argument, never by naming a solver.  Passing either
+former alias now raises ``ValueError``.
 
 ## 1. The gravity pre-step, and load-dependent Ritz vectors
 
@@ -61,12 +64,13 @@ load-dependent Ritz vectors — see §1.2.
 ### 1.2 Load-dependent Ritz vectors
 
 OpenSees has **no** native Ritz solver — ``ops.eigen`` accepts only
-``-genBandArpack`` / ``-symmBandLapack`` / ``-fullGenLapack``.  The old toolkit
-``"ritz"`` value was never a Ritz method (it was a gravity pre-step + ARPACK,
-now ``gravity_prestep=True``).  True **load-dependent Ritz vectors** are built by
-repeatedly applying **K⁻¹M** to a starting load vector (a Krylov sequence), so
-the basis is weighted by how much the *load* excites each direction rather than
-by eigenvalue alone.
+``-genBandArpack`` / ``-symmBandLapack`` / ``-fullGenLapack``.  The former
+``"ritz"`` *solver* spelling (removed) was never a Ritz method — it was a
+misnomer for a gravity pre-step + ARPACK, now expressed as
+``gravity_prestep=True``.  **"Ritz" is reserved for the genuine method below:**
+true **load-dependent Ritz vectors** are built by repeatedly applying **K⁻¹M**
+to a starting load vector (a Krylov sequence), so the basis is weighted by how
+much the *load* excites each direction rather than by eigenvalue alone.
 
 **The sequence.**  Starting from a spatial load **f = M r** (``r`` the rigid-body
 influence vector — a unit translation in the shaking direction):

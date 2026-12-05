@@ -2366,8 +2366,9 @@ class SAP2000Parser:
 
             # ── P59 fallback: dimension-only parametric sections ──────
             # A hand-edited / ETABS-style ``.s2k`` row may carry only
-            # ``Shape``/``t3``/``t2`` and omit the ``Area``/``I33``/``I22``/
-            # ``TorsConst`` columns, so the explicit reads above default to
+            # ``Shape``/``t3``/``t2`` and omit any of the derived-property
+            # columns (``Area``/``I33``/``I22``/``TorsConst``/``S33``/``S22``/
+            # ``Z33``/``Z22``), so the explicit reads above default to
             # 0.0 (zero stiffness and zero self-weight).  Recompute the
             # derived properties from the dimensions and warn once.  A
             # recomputed value fills only the property whose source column is
@@ -2376,15 +2377,17 @@ class SAP2000Parser:
             # dimension-only row (every column absent) receives every
             # recomputed property.  A non-parametric shape (``General``,
             # ``SD``) is left as read.
-            if canonical in _PARAMETRIC_FALLBACK_SHAPES and "Area" not in sec:
+            if canonical in _PARAMETRIC_FALLBACK_SHAPES and any(
+                _col not in sec for _col in _RECOMPUTED_KEY_SOURCE_COLUMN.values()
+            ):
                 computed = _recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec)
                 for _key, _value in computed.items():
                     if _RECOMPUTED_KEY_SOURCE_COLUMN[_key] not in sec:
                         common[_key] = _value
                 warnings.warn(
-                    f"Section '{name}' omits the Area/I33/I22/TorsConst columns; "
-                    f"recomputed A/I/J/S/Z from its {canonical} dimensions.  "
-                    f"{REPORT_URL}",
+                    f"Section '{name}' omits one or more section-property columns "
+                    f"(Area/I33/I22/TorsConst/S33/S22/Z33/Z22); recomputed A/I/J/S/Z "
+                    f"from its {canonical} dimensions.  {REPORT_URL}",
                     UserWarning,
                     stacklevel=2,
                 )

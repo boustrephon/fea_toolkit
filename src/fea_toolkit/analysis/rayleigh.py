@@ -11,6 +11,11 @@ fundamental frequency, with **no eigenvalue solve**:
 **upper bound on ω₁** — hence a lower bound on T₁ — and is *exact when the
 static displacement is proportional to the first mode* (δ ∝ φ₁), equivalently
 when the load is **F ∝ M φ₁** (mass times the mode, not F ∝ φ₁ in general).
+The bound is for a **linear static response** under the stiffness matrix of the
+target eigenproblem (``F = K δ`` with the same ``K`` the eigenproblem poses); an
+incremental response is acceptable only when its tangent stiffness equals that
+eigenproblem stiffness — the quotient does not bound the frequency of a
+generally nonlinear equilibrium state.
 That is why the load is chosen to *resemble* the first mode: wind, notional
 loads, or a triangular story-force distribution (see ``docs/teaching.md`` §9.4).
 

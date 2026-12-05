@@ -209,8 +209,8 @@ the hood" note rather than a control the learner can turn — ⁶.
 This is the reduction the whole lesson rests on, and it is worth saying in full
 once.
 
-An N-storey building has many degrees of freedom, but modal analysis replaces
-it with **N independent single-degree-of-freedom oscillators**, one per mode.
+An N-degree-of-freedom model is replaced by **N independent
+single-degree-of-freedom oscillators**, one per mode.
 For mode n:
 
 - **Generalised mass**  mₙ = φₙᵀ M φₙ  — the "modal" mass; its value depends on

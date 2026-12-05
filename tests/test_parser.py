@@ -1480,6 +1480,10 @@ def test_p59_explicit_zero_row_preserved(tmp_path):
         "I33": 0.0,
         "I22": 0.0,
         "TorsConst": 0.0,
+        "S33": 0.0,
+        "S22": 0.0,
+        "Z33": 0.0,
+        "Z22": 0.0,
     }
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")

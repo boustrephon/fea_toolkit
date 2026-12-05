@@ -646,6 +646,18 @@ class TestModalAnalysisWorkflow:
         T1 = modal["periods"][0]
         assert 0.01 < T1 < 10.0, f"T1={T1} outside plausible range"
 
+    def test_eigen_solver_rejects_ritz_and_gravity_prestep(self, sample_ab):
+        """``ritz`` and ``gravity_prestep`` are not eigen solvers — they fail fast.
+
+        "Ritz" names load-dependent Ritz vectors (a separate, not-yet-implemented
+        method), and the gravity pre-step is the ``gravity_prestep`` flag — neither
+        is a solver name, so the former solver spellings must raise rather than be
+        silently remapped to ARPACK.
+        """
+        for bad in ("ritz", "gravity_prestep"):
+            with pytest.raises(ValueError, match="eigen_solver"):
+                sample_ab.run_modal_analysis(eigen_solver=bad)
+
     def test_extract_mode_shapes(self, sample_ab):
         """Mode shapes can be extracted after eigenvalue analysis."""
         sample_ab.build_domain()

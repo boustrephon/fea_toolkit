@@ -255,7 +255,11 @@ class StaticRunnerMixin:
         # has consistent force units.  An absolute unscaled tolerance
         # (e.g. 1e-12) is unattainable for full-building residuals.
         _g = g_from_units(self.units)
-        _fb_total_mass = sum(self.node_masses.values()) if self.node_masses else 0.0
+        # Retained characteristic mass (set by compute_seismic_masses and kept
+        # across build_domain() rebuilds), so the weight-scaled tolerance does
+        # not silently collapse to test_tol × 10 after a rebuild cleared
+        # self.node_masses.
+        _fb_total_mass = getattr(self, "_total_seismic_mass", 0.0)
         if _fb_total_mass > 0:
             # 1e-4 of the total weight — a relative NormUnbalance budget
             # that large shell-meshed buildings can actually satisfy.  The
@@ -609,6 +613,7 @@ class StaticRunnerMixin:
         self._mass_g = g
 
         total = sum(node_mass.values())
+        self._total_seismic_mass = total
         self._log.info(
             "static",
             f"Total seismic mass: {total:.2f} tonnes; "

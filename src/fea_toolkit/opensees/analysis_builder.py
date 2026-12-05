@@ -262,6 +262,11 @@ class AnalysisBuilder(
 
         # Mass tracking
         self.node_masses: dict[str, float] = {}
+        # Total seismic mass retained independently of the (rebuild-cleared)
+        # per-node mapping, so the static fallback's weight-scaled tolerance
+        # survives a build_domain() rebuild without carrying over obsolete
+        # per-node domain mass assignments.  Set by compute_seismic_masses().
+        self._total_seismic_mass: float = 0.0
         # Per-source mass totals from compute_seismic_masses() —
         # {"elements": ..., "masses": ..., "loads": ...} in the model's
         # consistent mass unit.  Empty until masses have been computed.
@@ -610,6 +615,10 @@ class AnalysisBuilder(
             self.node_masses = {}
             self.mass_components = {}
             self.node_rotational_masses = {}
+            # ``_total_seismic_mass`` (the characteristic mass) is deliberately
+            # NOT cleared: run_static_analysis's weight-scaled fallback tolerance
+            # reads it, and it is a scalar summary — not a per-node domain mass
+            # assignment — so retaining it cannot leak stale node masses.
             self._mass_g = None
             self._edge_constraint_method = None
             self._rigid_link_elems = {}

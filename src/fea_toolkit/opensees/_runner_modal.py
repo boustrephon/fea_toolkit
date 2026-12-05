@@ -100,9 +100,11 @@ class ModalRunnerMixin:
                 ``"default"`` and ``"genBandArpack"`` are two spellings for the
                 same solver (generalised banded ARPACK): ``"default"`` omits the
                 solver argument, which OpenSees resolves to ``-genBandArpack``,
-                while ``"genBandArpack"`` passes that flag explicitly.  The former
-                ``"ritz"`` / ``"gravity_prestep"`` values are deprecated aliases
-                for ``eigen_solver="default"`` with ``gravity_prestep=True``.
+                while ``"genBandArpack"`` passes that flag explicitly.  Any other
+                value raises :class:`ValueError` — ``"ritz"`` is **not** a solver
+                (it names load-dependent Ritz vectors, see
+                ``docs/modal_analysis.md`` §1.2), and the gravity pre-step is the
+                ``gravity_prestep`` argument below, not a solver name.
             gravity_prestep: When True, the eigen problem is posed on the
                 **gravity-loaded** tangent stiffness — a static self-weight solve
                 runs first, so a P-Δ (``PDelta``) transformation lengthens the
@@ -127,16 +129,22 @@ class ModalRunnerMixin:
             * ``'nodal_masses'`` — dict of nodal masses ``{tag: (mx, my, mz)}``
                 in model units (tonnes for kN-m models).
         """
-        if eigen_solver in ("ritz", "gravity_prestep"):
-            self._log.warning(
-                "modal",
-                f"eigen_solver={eigen_solver!r} is deprecated — use "
-                "eigen_solver='default' with gravity_prestep=True.  Neither name "
-                "described the method, which is a static gravity pre-step before "
-                "the default ARPACK solver, not load-dependent Ritz vectors.",
+        # ── Guard: "ritz" is not an eigen solver ─────────────────────
+        # "Ritz" names load-dependent Ritz vectors — a separate basis for modal
+        # analysis (planned in docs/modal_analysis.md §7, not yet implemented) —
+        # not an OpenSees ``ops.eigen`` solver.  It was once (mis)accepted here
+        # as an alias for a gravity pre-step; that alias is removed so "ritz"
+        # cannot again be mistaken for a solver or a pre-load.  The gravity
+        # pre-step is the ``gravity_prestep`` argument, never a solver name.
+        _valid_solvers = ("default", "genBandArpack", "symmBandLapack", "fullGenLapack")
+        if eigen_solver not in _valid_solvers:
+            raise ValueError(
+                f"eigen_solver={eigen_solver!r} is not an eigenvalue solver.  "
+                f"Valid values are {_valid_solvers}.  'ritz' names load-dependent "
+                "Ritz vectors, not an OpenSees eigen solver, and 'gravity_prestep' "
+                "is a boolean argument — pass gravity_prestep=True for a gravity "
+                "pre-step (see docs/modal_analysis.md)."
             )
-            eigen_solver = "default"
-            gravity_prestep = True
 
         self._log.info("modal", f"Running modal analysis for {num_modes} modes...")
 
