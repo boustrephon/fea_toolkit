@@ -29,7 +29,7 @@ in [`workflow_authoring.md`](workflow_authoring.md).
 > and is superseded by the workflow layer (see the note under §6, and P29).
 > `panels/` was likewise not used: the widgets live in `gui/views/` (dialogs and
 > the inspector alongside `recipe_panel.py`) with the Qt item models in
-> `gui/models/` and the Qt-free state in `gui/controllers/`.
+> `gui/models/` and the (mostly Qt-free) state in `gui/controllers/`.
 
 ---
 
@@ -315,8 +315,8 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 ├── project.py                       # project .zip save/load (manifest, figures, tables)
 ├── doc_links.py                     # help links (doc references)
 ├── render_backend.py                # QtRenderBackend → pyvistaqt.QtInteractor
-├── controllers/                     # Qt-free state and orchestration: unit-tested
-│   │                                #   without the [gui] extra
+├── controllers/                     # state and orchestration: unit-tested without
+│   │                                #   the [gui] extra — worker.py is Qt
 │   ├── analysis_controller.py       # Analysis-menu preset step composition
 │   ├── project_controller.py        # session ↔ project archive round-trip
 │   ├── recipe_controller.py         # recipe-run orchestration
@@ -324,7 +324,7 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 │   ├── view_registry.py             # the DataViews group: named lenses over the models
 │   ├── interaction.py               # the mouse-interaction policy (configurable)
 │   ├── selection.py                 # the tree ↔ viewport identity index
-│   ├── worker.py                    # TaskWorker — progress, cancel, GC hand-off
+│   ├── worker.py                    # TaskWorker — progress, cancel, GC hand-off (Qt)
 │   └── settings.py, view_state.py, colour_by.py, context_snapshot.py,
 │       marquee.py, object_report.py, recent_files.py, _atomic.py  # leaf helpers
 ├── models/                          # Qt item models (no widgets)
@@ -365,7 +365,9 @@ src/fea_toolkit/gui/                 # optional [gui] extra; imported lazily
 > * `controllers/persistence.py` → **not built**; dock/geometry persistence is
 >   milestone 8.
 > * `controllers/` grew `interaction.py`, `view_registry.py` and `worker.py`
->   instead — all Qt-free, so they are unit-tested without the `[gui]` extra.
+>   instead — all Qt-free **except** `worker.py` (its `TaskWorker` is a
+>   `QThread` wrapper, Qt-dependent), so the Qt-free controllers are
+>   unit-tested without the `[gui]` extra.
 > * `viewport/` → the `QWidget` container is built in `main_window.py` and the
 >   renderer is `render_backend.py`; there was no need for a subpackage.
 > * `actions/` → **superseded by the workflow layer**
