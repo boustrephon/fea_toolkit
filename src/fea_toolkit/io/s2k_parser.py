@@ -2391,12 +2391,16 @@ class SAP2000Parser:
                 # inertia (the explicit value when supplied, else the one just
                 # recomputed) so a partial row that supplies I33 but omits S33
                 # keeps them consistent, rather than falling back to the
-                # dimension-derived inertia.  Asymmetric axes (extreme fibre not
-                # at t3/2 / t2/2) are never invented: ``_recompute_section_props``
-                # returns 0.0 for them (and for an invalid dimension set), so a
-                # nonzero recomputed modulus marks the axes where the
-                # relationship holds.
-                for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", t2)):
+                # dimension-derived inertia.  A circular section (``C`` / ``CHS``)
+                # has a single diameter ``t3`` for both axes, so its weak-axis
+                # modulus uses ``t3`` (not ``t2``, which is absent / meaningless
+                # for a circle); every other parametric shape keeps ``t2`` for the
+                # weak axis.  Asymmetric axes (extreme fibre not at t3/2 / t2/2)
+                # are never invented: ``_recompute_section_props`` returns 0.0 for
+                # them (and for an invalid dimension set), so a nonzero recomputed
+                # modulus marks the axes where the relationship holds.
+                weak_dim = t3 if canonical in ("C", "CHS") else t2
+                for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", weak_dim)):
                     if (
                         _RECOMPUTED_KEY_SOURCE_COLUMN[_mod] not in sec
                         and computed.get(_mod, 0.0) != 0.0

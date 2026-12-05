@@ -1542,6 +1542,28 @@ def test_p59_partial_row_derives_modulus_from_resolved_inertia(tmp_path):
     assert pytest.approx(2.0 * (0.5 * 0.3**3 / 12) / 0.3) == sec.S22
 
 
+def test_p59_circular_weak_modulus_uses_diameter(tmp_path):
+    """For a circular section the weak-axis modulus uses the diameter, not t2."""
+    for shape, section_type, extra in (
+        ("Circle", CircularSection, {}),
+        ("Pipe", PipeSection, {"tw": 0.01}),
+    ):
+        row = {
+            "SectionName": "SEC1",
+            "Material": "Steel",
+            "Shape": shape,
+            "t3": 0.5,
+            "I22": 0.002,  # explicit — differs from the dimension-derived value
+            **extra,
+        }
+        with pytest.warns(UserWarning, match="recomputed A/I/J/S/Z"):
+            md = _parse_p59_section(tmp_path, row)
+        sec = md.sections["SEC1"]
+        assert isinstance(sec, section_type)
+        # t2 is absent, so the weak axis must share the diameter t3 (2·I22/t3 = 0.008).
+        assert pytest.approx(2.0 * 0.002 / 0.5) == sec.S22
+
+
 def test_p59_general_section_not_recomputed(tmp_path):
     """A ``General`` section with only dimensions is left as read (zeros)."""
     row = {

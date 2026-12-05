@@ -270,8 +270,10 @@ fallback.  `section_properties` now returns *plastic* `Z33`/`Z22` plus new
 one-time warning) when a recognised parametric shape omits the property
 columns — an explicit value (including all-zero) and `General`/`SD` are left
 as read.  An absent elastic modulus (`S33`/`S22`) is then derived from the
-*resolved* inertia (`2·I33/t3`, `2·I22/t2`) on the symmetric axes, so a partial
-row that supplies `I33` but omits `S33` stays consistent.
+*resolved* inertia on the symmetric axes (`2·I33/t3`, and `2·I22/t2` — or
+`2·I22/t3` for a circular `C`/`CHS` section, whose single diameter `t3` spans
+both axes), so a partial row that supplies `I33` but omits `S33` stays
+consistent.
 `capacity/gb50010.py`'s "elastic fallback" now uses `S33` (with a
 `2·I33/depth` derivation when `S33` is unset).
 
