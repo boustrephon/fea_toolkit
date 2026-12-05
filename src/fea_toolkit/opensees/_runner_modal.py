@@ -5,6 +5,8 @@ from typing import Any
 
 import openseespy.opensees as ops
 
+from ..i18n import translate
+
 # NOTE: modal analysis works directly on OpenSees eigenvalues and
 # eigenvectors — no numpy import is required at module level.
 
@@ -139,11 +141,13 @@ class ModalRunnerMixin:
         _valid_solvers = ("default", "genBandArpack", "symmBandLapack", "fullGenLapack")
         if eigen_solver not in _valid_solvers:
             raise ValueError(
-                f"eigen_solver={eigen_solver!r} is not an eigenvalue solver.  "
-                f"Valid values are {_valid_solvers}.  'ritz' names load-dependent "
-                "Ritz vectors, not an OpenSees eigen solver, and 'gravity_prestep' "
-                "is a boolean argument — pass gravity_prestep=True for a gravity "
-                "pre-step (see docs/modal_analysis.md)."
+                translate(
+                    "eigen_solver={solver!r} is not an eigenvalue solver.  "
+                    "Valid values are {valid}.  'ritz' names load-dependent "
+                    "Ritz vectors, not an OpenSees eigen solver, and 'gravity_prestep' "
+                    "is a boolean argument — pass gravity_prestep=True for a gravity "
+                    "pre-step (see docs/modal_analysis.md)."
+                ).format(solver=eigen_solver, valid=_valid_solvers)
             )
 
         self._log.info("modal", f"Running modal analysis for {num_modes} modes...")

@@ -36,6 +36,7 @@ from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Optional
 
+from ..i18n import translate
 from ..model.sap_data import JointLoad
 
 __all__ = [
@@ -112,10 +113,12 @@ def _reject_moment_components(
         for comp in comps[3:]:
             if float(comp) != 0.0:
                 raise ValueError(
-                    f"rayleigh_period: force on node {node!r} carries a moment "
-                    "component — the lumped seismic mass has no rotational "
-                    "inertia, so a translational period cannot include moment "
-                    "work; supply translational (fx, fy, fz) forces only"
+                    translate(
+                        "rayleigh_period: force on node {node!r} carries a moment "
+                        "component — the lumped seismic mass has no rotational "
+                        "inertia, so a translational period cannot include moment "
+                        "work; supply translational (fx, fy, fz) forces only"
+                    ).format(node=node)
                 )
 
 
@@ -204,9 +207,11 @@ def rayleigh_period(
     include_rotations = rotational_masses is not None
     if not masses and not include_rotations:
         raise ValueError(
-            "rayleigh_period: masses are required — run compute_seismic_masses() "
-            "(the Rayleigh quotient needs nodal mass or rotational inertia, not "
-            "just displacements)"
+            translate(
+                "rayleigh_period: masses are required — run compute_seismic_masses() "
+                "(the Rayleigh quotient needs nodal mass or rotational inertia, not "
+                "just displacements)"
+            )
         )
 
     if include_rotations:
@@ -215,8 +220,10 @@ def rayleigh_period(
         mass_nodes = set(masses) & set(displacements)
     if not mass_nodes:
         raise ValueError(
-            "rayleigh_period: masses (and rotational masses) and displacements "
-            "share no node ids — key both by the same node identifier"
+            translate(
+                "rayleigh_period: masses (and rotational masses) and displacements "
+                "share no node ids — key both by the same node identifier"
+            )
         )
 
     # The numerator is the applied load's work, so it is accumulated over the
@@ -254,12 +261,14 @@ def rayleigh_period(
 
     if total_mass <= 0.0:
         raise ValueError(
-            "rayleigh_period: the displacement field has no magnitude on any massed node"
+            translate("rayleigh_period: the displacement field has no magnitude on any massed node")
         )
     if total_stiffness <= 0.0:
         raise ValueError(
-            "rayleigh_period: the load does no work on the displacements — the force "
-            "vector is not the one that produced this displacement (or its sign is reversed)"
+            translate(
+                "rayleigh_period: the load does no work on the displacements — the force "
+                "vector is not the one that produced this displacement (or its sign is reversed)"
+            )
         )
 
     omega_sq = total_stiffness / total_mass
@@ -314,11 +323,13 @@ def joint_load_force_vector(
             continue
         if not include_moments and (load.mx != 0.0 or load.my != 0.0 or load.mz != 0.0):
             raise ValueError(
-                f"joint_load_force_vector: joint load on node {load.node_id!r} "
-                "carries a moment (mx/my/mz) — this helper assembles "
-                "translational forces only, and the lumped seismic mass has no "
-                "rotational inertia to form a rotational Rayleigh estimate; "
-                "pass include_moments=True to assemble the moments too"
+                translate(
+                    "joint_load_force_vector: joint load on node {node_id!r} "
+                    "carries a moment (mx/my/mz) — this helper assembles "
+                    "translational forces only, and the lumped seismic mass has no "
+                    "rotational inertia to form a rotational Rayleigh estimate; "
+                    "pass include_moments=True to assemble the moments too"
+                ).format(node_id=load.node_id)
             )
         acc = out.setdefault(load.node_id, [0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
         acc[0] += load.fx * scale
@@ -367,7 +378,9 @@ def mass_proportional_load(
     axis = {"X": 0, "Y": 1, "Z": 2}.get(direction.upper())
     if axis is None:
         raise ValueError(
-            f"mass_proportional_load: unknown direction {direction!r} (expected X, Y or Z)"
+            translate(
+                "mass_proportional_load: unknown direction {direction!r} (expected X, Y or Z)"
+            ).format(direction=direction)
         )
     out: dict[str, tuple[float, float, float]] = {}
     for node, mass in masses.items():
@@ -406,7 +419,9 @@ def mass_proportional_rotation_load(
     axis_idx = {"RX": 0, "RY": 1, "RZ": 2}.get(axis.upper())
     if axis_idx is None:
         raise ValueError(
-            f"mass_proportional_rotation_load: unknown axis {axis!r} (expected RX, RY or RZ)"
+            translate(
+                "mass_proportional_rotation_load: unknown axis {axis!r} (expected RX, RY or RZ)"
+            ).format(axis=axis)
         )
     out: dict[str, tuple[float, float, float, float, float, float]] = {}
     for node, inertia in rotational_masses.items():

@@ -30,6 +30,7 @@ sys.path.insert(0, str(_REPO_ROOT))  # project root (for `examples.sample_model`
 sys.path.insert(0, str(_REPO_ROOT / "src"))
 
 from fea_toolkit import __version__, ops_version
+from fea_toolkit.i18n import translate
 from fea_toolkit.io.report import (
     area_section_summary,
     load_pattern_totals,
@@ -1405,7 +1406,7 @@ def main():
         "--solver",
         choices=["default", "genBandArpack", "symmBandLapack", "fullGenLapack"],
         default="genBandArpack",
-        help="Eigenvalue solver (default: genBandArpack).",
+        help=translate("Eigenvalue solver (default: genBandArpack)."),
     )
     parser.add_argument(
         "--cache",
