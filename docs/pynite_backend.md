@@ -212,6 +212,36 @@ scales the modal self-mass (`authored A × MMod`), which the modal runner derive
 lumped frame mass exactly as the OpenSees builder does (rather than PyNite's stored
 `A·AMod`).
 
+**Self-weight on import.**  PyNite authors member self-weight as a *flagged*
+per-member distributed load — `add_member_self_weight(dir, factor, case)` emits
+`add_member_dist_load(..., w=factor·ρ·A, self_weight=True)` on every member — not
+as a pattern factor.  The importer keeps that shape: a flagged self-weight load
+is imported as an explicit `FrameDistributedLoad` whose `self_weight` flag is
+preserved, **not** collapsed into `LoadPattern.self_weight_factor`.  This keeps
+the span load available for static interior-force reconstruction (both backends
+then apply it as a distributed load rather than a nodal pair), preserves the
+flag for PyNite's consistent-mass treatment on the modal path, and is robust to
+a `section_shapes` `"override": True` recomputing `A` — an explicit load needs
+no re-expansion against a possibly-changed section area.
+
+The trade-off is provenance: imported self-weight travels as explicit flagged
+loads with `self_weight_factor == 0`, whereas SAP-parsed self-weight travels as
+`self_weight_factor`.  Both solvers and the load-summary / span-record accounting
+handle either form identically.
+
+*Alternative (if we ever revisit, e.g. because PyNite changes how it stores
+self-weight).*  The previous importer collapsed a uniform, full-span, downward
+flagged self-weight load into one `LoadPattern.self_weight_factor` per pattern
+(only when every weighted member shared a single factor and no shells were
+present).  Re-introducing that would recover the canonical SAP-like form, but it
+must (a) promote only when the factor computed against the **imported**
+section's weight-per-length still reproduces the authored load — i.e. compare
+against the final section area after any `section_shapes` override, and keep the
+authored load explicit when the override changed it — and (b) still preserve the
+`self_weight` flag on the explicit fallback, so a modal path keeps the
+consistent-mass treatment.  That is strictly more machinery for no correctness
+gain, which is why the explicit-load representation is preferred.
+
 ## 5. Results seam
 
 PyNite runs **in-process**, so results are plain Python objects; the return path is a thin
@@ -267,9 +297,12 @@ with "pynite cannot solve this model") rather than returning a wrong answer:
 The **importer** (`pynite/importer.py`) mirrors these guards for models authored in
 PyNite: tension-only / compression-only members, unidirectional (compression/tension-
 only) support springs, solved members that PyNite subdivided at intermediate nodes,
-surface pressures on quads/plates, and enforced (settlement) support displacements are
-all rejected (`NotImplementedError`) rather than silently re-mapped to an equivalent the
-mesh cannot represent faithfully.
+surface pressures on quads/plates, enforced (settlement) support displacements, and
+un-generated (or stale) parametric meshes are all rejected (`NotImplementedError`)
+rather than silently re-mapped to an equivalent the mesh cannot represent faithfully.
+A rectangular `Plate3D` (a Kirchhoff bending-only plate) is retained with its source
+formulation (`shell_type="Plate-Thin"`) rather than silently re-labelled a
+bending+in-plane shell.
 
 **Archive parity.**  PyNite and OpenSees share the per-element `span_load_*` archive
 schema (element-local, case-scaled distributed-load records), so a member-force diagram
