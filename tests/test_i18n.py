@@ -60,6 +60,61 @@ def test_set_language_from_config():
     assert set_language_from_config({}) == "en"
 
 
+def test_languages_registry_and_chinese_catalogs():
+    from fea_toolkit.i18n import LANGUAGES
+
+    assert [code for code, _name in LANGUAGES] == [
+        "en",
+        "es",
+        "ar",
+        "zh-Hant-HK",
+        "zh-Hans-CN",
+    ]
+    # Traditional (HK) and Simplified (Mainland) are distinct scripts.
+    assert translate("Open", "zh-Hant-HK") == "開啟"
+    assert translate("Open", "zh-Hans-CN") == "打开"
+    assert translate("base shear", "zh-Hant-HK") == "底部剪力"
+    assert translate("base shear", "zh-Hans-CN") == "基底剪力"
+    assert translate("Loads", "zh-Hant-HK") == "荷載"
+    assert translate("Loads", "zh-Hans-CN") == "荷载"
+
+
+def test_is_rtl_flags_right_to_left_scripts():
+    from fea_toolkit.i18n import RTL_LANGUAGES, is_rtl
+
+    assert is_rtl("ar") is True
+    assert is_rtl("he") is True
+    assert is_rtl("fa") is True
+    assert is_rtl("ur") is True
+    assert is_rtl("en") is False
+    assert is_rtl("es") is False
+    assert is_rtl("zh-Hans-CN") is False
+    # Arabic is a stub catalog but still flips the layout.
+    assert "ar" in RTL_LANGUAGES
+
+
+def test_every_registered_language_has_a_catalog():
+    from fea_toolkit.i18n import CATALOGS, LANGUAGES
+
+    for code, _name in LANGUAGES:
+        if code == "en":
+            continue  # English is the msgid, not a catalog entry
+        assert code in CATALOGS, f"missing catalog for {code!r}"
+        assert CATALOGS[code], f"empty catalog for {code!r}"
+
+
+def test_tooltips_and_config_labels_translate():
+    assert translate("Display settings: scales, quantities, load source, styles", "es") == (
+        "Ajustes de visualización: escalas, cantidades, origen de carga, estilos"
+    )
+    assert translate("Draw the deformed shape", "zh-Hant-HK") == "繪製變形形狀"
+    assert translate("Draw the deformed shape", "zh-Hans-CN") == "绘制变形形状"
+    assert translate("Reset to defaults", "es") == "Restablecer valores predeterminados"
+    assert translate("Reset to defaults", "zh-Hans-CN") == "重置为默认值"
+    assert translate("Deform %", "zh-Hant-HK") == "變形 %"
+    assert translate("Deform %", "zh-Hans-CN") == "变形 %"
+
+
 def test_capacity_result_clause_key_split():
     # Backward compatible: positional construction, English display, empty key.
     r = CapacityResult(100.0, "kN", "GB 50010 §6.2.10")
