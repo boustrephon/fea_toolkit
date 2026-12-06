@@ -32,9 +32,9 @@ def run_modal_analysis(
             forwarded to the modal builder.
         backend: Which solver to use — ``"opensees"`` (default) or ``"pynite"``.
             The ``"pynite"`` backend runs
-            :func:`~fea_toolkit.pynite.runner.run_modal_pynite` (PyNite's native
-            consistent self-mass), so it needs no OpenSees — see
-            ``docs/pynite_backend.md``.
+            :func:`~fea_toolkit.pynite.runner.run_modal_pynite` (lumped frame
+            self-mass, derived from the authored area × MMod), so it needs no
+            OpenSees — see ``docs/pynite_backend.md``.
 
     Returns:
         :class:`AnalysisResult` whose ``data`` holds ``{"modal": …, "shapes":
@@ -56,7 +56,10 @@ def run_modal_analysis(
         >>> mesh = preprocess_model(md, {"element_type": "elasticBeamColumn"})
         >>> result = run_modal_analysis(mesh, n_modes=12)
         >>> result.data["modal"]["periods"][:3]  # first three natural periods
-        >>> result = run_modal_analysis(mesh, n_modes=12, backend="pynite")  # no OpenSees
+
+        Without OpenSees — the PyNite backend needs no OpenSees install:
+
+        >>> result = run_modal_analysis(mesh, n_modes=12, backend="pynite")
     """
     if backend == "opensees":
         from ..opensees.analysis_builder import run_modal

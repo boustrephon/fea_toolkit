@@ -408,9 +408,11 @@ def mass_proportional_rotation_load(
     helper does **not** build.  Feeding this torque (together with the static
     solution's rotations) to :func:`rayleigh_period` with ``rotational_masses``
     still gives a valid Rayleigh upper bound on the **lowest** frequency — not
-    on the torsion-dominated frequency — because a torque excites a *coupled*
-    translational and torsional response (the rotation it induces carries the
-    tangential displacements of the off-axis masses).  A torque-only estimate
+    on the torsion-dominated frequency.  A torque *can* couple translational and
+    rotational response (the rotation it induces carries the tangential
+    displacements of the off-axis masses), but it need not: a torque can also
+    produce rotation without translation, and that uncoupled case is still
+    bounded by the same quotient.  A torque-only estimate
     therefore **requires the torque to produce a nonzero rotational response**:
     with no rotational inertia (an absent or all-zero ``rotational_masses``) the
     torque induces no rotation, the load does no work, and the estimate is

@@ -114,10 +114,11 @@ the gyratory term, tangential forces on the translational masses about the
 rotation centre (`F ∝ m·r`), which `rayleigh_period` captures through `masses`
 and the tangential displacements a rigid rotation produces
 (`Σ m·δ² = θ²·Σ m·r²`).  A pure torque is still a valid Rayleigh upper bound on
-the **lowest** frequency — not the torsion-dominated one, since a torque excites
-a *coupled* translational and torsional response (the rotation it induces
-carries the tangential displacements of the off-axis masses) — but it is not
-the full mass-proportional torsional load:
+the **lowest** frequency — not the torsion-dominated one, since a torque *can*
+couple a translational and torsional response (the rotation it induces carries
+the tangential displacements of the off-axis masses) but need not — a torque can
+also produce rotation without translation — and it is not the full
+mass-proportional torsional load:
 
 ```python
 builder.config["element_rotational_inertia"] = True   # member rotary inertia (see §4)
@@ -132,8 +133,9 @@ M = mass_proportional_rotation_load(rot, "RZ")        # moment half: torque ∝ 
 # into the same six-component per-node vector.
 cx = cy = 0.0
 load = {}
-for nid, m in masses.items():
+for nid in set(masses) | set(M):
     n = builder.mesh_model.nodes[nid]
+    m = masses.get(nid, 0.0)
     mx, my, mz = M.get(nid, (0.0, 0.0, 0.0, 0.0, 0.0, 0.0))[3:]
     load[nid] = (-m * (n.y - cy), m * (n.x - cx), 0.0, mx, my, mz)
 

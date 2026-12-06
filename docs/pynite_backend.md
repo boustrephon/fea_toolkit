@@ -1,6 +1,6 @@
 ---
 title: "PyNite backend"
-description: "Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal/RS) tier, built over the frozen MeshModel."
+description: "Design note for the optional PyNiteFEA backend — an independent, MIT-licensed verification solver for the linear (static/modal) tier, built over the frozen MeshModel."
 status: "partial"
 tags: [analysis-type, solver, pynite, verification, cross-validation, static, modal]
 category: [analysis-types]
@@ -29,8 +29,11 @@ The headline value is **cross-validation / QA**, not speed or feature breadth:
   frozen topology is genuine evidence (the two codebases share no formulation code), and
   it catches axis-convention, unit and mass-model bugs that neither finds alone.
 - **Redistributable linear tier.** PyNite is pip-installable, pure Python and MIT, so it
-  removes OpenSeesPy's licence/install friction for *linear* static/modal/RS work — a
+  removes OpenSeesPy's licence/install friction for *linear* static and modal work — a
   practical on-ramp before someone installs OpenSeesPy for the nonlinear tier.
+  Response-spectrum analysis is still an OpenSees workflow: it builds an OpenSees
+  domain and recomputes the modes there, accepting a PyNite modal result only as the
+  period source.
 
 PyNite is **complementary, not a replacement**: it is elastic (frames, plates/quads,
 springs, shear walls) with no fiber sections, hinges, rigid links, panel zones or rigid
@@ -57,10 +60,12 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
 - **`[pynite]` optional extra**, guarded import (PyNite requires Python ≥ 3.11 and
   `numpy ≥ 2.4` — above the core 3.9 / 2.0 floors).
 - **The reverse direction — an importer.**  `pynite/importer.py` maps a PyNite
-  `FEModel3D` *back* into a `MeshModel` (the exact inverse of `PyniteBuilder`),
-  so a PyNite user can author in PyNite and then view / cross-validate / analyse
-  in fea_toolkit.  PyNite sections carry no shape or dimensions, so
-  `import_femodel3d(..., section_shapes={...})` supplies them: a `str` names the
+  `FEModel3D` *back* into a `MeshModel` — reversing the mappings `PyniteBuilder`
+  supports, not an exact inverse — so a PyNite user can author in PyNite and then
+  view / cross-validate / analyse in fea_toolkit.  PyNite sections carry no shape
+  or dimensions, so restoring the original profile requires explicit
+  `section_shapes` data: `import_femodel3d(..., section_shapes={...})` supplies
+  them — a `str` names the
   shape (`"I/Wide Flange"`), or a `dict` also gives the dimensions
   (`{"shape": "I/Wide Flange", "depth": 0.3, "bf": 0.2, "tf": 0.02, "tw":
   0.01}`) — so the viewer draws the true profile — and `"override": True`
@@ -76,9 +81,13 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   name, or by the `(E, nu)` pair to pin every shell of that stiffness) to pin
   the right one, otherwise the importer warns and assumes the first match.
 - **Backend seam.**  `analysis.run_modal_analysis(..., backend="pynite")`
-  dispatches to `run_modal_pynite` (PyNite's native consistent self-mass) with
+  dispatches to `run_modal_pynite` (lumped frame self-mass, derived from the
+  authored area × MMod) with
   the same `AnalysisResult` contract, so a caller can switch solver without
-  changing the result shape.  At the workflow/GUI level the `modal` verb exposes
+  changing the result shape — but the payloads are not interchangeable: both
+  backends share the outer result type, while the PyNite result omits
+  `modal_props` and `nodal_masses` from `data["modal"]`.  At the workflow/GUI
+  level the `modal` verb exposes
   a `backend` parameter (`"auto"` | `"opensees"` | `"pynite"`; default
   `"auto"`), resolved by `pynite.resolve_backend()` — `"auto"` prefers OpenSees
   and falls back to PyNite, so the GUI's *Analysis ▸ Modal* preset runs PyNite
@@ -189,7 +198,7 @@ Distributed-load direction mapping (the +value convention is preserved):
 | `Z` | `FY` | `w` |
 | `Gravity` | `FY` | `-w` |
 | `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` (local axes aligned by the member-rotation offset, so 1:1) |
-| `Projected` | — | skipped (warn) — needs horizontal projection |
+| `Projected` | — | rejected (`NotImplementedError`) — needs horizontal projection |
 | `Moment` load type | — | rejected (`NotImplementedError`) — PyNite dist loads are force-only |
 
 **Section-modifier shortcut.**  PyNite's `add_section(name, A, Iy, Iz, J)` takes no
@@ -199,9 +208,9 @@ section properties before the call — `A·AMod`, `I22·I2Mod`, `I33·I3Mod`, `J
 `A2Mod`/`A3Mod` are parsed but not applied, because elastic frame elements carry no
 shear deformation (again matching OpenSees).  The *weight* modifier `WMod` scales the
 frame self-weight (`authored A × WMod`), matching OpenSees; the *mass* modifier `MMod`
-is still **not** applied, and PyNite's consistent self-mass reads its stored section
-area (`A·AMod`), so a section with `MMod ≠ 1.0` still diverges from the OpenSees
-result — a documented fidelity gap, not a bug.
+scales the modal self-mass (`authored A × MMod`), which the modal runner derives as
+lumped frame mass exactly as the OpenSees builder does (rather than PyNite's stored
+`A·AMod`).
 
 ## 5. Results seam
 
@@ -244,7 +253,8 @@ with "pynite cannot solve this model") rather than returning a wrong answer:
   degraded to a different behaviour.
 - **Distributed *Moment* loads** — PyNite distributed loads are force-only, so a
   distributed moment is rejected (`NotImplementedError`).  **`Projected` distributed
-  loads and non-linear load combinations** are skipped with a warning instead.
+  loads** are rejected (`NotImplementedError`) rather than silently skipped, and
+  **non-linear load combinations** are skipped with a warning instead.
 - **Nested load-combination references** — a combination that references another
   combination (rather than load cases) is rejected (`NotImplementedError`); expand it
   to direct load cases or use OpenSees.
@@ -261,10 +271,12 @@ surface pressures on quads/plates, and enforced (settlement) support displacemen
 all rejected (`NotImplementedError`) rather than silently re-mapped to an equivalent the
 mesh cannot represent faithfully.
 
-**Archive parity.**  The PyNite static archive records the per-element `span_load_*`
-block exactly as the OpenSees path does (element-local, case-scaled distributed-load
-trapezoids via `span_load_local_intensities`), so a member-force diagram reconstructs
-the interior force over a PyNite archive too.  The remaining gap is quad (shell) force
+**Archive parity.**  PyNite and OpenSees share the per-element `span_load_*` archive
+schema (element-local, case-scaled distributed-load records), so a member-force diagram
+reconstructs the interior force over a PyNite archive too — but the records are not
+identical: `_span_load_records` stores a linearly varying frame load as one trapezoid,
+whereas the OpenSees loader records four uniform segments, so the `span_load_*` blocks
+should not be assumed to match one-for-one.  The remaining gap is quad (shell) force
 resultants (`shell_forces` / `shell_corner_forces`), which the PyNite path does **not**
 export.
 
