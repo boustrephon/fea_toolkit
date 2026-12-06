@@ -420,7 +420,7 @@ class AnalysisDialog(QDialog):
 
         _add(
             "auto",
-            "auto",
+            translate("auto"),
             auto_ok,
             translate("Prefer OpenSees, fall back to PyNite when OpenSees is absent"),
         )
@@ -444,7 +444,8 @@ class AnalysisDialog(QDialog):
                 "pynite",
                 translate("pynite cannot solve this model"),
                 False,
-                translate("PyNite cannot model: ") + "; ".join(pn_reasons),
+                translate("PyNite cannot model: ")
+                + "; ".join(translate(reason) for reason in pn_reasons),
             )
         else:
             _add("pynite", "pynite", True)
