@@ -684,16 +684,29 @@ def test_pynite_unsupported_lists_unmodellable_specs():
     assert "triangular area elements" in pynite_unsupported(tri, None)
 
     # A mesh carrying offsets only in the ``frame_end_offsets`` (jntOffset)
-    # representation is flagged too — PyniteBuilder applies neither form.
+    # representation is flagged too — PyniteBuilder applies neither form.  An
+    # all-zero frame-end-offset record is inert and does not flag the backend.
+    from fea_toolkit.model.sap_data import FrameEndOffset
+
     end_offsets = SimpleNamespace(
         offset_rigid_links=[],
-        frame_end_offsets={"1": object()},
+        frame_end_offsets={"1": FrameEndOffset(end_i=1.0)},
         wall_elements={},
         panel_zones={},
         diaphragm_levels=[],
         area_elements={},
     )
     assert "member end offsets" in pynite_unsupported(end_offsets, None)
+
+    zero_offsets = SimpleNamespace(
+        offset_rigid_links=[],
+        frame_end_offsets={"1": FrameEndOffset()},
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[],
+        area_elements={},
+    )
+    assert pynite_unsupported(zero_offsets, None) == []
 
     # A bare frame-only mesh is fully supported (no reasons).
     ok = SimpleNamespace(

@@ -258,7 +258,7 @@ def test_import_preserves_tagged_static_combos():
 
 
 def test_import_sums_repeated_self_weight_factors():
-    """Repeated self-weight applications on one member sum, not average."""
+    """Repeated self-weight applications on one member stay explicit flagged loads."""
     py_model = Pynite.FEModel3D()
     py_model.add_node("1", 0.0, 0.0, 0.0)
     py_model.add_node("2", 0.0, 10.0, 0.0)
@@ -269,7 +269,15 @@ def test_import_sums_repeated_self_weight_factors():
     py_model.add_member_self_weight("FY", -0.5, "DEAD")
 
     mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
-    assert mesh.load_patterns["DEAD"].self_weight_factor == pytest.approx(1.5)
+    # The two full-span FY self-weights are kept as explicit flagged dist loads
+    # (summing to −1.5·rho·A, downward), not collapsed into a pattern factor.
+    assert mesh.load_patterns["DEAD"].self_weight_factor == 0.0
+    dist = [d for d in mesh.frame_dist_loads if d.pattern == "DEAD"]
+    assert len(dist) == 2
+    assert all(d.self_weight for d in dist)
+    assert all(d.direction == "Z" for d in dist)
+    rho_a = 78500.0 * 0.005  # rho × A
+    assert sum(d.val_a for d in dist) == pytest.approx(-1.5 * rho_a)
 
 
 def test_import_preserves_nonvertical_self_weight_as_dist_load():

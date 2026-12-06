@@ -278,6 +278,60 @@ def test_local_transverse_load_maps_1to1_for_vertical_member():
     assert hloads[0][1] == pytest.approx(10.0)
 
 
+def test_diagonal_member_local_load_uses_roll_delta():
+    """A diagonal member (nonzero roll) maps a local transverse load to the CSI
+    local axis in the solved reaction, not only in stored load data."""
+    import numpy as np
+
+    from fea_toolkit.model.geometry import get_local_axes
+    from fea_toolkit.model.sap_data import FramePointLoad
+    from fea_toolkit.pynite import from_pynite_vec6
+
+    # A near-vertical member (a slight +Y lean) requires a nonzero
+    # ``_member_roll_delta`` (90° here); I33 != I22 keeps it orientation-sensitive.
+    i_xyz = (0.0, 0.0, 0.0)
+    j_xyz = (0.0, 0.1, L)
+    mesh = _cantilever_mesh(i_xyz, j_xyz, 2.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    mesh.frame_point_loads = [
+        FramePointLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="LocalY",
+            load_type="Force",
+            value=P,
+            rdist=1.0,
+            dist=(0.1**2 + L**2) ** 0.5,
+        )
+    ]
+
+    model = PyniteBuilder(mesh).build()
+    # The stored load data maps LocalY 1:1 (local axes aligned by the roll).
+    assert model.members["1"].PtLoads[0][0] == "Fy"
+    assert model.members["1"].PtLoads[0][1] == pytest.approx(P)
+    # The member orientation requires a nonzero roll offset.
+    assert model.members["1"].rotation != pytest.approx(0.0)
+
+    model.add_load_combo("LAT", {"LAT": 1.0})
+    model.analyze_linear()
+
+    # The support reaction force must equal −P along the CSI local-y axis.
+    axis = np.array(j_xyz, dtype=float)
+    _vx, vy, _vz = get_local_axes(axis, 0.0)
+    node = model.nodes["1"]
+    fx, fy, fz = from_pynite_vec6(
+        node.RxnFX["LAT"],
+        node.RxnFY["LAT"],
+        node.RxnFZ["LAT"],
+        node.RxnMX["LAT"],
+        node.RxnMY["LAT"],
+        node.RxnMZ["LAT"],
+    )[:3]
+    expected = -P * vy
+    assert fx == pytest.approx(expected[0], rel=1e-4, abs=1e-6)
+    assert fy == pytest.approx(expected[1], rel=1e-4, abs=1e-6)
+    assert fz == pytest.approx(expected[2], rel=1e-4, abs=1e-6)
+
+
 def test_rejects_unsupported_frame_gravity_loads():
     """Frame gravity loads raise instead of being silently dropped."""
     from fea_toolkit.model.sap_data import GravityLoad
