@@ -12,7 +12,16 @@ See ``docs/dam_steel_frames.md`` for the design note.
 
 from __future__ import annotations
 
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Optional
+
+from ..model.tree_utils import collect_descendants, get_root_parent
 from ._common import CapacityResult
+from .stability import euler_buckling_load
+
+if TYPE_CHECKING:
+    from ..model.sap_data import SAPModelData
 
 #: Reduced-stiffness factors (AISC 360-16 §C2.3) — ``EA* = 0.8·EA`` and
 #: ``EI* = 0.8·τ_b·EI``.
@@ -174,3 +183,272 @@ def h1_interaction(
             "governs": "axial" if pr_pc >= 0.2 else "bending",
         },
     )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Member capacities (§E3 compression, §F2 flexure) + the H1 wiring
+# ═══════════════════════════════════════════════════════════════
+
+
+def flexural_buckling_stress(Fy: float, Fe: float) -> float:
+    """Critical compressive stress ``Fcr`` (AISC 360-16 §E3, Eqs. E3-2/E3-3).
+
+    ``Fe = π²E/(KL/r)²`` is the elastic buckling stress; ``Fcr`` switches
+    between the inelastic curve ``0.658^(Fy/Fe)·Fy`` and the elastic curve
+    ``0.877·Fe`` at the ``Fy/Fe = 2.25`` boundary (``KL/r = 4.71·√(E/Fy)``).
+
+    Args:
+        Fy: Yield stress, model stress units.
+        Fe: Elastic buckling stress, model stress units.
+
+    Returns:
+        ``Fcr`` in model stress units, or ``0.0`` when ``Fy`` or ``Fe`` is not
+        positive.
+    """
+    if Fy <= 0.0 or Fe <= 0.0:
+        return 0.0
+    lam = Fy / Fe
+    if lam <= 2.25:
+        return 0.658**lam * Fy
+    return 0.877 * Fe
+
+
+def column_strength(Fy: float, Fe: float, Ag: float) -> float:
+    """Nominal compressive strength ``Pn = Fcr·Ag`` (AISC 360-16 §E3).
+
+    Args:
+        Fy: Yield stress, model stress units.
+        Fe: Elastic buckling stress, model stress units (compute it from
+            :func:`fea_toolkit.capacity.stability.euler_buckling_load` as
+            ``P_e / Ag``).
+        Ag: Gross cross-sectional area, model length² units.
+
+    Returns:
+        ``Pn`` in model force units.
+    """
+    return flexural_buckling_stress(Fy, Fe) * max(Ag, 0.0)
+
+
+def plastic_moment(Fy: float, Z: Optional[float]) -> float:
+    """Nominal plastic flexural strength ``Mp = Fy·Z`` (AISC 360-16 §F2).
+
+    The compact-section plastic limit for a doubly symmetric member with full
+    lateral support.  The §F2 reductions (lateral-torsional buckling, local
+    buckling of noncompact/slender flanges and webs) are **not** applied — a
+    refinement deferred to a dedicated §F2 module.
+
+    Args:
+        Fy: Yield stress, model stress units.
+        Z: Plastic section modulus, model length³ units.
+
+    Returns:
+        ``Mp`` in model force × length units, or ``0.0`` when ``Fy`` or ``Z`` is
+        not positive.
+    """
+    if Fy <= 0.0 or not Z or Z <= 0.0:
+        return 0.0
+    return Fy * Z
+
+
+@dataclass
+class MemberDesignResult:
+    """Per-member AISC 360-16 §H1 interaction result (``K = 1``, DAM).
+
+    Attributes:
+        elem_id: Root (parent) member ID the check resolved to.
+        section: Section name.
+        Pr: Required axial compressive strength (model force units).
+        Pn: Nominal compressive strength ``Fcr·Ag`` (§E3).
+        Pc: Available compressive strength ``φc·Pn``.
+        Mrx: Required major-axis flexural strength (model force × length units).
+        Mnx: Nominal major-axis flexural strength ``Fy·Z33`` (§F2).
+        Mcx: Available major-axis flexural strength ``φb·Mnx``.
+        Mry: Required minor-axis flexural strength.
+        Mny: Nominal minor-axis flexural strength ``Fy·Z22`` (§F2).
+        Mcy: Available minor-axis flexural strength ``φb·Mny``.
+        dcr: §H1.1 interaction utilisation (``≤ 1.0`` acceptable).
+        phi_c: Axial resistance factor (``0.90`` LRFD).
+        phi_b: Flexural resistance factor (``0.90`` LRFD).
+        clause_key: Stable clause identifier (``"AISC360:H1.1"``).
+    """
+
+    elem_id: str
+    section: str
+    Pr: float
+    Pn: float
+    Pc: float
+    Mrx: float
+    Mnx: float
+    Mcx: float
+    Mry: float
+    Mny: float
+    Mcy: float
+    dcr: float
+    phi_c: float = 0.90
+    phi_b: float = 0.90
+    clause_key: str = "AISC360:H1.1"
+
+
+def _resolve_demand(
+    root: str, demand: dict[str, float], elements: dict, by_magnitude: bool
+) -> float:
+    """Resolve a member's governing demand across its root and active leaves.
+
+    Args:
+        root: Root (parent) member ID.
+        demand: ``{element_id: value}``, keyed by root or any active leaf.
+        elements: The model's ``frame_elements`` map.
+        by_magnitude: ``True`` selects the largest-magnitude value (bending);
+            ``False`` selects the largest signed value (compressive-positive
+            axial, mirroring :func:`member_stability`).
+
+    Returns:
+        The governing demand, or ``0.0`` when nothing is recorded.
+    """
+    if not demand:
+        return 0.0
+    if root in demand:
+        return float(demand[root])
+    leaves = collect_descendants(root, elements)
+    values = [demand[leaf] for leaf in leaves if leaf in demand]
+    if not values:
+        return 0.0
+    return max(values, key=abs) if by_magnitude else max(values)
+
+
+def member_design_check(
+    md: SAPModelData,
+    member_ids,
+    *,
+    axial_demand: dict[str, float],
+    moment_major: Optional[dict[str, float]] = None,
+    moment_minor: Optional[dict[str, float]] = None,
+    k: float = 1.0,
+    phi_c: float = 0.90,
+    phi_b: float = 0.90,
+) -> list[MemberDesignResult]:
+    """Per-member §H1 interaction DCR at ``K = 1`` — the DAM's design step.
+
+    Feeds the second-order (rigorous) or B1/B2-amplified (Appendix 8) demands
+    into the member checks, in model units:
+
+    * **§E3 column strength** — ``Pn = Fcr·Ag`` from the weak-axis elastic
+      buckling stress ``Fe = P_e/Ag`` (``P_e`` from
+      :func:`~fea_toolkit.capacity.stability.euler_buckling_load`, ``K = 1``);
+    * **§F2 flexural strength** — ``Mnx = Fy·Z33`` / ``Mny = Fy·Z22`` (plastic,
+      compact, fully supported);
+    * **§H1.1 interaction** — :func:`h1_interaction` with the available
+      strengths ``Pc = φc·Pn``, ``Mcx = φb·Mnx``, ``Mcy = φb·Mny``.
+
+    Each *member_id* is resolved to its **root parent** (as
+    :func:`member_stability` does), so a subdivided member is checked once
+    against the parent's unsupported length and section.
+
+    Args:
+        md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData`.
+        member_ids: Frame element IDs to check (leaves or roots).
+        axial_demand: ``{element_id: compressive axial force}``, compressive-
+            positive, keyed by root or active leaf.
+        moment_major: ``{element_id: major-axis moment}`` (local 3-3 axis),
+            keyed by root or leaf.
+        moment_minor: ``{element_id: minor-axis moment}`` (local 2-2 axis),
+            keyed by root or leaf.
+        k: Effective length factor (``1.0`` — the DAM convention).
+        phi_c: Axial resistance factor (``0.90`` LRFD).
+        phi_b: Flexural resistance factor (``0.90`` LRFD).
+
+    Returns:
+        One :class:`MemberDesignResult` per unique root parent (first-seen
+        order).  Members whose section, material, ``E_mod`` or ``Fy`` is missing
+        are skipped rather than given fabricated capacities.
+    """
+    moment_major = moment_major or {}
+    moment_minor = moment_minor or {}
+
+    elements = md.frame_elements
+    assignments = md.frame_assignments
+    nodes = md.nodes
+    materials = md.materials
+    sections = md.sections
+
+    seen: set[str] = set()
+    roots: list[str] = []
+    for mid in member_ids:
+        root = get_root_parent(mid, elements) or mid
+        if root not in seen:
+            seen.add(root)
+            roots.append(root)
+
+    results: list[MemberDesignResult] = []
+    for root in roots:
+        elem = elements.get(root)
+        if elem is None:
+            continue
+
+        sec_name = assignments.get(root)
+        if not sec_name:
+            for leaf in collect_descendants(root, elements):
+                sec_name = assignments.get(leaf)
+                if sec_name:
+                    break
+        sec = sections.get(sec_name) if sec_name else None
+        if sec is None:
+            continue
+
+        mat = materials.get(sec.material)
+        if mat is None:
+            continue
+        E = mat.E_mod
+        Fy = mat.Fy
+        if not E or E <= 0.0 or not Fy or Fy <= 0.0:
+            continue
+
+        ni = nodes.get(elem.node_i)
+        nj = nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
+        if length < 1e-12:
+            continue
+
+        A = (sec.A or 0.0) if (sec.A or 0.0) > 0 else 0.0
+        i22 = sec.I22 or 0.0
+
+        # §E3 column strength — weak-axis (I22) buckling governs an unbraced
+        # column; Fe = Pe/Ag.
+        p_e = euler_buckling_load(E, i22, k, length)
+        fe = p_e / A if A > 0.0 else 0.0
+        pn = column_strength(Fy, fe, A)
+        pc = phi_c * pn
+
+        # §F2 plastic moments (compact, fully supported).
+        mnx = plastic_moment(Fy, sec.Z33)
+        mny = plastic_moment(Fy, sec.Z22)
+        mcx = phi_b * mnx
+        mcy = phi_b * mny
+
+        pr = _resolve_demand(root, axial_demand, elements, by_magnitude=False)
+        mrx = abs(_resolve_demand(root, moment_major, elements, by_magnitude=True))
+        mry = abs(_resolve_demand(root, moment_minor, elements, by_magnitude=True))
+
+        dcr = h1_interaction(pr, pc, mrx, mcx, mry, mcy).dcr
+
+        results.append(
+            MemberDesignResult(
+                elem_id=root,
+                section=sec_name,
+                Pr=pr,
+                Pn=pn,
+                Pc=pc,
+                Mrx=mrx,
+                Mnx=mnx,
+                Mcx=mcx,
+                Mry=mry,
+                Mny=mny,
+                Mcy=mcy,
+                dcr=dcr,
+                phi_c=phi_c,
+                phi_b=phi_b,
+            )
+        )
+    return results

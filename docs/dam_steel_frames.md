@@ -104,10 +104,14 @@ route.
    path, applied exactly once).  It is **opt-in and AISC-scoped** — a recipe that
    omits the step (EC3 / GB 50017 / HK, or AISC ELM) is untouched.
    `tests/test_dam_reduced_stiffness.py`.
-4. **`K = 1` design wiring** — feed the second-order forces (rigorous) or the
-   `B1`/`B2`-amplified forces (Appendix 8) into `member_stability` (`K = 1`)
-   and the H1 check; surface a per-member DCR like the other `capacity/`
-   checks.
+4. ~~**`K = 1` design wiring**~~ ✅ **Landed 2026-12-07** — `capacity/aisc360.py`
+   now holds the §E3 column strength (`flexural_buckling_stress` /
+   `column_strength`), the §F2 plastic moment (`plastic_moment`), and
+   `member_design_check`, which feeds the second-order (or B1/B2-amplified)
+   demands into a per-member §H1.1 DCR (`MemberDesignResult`) at `K = 1`.  It
+   shares `euler_buckling_load` with `member_stability` (the P-δ screen) and
+   resolves each member to its root parent.  `tests/test_aisc360_member_design.py`
+   (a synthetic column plus a real W14×48 from the in-code AISC table).
 
 ## 5. Verdict
 

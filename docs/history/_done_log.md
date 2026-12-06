@@ -63,6 +63,21 @@ loads, attributed to storey levels via `storey_levels_from_z`.  Delegates to
 copy-on-write, OpenSees-free manifest.  Registered in `workflow/registry.py`;
 `tests/test_notional_loads.py` (5 tests).
 
+## DONE (2026-12-07 — M1f: the `K = 1` design wiring)
+
+Gap item 4 of `docs/dam_steel_frames.md` §4 landed: `capacity/aisc360.py` gained
+the §E3 column strength (`flexural_buckling_stress` → `Fcr`,
+`column_strength` → `Pn = Fcr·Ag`), the §F2 plastic moment
+(`plastic_moment` → `Mp = Fy·Z`, compact/fully-supported only), and
+`member_design_check`, which feeds second-order (or B1/B2-amplified) demands
+into a per-member §H1.1 `MemberDesignResult` at `K = 1` — `Pc = φc·Pn`,
+`Mcx = φb·Fy·Z33`, `Mcy = φb·Fy·Z22`.  Shares `euler_buckling_load` with
+`member_stability` (the P-δ screen) and resolves members to their root parent.
+`flexural_buckling_stress`/`column_strength`/`plastic_moment`/`member_design_check`
+registered in `capacity/__init__.py`; `AISC360:E3` / `AISC360:F2` added to
+`i18n.CLAUSE_DISPLAYS`; `tests/test_aisc360_member_design.py` (7 tests, incl. a
+real W14×48 from the in-code AISC table).
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system
