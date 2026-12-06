@@ -81,13 +81,16 @@ def opensees_available() -> bool:
     ``openseespy`` package: the "separate" Nuitka build embeds an ``openseespy``
     stub (``--nofollow-import-to``) whose spec resolves but whose solver import
     raises :class:`ImportError` ("Module … actively excluded from Nuitka
-    compilation").  Only a successful import of the solver extension
-    (``openseespy.opensees``) proves analyses can run in-process; an excluded
-    stub, a metadata-only install or an absent package means "not here".
+    compilation"), and the platform loader raises :class:`RuntimeError` on an
+    unsupported platform / architecture (e.g. "64 bit system is required",
+    "openseespymac requires arm64 …").  Only a successful import of the solver
+    extension (``openseespy.opensees``) proves analyses can run in-process; an
+    excluded stub, an unsupported platform, a metadata-only install or an
+    absent package means "not here".
     """
     try:
         importlib.import_module("openseespy.opensees")
-    except ImportError:
+    except (ImportError, RuntimeError):
         return False
     return True
 
@@ -109,6 +112,22 @@ def _normalise_python(path: str) -> str:
             if os.path.isfile(candidate):
                 return candidate
     return path
+
+
+def _resolve_executable(command: str) -> str:
+    """Resolve a bare command name to its PATH executable, preserving symlinks.
+
+    A value that already contains a path separator (or points at an existing
+    file) passes through unchanged.  A bare name is looked up on ``PATH`` via
+    :func:`shutil.which`, which returns the PATH entry *without* resolving
+    symlinks — so a virtualenv's ``python`` symlink stays intact and the probe
+    cache keys on the path the interpreter is actually launched from.
+    """
+    if os.sep in command or (os.altsep and os.altsep in command):
+        return command
+    if os.path.isfile(command):
+        return command
+    return shutil.which(command) or command
 
 
 def resolve_opensees_python(explicit: Optional[str] = None) -> str:
@@ -165,7 +184,7 @@ def _probe_opensees(explicit: Optional[str] = None) -> tuple[bool, str]:
     """
     if opensees_available():
         return True, opensees_version()
-    python = resolve_opensees_python(explicit)
+    python = _resolve_executable(resolve_opensees_python(explicit))
     cached = _opensees_probe_cache.get(python)
     now = time.monotonic()
     if cached is not None and now - cached[2] < _PROBE_CACHE_TTL:
@@ -310,9 +329,10 @@ def describe_opensees_runtime(explicit: Optional[str] = None) -> str:
 
     Returns:
         A single sentence — "OpenSeesPy <version> available in-process." when
-        bundled, otherwise "OpenSeesPy not bundled — analyses delegate to
+        bundled; otherwise "OpenSeesPy not bundled — analyses delegate to
         <interpreter> (OpenSeesPy <version>)." (the version is omitted when the
-        probe fails).
+        delegate runs OpenSees but reports no version; when the delegate cannot
+        run OpenSees at all the message says so instead).
     """
     if opensees_available():
         version = opensees_version()
@@ -320,7 +340,9 @@ def describe_opensees_runtime(explicit: Optional[str] = None) -> str:
             return f"OpenSeesPy {version} available in-process."
         return "OpenSeesPy available in-process."
     python = resolve_opensees_python(explicit)
-    _runnable, version = _probe_opensees(explicit)
+    runnable, version = _probe_opensees(explicit)
+    if not runnable:
+        return f"OpenSeesPy not bundled — configured delegate {python} cannot run OpenSees."
     if version:
         return f"OpenSeesPy not bundled — analyses delegate to {python} (OpenSeesPy {version})."
     return f"OpenSeesPy not bundled — analyses delegate to {python}."

@@ -187,13 +187,23 @@ class TestDescribeOpenseesRuntime:
         assert "delegate to /venv/bin/python" in message
         assert "OpenSeesPy 3.8.0" in message
 
-    def test_out_of_process_omits_the_version_when_the_probe_fails(self, monkeypatch):
+    def test_out_of_process_omits_the_version_when_runnable_without_metadata(self, monkeypatch):
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
+        monkeypatch.setattr(runtime, "opensees_available", lambda: False)
+        monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (True, ""))
+        message = runtime.describe_opensees_runtime(None)
+        assert message == "OpenSeesPy not bundled — analyses delegate to /venv/bin/python."
+
+    def test_out_of_process_reports_unavailable_delegate(self, monkeypatch):
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
         monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (False, ""))
         message = runtime.describe_opensees_runtime(None)
-        assert message == "OpenSeesPy not bundled — analyses delegate to /venv/bin/python."
+        assert message == (
+            "OpenSeesPy not bundled — configured delegate /venv/bin/python cannot run OpenSees."
+        )
 
     def test_version_of_probes_a_real_interpreter(self):
         # This test interpreter carries OpenSeesPy (see the module docstring).
@@ -204,9 +214,11 @@ class TestDescribeOpenseesRuntime:
         assert runtime.opensees_version_of("/nonexistent/python/interpreter") == ""
 
     def test_probe_delegate_executes_the_solver_import_script(self, monkeypatch):
-        """The delegate probe executes a script that imports the solver first."""
+        """The delegate probe script imports the solver first, then prints a marker."""
         import contextlib
         import io
+        import sys
+        from types import ModuleType
 
         captured: dict = {}
 
@@ -220,18 +232,27 @@ class TestDescribeOpenseesRuntime:
 
         monkeypatch.setattr(runtime.subprocess, "run", _run)
         runtime._probe_opensees_delegate("/venv/bin/python")
-        assert "import openseespy.opensees" in captured["script"]
-        # Execute the captured script in a controlled namespace: without a
-        # solver package it must raise (so the probe reports empty), and with
-        # one it must print the success marker.
+        script = captured["script"]
+        assert "import openseespy.opensees" in script
+
+        # Success: a stub solver on ``sys.modules`` makes the import succeed, and
+        # the script must print the success marker.
+        monkeypatch.setitem(sys.modules, "openseespy.opensees", ModuleType("openseespy.opensees"))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            try:
-                exec(captured["script"], {})
-                ran = True
-            except Exception:
-                ran = False
-        assert not ran or buf.getvalue().strip().startswith("FEA_TOOLKIT_OPENSEES")
+            exec(script, {})
+        assert buf.getvalue().strip().startswith("FEA_TOOLKIT_OPENSEES")
+
+        # Failure: an empty-path package makes the solver import raise, and the
+        # script must fail *without* printing the marker.
+        monkeypatch.delitem(sys.modules, "openseespy.opensees", raising=False)
+        pkg = ModuleType("openseespy")
+        pkg.__path__ = []
+        monkeypatch.setitem(sys.modules, "openseespy", pkg)
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf), pytest.raises(ImportError):
+            exec(script, {})
+        assert not buf.getvalue().strip().startswith("FEA_TOOLKIT_OPENSEES")
 
     def test_probe_delegate_reports_success_without_metadata(self, monkeypatch):
         """A successful solver import is runnable even when metadata is missing."""
