@@ -17,6 +17,7 @@ from ..utils import (
     g_from_units,
     length_scale_factor,
     mass_density_scale_factor,
+    stress_scale_factor,
 )
 from .preprocessor import _resolve_rigid_offset_method
 from .releases import end_released_dofs, plan_releases
@@ -39,6 +40,13 @@ _HINGE_SLOT_TO_RELEASE_DOF = (0, 2, 1, 3, 5, 4)
 #: material block, the standalone release block (``max(material_tags) + 1000``),
 #: the brace-truss Hysteretic block (100000) and the fiber block (1000001).
 _MERGED_RELEASE_MAT_BASE = 500000
+
+# ── In-basic-system geometrically-nonlinear fiber elements ──────────
+# These carry P-δ (member bow) inside the element — one element per member —
+# while P-Δ (chord sway) still comes from the geomTransf (e.g. 'PDelta').
+# They want Gauss-Legendre integration with several points to resolve the bow.
+_GEOM_NL_FIBER_ELEMENTS = frozenset({"dispBeamColumnNL", "forceBeamColumnCBDI", "mixedBeamColumn"})
+_GEOM_NL_NUM_INT_PTS = 5
 
 
 def _shell_section_widths(mesh_model) -> dict[str, float]:
@@ -1173,10 +1181,20 @@ class ElementMixin:
         n_ip = self.config.get("num_int_pts", 3)
         if elem_type == "elasticBeamColumn":
             ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], sec_tag, transf_tag)
+        elif elem_type == "ElasticTimoshenkoBeam":
+            self._add_elastic_timoshenko(tag, ni, nj, sec_name, sec_tag, transf_tag)
         else:
+            integration = self.config.get("beam_integration", "Lobatto")
+            if elem_type in _GEOM_NL_FIBER_ELEMENTS:
+                # In-basic-system geometric nonlinearity wants Gauss-Legendre
+                # with several points to resolve the P-δ bow (the P52 note).
+                n_ip = max(n_ip, _GEOM_NL_NUM_INT_PTS)
+                integration = "Legendre"
             int_tag = tag + 10000
-            if self.config.get("beam_integration", "Lobatto") == "Lobatto":
+            if integration == "Lobatto":
                 ops.beamIntegration("Lobatto", int_tag, sec_tag, n_ip)
+            elif integration == "Legendre":
+                ops.beamIntegration("Legendre", int_tag, sec_tag, n_ip)
             else:
                 # HingeRadau with explicit hinge lengths
                 _L_hinge = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
@@ -1188,7 +1206,104 @@ class ElementMixin:
                 else:
                     Lp = 0.1 * _L_hinge
                 ops.beamIntegration("HingeRadau", int_tag, sec_tag, Lp, sec_tag, Lp, sec_tag)
-            ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], transf_tag, int_tag)
+            if elem_type == "mixedBeamColumn":
+                ops.element(
+                    elem_type,
+                    tag,
+                    *[ni.node_tag, nj.node_tag],
+                    transf_tag,
+                    int_tag,
+                    "-geomNonlinear",
+                )
+            else:
+                ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], transf_tag, int_tag)
+
+    def _add_elastic_timoshenko(self, tag, ni, nj, sec_name, sec_tag, transf_tag) -> None:
+        """Emit an ``ElasticTimoshenkoBeam`` (shear-deformable, ``-geomNonlinear``).
+
+        The elastic ``section Elastic`` the builder creates carries no shear
+        term, so the element is emitted in its explicit-properties 3D form
+        ``(E, G, A, J, Iz, Iy, Avy, Avz, transfTag, '-geomNonlinear')`` with the
+        shear areas taken from :meth:`~fea_toolkit.model.sap_data.Section.shear_areas`.
+        A shape with no closed-form shear area falls back to the section-tag
+        form (which reads the shear-free section → Euler-Bernoulli + P-δ) and
+        warns, so a flexure-only "Timoshenko" beam is never emitted silently.
+        """
+        sec = self.mesh_model.sections.get(sec_name)
+        if sec is None:
+            return
+        shear = sec.shear_areas()
+        if shear is None:
+            self._warn_timoshenko_shear_omitted(sec_name)
+            ops.element(
+                "ElasticTimoshenkoBeam",
+                tag,
+                ni.node_tag,
+                nj.node_tag,
+                sec_tag,
+                transf_tag,
+                "-geomNonlinear",
+            )
+            return
+
+        mat = self.mesh_model.materials.get(sec.material)
+        if mat is None:
+            _ssf = stress_scale_factor(self.units)
+            E_mod = 200e9 * _ssf
+            G_mod = 80e9 * _ssf
+        else:
+            E_mod = mat.E_mod
+            G_mod = mat.shear_modulus()
+
+        mods = getattr(sec, "modifiers", {}) or {}
+        A = (getattr(sec, "A", 0.0) or 0.0) * mods.get("AMod", 1.0)
+        I33 = (getattr(sec, "I33", 0.0) or 0.0) * mods.get("I3Mod", 1.0)
+        I22 = (getattr(sec, "I22", 0.0) or 0.0) * mods.get("I2Mod", 1.0)
+        J = (getattr(sec, "J", 0.0) or 0.0) * mods.get("JMod", 1.0)
+        avy, avz = shear
+        # SAP2000 shear-area modifiers: Avy carries AS2 (the strong-axis web
+        # shear) and Avz carries AS3 (the weak-axis flange shear), so Avy is
+        # scaled by A2Mod and Avz by A3Mod.
+        avy *= mods.get("A2Mod", 1.0)
+        avz *= mods.get("A3Mod", 1.0)
+        # NOTE — ElasticTimoshenkoBeam's explicit 3D order is
+        # (E, G, A, J, Iz, Iy, Avy, Avz, transfTag), but its local axes are
+        # rotated 90° vs the standard beam-column elements: its local-y (fy)
+        # bending reads the *second* inertia slot, where section Elastic /
+        # elasticBeamColumn read the first.  So to represent the same section
+        # (I33 = strong, I22 = weak) the two inertias are swapped here —
+        # verified against the installed wheel (test_second_order_elements).
+        ops.element(
+            "ElasticTimoshenkoBeam",
+            tag,
+            ni.node_tag,
+            nj.node_tag,
+            E_mod,
+            G_mod,
+            A,
+            J,
+            I22,
+            I33,
+            avy,
+            avz,
+            transf_tag,
+            "-geomNonlinear",
+        )
+
+    def _warn_timoshenko_shear_omitted(self, sec_name: str) -> None:
+        """Warn once that an ``ElasticTimoshenkoBeam`` section has no shear area."""
+        if getattr(self, "_warned_timoshenko_shear", False):
+            return
+        self._warned_timoshenko_shear = True
+        warnings.warn(
+            f"element_type='ElasticTimoshenkoBeam' but section {sec_name!r} has no "
+            "closed-form shear area (only solid rectangles, solid circles and "
+            "I-sections do).  Emitting the section-tag form — Euler-Bernoulli "
+            "(no shear deformation) with -geomNonlinear, so P-δ is retained but "
+            "shear deformation is omitted.",
+            UserWarning,
+            stacklevel=2,
+        )
 
     def _restore_brace_canonical_state(self) -> None:
         """Restore canonical frame/assignment/node/dist-load state for brace

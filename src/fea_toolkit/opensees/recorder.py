@@ -976,17 +976,41 @@ def export_mesh_model_to_tcl(
                         f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
                     )
                 else:
-                    # Default (Lobatto): beamIntegration + forceBeamColumn
-                    lines.append(f"beamIntegration Lobatto {int_tag} {sec_tag} {n_int_pts}")
-                    lines.append(
-                        f"element forceBeamColumn {el_tag} "
-                        f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
-                    )
+                    # General fiber element: beamIntegration + element.
+                    integration = config.get("beam_integration", "Lobatto") if config else "Lobatto"
+                    if elem_type in ("dispBeamColumnNL", "forceBeamColumnCBDI", "mixedBeamColumn"):
+                        integration = "Legendre"
+                        n_int_pts = max(n_int_pts, 5)
+                    lines.append(f"beamIntegration {integration} {int_tag} {sec_tag} {n_int_pts}")
+                    if elem_type == "mixedBeamColumn":
+                        lines.append(
+                            f"element mixedBeamColumn {el_tag} "
+                            f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag} -geomNonlinear"
+                        )
+                    else:
+                        lines.append(
+                            f"element {elem_type} {el_tag} "
+                            f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
+                        )
             else:
-                lines.append(
-                    f"element elasticBeamColumn {el_tag} "
-                    f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag}"
+                # Elastic frame element (no fiber section).
+                elem_type = (
+                    config.get("element_type", "elasticBeamColumn")
+                    if config
+                    else "elasticBeamColumn"
                 )
+                if elem_type == "ElasticTimoshenkoBeam":
+                    # Section-tag form: the Tcl 'section Elastic' carries no
+                    # shear, so this is Euler-Bernoulli + P-δ (shear omitted).
+                    lines.append(
+                        f"element ElasticTimoshenkoBeam {el_tag} "
+                        f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"
+                    )
+                else:
+                    lines.append(
+                        f"element elasticBeamColumn {el_tag} "
+                        f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag}"
+                    )
 
         # ── Member end releases / partial fixity ─────────────────
         # Release elements share the OpenSees element-tag namespace with

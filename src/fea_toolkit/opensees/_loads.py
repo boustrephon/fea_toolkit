@@ -373,8 +373,9 @@ class LoadMixin:
     def _rejects_partial_span_eleload(self) -> bool:
         """True when the current domain's beam-columns drop partial-span eleLoad.
 
-        ``dispBeamColumn`` (the default fiber pushover element) silently drops
-        any ``-beamUniform`` load carrying partial-span ``a b`` arguments
+        ``dispBeamColumn`` and ``dispBeamColumnNL`` (the disp-based elements)
+        silently drop any ``-beamUniform`` load carrying partial-span ``a b``
+        arguments
         (``DispBeamColumn3d::addLoad() -- load type unknown``) and applies
         nothing, so partial-span and non-uniform distributed *force* loads must
         fall back to statically-equivalent nodal loads.  Every other beam-column
@@ -389,7 +390,7 @@ class LoadMixin:
         elem_type = overrides.get("element_type") or self.config.get(
             "element_type", "elasticBeamColumn"
         )
-        return elem_type == "dispBeamColumn"
+        return elem_type in ("dispBeamColumn", "dispBeamColumnNL")
 
     def _uses_corotational_transform(self) -> bool:
         """True when the current domain's frames use a Corotational transformation.

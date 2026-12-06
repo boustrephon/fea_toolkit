@@ -281,6 +281,8 @@ def _load_geometry(b: ModelBuilder, tables: dict, material_units: str) -> None:
                 S22=_opt_num(row, "S22"),
                 Z33=_opt_num(row, "Z33"),
                 Z22=_opt_num(row, "Z22"),
+                AS2=_opt_num(row, "AS2"),
+                AS3=_opt_num(row, "AS3"),
             )
         )
         section_names.add(name)
@@ -732,6 +734,8 @@ def model_tables_to_dict(md: SAPModelData, *, material_units: str = "model") -> 
                     **({"S22": s.S22} if s.S22 is not None else {}),
                     **({"Z33": s.Z33} if s.Z33 is not None else {}),
                     **({"Z22": s.Z22} if s.Z22 is not None else {}),
+                    **({"AS2": s.AS2} if s.AS2 is not None else {}),
+                    **({"AS3": s.AS3} if s.AS3 is not None else {}),
                 }
             )
 

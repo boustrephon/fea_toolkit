@@ -298,6 +298,10 @@ def _sections(model: SAPModelData) -> list[dict[str, Any]]:
         row["TorsConst"] = section.J
         row["I33"] = section.I33
         row["I22"] = section.I22
+        if section.AS2 is not None:
+            row["AS2"] = section.AS2
+        if section.AS3 is not None:
+            row["AS3"] = section.AS3
         for col in _SECTION_MODIFIER_COLS:
             if col in section.modifiers:
                 row[col] = section.modifiers[col]

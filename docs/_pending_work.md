@@ -5,12 +5,12 @@ status: "draft"
 tags: [planning, work-log, internal]
 category: [planning]
 ---
-# Pending work — fea_toolkit (2026-12-03)
+# Pending work — fea_toolkit (2026-12-06)
 
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-03).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-06).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -70,6 +70,14 @@ are now closed out — P42b leaves *collapse-capacity calibration* as the open
 research question.  **P50** is decided (subdivision for demand correctness;
 reconstruction via P19 Option A for reporting) — both halves are landed
 (Option 1 subdivision + P19 Option A reporting).
+
+**M1a (landed 2026-12-06)** — the four in-basic-system P-δ elements
+(`dispBeamColumnNL` / `forceBeamColumnCBDI` / `mixedBeamColumn -geomNonlinear` /
+`ElasticTimoshenkoBeam -geomNonlinear`) are now selectable and build-and-run
+tested, with SAP2000 `AS2`/`AS3` shear areas parsed and preferred — see the P52
+follow-up entry and `docs/milestones.md` AC2.  M1 continues with **M1b** (the
+`N·v` term in `member_force_at_t`) and **M1c** (the DAM note /
+`capacity/aisc360.py`).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -241,7 +249,7 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-12-03).  Every
+> Priority-ordered register of **open** work (maintained 2026-12-06).  Every
 > item is cross-referenced to its source document.  Completed work — the
 > Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
 > deferred-housekeeping closures — is recorded in the
@@ -1783,16 +1791,24 @@ OpenSees warping elements (`ndf=7`,
 `elasticBeamColumnWarping`/`dispBeamColumnWarping`) and the HK CoP 2011 §6.1
 method mapping are recorded in the same doc.
 
-**Follow-up — expose the in-basic-system P-δ elements.**  `dispBeamColumnNL`,
+**Follow-up — expose the in-basic-system P-δ elements.** ✅ **Landed 2026-12-06**
+(M1a — `docs/milestones.md` AC2).  All four names — `dispBeamColumnNL`,
 `forceBeamColumnCBDI`, `mixedBeamColumn -geomNonlinear` and
-`ElasticTimoshenkoBeam -geomNonlinear` are **already merged in OpenSees**, so
-wiring them into the builder is a config-surface change, not a new element:
-(1) accept the names in `element_type`/`fiber_element_type` — the non-elastic
-dispatch already emits their `(transfTag, beamIntTag)` signature; (2) append
-`"-geomNonlinear"` for `mixedBeamColumn`; (3) raise `num_int_pts` to ≈5–6 (and
-`beam_integration="Legendre"`); (4) add the names to the `typings/openseespy`
-stubs.  A bespoke stability-function (PEFE) element in OpenSees C++ is **not
-warranted**.
+`ElasticTimoshenkoBeam -geomNonlinear` — are now selectable via `element_type` /
+`fiber_element_type` and covered by a build-and-run test
+(`tests/test_second_order_elements.py`): (1) the non-elastic dispatch emits their
+`(transfTag, beamIntTag)` signature with Legendre integration and ≥5 points,
+appending `-geomNonlinear` for `mixedBeamColumn`; (2) `ElasticTimoshenkoBeam` is
+emitted in its explicit 3D form with shear areas from `Section.shear_areas()` —
+the parsed SAP2000 `AS2`/`AS3` columns win, else a closed form (solid rectangle
+`5/6·A`, solid circle `9/10·A`, I-section web/flange), else a warn + section-tag
+fallback; (3) the names are in the `typings/openseespy` stubs and
+`workflow/config_keys.py`.  Two lessons recorded (`.clinerules` §12):
+`ElasticTimoshenkoBeam`'s local axes are rotated 90° vs the standard beam-column
+elements (its local-y bending reads the *second* inertia slot), so the explicit
+form swaps `I33`/`I22`; and `dispBeamColumnNL` drops partial-span `eleLoad` like
+`dispBeamColumn`, so the subdivision gate covers it.  A bespoke
+stability-function (PEFE) element in OpenSees C++ is **not warranted**.
 
 **Where.** `src/fea_toolkit/model/storey_response.py`,
 `src/fea_toolkit/capacity/stability.py`;

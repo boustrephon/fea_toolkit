@@ -1019,6 +1019,12 @@ class Section:
     # ``imk_params`` so the positional order of every earlier field is kept.
     S33: Optional[float] = None
     S22: Optional[float] = None
+    # Shear areas in the local 2 / 3 directions (SAP2000 ``AS2`` / ``AS3``).
+    # ``None`` when the source did not provide them; ``shear_areas()`` then
+    # falls back to the shape-specific closed form (or ``None``).  Appended
+    # after ``S22`` so the positional order of every earlier field is kept.
+    AS2: Optional[float] = None
+    AS3: Optional[float] = None
 
     @property
     def shape_id(self) -> str:
@@ -1097,6 +1103,27 @@ class Section:
                 conversion (e.g. general catalogue sections).
         """
         raise NotImplementedError(f"Fiber conversion not implemented for {type(self).__name__}")
+
+    def shear_areas(self) -> Optional[tuple[float, float]]:
+        """Timoshenko shear areas ``(Avy, Avz)``, parsed or closed-form.
+
+        Returns the shear areas for the two transverse local directions, used by
+        the shear-deformable ``ElasticTimoshenkoBeam`` element.  ``Avy`` is the
+        strong-axis shear area (SAP2000 ``AS2`` — the web for an I-shape) and
+        ``Avz`` the weak-axis (SAP2000 ``AS3`` — the flanges).  The parsed
+        ``AS2``/``AS3`` win when both are positive; otherwise the shape-specific
+        closed form (:meth:`_closed_form_shear_areas`) is used — solid rectangle
+        ``5/6·A``, solid circle ``9/10·A``, I-section web/flange.  ``None`` when
+        neither is available, so a caller can warn rather than silently emit a
+        flexure-only "Timoshenko" beam (anti-pattern 18).
+        """
+        if self.AS2 is not None and self.AS3 is not None and self.AS2 > 0.0 and self.AS3 > 0.0:
+            return (self.AS2, self.AS3)
+        return self._closed_form_shear_areas()
+
+    def _closed_form_shear_areas(self) -> Optional[tuple[float, float]]:
+        """Shape-specific closed-form shear areas (override); ``None`` by default."""
+        return None
 
 
 def _rect_patches_from_regions(
@@ -1180,6 +1207,14 @@ class ISection(Section):
             ("rect", mat_tag, nfy, nfz, y2, -self.tw / 2, y3, self.tw / 2),
             ("rect", mat_tag, nfy, nfz, y3, -self.bf / 2, y4, self.bf / 2),
         ]
+
+    def _closed_form_shear_areas(self) -> Optional[tuple[float, float]]:
+        """I-section shear areas: web (strong-axis) and flanges (weak-axis)."""
+        avy = self.depth * self.tw
+        avz = 2.0 * self.bf * self.tf
+        if avy <= 0.0 or avz <= 0.0:
+            return None
+        return (avy, avz)
 
 
 @dataclass
@@ -1340,6 +1375,13 @@ class RectangularSection(Section):
 
         return patches
 
+    def _closed_form_shear_areas(self) -> Optional[tuple[float, float]]:
+        """Solid-rectangle shear areas ``5/6·A`` in both directions."""
+        if self.A <= 0.0:
+            return None
+        av = (5.0 / 6.0) * self.A
+        return (av, av)
+
 
 @dataclass
 class CircularSection(Section):
@@ -1355,6 +1397,13 @@ class CircularSection(Section):
         return [
             ("circ", materials["steel"], nfy, nfz, 0.0, 0.0, 0.0, R, 0.0, 360.0),
         ]
+
+    def _closed_form_shear_areas(self) -> Optional[tuple[float, float]]:
+        """Solid-circular shear areas ``9/10·A`` in both directions."""
+        if self.A <= 0.0:
+            return None
+        av = (9.0 / 10.0) * self.A
+        return (av, av)
 
 
 @dataclass
@@ -1402,6 +1451,13 @@ class ConcreteRectangularSection(Section):
     # ``long_count_y`` along the depth (D).  0 = derive from top/bot bars.
     long_count_x: int = 0
     long_count_y: int = 0
+
+    def _closed_form_shear_areas(self) -> Optional[tuple[float, float]]:
+        """Solid-rectangle shear areas ``5/6·A`` in both directions."""
+        if self.A <= 0.0:
+            return None
+        av = (5.0 / 6.0) * self.A
+        return (av, av)
 
     def fiber_confinement(self, fc: float, tie_fy: float) -> Optional[dict[str, float]]:
         """Compute Mander confined-core properties for this section.

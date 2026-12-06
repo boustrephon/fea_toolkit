@@ -10,6 +10,46 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
+
+M1 (steel design close-out) tranche 1a landed: the four in-basic-system
+geometrically-nonlinear (P-δ) frame elements are now selectable and
+build-and-run tested.  Relocated from `_pending_work.md` P52's "expose the
+in-basic-system P-δ elements" follow-up; P52 keeps its "Deferred — B/C" (the
+`N·v` reporting) and the M1b/M1c work open.
+
+#### M1a — expose dispBeamColumnNL / forceBeamColumnCBDI / mixedBeamColumn / ElasticTimoshenkoBeam
+
+- `opensees/_elements.py` — the four names dispatch through `element_type` /
+  `fiber_element_type`; the fiber NL elements use Legendre integration with ≥5
+  points; `mixedBeamColumn` appends `-geomNonlinear`; `ElasticTimoshenkoBeam`
+  is emitted in its explicit 3D form with closed-form shear areas.
+- `model/sap_data.py` — `Section.shear_areas()` returns the parsed SAP2000
+  `AS2`/`AS3` columns when present, else a closed form (solid rectangle `5/6·A`,
+  solid circle `9/10·A`, I-section web/flange), else `None` (warn).
+- `io/s2k_parser.py` / `io/e2k_parser.py` / `io/table_import.py` /
+  `io/s2k_writer.py` / `model/units.py` / `model/sections.py` — `AS2`/`AS3`
+  parsed, round-tripped, unit-scaled and catalogue-enriched like the other
+  section properties.
+- `opensees/_loads.py` + `opensees/preprocessor.py` — `dispBeamColumnNL` joins
+  `dispBeamColumn` in the partial-span eleLoad drop / subdivision gate.
+- `workflow/config_keys.py` — the four names + a `fiber_element_type` ParamSpec.
+- `typings/openseespy/opensees/__init__.pyi` — the four element signatures.
+- `opensees/recorder.py` — Tcl export emits the actual element type (no more
+  hardcoded `forceBeamColumn`/`elasticBeamColumn`), Legendre for the NL family,
+  `-geomNonlinear` for mixed, and the section-tag form for ElasticTimoshenkoBeam.
+
+Two lessons (`.clinerules` §12): `ElasticTimoshenkoBeam`'s local axes are rotated
+90° vs the standard elements (its local-y bending reads the *second* inertia
+slot), so the explicit form swaps `I33`/`I22` — verified against the installed
+wheel; and Timoshenko beam theory *includes* shear (Euler–Bernoulli does not).
+The SAP2000 shear-area columns are `AS2` (strong-axis web) / `AS3` (weak-axis
+flanges), so `Avy ← AS2` (×`A2Mod`) and `Avz ← AS3` (×`A3Mod`) — the initial
+`A2Mod`/`A3Mod` mapping was inverted and was corrected from the user's `305x305x223`
+row (its `AS2`/`AS3` match `depth·tw` / `2·bf·tf`).
+
+Tests: `tests/test_second_order_elements.py` (5 tests).
+
 ## DONE (2026-11-26 — IK-2005 collapse closed + the P43 transient block archived)
 
 P42b (IK-2005 generic-frame collapse) was brought to a close and P43 (the

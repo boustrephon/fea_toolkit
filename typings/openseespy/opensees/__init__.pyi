@@ -599,6 +599,19 @@ def element(elem_type: str, tag: int, *args: Any) -> None:
         # Nonlinear beam-column (simplified, npts integration points)
         element('nonlinearBeamColumn', tag, iNode, jNode, numIntPts, secTag, transfTag)
 
+        # Geometrically-nonlinear displacement-based beam-column (Green-Lagrange)
+        element('dispBeamColumnNL', tag, iNode, jNode, transfTag, integrationTag)
+
+        # Curvature-based displacement interpolation (force-based, geom-NL)
+        element('forceBeamColumnCBDI', tag, iNode, jNode, transfTag, integrationTag)
+
+        # Mixed formulation with geometric nonlinearity
+        element('mixedBeamColumn', tag, iNode, jNode, transfTag, integrationTag, '-geomNonlinear')
+
+        # Elastic Timoshenko (shear-deformable) beam-column
+        element('ElasticTimoshenkoBeam', tag, iNode, jNode, E, G, A, J, Iz, Iy, Avy, Avz, transfTag, '-geomNonlinear')
+        element('ElasticTimoshenkoBeam', tag, iNode, jNode, secTag, transfTag, '-geomNonlinear')
+
         # Truss (axial only)
         element('Truss', tag, iNode, jNode, area, matTag)
 

@@ -2369,18 +2369,21 @@ class SAP2000Parser:
                 "S22": _read_section_modulus(sec, ("S22Left", "S22Right"), "S22"),
                 "Z33": sec.get("Z33", None),
                 "Z22": sec.get("Z22", None),
+                "AS2": sec.get("AS2", None),
+                "AS3": sec.get("AS3", None),
             }
-            for _mod in ("S33", "S22", "Z33", "Z22"):
+            for _mod in ("S33", "S22", "Z33", "Z22", "AS2", "AS3"):
                 if common[_mod] is not None:
                     common[_mod] = float(common[_mod])
 
             # Stiffness / mass / weight modifiers from FRAME SECTION PROPERTIES
             # 01 - GENERAL (default = 1.0 meaning no modification).  AMod/JMod/
             # I2Mod/I3Mod scale the elastic section; A2Mod/A3Mod (the shear-area
-            # modifiers) are parsed but *not* applied — the elastic frame elements
-            # (``elasticBeamColumn``, PyNite's 12-DOF frame) are Euler–Bernoulli and
-            # carry no shear deformation.  MMod scales the member mass (modal) and
-            # WMod the member self-weight (dead load), applied by the builders.
+            # modifiers) scale the shear areas of the shear-deformable
+            # ``ElasticTimoshenkoBeam`` element (the Euler–Bernoulli
+            # ``elasticBeamColumn`` / PyNite 12-DOF frame ignore them).  MMod
+            # scales the member mass (modal) and WMod the member self-weight
+            # (dead load), applied by the builders.
             modifiers = {}
             for mk in ("AMod", "A2Mod", "A3Mod", "JMod", "I2Mod", "I3Mod", "MMod", "WMod"):
                 mv = sec.get(mk)
@@ -2611,6 +2614,8 @@ class SAP2000Parser:
                 S22=sec.S22,
                 Z33=sec.Z33,
                 Z22=sec.Z22,
+                AS2=sec.AS2,
+                AS3=sec.AS3,
                 modifiers=sec.modifiers,
                 depth=sec.depth,
                 bf=sec.bf,

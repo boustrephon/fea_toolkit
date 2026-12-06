@@ -203,8 +203,8 @@ Distributed-load direction mapping (the +value convention is preserved):
 modifier argument, so the builder folds the four *stiffness* modifiers into the
 section properties before the call — `A·AMod`, `I22·I2Mod`, `I33·I3Mod`, `J·JMod`
 (the same convention as OpenSees's `Elastic` section).  The *shear-area* modifiers
-`A2Mod`/`A3Mod` are parsed but not applied, because elastic frame elements carry no
-shear deformation (again matching OpenSees).  The *weight* modifier `WMod` scales the
+`A2Mod`/`A3Mod` are parsed but not applied, because PyNite's elastic frame element
+carries no shear deformation.  The *weight* modifier `WMod` scales the
 frame self-weight (`authored A × WMod`), matching OpenSees; the *mass* modifier `MMod`
 scales the modal self-mass (`authored A × MMod`), which the modal runner derives as
 lumped frame mass exactly as the OpenSees builder does (rather than PyNite's stored

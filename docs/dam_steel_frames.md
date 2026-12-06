@@ -193,8 +193,8 @@ the DAM/HK route should use:
   `forceBeamColumn`/`dispBeamColumn` dispatch; they need several integration
   points (≈5–6).  `ElasticTimoshenkoBeam -geomNonlinear` is the elastic
   (non-fiber) counterpart, taking `(secTag, transfTag, "-geomNonlinear")`.
-  All four are **already merged in OpenSees**, so wiring them into the toolkit
-  is a config-surface change (see `_pending_work.md` P52).
+  All four are **already merged in OpenSees**; wiring them into the toolkit is a
+  config-surface change, ✅ landed 2026-12-06 (see `_pending_work.md` P52).
 - **Stability-function codes (not OpenSees).**  NIDA's PEFE and MASTAN2
   (Ziemian & McGuire, free MATLAB, based on *Matrix Structural Analysis*) use
   closed-form stability functions — the stiffness coefficients are functions of

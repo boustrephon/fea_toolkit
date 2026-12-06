@@ -212,6 +212,8 @@ def _scale_section(sec: Any, m: dict[str, float]) -> None:
     # Derived section properties (length^n), present on the Section base.
     for name, factor in (
         ("A", m["length"] ** 2),
+        ("AS2", m["length"] ** 2),
+        ("AS3", m["length"] ** 2),
         ("I33", m["length"] ** 4),
         ("I22", m["length"] ** 4),
         ("J", m["length"] ** 4),

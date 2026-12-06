@@ -25,8 +25,34 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
     "element_type": ParamSpec(
         "elasticBeamColumn",
         str,
-        choices=("elasticBeamColumn", "forceBeamColumn", "dispBeamColumn"),
-        help="Frame element formulation.",
+        choices=(
+            "elasticBeamColumn",
+            "forceBeamColumn",
+            "dispBeamColumn",
+            "ElasticTimoshenkoBeam",
+            "dispBeamColumnNL",
+            "forceBeamColumnCBDI",
+            "mixedBeamColumn",
+        ),
+        help=(
+            "Frame element formulation.  The in-basic-system geometrically-"
+            "nonlinear elements (ElasticTimoshenkoBeam, dispBeamColumnNL, "
+            "forceBeamColumnCBDI, mixedBeamColumn) carry P-δ per member; pair "
+            "them with geom_transf_type='PDelta' for full P-Δ-δ."
+        ),
+    ),
+    "fiber_element_type": ParamSpec(
+        "dispBeamColumn",
+        str,
+        choices=(
+            "dispBeamColumn",
+            "forceBeamColumn",
+            "nonlinearBeamColumn",
+            "dispBeamColumnNL",
+            "forceBeamColumnCBDI",
+            "mixedBeamColumn",
+        ),
+        help="Frame element used for the fiber (nonlinear) rebuild.",
     ),
     "geom_transf_type": ParamSpec(
         "Linear",
