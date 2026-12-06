@@ -481,13 +481,17 @@ class PyVistaRenderer(RenderBackend):
         return self._plotter
 
     def _decorate_plotter(self) -> None:
-        """Add the standard axes triad and ground grid to the plotter."""
+        """Add the standard axes triad and cartesian grid to the plotter."""
         self._plotter.show_axes()
-        # Show grid on the ground plane
+        # Show a cartesian ruler grid on the back face.  ``location="outer"``
+        # draws the axes along the bounding box's *outer edges*
+        # (vtkCubeAxesActor ``VTK_FLY_OUTER_EDGES``), which reads as a spherical
+        # "globe" cage from the isometric camera; ``"closest"`` gives the straight
+        # cartesian triad (``VTK_FLY_CLOSEST_TRIAD``) instead.
         with contextlib.suppress(Exception):
             self._plotter.show_grid(
                 grid="back",
-                location="outer",
+                location="closest",
                 ticks="both",
             )
 
