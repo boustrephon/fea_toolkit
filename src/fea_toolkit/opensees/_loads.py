@@ -456,11 +456,14 @@ class LoadMixin:
             value = pl.value * scale
             vx, vy, vz = self.get_local_axes(elem)
             T = np.column_stack([vx, vy, vz])
-            if pl.direction in local_map:
-                g_local = np.array(local_map[pl.direction])
+            # Normalize the direction once so a whitespace-padded spelling
+            # (e.g. " X ") projects identically to the shared projection helper.
+            direction = str(getattr(pl, "direction", "") or "").strip()
+            if direction in local_map:
+                g_local = np.array(local_map[direction])
                 g_global = T @ g_local
             else:
-                g_global = np.array(dir_map.get(pl.direction, (0.0, 0.0, 0.0)))
+                g_global = np.array(dir_map.get(direction, (0.0, 0.0, 0.0)))
                 g_local = np.linalg.solve(T, g_global)
 
             totals = self._point_load_totals.setdefault(
@@ -739,9 +742,13 @@ class LoadMixin:
                     "LocalY": (0.0, 1.0, 0.0),
                     "LocalZ": (0.0, 0.0, 1.0),
                 }
-                if ld.direction in local_map:
+                # Normalize the direction once so a whitespace-padded spelling
+                # (e.g. " X ") projects identically to the shared projection
+                # helper (``span_load_local_intensities`` strips too).
+                direction = str(getattr(ld, "direction", "") or "").strip()
+                if direction in local_map:
                     # Local directions are already in the element frame.
-                    g_local = np.array(local_map[ld.direction])
+                    g_local = np.array(local_map[direction])
                     gx, gy, gz = T @ g_local
                 else:
                     dir_map = {
@@ -750,7 +757,7 @@ class LoadMixin:
                         "Y": (0, 1, 0),
                         "Z": (0, 0, 1),
                     }
-                    gx, gy, gz = dir_map.get(ld.direction, (0, 0, 0))
+                    gx, gy, gz = dir_map.get(direction, (0, 0, 0))
                     g_local = np.linalg.solve(T, np.array([gx, gy, gz]))
                 wy_a = g_local[1] * wa
                 wz_a = g_local[2] * wa
