@@ -112,3 +112,95 @@ def test_horizontal_beam_weak_axis_uses_i22():
     assert dy == pytest.approx(P * L**3 / (3.0 * E * 1.0e-3), rel=1e-4)
     assert dx == pytest.approx(0.0, abs=1e-8)
     assert dz == pytest.approx(0.0, abs=1e-8)
+
+
+def test_build_does_not_mutate_input_materials():
+    """``build()`` defaults builder-owned copies, not the caller's materials."""
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (P, 0.0, 0.0))
+    mesh.materials["Steel"].E_mod = 0.0  # would be filled by apply_material_defaults
+
+    model = PyniteBuilder(mesh).build()
+
+    # The builder-owned copy got the default modulus; the source is untouched.
+    assert model.materials["Steel"].E > 0.0
+    assert mesh.materials["Steel"].E_mod == 0.0
+
+    # The model still solves.
+    model.add_load_combo("LAT", {"LAT": 1.0})
+    model.analyze_linear()
+
+
+def test_failed_build_preserves_input_materials():
+    """A build that raises still leaves the caller's materials unchanged."""
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (P, 0.0, 0.0))
+    mesh.materials["Steel"].E_mod = 0.0
+    mesh.frame_elements["1"].node_j = "missing"  # _add_members raises KeyError
+
+    with pytest.raises(KeyError):
+        PyniteBuilder(mesh).build()
+    assert mesh.materials["Steel"].E_mod == 0.0
+
+
+def test_point_moment_direction_z_maps_to_my():
+    """A point moment about global Z maps to PyNite MY (not a force direction)."""
+    from fea_toolkit.model.sap_data import FramePointLoad
+
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    mesh.frame_point_loads = [
+        FramePointLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="Z",
+            load_type="Moment",
+            value=100.0,
+            rdist=1.0,
+            dist=L,
+        ),
+        FramePointLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="LocalZ",
+            load_type="Moment",
+            value=50.0,
+            rdist=1.0,
+            dist=L,
+        ),
+    ]
+    model = PyniteBuilder(mesh).build()
+    loads = model.members["1"].PtLoads
+    by_direction = {load[0]: load[1] for load in loads}
+    assert by_direction["MY"] == pytest.approx(100.0)  # global Z → MY, sign +1
+    assert by_direction["Mz"] == pytest.approx(50.0)  # local Z → Mz, 1:1
+
+
+def test_release_on_member_skipped_for_missing_assignment_is_ignored():
+    """A release on a member absent from the PyNite model is skipped, not applied."""
+    from fea_toolkit.model.sap_data import FrameRelease
+
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (P, 0.0, 0.0))
+    mesh.frame_assignments["1"] = ""  # missing assignment → _add_members skips it
+    mesh.frame_releases = {
+        "1": FrameRelease(frame_id="1", end_i=[0, 1, 0, 0, 0, 0], end_j=[0, 0, 0, 0, 0, 0])
+    }
+    model = PyniteBuilder(mesh).build()  # must not raise NameError
+    assert "1" not in model.members
+
+
+def test_collinear_midpoint_node_does_not_subdivide_member():
+    """An unrelated collinear (fixed) node does not become a support."""
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (P, 0.0, 0.0))
+    mesh.nodes["3"] = Node(node_id="3", node_tag=3, x=0.0, y=0.0, z=L / 2)
+    mesh.restraints["3"] = Restraint([1, 1, 1, 1, 1, 1])
+
+    model = PyniteBuilder(mesh).build()
+    model.add_load_combo("LAT", {"LAT": 1.0})
+    model.analyze_linear()
+
+    # The member still spans 1→2 only; the fixed midpoint is not connected, so
+    # the tip deflection matches the plain cantilever.
+    node = model.nodes["2"]
+    dx, dy, dz = from_pynite_point(node.DX["LAT"], node.DY["LAT"], node.DZ["LAT"])
+    expected = P * L**3 / (3.0 * E * 1.0e-3)
+    assert dx == pytest.approx(expected, rel=1e-4)
+    assert dy == pytest.approx(0.0, abs=1e-10)
+    assert dz == pytest.approx(0.0, abs=1e-8)

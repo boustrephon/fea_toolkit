@@ -11,11 +11,14 @@ Coordinate convention (see ``docs/pynite_backend.md`` §3): PyNite is Y-up while
 fea_toolkit is Z-up, so the whole model is carried across by a rigid rotation of
 −90° about the global X axis — ``(x, y, z) → (x, z, −y)`` — and results are read
 back through its inverse.  Member-local axes stay aligned under this rotation, so
-member-local force vectors map 1:1 with no sign flip.
+member-local force vectors map 1:1 with no sign flip — except the transverse
+components of an upward-vertical member, which are negated on read-back (see
+``docs/pynite_backend.md`` §5).
 """
 
 from __future__ import annotations
 
+import copy
 from typing import Optional
 
 from ..model.sap_data import DEFAULT_NU_C, DEFAULT_NU_S, apply_material_defaults
@@ -65,6 +68,18 @@ _DIST_DIR_MAP: dict[str, tuple[str, float]] = {
     "LocalZ": ("Fz", 1.0),
 }
 
+#: fea_toolkit moment direction → (PyNite moment direction, intensity sign).
+#: The moment vector transforms like the force vector under the Z→Y rotation:
+#: global X → MX, global Y → −MZ, global Z → MY; member-local axes stay aligned.
+_MOMENT_DIR_MAP: dict[str, tuple[str, float]] = {
+    "X": ("MX", 1.0),
+    "Y": ("MZ", -1.0),
+    "Z": ("MY", 1.0),
+    "LocalX": ("Mx", 1.0),
+    "LocalY": ("My", 1.0),
+    "LocalZ": ("Mz", 1.0),
+}
+
 #: fea_toolkit (Z-up) nodal-spring DOF → PyNite support-spring DOF, under the
 #: same Z→Y rotation as :meth:`PyniteBuilder._add_supports` (DX←UX, DY←UZ,
 #: DZ←UY, RX←RX, RY←RZ, RZ←RY).
@@ -95,6 +110,7 @@ class PyniteBuilder:
         self.config = dict(config or {})
         self.log = log
         self.model = None
+        self._materials = None
         self.warnings: list[str] = []
 
     def _warn(self, message: str) -> None:
@@ -114,10 +130,13 @@ class PyniteBuilder:
         from Pynite import FEModel3D  # heavy import stays inside
 
         mm = self.mesh_model
-        # Idempotent: guarantee non-zero model-unit E/G/unit_weight so the
-        # mapping below can read them directly (same contract the OpenSees
-        # builder relies on).
-        apply_material_defaults(mm.materials, mm.units)
+        # Guarantee non-zero model-unit E/G/unit_weight on builder-owned copies
+        # so the mapping below can read them directly (same contract the
+        # OpenSees builder relies on) — without mutating the caller's frozen
+        # materials (a build must not change its inputs, even on failure).
+        materials = {name: copy.copy(mat) for name, mat in mm.materials.items()}
+        apply_material_defaults(materials, mm.units)
+        self._materials = materials
 
         model = FEModel3D()
         self.model = model
@@ -142,7 +161,7 @@ class PyniteBuilder:
             self.model.add_node(nid, x, y, z)
 
     def _add_materials(self) -> None:
-        for name, mat in self.mesh_model.materials.items():
+        for name, mat in self._materials.items():
             nu = mat.nu
             if not nu:
                 nu = DEFAULT_NU_C if (mat.type or "").lower() == "concrete" else DEFAULT_NU_S
@@ -172,6 +191,43 @@ class PyniteBuilder:
     # ── Members / supports / releases ─────────────────────────────
 
     def _add_members(self) -> None:
+        from Pynite.Member3D import Member3D
+        from Pynite.PhysMember import PhysMember
+
+        class _FrozenPhysMember(PhysMember):
+            """A ``PhysMember`` that never auto-subdivides at intermediate nodes.
+
+            PyNite's ``PhysMember.descritize()`` scans every node for collinear
+            intermediate points and breaks the member there (``Analysis._renumber``
+            calls it on every member).  That would silently re-wire the frozen
+            MeshModel's connectivity — an unrelated node lying on a member's axis
+            becomes connected and can act as a support.  This subclass always
+            emits a single sub-member spanning the original two endpoints, copying
+            its releases and loads (the single-segment case of the stock method).
+            """
+
+            def descritize(self) -> None:
+                self.sub_members = {}
+                sub = Member3D(
+                    self.model,
+                    self.name + "a",
+                    self.i_node,
+                    self.j_node,
+                    self.material.name,
+                    self.section.name,
+                    self.rotation,
+                    self.tension_only,
+                    self.comp_only,
+                )
+                sub.Releases = list(self.Releases)
+                for combo_name in self.model.load_combos:
+                    sub.active[combo_name] = True
+                for dist_load in self.DistLoads:
+                    sub.DistLoads.append(list(dist_load))
+                for pt_load in self.PtLoads:
+                    sub.PtLoads.append(list(pt_load))
+                self.sub_members[sub.name] = sub
+
         mm = self.mesh_model
         for eid, elem in mm.frame_elements.items():
             if getattr(elem, "inactive", False):
@@ -187,10 +243,13 @@ class PyniteBuilder:
             if sec.material not in mm.materials:
                 self._warn(f"frame {eid}: unknown material {sec.material!r} — skipped")
                 continue
-            self.model.add_member(
+            # Insert the member directly (not via ``add_member``) so PyNite's
+            # automatic subdivision cannot change its connectivity.
+            self.model.members[eid] = _FrozenPhysMember(
+                self.model,
                 eid,
-                elem.node_i,
-                elem.node_j,
+                self.model.nodes[elem.node_i],
+                self.model.nodes[elem.node_j],
                 sec.material,
                 sec_name,
                 rotation=getattr(elem, "angle", 0.0) or 0.0,
@@ -266,7 +325,10 @@ class PyniteBuilder:
     def _add_releases(self) -> None:
         mm = self.mesh_model
         for eid, rel in mm.frame_releases.items():
-            if eid not in mm.frame_elements:
+            # Guard against the member actually present in the PyNite model:
+            # inactive parents and members skipped for missing section/material
+            # assignments are absent, and ``def_releases`` would raise.
+            if eid not in self.model.members:
                 continue
             # end_i / end_j order [P, V2, V3, T, M2, M3] ↔ PyNite
             # (Dx, Dy, Dz, Rx, Ry, Rz) — local axes aligned, so 1:1.
@@ -356,7 +418,10 @@ class PyniteBuilder:
             if direction == "Projected":
                 self._warn(f"point 'Projected' load on {pl.frame_id} skipped")
                 continue
-            mapped = _DIST_DIR_MAP.get(direction)
+            if str(getattr(pl, "load_type", "Force")).strip().lower() == "moment":
+                mapped = _MOMENT_DIR_MAP.get(direction)
+            else:
+                mapped = _DIST_DIR_MAP.get(direction)
             if mapped is None:
                 self._warn(f"point load on {pl.frame_id}: unknown direction {direction!r} skipped")
                 continue
