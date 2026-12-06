@@ -106,15 +106,18 @@ route.
    `tests/test_dam_reduced_stiffness.py`.
 4. ~~**`K = 1` design wiring**~~ ✅ **Landed 2026-12-07** — `capacity/aisc360.py`
    now holds the §E3 column strength (`flexural_buckling_stress` /
-   `column_strength`), the §F2 plastic moment (`plastic_moment`), and
-   `member_design_check`, which feeds the second-order (or B1/B2-amplified)
-   demands into a per-member §H1.1 DCR (`MemberDesignResult`) at `K = 1`.  It
-   shares `euler_buckling_load` with `member_stability` (the P-δ screen) and
-   resolves each member to its root parent.  `tests/test_aisc360_member_design.py`
-   (a synthetic column plus a real W14×48 from the in-code AISC table) and
-    `tests/test_aisc360_design_examples.py` (regression against published AISC
-    *Design Examples* E.1D / E.1A / H.1A — `Fcr`, `Pn`, `φcPn` and the H1-1a
-    interaction ratio all reproduced).
+   `column_strength`), the §F2 flexural strength (`plastic_moment` plus
+   `flexural_strength` — the lateral-torsional-buckling reduction over the three
+   `Lb` regimes), and `member_design_check`, which feeds the second-order (or
+   B1/B2-amplified) demands into a per-member §H1.1 DCR (`MemberDesignResult`)
+   at `K = 1`.  It shares `euler_buckling_load` with `member_stability` (the P-δ
+   screen) and resolves each member to its root parent; an optional `Lb` map
+   switches the major-axis capacity from plastic to LTB-reduced.
+   `tests/test_aisc360_member_design.py` (a synthetic column plus a real W14×48
+   from the in-code AISC table) and `tests/test_aisc360_design_examples.py`
+   (regression against published AISC *Design Examples* E.1D / E.1A / H.1A —
+   `Fcr`, `Pn`, `φcPn`, the H1-1a interaction ratio and the LTB-reduced `φbMnx`
+   all reproduced).
 
 ## 5. Verdict
 

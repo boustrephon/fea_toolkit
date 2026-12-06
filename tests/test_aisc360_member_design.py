@@ -13,12 +13,20 @@ from fea_toolkit.capacity.aisc360 import (
     MemberDesignResult,
     column_strength,
     flexural_buckling_stress,
+    flexural_strength,
     h1_interaction,
     member_design_check,
     plastic_moment,
 )
 from fea_toolkit.capacity.stability import euler_buckling_load
-from fea_toolkit.model.sap_data import FrameElement, Material, Node, SAPModelData, Section
+from fea_toolkit.model.sap_data import (
+    FrameElement,
+    ISection,
+    Material,
+    Node,
+    SAPModelData,
+    Section,
+)
 
 Fy = 345.0e6  # 345 MPa (A992)
 E = 200.0e9  # 200 GPa
@@ -182,3 +190,90 @@ def test_real_wshape_column_from_the_in_code_catalogue():
     assert r.Mnx == pytest.approx(Fy * props["Z33"])
     assert math.isfinite(r.dcr)
     assert 0.0 < r.Pn < Fy * props["A"]
+
+
+# ── §F2 lateral-torsional buckling (W14x99, imperial) ──
+_W14X99 = {
+    "Fy": 50.0,
+    "E": 29000.0,
+    "Zx": 173.0,
+    "Sx": 157.0,
+    "Iy": 402.0,
+    "A": 29.1,
+    "J": 5.37,
+    "h0": 13.42,
+}
+_MP_W14X99 = 50.0 * 173.0  # Mp = 8650 kip-in
+
+
+def test_flexural_strength_fully_supported_is_plastic():
+    assert flexural_strength(**_W14X99, Lb=0.0) == pytest.approx(_MP_W14X99)
+
+
+def test_flexural_strength_is_plastic_below_lp():
+    # Lb = 100 in < Lp ≈ 157 in → plastic moment.
+    assert flexural_strength(**_W14X99, Lb=100.0) == pytest.approx(_MP_W14X99)
+
+
+def test_flexural_strength_reduces_with_ltb():
+    inelastic = flexural_strength(**_W14X99, Lb=200.0)  # Lp < Lb < Lr
+    elastic = flexural_strength(**_W14X99, Lb=600.0)  # Lb > Lr
+    assert 0.0 < inelastic < _MP_W14X99
+    assert 0.0 < elastic < inelastic  # the elastic branch keeps dropping
+
+
+def test_flexural_strength_missing_property_returns_zero():
+    assert (
+        flexural_strength(
+            Fy=50.0, E=29000.0, Zx=173.0, Sx=0.0, Iy=402.0, A=29.1, J=5.37, h0=13.42, Lb=200.0
+        )
+        == 0.0
+    )
+
+
+def test_member_design_check_applies_ltb_when_lb_given():
+    md = SAPModelData(
+        nodes={"1": Node("1", 1, 0.0, 0.0, 0.0), "2": Node("2", 2, 0.0, 0.0, 168.0)},
+        restraints={},
+        materials={"A992": Material(name="A992", type="Steel", E_mod=29000.0, Fy=50.0)},
+        sections={
+            "W14X99": ISection(
+                name="W14X99",
+                shape="I/Wide Flange",
+                material="A992",
+                A=29.1,
+                I22=402.0,
+                I33=1110.0,
+                J=5.37,
+                Z33=173.0,
+                Z22=83.6,
+                S33=157.0,
+                depth=14.2,
+                bf=14.6,
+                tf=0.780,
+                tw=0.485,
+            )
+        },
+        frame_elements={"C1": FrameElement("C1", 1, "1", "2")},
+        area_elements={},
+        frame_assignments={"C1": "W14X99"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+    )
+
+    (r,) = member_design_check(
+        md,
+        ["C1"],
+        axial_demand={"C1": 400.0},
+        moment_major={"C1": 250.0 * 12.0},
+        moment_minor={"C1": 80.0 * 12.0},
+        Lb={"C1": 14.0 * 12.0},
+    )
+    # LTB reduces the major-axis capacity below the plastic moment Mp = 8650.
+    assert r.Mnx < _MP_W14X99
+    assert r.Mcx == pytest.approx(642.0 * 12.0, rel=0.01)  # φbMnx = 642 kip-ft
+    # Minor axis stays plastic — LTB never governs minor-axis bending.
+    assert r.Mny == pytest.approx(50.0 * 83.6)
+    # The full H.1A interaction (published 0.929).
+    assert r.dcr == pytest.approx(0.929, rel=0.02)

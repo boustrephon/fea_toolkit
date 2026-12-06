@@ -81,6 +81,20 @@ real W14×48 from the in-code AISC table) plus
 AISC *Design Examples* results (E.1D: `Fcr=38.9 ksi`/`Pn=1030 kip`; E.1A:
 `φcPn=893 kip`; H.1A: interaction 0.929 LRFD / 0.933 ASD).
 
+## DONE (2026-12-07 — M1g: §F2 lateral-torsional buckling)
+
+The §F2 flexural strength grew its LTB reduction: `capacity/aisc360.py` gained
+`flexural_strength` (the three-regime `Mn` — plastic below `Lp`, inelastic
+`Cb`-interpolated between `Lp`/`Lr`, elastic `Fcr·Sx` beyond `Lr`), with `rts`
+from the I-shape warping approximation `Cw ≈ Iy·h0²/4`.  `member_design_check`
+takes an optional `Lb` map: when an unbraced length and an I-section are
+available, the major-axis capacity is LTB-reduced (`_i_section_flexure` derives
+`Sx`/`h0` from `depth`/`tf`); otherwise it stays the plastic moment, and the
+minor axis is always plastic (LTB never governs minor-axis bending).  Validated
+against H.1A's published `φbMnx = 642 kip-ft` (W14×99, `Lb = 14 ft`), reproduced
+within 0.1 %.  `tests/test_aisc360_member_design.py` (5 new tests) +
+`tests/test_aisc360_design_examples.py` (`test_example_h1a_w14x99_flexural_strength_with_ltb`).
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system

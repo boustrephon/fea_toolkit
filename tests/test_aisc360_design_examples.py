@@ -18,6 +18,7 @@ import pytest
 from fea_toolkit.capacity.aisc360 import (
     column_strength,
     flexural_buckling_stress,
+    flexural_strength,
     h1_interaction,
     member_design_check,
 )
@@ -92,3 +93,17 @@ def test_example_h1a_interaction(pr, pc, mrx, mcx, mry, mcy, expected):
     assert r.dcr == pytest.approx(expected, rel=0.01)
     assert r.extra["governs"] == "axial"  # Pr/Pc ≥ 0.2 selects H1-1a
     assert r.clause_key == "AISC360:H1.1"
+
+
+def test_example_h1a_w14x99_flexural_strength_with_ltb():
+    """H.1A's φbMnx = 642 kip-ft is the LTB-reduced W14x99 strength at Lb = 14 ft.
+
+    The published capacity (AISC Manual Table 6-1) sits just below the plastic
+    moment ``Mp = Fy·Zx = 8650 kip-in`` — Lb = 14 ft exceeds Lp ≈ 13.1 ft, so
+    lateral-torsional buckling governs the strong-axis strength.
+    """
+    mn = flexural_strength(
+        Fy=50.0, E=29000.0, Zx=173.0, Sx=157.0, Iy=402.0, A=29.1, J=5.37, h0=13.42, Lb=14.0 * 12.0
+    )
+    assert mn < 50.0 * 173.0  # LTB reduces below Mp
+    assert 0.90 * mn / 12.0 == pytest.approx(642.0, rel=0.01)  # φbMnx = 642 kip-ft

@@ -233,9 +233,9 @@ def plastic_moment(Fy: float, Z: Optional[float]) -> float:
     """Nominal plastic flexural strength ``Mp = Fy·Z`` (AISC 360-16 §F2).
 
     The compact-section plastic limit for a doubly symmetric member with full
-    lateral support.  The §F2 reductions (lateral-torsional buckling, local
-    buckling of noncompact/slender flanges and webs) are **not** applied — a
-    refinement deferred to a dedicated §F2 module.
+    lateral support (``Lb = 0``).  Lateral-torsional buckling of an unbraced
+    length is the :func:`flexural_strength` reduction below; local buckling of
+    noncompact/slender flanges and webs is still not applied.
 
     Args:
         Fy: Yield stress, model stress units.
@@ -248,6 +248,98 @@ def plastic_moment(Fy: float, Z: Optional[float]) -> float:
     if Fy <= 0.0 or not Z or Z <= 0.0:
         return 0.0
     return Fy * Z
+
+
+def flexural_strength(
+    Fy: float,
+    E: float,
+    Zx: float,
+    Sx: float,
+    Iy: float,
+    A: float,
+    J: float,
+    h0: float,
+    Lb: float,
+    Cb: float = 1.0,
+) -> float:
+    """Nominal flexural strength ``Mn`` (AISC 360-16 §F2), incl. lateral-torsional buckling.
+
+    Doubly symmetric compact I-shape bent about its strong axis.  ``Mn`` is the
+    lesser of the plastic moment ``Mp = Fy·Zx`` and the LTB limit, selected by
+    the unbraced length ``Lb`` against the limiting lengths:
+
+    * ``Lb ≤ Lp`` → ``Mn = Mp`` (plastic);
+    * ``Lp < Lb ≤ Lr`` → ``Mn = Cb[Mp − (Mp − 0.7Fy·Sx)(Lb − Lp)/(Lr − Lp)]``
+      (inelastic LTB);
+    * ``Lb > Lr`` → ``Mn = Fcr·Sx`` (elastic LTB, Eq. F2-4), floored at ``Mp``.
+
+    ``rts`` (the LTB radius of gyration) is computed from the I-shape warping
+    approximation ``Cw ≈ Iy·h0²/4`` (web term neglected):
+    ``rts = √(Iy·h0 / (2·Sx))``.  ``h0`` is the flange-centroid distance
+    (``depth − tf``).  ``c = 1.0`` for a doubly symmetric I-shape, so the ``Lr``
+    expression (Eq. F2-6) uses that value.
+
+    Args:
+        Fy: Yield stress, model stress units.
+        E: Elastic modulus, model stress units.
+        Zx: Plastic section modulus about the strong axis, model length³ units.
+        Sx: Elastic section modulus about the strong axis, model length³ units.
+        Iy: Moment of inertia about the weak axis, model length⁴ units.
+        A: Cross-sectional area, model length² units.
+        J: Torsional constant, model length⁴ units.
+        h0: Distance between flange centroids (``depth − tf``), model length units.
+        Lb: Unbraced length for LTB, model length units (``0`` → fully supported).
+        Cb: Lateral-torsional buckling modification factor (``1.0``).
+
+    Returns:
+        ``Mn`` in model force × length units, or ``0.0`` when ``Fy``/``Zx`` are
+        not positive or an LTB-relevant input is not positive.
+    """
+    Mp = plastic_moment(Fy, Zx)
+    if Mp <= 0.0 or Lb <= 0.0:
+        return Mp  # fully supported (Lb = 0) → plastic limit; or no plastic strength
+    if not all(v > 0.0 for v in (E, Sx, Iy, A, J, h0)):
+        return 0.0  # cannot check LTB without a positive property — no fabricated strength
+
+    ry = math.sqrt(Iy / A)
+    rts = math.sqrt(Iy * h0 / (2.0 * Sx))
+    Lp = 1.76 * ry * math.sqrt(E / Fy)
+
+    c = J / (Sx * h0)
+    Lr = (
+        1.95 * rts * (E / (0.7 * Fy)) * math.sqrt(c + math.sqrt(c * c + 6.76 * (0.7 * Fy / E) ** 2))
+    )
+
+    if Lb <= Lp:
+        return Mp
+    if Lb <= Lr:
+        mn = Cb * (Mp - (Mp - 0.7 * Fy * Sx) * (Lb - Lp) / (Lr - Lp))
+        return min(mn, Mp)
+    fcr = Cb * math.pi**2 * E / (Lb / rts) ** 2 * math.sqrt(1 + 0.078 * c * (Lb / rts) ** 2)
+    return min(fcr * Sx, Mp)
+
+
+def _i_section_flexure(sec) -> Optional[tuple[float, float]]:
+    """Return ``(Sx, h0)`` for a doubly symmetric I-section, or ``None``.
+
+    ``Sx`` is the section's elastic strong-axis modulus, derived from
+    ``2·I33/depth`` when ``S33`` is absent; ``h0 = depth − tf``.  Returns ``None``
+    when the section has no usable ``depth``/``tf`` (a plain :class:`Section`
+    rather than an :class:`ISection`), so :func:`member_design_check` can fall
+    back to the plastic moment rather than fabricate an LTB check.
+    """
+    depth = getattr(sec, "depth", None)
+    tf = getattr(sec, "tf", None)
+    if not depth or not tf or depth <= 0.0 or tf <= 0.0 or tf >= depth:
+        return None
+    sx = sec.S33 if (sec.S33 and sec.S33 > 0.0) else None
+    if sx is None:
+        i33 = sec.I33 or 0.0
+        sx = 2.0 * i33 / depth if i33 > 0.0 else 0.0
+    h0 = depth - tf
+    if sx <= 0.0 or h0 <= 0.0:
+        return None
+    return sx, h0
 
 
 @dataclass
@@ -323,6 +415,7 @@ def member_design_check(
     axial_demand: dict[str, float],
     moment_major: Optional[dict[str, float]] = None,
     moment_minor: Optional[dict[str, float]] = None,
+    Lb: Optional[dict[str, float]] = None,
     k: float = 1.0,
     phi_c: float = 0.90,
     phi_b: float = 0.90,
@@ -335,8 +428,10 @@ def member_design_check(
     * **§E3 column strength** — ``Pn = Fcr·Ag`` from the weak-axis elastic
       buckling stress ``Fe = P_e/Ag`` (``P_e`` from
       :func:`~fea_toolkit.capacity.stability.euler_buckling_load`, ``K = 1``);
-    * **§F2 flexural strength** — ``Mnx = Fy·Z33`` / ``Mny = Fy·Z22`` (plastic,
-      compact, fully supported);
+    * **§F2 flexural strength** — ``Mny = Fy·Z22`` (plastic); ``Mnx`` is the
+      :func:`flexural_strength` (incl. lateral-torsional buckling) when *Lb* is
+      supplied for an I-section, otherwise the plastic ``Fy·Z33`` (fully
+      supported);
     * **§H1.1 interaction** — :func:`h1_interaction` with the available
       strengths ``Pc = φc·Pn``, ``Mcx = φb·Mnx``, ``Mcy = φb·Mny``.
 
@@ -353,6 +448,10 @@ def member_design_check(
             keyed by root or leaf.
         moment_minor: ``{element_id: minor-axis moment}`` (local 2-2 axis),
             keyed by root or leaf.
+        Lb: ``{element_id: unbraced length for lateral-torsional buckling}``,
+            keyed by root or leaf.  When absent for a member (or the section is
+            not an I-section), the major-axis flexural strength falls back to
+            the plastic moment (the fully-supported limit).
         k: Effective length factor (``1.0`` — the DAM convention).
         phi_c: Axial resistance factor (``0.90`` LRFD).
         phi_b: Flexural resistance factor (``0.90`` LRFD).
@@ -364,6 +463,7 @@ def member_design_check(
     """
     moment_major = moment_major or {}
     moment_minor = moment_minor or {}
+    Lb = Lb or {}
 
     elements = md.frame_elements
     assignments = md.frame_assignments
@@ -421,11 +521,21 @@ def member_design_check(
         pn = column_strength(Fy, fe, A)
         pc = phi_c * pn
 
-        # §F2 plastic moments (compact, fully supported).
-        mnx = plastic_moment(Fy, sec.Z33)
+        # §F2 flexural strengths.  The major-axis capacity is the full §F2
+        # flexural strength (incl. lateral-torsional buckling) when an unbraced
+        # length and an I-section are available; otherwise the plastic moment
+        # (the fully-supported limit).  LTB never governs minor-axis bending.
         mny = plastic_moment(Fy, sec.Z22)
-        mcx = phi_b * mnx
         mcy = phi_b * mny
+
+        lb = _resolve_demand(root, Lb, elements, by_magnitude=True)
+        flex = _i_section_flexure(sec) if lb > 0.0 else None
+        if flex is not None:
+            sx, h0 = flex
+            mnx = flexural_strength(Fy, E, sec.Z33, sx, sec.I22, A, sec.J or 0.0, h0, lb)
+        else:
+            mnx = plastic_moment(Fy, sec.Z33)
+        mcx = phi_b * mnx
 
         pr = _resolve_demand(root, axial_demand, elements, by_magnitude=False)
         mrx = abs(_resolve_demand(root, moment_major, elements, by_magnitude=True))
