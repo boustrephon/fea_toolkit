@@ -85,6 +85,43 @@ _FORCE_SLOT = {"FX": 0, "FY": 1, "FZ": 2}
 _MOMENT_SLOT = {"MX": 3, "MY": 4, "MZ": 5}
 
 
+def _stock_member_would_split(model, member) -> bool:
+    """True when PyNite's native subdivision would split a stock *member*.
+
+    Replicates ``PhysMember.descritize()``'s collinearity scan without mutating
+    the member: PyNite splits a member at every intermediate node whose
+    perpendicular distance from the member axis is within its tolerance and
+    whose projection lies strictly inside the span.  The builder's frozen member
+    overrides ``descritize`` to never split, so it is excluded — its
+    single-segment behaviour is the point of that subclass.
+    """
+    from Pynite.PhysMember import PhysMember as _StockPhysMember
+
+    if type(member).descritize is not _StockPhysMember.descritize:
+        return False
+    import numpy as np
+
+    Xi, Yi, Zi = member.i_node.X, member.i_node.Y, member.i_node.Z
+    Xj, Yj, Zj = member.j_node.X, member.j_node.Y, member.j_node.Z
+    v = np.array([Xj - Xi, Yj - Yi, Zj - Zi], dtype=float)
+    L = float(np.linalg.norm(v))
+    if L == 0:
+        return False
+    u = v / L
+    tol = 1e-12 * (1.0 + L)
+    for node in model.nodes.values():
+        if node is member.i_node or node is member.j_node:
+            continue
+        d = np.array([node.X - Xi, node.Y - Yi, node.Z - Zi], dtype=float)
+        t = float(np.dot(d, u))
+        if t <= 0.0 or t >= L:
+            continue
+        perp = d - t * u
+        if float(np.linalg.norm(perp)) <= tol:
+            return True
+    return False
+
+
 def import_femodel3d(
     model,
     units: Optional[dict] = None,
@@ -214,14 +251,25 @@ def import_femodel3d(
                 "member's segments, loads and releases.  Import the model before "
                 "solving, or collapse the intermediate nodes."
             )
+        # A *stock* member that PyNite's native subdivision would split (an
+        # intermediate node lying on its axis) is rejected even before analysis,
+        # when ``sub_members`` is empty — the importer cannot rebuild those
+        # segments either.  The builder's frozen member is exempt: its
+        # overridden ``descritize`` never splits, which is the point.
+        if not sub_members and _stock_member_would_split(model, member):
+            raise NotImplementedError(
+                f"PyNite member {name!r} has an intermediate node on its axis "
+                "and would be subdivided by PyNite; the importer cannot "
+                "faithfully rebuild a subdivided member's segments.  Import the "
+                "model before solving, or collapse the intermediate nodes."
+            )
         ni = nodes.get(member.i_node.name)
         nj = nodes.get(member.j_node.name)
         angle = member.rotation
         if ni is not None and nj is not None:
             # Reverse the builder's orientation offset so the authored roll
             # round-trips (the builder sets rotation = angle + delta).
-            axis = [nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]
-            angle = member.rotation - _member_roll_delta(axis)
+            angle = member.rotation - _member_roll_delta((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z))
         frame_elements[name] = FrameElement(
             elem_id=name,
             elem_tag=tag,
@@ -232,6 +280,12 @@ def import_femodel3d(
         frame_assignments[name] = section_key_map[(member.section.name, member.material.name)]
 
     restraints = _import_supports(model)
+    if getattr(model, "springs", None):
+        raise NotImplementedError(
+            f"PyNite model carries {len(model.springs)} inter-node spring "
+            "element(s), which the importer cannot preserve in a MeshModel; "
+            "remove them or run with the OpenSees backend."
+        )
     point_springs = _import_springs(model)
     frame_releases = _import_releases(model)
     joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors = _import_loads(model)
@@ -611,28 +665,22 @@ def _import_supports(model) -> dict[str, Restraint]:
                 "only fixes a DOF to zero.  Model the settlement as an explicit "
                 "load or run with the OpenSees backend."
             )
-        if not any(
-            (
-                node.support_DX,
-                node.support_DY,
-                node.support_DZ,
-                node.support_RX,
-                node.support_RY,
-                node.support_RZ,
-            )
-        ):
-            continue
-        # Inverse of the builder's Z→Y swap: [U1,U2,U3,R1,R2,R3] ← [DX,DZ,DY,RX,RZ,RY].
-        restraints[name] = Restraint(
-            [
-                int(node.support_DX),
-                int(node.support_DZ),
-                int(node.support_DY),
-                int(node.support_RX),
-                int(node.support_RZ),
-                int(node.support_RY),
-            ]
+        # A DOF is restrained when its support flag is set, or when an explicitly
+        # prescribed zero displacement (``Enforced… == 0``) fixes it — a zero
+        # settlement restrains the DOF even when the support flag is false.
+        # ``None`` stays free unless the support flag is set.  Inverse of the
+        # builder's Z→Y swap: [U1,U2,U3,R1,R2,R3] ← [DX,DZ,DY,RX,RZ,RY].
+        dof_fixed = (
+            bool(node.support_DX) or enforced[0] is not None,
+            bool(node.support_DZ) or enforced[2] is not None,
+            bool(node.support_DY) or enforced[1] is not None,
+            bool(node.support_RX) or enforced[3] is not None,
+            bool(node.support_RZ) or enforced[5] is not None,
+            bool(node.support_RY) or enforced[4] is not None,
         )
+        if not any(dof_fixed):
+            continue
+        restraints[name] = Restraint([int(f) for f in dof_fixed])
     return restraints
 
 
@@ -767,7 +815,9 @@ def _import_loads(model):
                 if rho_a:
                     self_weight_by_member[case][member.name] += -(w1 / rho_a)
                     self_weight_loads[case].append((member.name, w1, x1, x2, length))
-                continue
+                    continue
+                # rho × A is zero, so no promotion candidate can be recorded;
+                # fall through and map the record as an explicit distributed force.
             mapped = _DIST_DIR_INV.get(direction)
             if mapped is None:
                 continue

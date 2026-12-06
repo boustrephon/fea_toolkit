@@ -91,44 +91,52 @@ _MOMENT_DIR_MAP: dict[str, tuple[str, float]] = {
 _SPRING_DOF_MAP: tuple[str, ...] = ("DX", "DZ", "DY", "RX", "RZ", "RY")
 
 
-def _pynite_default_local3_zup(axis) -> np.ndarray:
+def _pynite_default_local3_zup(i_xyz, j_xyz) -> np.ndarray:
     """Replicate PyNite ``Member3D.T()``'s default local-3 axis (fea Z-up).
 
     PyNite computes its local axes in a Y-up frame; the builder carries the
-    whole model Z-up → Y-up via ``(x, y, z) → (x, z, −y)``.  Given a member
-    axis in fea_toolkit Z-up coordinates, this returns PyNite's *default* local
-    3-axis (before any member ``rotation``) expressed back in Z-up, replicating
-    ``Member3D.T()``'s vertical / horizontal / general branches verbatim.
+    whole model Z-up → Y-up via ``(x, y, z) → (x, z, −y)``.  PyNite selects its
+    vertical / horizontal / general branch by comparing the member's *absolute*
+    end coordinates with ``math.isclose`` (relative tolerance 1e-9, no absolute
+    tolerance), so the classification — and hence the default local axes —
+    depends on the absolute coordinates, not just the axis direction: a member
+    that leans by a tiny amount flips from the general to the vertical branch
+    once the model is translated far from the origin.  Given the two end points
+    in fea_toolkit Z-up coordinates, this returns PyNite's *default* local 3-axis
+    (before any member ``rotation``) expressed back in Z-up, replicating
+    ``Member3D.T()``'s branches verbatim so the roll offset and the solver
+    transformation share one basis.
     """
     import math
 
     import numpy as np
 
-    dx, dy, dz = float(axis[0]), float(axis[1]), float(axis[2])
-    ax, ay, az = dx, dz, -dy  # Z-up → Y-up
-    length = math.hypot(ax, ay, az)
+    xi, yi, zi = (float(c) for c in i_xyz)
+    xj, yj, zj = (float(c) for c in j_xyz)
+    # fea Z-up → PyNite Y-up: (X, Y, Z) = (x, z, -y).
+    Xi, Yi, Zi = xi, zi, -yi
+    Xj, Yj, Zj = xj, zj, -yj
+    length = math.hypot(Xj - Xi, Yj - Yi, Zj - Zi)
     if length < 1e-12:
         return np.array([0.0, 0.0, 1.0])
-    x = np.array([ax, ay, az]) / length
-    if math.isclose(0.0, ax, rel_tol=1e-9, abs_tol=0.0) and math.isclose(
-        0.0, az, rel_tol=1e-9, abs_tol=0.0
-    ):
+    x = np.array([(Xj - Xi) / length, (Yj - Yi) / length, (Zj - Zi) / length])
+    if math.isclose(Xi, Xj) and math.isclose(Zi, Zj):
         # Vertical in Y-up (X and Z constant): z = [0, 0, 1].
         z = np.array([0.0, 0.0, 1.0])
-    elif math.isclose(0.0, ay, rel_tol=1e-9, abs_tol=0.0):
+    elif math.isclose(Yi, Yj):
         # Horizontal in Y-up (Y constant): y = [0, 1, 0], z = x × y.
         z = np.cross(x, np.array([0.0, 1.0, 0.0]))
         z = z / np.linalg.norm(z)
     else:
         # General: project x onto the XZ plane.
-        proj = np.array([ax, 0.0, az])
-        z = np.cross(proj, x) if ay > 0 else np.cross(x, proj)
+        proj = np.array([Xj - Xi, 0.0, Zj - Zi])
+        z = np.cross(proj, x) if Yj > Yi else np.cross(x, proj)
         z = z / np.linalg.norm(z)
     # Y-up → Z-up: (X, Y, Z) → (X, −Z, Y).
     return np.array([z[0], -z[2], z[1]])
 
 
-def _member_roll_delta(axis) -> float:
+def _member_roll_delta(i_xyz, j_xyz) -> float:
     """Signed roll (deg) mapping PyNite's default local-3 onto CSI's default.
 
     Both CSI (:func:`~fea_toolkit.model.geometry.get_local_axes` at angle 0) and
@@ -137,7 +145,10 @@ def _member_roll_delta(axis) -> float:
     the member's orientation (for a near-vertical member PyNite's general
     branch and CSI's vertical branch can be up to ±180° apart).  The builder
     passes ``rotation = angle + delta`` so PyNite's local axes align with the
-    toolkit's; the importer reverses it on read-back.
+    toolkit's; the importer reverses it on read-back.  The PyNite side is
+    computed from the *absolute* end coordinates (see
+    :func:`_pynite_default_local3_zup`), so the delta matches PyNite's actual
+    solver basis even when the model is translated.
     """
     import math
 
@@ -145,8 +156,9 @@ def _member_roll_delta(axis) -> float:
 
     from ..model.geometry import get_local_axes
 
+    axis = np.array([j_xyz[0] - i_xyz[0], j_xyz[1] - i_xyz[1], j_xyz[2] - i_xyz[2]], dtype=float)
     vx, _vy, vz = get_local_axes(axis, 0.0)
-    z_pn = _pynite_default_local3_zup(axis)
+    z_pn = _pynite_default_local3_zup(i_xyz, j_xyz)
     cos_a = float(np.dot(z_pn, vz))
     sin_a = float(np.dot(vx, np.cross(z_pn, vz)))
     return math.degrees(math.atan2(sin_a, cos_a))
@@ -209,6 +221,13 @@ class PyniteBuilder:
             raise NotImplementedError(
                 f"PyNite cannot model rigid-diaphragm constraint groups "
                 f"({len(mm.diaphragm_components)} present) — its primitive "
+                "elements provide no rigid tie; run with the OpenSees backend "
+                "(backend='opensees')."
+            )
+        if getattr(mm, "rigid_body_components", None):
+            raise NotImplementedError(
+                f"PyNite cannot model rigid-body constraint groups "
+                f"({len(mm.rigid_body_components)} present) — its primitive "
                 "elements provide no rigid tie; run with the OpenSees backend "
                 "(backend='opensees')."
             )
@@ -333,8 +352,9 @@ class PyniteBuilder:
             ni = self.mesh_model.nodes.get(elem.node_i)
             nj = self.mesh_model.nodes.get(elem.node_j)
             if ni is not None and nj is not None:
-                axis = [nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]
-                rotation = (getattr(elem, "angle", 0.0) or 0.0) + _member_roll_delta(axis)
+                rotation = (getattr(elem, "angle", 0.0) or 0.0) + _member_roll_delta(
+                    (ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)
+                )
             else:
                 rotation = getattr(elem, "angle", 0.0) or 0.0
             self.model.members[eid] = _FrozenPhysMember(
@@ -568,11 +588,12 @@ class PyniteBuilder:
                 )
             direction = str(ld.direction or "").strip()
             if direction == "Projected":
-                self._warn(
-                    f"distributed 'Projected' load on {ld.frame_id} skipped "
-                    "(needs horizontal-projection scaling)"
+                raise NotImplementedError(
+                    f"PyNite cannot model a distributed 'Projected' load on "
+                    f"{ld.frame_id}: it needs horizontal-projection scaling that "
+                    "the backend does not apply.  Remove it or run with the "
+                    "OpenSees backend (backend='opensees')."
                 )
-                continue
             mapped = _DIST_DIR_MAP.get(direction)
             if mapped is None:
                 self._warn(
@@ -640,7 +661,7 @@ class PyniteBuilder:
                 sec = self.mesh_model.sections.get(self.mesh_model.frame_assignments.get(eid, ""))
                 if sec is None:
                     continue
-                mat = self.mesh_model.materials.get(getattr(sec, "material", ""))
+                mat = self._materials.get(getattr(sec, "material", ""))
                 if mat is None:
                     continue
                 a = getattr(sec, "A", 0.0) or 0.0
@@ -671,7 +692,7 @@ class PyniteBuilder:
                 sec = self.mesh_model.sections.get(self.mesh_model.area_assignments.get(aid, ""))
                 if sec is None:
                     continue
-                mat = self.mesh_model.materials.get(getattr(sec, "material", ""))
+                mat = self._materials.get(getattr(sec, "material", ""))
                 if mat is None:
                     continue
                 thickness = getattr(area, "thickness", 0.0) or 0.0

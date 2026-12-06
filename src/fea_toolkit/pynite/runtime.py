@@ -75,9 +75,13 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         reasons.append("panel-zone springs")
     if getattr(mesh_model, "diaphragm_levels", None):
         reasons.append("rigid diaphragms")
+    if getattr(mesh_model, "rigid_body_components", None):
+        reasons.append("rigid-body constraints")
     if getattr(mesh_model, "links", None):
         reasons.append("link elements (isolators / connections)")
     loads_only = set(getattr(mesh_model, "loads_only_area_ids", set()))
+    sections = getattr(mesh_model, "sections", None) or {}
+    area_assignments = getattr(mesh_model, "area_assignments", None) or {}
     for aid, area in getattr(mesh_model, "area_elements", {}).items():
         if aid in loads_only:
             # Loads-only panels are never mapped to a PyNite quad (see
@@ -89,9 +93,24 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
             or getattr(area, "null", False)
         ):
             continue
-        if len(getattr(area, "node_ids", ())) == 3:
+        node_ids = getattr(area, "node_ids", ())
+        if len(node_ids) == 3:
             reasons.append("triangular area elements")
             break
+        if len(node_ids) == 4:
+            sec = sections.get(area_assignments.get(aid, ""))
+            if (
+                sec is not None
+                and str(getattr(sec, "shell_type", "") or "").strip().lower() == "membrane"
+            ):
+                reasons.append("membrane shell areas")
+    # An ordinary (4-node) quad with shell pressure has no faithful PyNite
+    # equivalent — the builder rejects it rather than silently dropping it.
+    if any(
+        not getattr(load, "to_frame", False) and getattr(load, "area_id", "") not in loads_only
+        for load in (getattr(mesh_model, "area_uniform_loads", None) or [])
+    ):
+        reasons.append("shell pressure")
     return reasons
 
 

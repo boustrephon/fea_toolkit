@@ -487,16 +487,20 @@ def test_import_preserves_partial_span_self_weight_as_dist_load():
     py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
     py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
     py_model.add_member("M1", "1", "2", "Steel", "SEC1")
-    py_model.add_member_dist_load("M1", "FY", 10.0, 10.0, 2.0, 8.0, "DEAD", self_weight=True)
+    py_model.add_member_dist_load("M1", "FY", -10.0, -10.0, 2.0, 8.0, "DEAD", self_weight=True)
 
     mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
     # Not collapsed into a self-weight factor...
     assert mesh.load_patterns["DEAD"].self_weight_factor == 0.0
-    # ...but kept as an explicit distributed load in the FY→Z direction.
+    # ...but kept as an explicit distributed load in the FY→Z direction, with its
+    # downward (−) Z sign and its partial span intact (0.2–0.8, not widened).
     dist = [d for d in mesh.frame_dist_loads if d.pattern == "DEAD"]
     assert len(dist) == 1
     assert dist[0].direction == "Z"
-    assert dist[0].val_a == pytest.approx(10.0)
+    assert dist[0].val_a == pytest.approx(-10.0)
+    assert dist[0].val_b == pytest.approx(-10.0)
+    assert dist[0].rdist_a == pytest.approx(0.2)
+    assert dist[0].rdist_b == pytest.approx(0.8)
 
 
 def test_import_lowercase_member_local_moments():
