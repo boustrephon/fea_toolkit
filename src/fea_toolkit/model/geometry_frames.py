@@ -708,22 +708,23 @@ def span_load_local_intensities(
         clamped parametric span and the local intensities (force/length) at
         each end, **unscaled** (the caller applies any pattern factor).
     """
-    if load.direction == "Gravity":
+    direction = (load.direction or "").strip()
+    if direction == "Gravity":
         global_dir = np.array([0.0, 0.0, -1.0])
-    elif load.direction == "X":
+    elif direction == "X":
         global_dir = np.array([1.0, 0.0, 0.0])
-    elif load.direction == "Y":
+    elif direction == "Y":
         global_dir = np.array([0.0, 1.0, 0.0])
-    elif load.direction == "Z":
+    elif direction == "Z":
         global_dir = np.array([0.0, 0.0, 1.0])
     else:
         global_dir = np.array([0.0, 0.0, -1.0])
 
-    if load.direction == "LocalX":
+    if direction == "LocalX":
         local_dir = np.array([1.0, 0.0, 0.0])
-    elif load.direction == "LocalY":
+    elif direction == "LocalY":
         local_dir = np.array([0.0, 1.0, 0.0])
-    elif load.direction == "LocalZ":
+    elif direction == "LocalZ":
         local_dir = np.array([0.0, 0.0, 1.0])
     else:
         local_dir = np.array(

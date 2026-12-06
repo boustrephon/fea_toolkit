@@ -16,6 +16,8 @@ from typing import Optional
 import numpy as np
 
 from ..model.geometry import get_local_axes, span_load_local_intensities
+from ..model.openings import net_area
+from ..model.sap_data import FrameDistributedLoad
 from ..utils import sum_reactions_with_overturning
 from .builder import PyniteBuilder, from_pynite_point, from_pynite_vec6
 
@@ -106,14 +108,16 @@ def _direction_global(mm, elem, direction: str) -> tuple[float, float, float]:
 def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] = None) -> dict:
     """Per-pattern applied-load totals ``{pattern: {fx, fy, fz, mx, my, mz}}``.
 
-    A backend-agnostic account of the loads the *frame* solver applies, read
-    straight from the frozen ``MeshModel`` — self-weight, joint loads, frame
-    gravity, distributed and point loads.  Area (shell) pressure is not summed
-    here: it is carried by the quad elements, not by the frame-load lists this
-    helper walks.  Each total is the load's own contribution (already scaled by
-    its pattern factor), so summing a case's patterns gives the case's factored
-    applied load — the same contract ``AnalysisBuilder._applied_load_totals``
-    exposes, computed here without an OpenSees build.
+    A backend-agnostic account of the loads the builder applies, read straight
+    from the frozen ``MeshModel`` — frame and shell self-weight (the shell
+    weight with the same authored-area × WMod mapping the builder uses), joint
+    loads, frame gravity, distributed and point loads.  Area (shell) *pressure*
+    is not summed here: it is carried by the quad elements, not by the
+    frame-load lists this helper walks.  Each total is the load's own
+    contribution (already scaled by its pattern factor), so summing a case's
+    patterns gives the case's factored applied load — the same contract
+    ``AnalysisBuilder._applied_load_totals`` exposes, computed here without an
+    OpenSees build.
     """
 
     def _empty():
@@ -133,7 +137,9 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
 
     mm = mesh_model
 
-    # Self-weight — one −Z total per active member carrying a weight density.
+    # Self-weight — one −Z total per active member (and shell) carrying a weight
+    # density, matching the builder's self-weight mapping.
+    loads_only = set(getattr(mm, "loads_only_area_ids", set()))
     for pname, lp in mm.load_patterns.items():
         swf = getattr(lp, "self_weight_factor", 0.0) or 0.0
         if abs(swf) < 1e-12:
@@ -148,11 +154,40 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
             mat = mm.materials.get(sec.material)
             if mat is None:
                 continue
+            # Authored area × WMod, matching the builder (default 1.0 when
+            # missing; an explicit zero suppresses the weight).
+            wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+            wmod = 1.0 if wmod is None else float(wmod)
             fz -= (
                 (getattr(sec, "A", 0.0) or 0.0)
                 * (mat.unit_weight or 0.0)
                 * _member_length(mm, elem)
+                * wmod
             )
+        # Shell self-weight, matching the builder's corner-node distribution —
+        # exclude loads-only panels and openings.
+        for aid, area in mm.area_elements.items():
+            if aid in loads_only:
+                continue
+            if (
+                getattr(area, "inactive", False)
+                or getattr(area, "opening", False)
+                or getattr(area, "null", False)
+            ):
+                continue
+            sec = mm.sections.get(mm.area_assignments.get(aid, ""))
+            if sec is None:
+                continue
+            mat = mm.materials.get(sec.material)
+            if mat is None:
+                continue
+            thickness = getattr(area, "thickness", 0.0) or 0.0
+            if thickness <= 0.0:
+                continue
+            area_mag = net_area(mm, area)
+            if area_mag <= 0.0:
+                continue
+            fz -= area_mag * thickness * (mat.unit_weight or 0.0)
         add(pname, fz=fz * swf * _scale(pname))
 
     # Joint loads (global, already six-component).
@@ -246,7 +281,9 @@ def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
     """Element-local, case-scaled span-load records for one case's patterns.
 
     The PyNite analogue of the OpenSees builder's ``LoadMixin._record_span_load``:
-    for every distributed load the builder actually applied, the clamped
+    for every distributed load the builder actually applied — the explicit
+    ``frame_dist_loads`` / ``edge_loads_from_areas`` plus the full-span frame
+    self-weight the builder emits per self-weight pattern — the clamped
     parametric span and the local ``(wx/wy/wz)`` trapezoid, scaled by the load's
     pattern factor in *patterns*.  These are the ``span_loads`` entries the
     archive writer turns into the ``span_load_*`` block (schema v6), so a
@@ -299,6 +336,73 @@ def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
                 "wz_b": sl["wz_b"] * scale,
             }
         )
+
+    # Frame self-weight: the builder emits a full-span downward (−Z) distributed
+    # load at ``swf × unit_weight × A × WMod`` per active member (self_weight
+    # flagged), which the explicit-load loop above does not see — record it too,
+    # scaled by the case factor, so the archive's span-load block matches the
+    # loads PyNite actually applied.
+    for pname, factor in patterns.items():
+        lp = mesh_model.load_patterns.get(pname)
+        swf = float(getattr(lp, "self_weight_factor", 0.0) or 0.0)
+        if abs(swf) < 1e-12:
+            continue
+        for eid, elem in mesh_model.frame_elements.items():
+            if getattr(elem, "inactive", False):
+                continue
+            sec = mesh_model.sections.get(mesh_model.frame_assignments.get(eid, ""))
+            if sec is None:
+                continue
+            mat = mesh_model.materials.get(sec.material)
+            if mat is None:
+                continue
+            a = getattr(sec, "A", 0.0) or 0.0
+            unit_weight = mat.unit_weight or 0.0
+            if a <= 0.0 or unit_weight == 0.0:
+                continue
+            wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+            wmod = 1.0 if wmod is None else float(wmod)
+            w = swf * unit_weight * a * wmod  # downward intensity (positive)
+            if w == 0.0:
+                continue
+            ni = mesh_model.nodes.get(elem.node_i)
+            nj = mesh_model.nodes.get(elem.node_j)
+            if ni is None or nj is None:
+                continue
+            axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z], dtype=float)
+            vx, vy, vz = get_local_axes(axis, float(getattr(elem, "angle", 0.0) or 0.0))
+            sl = span_load_local_intensities(
+                FrameDistributedLoad(
+                    pattern=pname,
+                    frame_id=eid,
+                    direction="Gravity",
+                    load_type="Force",
+                    shape="Uniform",
+                    val_a=w,
+                    val_b=w,
+                    rdist_a=0.0,
+                    rdist_b=1.0,
+                    dist_a=0.0,
+                    dist_b=1.0,
+                ),
+                vx,
+                vy,
+                vz,
+            )
+            scale = float(factor)
+            records.append(
+                {
+                    "frame_id": eid,
+                    "a": sl["a"],
+                    "b": sl["b"],
+                    "wx_a": sl["wx_a"] * scale,
+                    "wy_a": sl["wy_a"] * scale,
+                    "wz_a": sl["wz_a"] * scale,
+                    "wx_b": sl["wx_b"] * scale,
+                    "wy_b": sl["wy_b"] * scale,
+                    "wz_b": sl["wz_b"] * scale,
+                }
+            )
     return records
 
 
@@ -495,6 +599,7 @@ def run_static_pynite_cases(
         cancelled = True
 
     raw: dict = {} if raw_out is None else raw_out
+    case_payloads: dict = {}  # only the successes produced by this call
     summaries: list = []
     failed: list = []
     total = len(case_items)
@@ -557,11 +662,12 @@ def run_static_pynite_cases(
                     else:
                         summaries.append(summary)
                         raw[case_name] = payload
+                        case_payloads[case_name] = payload
 
-    arrays = results_arrays(md, static_results=raw, mesh_model=mesh_model)
+    arrays = results_arrays(md, static_results=case_payloads, mesh_model=mesh_model)
     return {
         "arrays": arrays,
-        "cases": list(raw),
+        "cases": list(case_payloads),
         "failed": failed,
         "unreduced": [],
         "cancelled": cancelled,
@@ -621,6 +727,64 @@ def _has_active_shells(mesh_model) -> bool:
     return False
 
 
+def _frame_self_masses(mesh_model, g) -> dict[str, float]:
+    """Lumped translational mass from frame element self-mass (authored A × MMod).
+
+    Mirrors the OpenSees builder's ``_mass_from_elements`` frame loop: each
+    active frame contributes ``A · unit_weight · L / g · MMod`` (the authored
+    area, scaled by the mass modifier), lumped half to each end node.  This is
+    what the default self-mass path supplies, so the modal mass does not depend
+    on the stiffness-modified area PyNite stores via ``add_section``.
+    """
+    masses: dict[str, float] = {}
+    mm = mesh_model
+    for eid, elem in mm.frame_elements.items():
+        if getattr(elem, "inactive", False):
+            continue
+        sec = mm.sections.get(mm.frame_assignments.get(eid, ""))
+        if sec is None:
+            continue
+        mat = mm.materials.get(sec.material)
+        if mat is None or abs(mat.unit_weight) < 1e-12:
+            continue
+        ni = mm.nodes.get(elem.node_i)
+        nj = mm.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        length = _member_length(mm, elem)
+        if length < 1e-12:
+            continue
+        weight = (getattr(sec, "A", 0.0) or 0.0) * mat.unit_weight * length
+        mmod = (getattr(sec, "modifiers", {}) or {}).get("MMod")
+        mmod = 1.0 if mmod is None else float(mmod)
+        mass = weight / g * mmod
+        masses[elem.node_i] = masses.get(elem.node_i, 0.0) + mass * 0.5
+        masses[elem.node_j] = masses.get(elem.node_j, 0.0) + mass * 0.5
+    return masses
+
+
+def _physical_translational_mass_dofs(mesh_model, masses) -> int:
+    """Free translational DOFs carrying physical lumped mass.
+
+    PyNite's ``M()`` adds a tiny stabilization mass to every massless DOF, so a
+    lumped-mass modal solve (translation-only node mass) would otherwise return
+    spurious high-frequency modes from the massless rotational DOFs.  The mode
+    request is clamped to the count of *physical* translational mass DOFs so
+    those artifacts are never reported.
+    """
+    dofs = 0
+    for nid, m in masses.items():
+        if m <= 0:
+            continue
+        r = mesh_model.restraints.get(nid)
+        if r is not None:
+            fixed_trans = sum(bool(r.dofs[i]) for i in range(3))
+            dofs += 3 - fixed_trans
+        else:
+            dofs += 3
+    return dofs
+
+
 def run_modal_pynite(
     mesh_model,
     num_modes: int = 12,
@@ -634,13 +798,14 @@ def run_modal_pynite(
 
     Mass comes from **either** source, so they never double-count:
 
-    * **member self-mass** (``masses=None``) — the builder's ``rho = unit_weight``
-      gives PyNite a consistent member mass in all directions;
-    * **lumped nodal mass** (``masses`` given) — PyNite's self-mass is zeroed
-      (``ignore_self_mass``) and *masses* (``{node_id: mass}``, model mass units)
-      is mapped to ``F = m·g`` nodal loads in *mass_direction*, which PyNite
-      converts back to lumped translational mass (``node.M``, translation only)
-      — the same diagonal mass OpenSees poses.
+    * **member self-mass** (``masses=None``) — derived as lumped frame self-mass
+      ``A · unit_weight · L / g · MMod`` (the authored area, scaled by the mass
+      modifier, exactly as the OpenSees builder computes it) and supplied through
+      the same lumped path below;
+    * **lumped nodal mass** (``masses`` given) — *masses* (``{node_id: mass}``,
+      model mass units) is mapped to ``F = m·g`` nodal loads in *mass_direction*,
+      which PyNite converts back to lumped translational mass (``node.M``,
+      translation only) — the same diagonal mass OpenSees poses.
 
     ``mass_direction`` is a *load-conversion selector*, not a mass-direction
     filter: the lumped mass is supplied as ``F = m·g`` nodal loads along one
@@ -672,11 +837,15 @@ def run_modal_pynite(
         "shapes": {mode: {node_id: (dx, dy, dz)}}}`` — the
         periods/frequencies in the model's own units (seconds / Hz), shapes in
         the fea_toolkit (Z-up) frame, and ``num_modes_requested`` (the caller's
-        *num_modes*, before any clamp to the reduced system size).
+        *num_modes*, before any clamp to the reduced system size and then to the
+        physical translational mass DOFs).
 
     Raises:
         ImportError: If PyNiteFEA is not installed (or Python < 3.11).
-        ValueError: If *mass_direction* is not one of X / Y / Z.
+        ValueError: If *mass_direction* is not one of X / Y / Z, or a *masses*
+            entry is negative.
+        RuntimeError: If the self-mass path (``masses=None``) is used with active
+            structural shells, which PyNite cannot supply mass for.
     """
     import math
 
@@ -696,14 +865,20 @@ def run_modal_pynite(
     # silently drop their mass.  Only the lumped path (``masses`` given) can
     # carry shell mass, so reject the self-mass path when active structural
     # shells are present.
-    if masses is None and _has_active_shells(mesh_model):
-        raise RuntimeError(
-            "PyNite cannot supply shell mass in modal analysis (quads/plates "
-            "carry no mass); run with the OpenSees backend (backend='opensees') "
-            "or supply lumped shell mass via ``masses``."
-        )
+    if masses is None:
+        if _has_active_shells(mesh_model):
+            raise RuntimeError(
+                "PyNite cannot supply shell mass in modal analysis (quads/plates "
+                "carry no mass); run with the OpenSees backend (backend='opensees') "
+                "or supply lumped shell mass via ``masses``."
+            )
+        # Default self-mass path: derive lumped frame self-mass (authored area ×
+        # MMod) exactly as the OpenSees builder does, then feed it through the
+        # lumped path below so the modal mass does not depend on the
+        # stiffness-modified area PyNite stores via ``add_section``.
+        masses = _frame_self_masses(mesh_model, gravity)
     builder = PyniteBuilder(
-        mesh_model, config={**(config or {}), "ignore_self_mass": masses is not None}, log=log
+        mesh_model, config={**(config or {}), "ignore_self_mass": True}, log=log
     )
     model = builder.build()
 
@@ -734,28 +909,30 @@ def run_modal_pynite(
     if masses is not None:
         # Lumped-mass path: PyNite's self-mass is zeroed (ignore_self_mass) and
         # the lumped masses are fed as nodal loads, converted back by node.M().
-        # An empty mapping still selects this path (it is an explicit "no lumped
-        # mass" source), so member self-mass is never silently substituted.  A
-        # fresh case/combo name avoids shadowing an authored case or combo, and
-        # the combo references only the synthetic nodal masses, never authored
-        # loads.
+        # Lumped translational mass populates only the translational DOFs of the
+        # massed nodes; the remaining free DOFs carry PyNite's tiny
+        # stabilization mass, whose modes are artifacts, so the request is
+        # clamped to the physical translational mass DOFs and no
+        # stabilization-mass mode is reported.
+        physical_dofs = _physical_translational_mass_dofs(mesh_model, masses)
+        num_modes = max(1, min(num_modes, physical_dofs))
+        if num_modes != requested_modes and log is not None and hasattr(log, "warning"):
+            log.warning(
+                "pynite",
+                f"modal: requested {requested_modes} modes exceeds the physical "
+                f"translational mass DOFs ({physical_dofs}); using {num_modes}",
+            )
         mass_case = _unique_case_name(model, "MASS")
         for nid, m in masses.items():
+            if m < 0:
+                raise ValueError(
+                    f"run_modal_pynite: node {nid!r} carries a negative mass "
+                    f"{m!r}, which cannot be converted to a nodal load."
+                )
             if m:
                 model.add_node_load(nid, load_dir, m * gravity, mass_case)
         mass_combo = _unique_case_name(model, "MASS")
         model.add_load_combo(mass_combo, {mass_case: 1.0})
-    else:
-        # Self-mass path: one dedicated self-weight case applies each member's
-        # physical weight exactly once (downward), independent of any authored
-        # gravity patterns — so positive-density members contribute mass even
-        # when no self-weight pattern exists, and members are never counted
-        # twice when several (e.g. DEAD + SW2) do.  PyNite's consistent_m()
-        # converts that single case to member self-mass.
-        sw_case = _unique_case_name(model, "SW")
-        model.add_member_self_weight("FY", -1.0, sw_case)
-        mass_combo = _unique_case_name(model, "MASS")
-        model.add_load_combo(mass_combo, {sw_case: 1.0})
 
     model.analyze_modal(num_modes, mass_combo, pynite_dir, gravity)
 

@@ -233,6 +233,97 @@ def test_cantilever_modal_period_agrees_with_opensees():
     assert pn_modal["periods"][0] == pytest.approx(os_modal["periods"][0], rel=1e-4)
 
 
+def test_modal_four_mode_request_ignores_stabilization_mass():
+    """A four-mode tip-mass request reports only physical translational modes.
+
+    The tip mass populates the three translational DOFs only; the three
+    rotational DOFs carry PyNite's tiny stabilization mass, whose modes must not
+    be reported when more modes are requested than physical mass DOFs exist.
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    m = 1.0e5
+    L = 10.0
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=L),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=E,
+                G_mod=E / 2.6,
+                nu=0.3,
+                unit_weight=1e-9,
+                Fy=2.5e8,
+            )
+        },
+        sections={
+            "COL": Section(
+                name="COL", shape="I/Wide Flange", material="Steel", A=A, I33=1e-3, I22=1e-3, J=1e-5
+            )
+        },
+        frame_elements={"1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2")},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={},
+        frame_dist_loads=[],
+        joint_loads=[],
+        mass_sources={},
+        added_masses={"2": m},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+    ops.wipe()
+    pn = run_modal_pynite(mesh, num_modes=4, masses={"2": m}, mass_direction="X")
+    ops.wipe()
+    # Only the 3 physical translational DOFs carry mass; the rotational DOFs'
+    # stabilization-mass modes are not reported.
+    assert len(pn["periods"]) == 3
+    assert pn["num_modes"] == 3
+
+
+def test_member_roll_delta_matches_pynite_basis_at_origin_and_translated():
+    """The roll offset tracks PyNite's translation-dependent near-vertical basis.
+
+    PyNite's ``Member3D.T()`` classifies a near-vertical member against absolute
+    coordinates, so the same leaning member uses a different branch at the origin
+    than far away; ``_member_roll_delta`` must reproduce that so a positive
+    LocalZ load points the same way in both cases.
+    """
+    import numpy as np
+    from Pynite import FEModel3D
+
+    from fea_toolkit.model.geometry import get_local_axes
+    from fea_toolkit.pynite.builder import _member_roll_delta, to_pynite_point
+
+    for offset in (0.0, 1e6):
+        i_xyz = (offset, 0.0, 0.0)
+        j_xyz = (offset + 1e-3, 0.0, 10.0)
+        axis = np.array(
+            [j_xyz[0] - i_xyz[0], j_xyz[1] - i_xyz[1], j_xyz[2] - i_xyz[2]], dtype=float
+        )
+        _vx, _vy, vz = get_local_axes(axis, 0.0)  # CSI local-3 (Z-up)
+        delta = _member_roll_delta(i_xyz, j_xyz)
+        model = FEModel3D()
+        model.add_node("1", *to_pynite_point(*i_xyz))
+        model.add_node("2", *to_pynite_point(*j_xyz))
+        model.add_material("Steel", 2e11, 7.7e10, 0.3, 0.0, 2.5e8)
+        model.add_section("S", 0.1, 1e-3, 2e-3, 1e-5)
+        model.add_member("M1", "1", "2", "Steel", "S", rotation=delta)
+        pn_z = np.array(model.members["M1"].T()[2, 0:3])  # PyNite local-3 (Y-up)
+        pn_z_fea = np.array([pn_z[0], -pn_z[2], pn_z[1]])  # back to Z-up
+        assert float(np.dot(pn_z_fea, vz)) == pytest.approx(1.0, abs=1e-9)
+
+
 def test_distributed_mass_modal_agrees_with_opensees_lumped():
     # A realistic two-story column whose mass comes from member self-weight.
     # OpenSees lumps it to the nodes (compute_seismic_masses); PyNite is fed the
@@ -540,11 +631,23 @@ def test_span_loads_agree_with_opensees():
     pn = run_static_pynite_cases(sap, mesh, {"DEAD": {"DEAD": 1.0}})
     assert "static/DEAD/span_load_frame_sap_id" in pn["arrays"]
 
-    os_records = {r["frame_id"]: r for r in os_result["span_loads"]}
+    os_records = os_result["span_loads"]
     pn_records = NpzResultsRepository(pn["arrays"]).span_loads("DEAD")
-    assert set(os_records) == set(pn_records)
-    for frame_id, os_rec in os_records.items():
-        pn_rec = pn_records[frame_id][0]
+    os_by_frame: dict = {}
+    for rec in os_records:
+        os_by_frame.setdefault(rec["frame_id"], []).append(rec)
+    assert set(os_by_frame) == set(pn_records)
+    for frame_id, os_list in os_by_frame.items():
+        # The uniform full-span load records exactly one span-load block per
+        # backend — a duplicate (or a four-segment decomposition) would otherwise
+        # collapse silently under ``[0]`` indexing.
+        assert len(os_list) == 1, (
+            f"OpenSees recorded {len(os_list)} span-load records for {frame_id}"
+        )
+        pn_list = pn_records[frame_id]
+        assert len(pn_list) == 1, f"PyNite recorded {len(pn_list)} span-load records for {frame_id}"
+        os_rec = os_list[0]
+        pn_rec = pn_list[0]
         for key in ("a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b", "wz_b"):
             assert pn_rec[key] == pytest.approx(os_rec[key], rel=1e-6, abs=1e-9), (frame_id, key)
 
