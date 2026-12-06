@@ -32,6 +32,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from collections.abc import Sequence
 from typing import Callable, Optional
 
@@ -52,6 +53,25 @@ ENV_VAR = "FEA_TOOLKIT_OPENSEES_PYTHON"
 
 #: Wall-clock limit for the one-shot version probe in :func:`opensees_version_of`.
 _VERSION_TIMEOUT = 20.0
+
+#: How long a cached delegate probe stays valid before it is re-run.  A user
+#: who installs OpenSeesPy into the same interpreter path mid-session sees the
+#: GUI recognise it after this many seconds, without a process restart.
+_PROBE_CACHE_TTL = 30.0
+
+#: The one-shot probe script the delegate interpreter runs.  It imports the
+#: solver extension first — that import alone decides availability — and only
+#: then reads the version from distribution metadata as an optional extra, so a
+#: metadata gap cannot make a working solver look unavailable.
+_PROBE_SNIPPET = (
+    "import openseespy.opensees\n"
+    "import importlib.metadata as _m\n"
+    "try:\n"
+    "    _v = _m.version('openseespy')\n"
+    "except Exception:\n"
+    "    _v = ''\n"
+    "print('FEA_TOOLKIT_OPENSEES ' + _v)\n"
+)
 
 
 def opensees_available() -> bool:
@@ -124,30 +144,35 @@ def should_delegate() -> bool:
     return not opensees_available()
 
 
-#: Cache of the delegate probe, keyed by the *resolved* interpreter path — the
-#: subprocess probe runs once per interpreter per process, and its (runnable,
-#: version) result is shared by :func:`opensees_runnable` and
-#: :func:`describe_opensees_runtime`.  Keying on the resolved interpreter (rather
-#: than the raw ``explicit`` argument) means a changed
+#: Cache of the delegate probe, keyed by the *resolved* interpreter path.  The
+#: subprocess probe is re-run after :data:`_PROBE_CACHE_TTL` seconds, and its
+#: (runnable, version, probed-at) result is shared by :func:`opensees_runnable`
+#: and :func:`describe_opensees_runtime`.  Keying on the resolved interpreter
+#: (rather than the raw ``explicit`` argument) means a changed
 #: ``FEA_TOOLKIT_OPENSEES_PYTHON`` re-probes, while repeated probes of the same
-#: interpreter reuse the cache.
-_opensees_probe_cache: dict[str, tuple[bool, str]] = {}
+#: interpreter reuse the cache until it expires.
+_opensees_probe_cache: dict[str, tuple[bool, str, float]] = {}
 
 
 def _probe_opensees(explicit: Optional[str] = None) -> tuple[bool, str]:
-    """Probe OpenSeesPy availability once, cached: ``(runnable, version_or_empty)``.
+    """Probe OpenSeesPy availability, cached: ``(runnable, version_or_empty)``.
 
     In-process availability short-circuits without a subprocess; otherwise the
     resolved delegate interpreter is probed for an ``openseespy.opensees``
-    solver install.
+    solver install.  The cached result expires after :data:`_PROBE_CACHE_TTL`
+    seconds, so installing OpenSeesPy into the same interpreter path is picked
+    up without a process restart.
     """
     if opensees_available():
         return True, opensees_version()
     python = resolve_opensees_python(explicit)
-    if python not in _opensees_probe_cache:
-        version = opensees_version_of(python)
-        _opensees_probe_cache[python] = (bool(version), version)
-    return _opensees_probe_cache[python]
+    cached = _opensees_probe_cache.get(python)
+    now = time.monotonic()
+    if cached is not None and now - cached[2] < _PROBE_CACHE_TTL:
+        return cached[0], cached[1]
+    runnable, version = _probe_opensees_delegate(python)
+    _opensees_probe_cache[python] = (runnable, version, now)
+    return runnable, version
 
 
 def opensees_runnable(explicit: Optional[str] = None) -> bool:
@@ -234,37 +259,45 @@ def opensees_version() -> str:
         return ""
 
 
+def _probe_opensees_delegate(python: str) -> tuple[bool, str]:
+    """Probe *python* for a working ``openseespy.opensees``: ``(runnable, version)``.
+
+    Uses a one-shot :func:`subprocess.run` whose *timeout* covers both output
+    collection and process exit — a streaming read loop has no timeout until its
+    own ``wait``, so a blocked import could otherwise wait forever for EOF.
+    The solver import alone decides availability; the version is optional.
+    """
+    try:
+        proc = subprocess.run(
+            [python, "-c", _PROBE_SNIPPET],
+            capture_output=True,
+            text=True,
+            timeout=_VERSION_TIMEOUT,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return False, ""
+    if proc.returncode != 0:
+        return False, ""
+    for raw_line in reversed(proc.stdout.splitlines()):
+        stripped = raw_line.strip()
+        if stripped.startswith("FEA_TOOLKIT_OPENSEES"):
+            return True, stripped.partition(" ")[2]
+    return False, ""
+
+
 def opensees_version_of(python: str) -> str:
     """Return the OpenSeesPy package version of the *python* interpreter, or ``""``.
 
-    Availability is decided by actually importing ``openseespy.opensees`` (the
-    solver extension): the distribution metadata alone is not enough, because
-    the "separate" Nuitka build (``--nofollow-import-to``) keeps the
-    ``openseespy`` metadata but excludes the solver, and a metadata-only
-    install cannot run analyses.  The version string is still read from the
-    package metadata.  A missing interpreter, a solver import failure, a
-    non-zero exit or a timeout all yield ``""``, so the caller falls back to
-    reporting just the path.
+    The probe actually imports ``openseespy.opensees`` (the solver extension):
+    distribution metadata alone is not enough, because the "separate" Nuitka
+    build (``--nofollow-import-to``) keeps the ``openseespy`` metadata but
+    excludes the solver, and a metadata-only install cannot run analyses.  The
+    version is read from package metadata as an *optional* extra, so a missing
+    metadata read does not hide a working solver.  A missing interpreter, a
+    solver import failure, a non-zero exit or a timeout all yield ``""``.
     """
-    try:
-        code, output = run_python(
-            python,
-            [
-                "-c",
-                "import openseespy.opensees; "
-                "import importlib.metadata as m; print(m.version('openseespy'))",
-            ],
-            timeout=_VERSION_TIMEOUT,
-        )
-    except (OSError, subprocess.TimeoutExpired):
-        return ""
-    if code != 0:
-        return ""
-    for raw_line in reversed(output.splitlines()):
-        stripped = raw_line.strip()
-        if stripped:
-            return stripped
-    return ""
+    return _probe_opensees_delegate(python)[1]
 
 
 def describe_opensees_runtime(explicit: Optional[str] = None) -> str:

@@ -182,7 +182,7 @@ class TestDescribeOpenseesRuntime:
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
-        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "3.8.0")
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (True, "3.8.0"))
         message = runtime.describe_opensees_runtime("/venv")
         assert "delegate to /venv/bin/python" in message
         assert "OpenSeesPy 3.8.0" in message
@@ -191,7 +191,7 @@ class TestDescribeOpenseesRuntime:
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
-        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "")
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (False, ""))
         message = runtime.describe_opensees_runtime(None)
         assert message == "OpenSeesPy not bundled — analyses delegate to /venv/bin/python."
 
@@ -203,26 +203,60 @@ class TestDescribeOpenseesRuntime:
     def test_version_of_returns_empty_for_a_missing_interpreter(self):
         assert runtime.opensees_version_of("/nonexistent/python/interpreter") == ""
 
-    def test_version_of_gates_availability_on_the_solver_import(self, monkeypatch):
-        """The availability probe imports ``openseespy.opensees``, not just metadata."""
-        scripts: list[str] = []
+    def test_probe_delegate_executes_the_solver_import_script(self, monkeypatch):
+        """The delegate probe executes a script that imports the solver first."""
+        import contextlib
+        import io
 
-        def _run_python(python, args, **kwargs):
-            scripts.append(args[-1])
-            return 0, "3.8.0"
+        captured: dict = {}
 
-        monkeypatch.setattr(runtime, "run_python", _run_python)
-        assert runtime.opensees_version_of("/venv/bin/python") == "3.8.0"
-        assert "openseespy.opensees" in scripts[-1]
+        class _Completed:
+            returncode = 0
+            stdout = ""
+
+        def _run(cmd, **kwargs):
+            captured["script"] = cmd[-1]
+            return _Completed()
+
+        monkeypatch.setattr(runtime.subprocess, "run", _run)
+        runtime._probe_opensees_delegate("/venv/bin/python")
+        assert "import openseespy.opensees" in captured["script"]
+        # Execute the captured script in a controlled namespace: without a
+        # solver package it must raise (so the probe reports empty), and with
+        # one it must print the success marker.
+        buf = io.StringIO()
+        with contextlib.redirect_stdout(buf):
+            try:
+                exec(captured["script"], {})
+                ran = True
+            except Exception:
+                ran = False
+        assert not ran or buf.getvalue().strip().startswith("FEA_TOOLKIT_OPENSEES")
+
+    def test_probe_delegate_reports_success_without_metadata(self, monkeypatch):
+        """A successful solver import is runnable even when metadata is missing."""
+
+        class _Completed:
+            returncode = 0
+            stdout = "FEA_TOOLKIT_OPENSEES \n"
+
+        monkeypatch.setattr(runtime.subprocess, "run", lambda cmd, **kwargs: _Completed())
+        runnable, version = runtime._probe_opensees_delegate("/venv/bin/python")
+        assert runnable is True
+        assert version == ""
 
     def test_version_of_empty_when_the_solver_cannot_import(self, monkeypatch):
-        """A metadata-only install whose solver import fails is not runnable."""
-        monkeypatch.setattr(
-            runtime,
-            "run_python",
-            lambda python, args, **kwargs: (1, "ImportError: actively excluded from Nuitka"),
-        )
+        """A solver import that fails makes the delegate unavailable."""
+
+        class _Failed:
+            returncode = 1
+            stdout = "ImportError: actively excluded from Nuitka"
+
+        monkeypatch.setattr(runtime.subprocess, "run", lambda cmd, **kwargs: _Failed())
         assert runtime.opensees_version_of("/venv/bin/python") == ""
+        runnable, version = runtime._probe_opensees_delegate("/venv/bin/python")
+        assert runnable is False
+        assert version == ""
 
 
 class TestOpenseesRunnable:
@@ -234,14 +268,14 @@ class TestOpenseesRunnable:
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
-        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "3.8.0")
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (True, "3.8.0"))
         assert runtime.opensees_runnable() is True
 
     def test_false_when_no_usable_delegate(self, monkeypatch):
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
-        monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "")
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", lambda python: (False, ""))
         assert runtime.opensees_runnable() is False
 
     def test_probe_cache_uses_the_resolved_interpreter(self, monkeypatch):
@@ -255,12 +289,13 @@ class TestOpenseesRunnable:
         def _resolve(explicit):
             return current["python"]
 
-        def _version_of(python):
+        def _probe(python):
             probes.append(python)
-            return {"/first/python": "3.8.0", "/second/python": "3.8.1"}.get(python, "")
+            version = {"/first/python": "3.8.0", "/second/python": "3.8.1"}.get(python, "")
+            return bool(version), version
 
         monkeypatch.setattr(runtime, "resolve_opensees_python", _resolve)
-        monkeypatch.setattr(runtime, "opensees_version_of", _version_of)
+        monkeypatch.setattr(runtime, "_probe_opensees_delegate", _probe)
 
         assert runtime.opensees_runnable() is True
         assert runtime.opensees_runnable() is True
