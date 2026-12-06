@@ -184,7 +184,10 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
     maybe_export_tcl(context, "modal", params)
 
     backend = resolve_backend(
-        params.get("backend", "auto"), mesh_model=context.model, md=context.model_data
+        params.get("backend", "auto"),
+        mesh_model=context.model,
+        md=context.model_data,
+        opensees_python=context.opensees_python,
     )
     context.log(f"Solver: {'PyNiteFEA' if backend == 'pynite' else 'OpenSees'}")
     if backend == "pynite":

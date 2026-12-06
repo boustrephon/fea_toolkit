@@ -94,7 +94,10 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
     from ...pynite.runtime import resolve_backend
 
     backend = resolve_backend(
-        params.get("backend", "auto"), mesh_model=context.model, md=context.model_data
+        params.get("backend", "auto"),
+        mesh_model=context.model,
+        md=context.model_data,
+        opensees_python=context.opensees_python,
     )
     context.log(f"Solver: {'PyNiteFEA' if backend == 'pynite' else 'OpenSees'}")
     if backend == "pynite":
@@ -108,6 +111,7 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
             raw_out=raw,
             should_cancel=context.cancel,
             on_progress=context.progress,
+            log=context.pipeline_log,
         )
     else:
         from ...opensees.runtime import opensees_available

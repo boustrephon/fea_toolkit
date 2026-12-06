@@ -248,7 +248,7 @@ class AnalysisDialog(QDialog):
     # ── Buttons ──────────────────────────────────────────────────────
 
     def _update_ok(self, *_args: Any) -> None:
-        """Gate *Run* on there being something to run."""
+        """Gate *Run* on cases being selected and a solver being available."""
         if self._applying_select_all:
             # A bulk selection toggles every checkbox; re-validating on each
             # toggle would rebuild the request once per row.  The final
@@ -256,7 +256,15 @@ class AnalysisDialog(QDialog):
             # ``_on_select_all_toggled``.
             return
         ok = self._buttons.button(QDialogButtonBox.StandardButton.Ok)
-        ok.setEnabled(bool(self.request().cases))
+        has_cases = bool(self.request().cases)
+        # The solver combo may not exist yet during widget construction (the
+        # case-group checkboxes are built before the solver group), so treat
+        # "no combo yet" as enabled and let the final update decide.
+        combo = getattr(self, "_backend_combo", None)
+        has_solver = combo is None or any(
+            combo.model().item(i).isEnabled() for i in range(combo.count())
+        )
+        ok.setEnabled(has_cases and has_solver)
 
     def _on_select_all_toggled(self, checked: bool) -> None:
         """Tick or clear every static case in one click."""

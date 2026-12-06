@@ -324,7 +324,12 @@ class TestAnalysisVerbs:
             return object()
 
         monkeypatch.setattr(pushover_module, "run_pushover_analysis", fake_run_pushover_analysis)
-        context = StepContext(model_data=_slab_model(), model=object(), results={"modal": object()})
+        from types import SimpleNamespace
+
+        fake_modal = SimpleNamespace(data={"modal": {"nodal_masses": {"1": 1.0}}})
+        context = StepContext(
+            model_data=_slab_model(), model=object(), results={"modal": fake_modal}
+        )
         step = Step(
             "pushover",
             params={
@@ -361,7 +366,12 @@ class TestAnalysisVerbs:
             return object()
 
         monkeypatch.setattr(pushover_module, "run_pushover_analysis", fake_run_pushover_analysis)
-        context = StepContext(model_data=_slab_model(), model=object(), results={"modal": object()})
+        from types import SimpleNamespace
+
+        fake_modal = SimpleNamespace(data={"modal": {"nodal_masses": {"1": 1.0}}})
+        context = StepContext(
+            model_data=_slab_model(), model=object(), results={"modal": fake_modal}
+        )
         step = Step(
             "pushover",
             params={

@@ -119,6 +119,27 @@ PUSHOVER_PARAMS: dict[str, ParamSpec] = {
 }
 
 
+def _require_nodal_masses(modal_result: Any) -> None:
+    """Refuse a modal result that lacks the ``nodal_masses`` map pushover needs.
+
+    The OpenSees modal backend emits ``nodal_masses`` (keyed by node tag) that
+    :func:`~fea_toolkit.model.csm.pushover_to_adrs` reads for the ADRS
+    conversion; the PyNite backend returns periods and shapes only.  Rejecting
+    here keeps that contract explicit instead of failing deep in the ADRS code.
+    """
+    data = getattr(modal_result, "data", modal_result)
+    if not isinstance(data, dict):
+        data = {"modal": data}
+    modal = data.get("modal", {})
+    if not isinstance(modal, dict) or not modal.get("nodal_masses"):
+        raise ValueError(
+            "pushover needs a modal result with 'nodal_masses' (produced by the "
+            "OpenSees modal backend); the PyNite backend returns periods and "
+            "shapes only.  Run the modal step with backend='opensees' (or "
+            "'auto' with OpenSees available) first."
+        )
+
+
 def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     """Run a pushover analysis against the prepared topology.
 
@@ -167,6 +188,7 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     config.setdefault("pushover_record_section_deformations", params["store_section_deformations"])
 
     modal_result = resolve_modal_result(context, params["modal_case"])
+    _require_nodal_masses(modal_result)
 
     if opensees_available():
         from ...analysis.pushover import run_pushover_analysis

@@ -354,10 +354,16 @@ def test_a_combination_needing_an_unrunnable_case_is_greyed(qapp):
     assert dialog._combo_rows[0].check.isEnabled() is False
 
 
-def test_run_is_gated_on_something_being_ticked(qapp):
+def test_run_is_gated_on_something_being_ticked(qapp, monkeypatch):
     from qtpy.QtWidgets import QDialogButtonBox
 
+    # A solver is available, so Run follows the case-selection gate only.
+    import fea_toolkit.opensees.runtime as os_runtime
+    import fea_toolkit.pynite.runtime as pn_runtime
     from fea_toolkit.gui.views.analysis_dialog import AnalysisDialog
+
+    monkeypatch.setattr(os_runtime, "opensees_runnable", lambda explicit=None: True)
+    monkeypatch.setattr(pn_runtime, "pynite_available", lambda: False)
 
     dialog = AnalysisDialog({"DEAD": {"DEAD": 1.0}}, [], ["DEAD"])
     ok = dialog._buttons.button(QDialogButtonBox.StandardButton.Ok)
@@ -365,6 +371,24 @@ def test_run_is_gated_on_something_being_ticked(qapp):
 
     dialog._case_rows[0].check.setChecked(True)
     assert ok.isEnabled() is True
+
+
+def test_run_is_disabled_when_no_solver_is_available(qapp, monkeypatch):
+    """Run stays disabled with cases ticked when no engine can run them."""
+    from qtpy.QtWidgets import QDialogButtonBox
+
+    import fea_toolkit.opensees.runtime as os_runtime
+    import fea_toolkit.pynite.runtime as pn_runtime
+    from fea_toolkit.gui.views.analysis_dialog import AnalysisDialog
+
+    monkeypatch.setattr(os_runtime, "opensees_runnable", lambda explicit=None: False)
+    monkeypatch.setattr(pn_runtime, "pynite_available", lambda: False)
+
+    dialog = AnalysisDialog({"DEAD": {"DEAD": 1.0}}, [], ["DEAD"])
+    ok = dialog._buttons.button(QDialogButtonBox.StandardButton.Ok)
+
+    dialog._case_rows[0].check.setChecked(True)
+    assert ok.isEnabled() is False
 
 
 def test_select_all_ticks_and_clears_every_case(qapp):

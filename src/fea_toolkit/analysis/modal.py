@@ -39,13 +39,15 @@ def run_modal_analysis(
     Returns:
         :class:`AnalysisResult` whose ``data`` holds ``{"modal": …, "shapes":
         …}``.  The OpenSees backend fills the ``modal`` dict with ``periods``,
-        ``frequencies``, ``eigenvalues``, mode shapes and mass-participation
-        (``modal_props``); the PyNite backend
+        ``frequencies``, ``eigenvalues``, mode shapes, mass-participation
+        (``modal_props``) and the ``nodal_masses`` map; the PyNite backend
         (:func:`~fea_toolkit.pynite.runner.run_modal_pynite`) fills ``periods``,
         ``frequencies``, ``eigenvalues``, ``num_modes`` and ``shapes`` only — it
-        does **not** provide participation factors, so a consumer that needs
-        them (response-spectrum participation reporting) must run the OpenSees
-        backend or recompute them, rather than assuming they are present.
+        does **not** provide participation factors (``modal_props``) or the
+        ``nodal_masses`` map, so a consumer that needs them (response-spectrum
+        participation reporting, or a pushover whose ADRS conversion reads the
+        nodal mass map) must run the OpenSees backend or recompute them, rather
+        than assuming they are present.
 
     Examples:
         >>> from fea_toolkit import SAP2000Parser, preprocess_model
