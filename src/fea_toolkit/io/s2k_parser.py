@@ -153,6 +153,33 @@ def _elastic_modulus(sec: dict[str, Any], *cols: str) -> Optional[float]:
     return min(values) if values else None
 
 
+def _read_section_modulus(
+    sec: dict[str, Any],
+    extreme_cols: tuple[str, ...],
+    direct_col: str,
+) -> Optional[float]:
+    """Read an elastic section modulus: extreme fibres first, then the direct column.
+
+    SAP2000 normally stores the elastic moduli as extreme-fibre columns
+    (``S33Top``/``S33Bot``, ``S22Left``/``S22Right``); the controlling value is
+    the smaller of the pair.  Some exports instead write a single directly
+    supplied modulus column (``S33``/``S22``).  Read the extreme fibres first and
+    fall back to the direct column only when none of them carries a usable value,
+    so an explicit zero in the direct column is preserved and the
+    inertia-derived fallback runs only when the direct value is ``None``.
+    """
+    modulus = _elastic_modulus(sec, *extreme_cols)
+    if modulus is not None:
+        return modulus
+    raw = sec.get(direct_col)
+    if raw is None:
+        return None
+    try:
+        return float(raw)
+    except (ValueError, TypeError):
+        return None
+
+
 def _normalise_frame_dir(direction: Any) -> str:
     """Normalise a frame-load ``Dir`` value to the toolkit vocabulary.
 
@@ -2338,8 +2365,8 @@ class SAP2000Parser:
                 "I33": float(sec.get("I33", 0)),
                 "I22": float(sec.get("I22", 0)),
                 "J": float(sec.get("TorsConst", 0)),
-                "S33": _elastic_modulus(sec, "S33Top", "S33Bot"),
-                "S22": _elastic_modulus(sec, "S22Left", "S22Right"),
+                "S33": _read_section_modulus(sec, ("S33Top", "S33Bot"), "S33"),
+                "S22": _read_section_modulus(sec, ("S22Left", "S22Right"), "S22"),
                 "Z33": sec.get("Z33", None),
                 "Z22": sec.get("Z22", None),
             }
@@ -2625,7 +2652,9 @@ class SAP2000Parser:
             )
 
         if recomputed:
-            preview = ", ".join(recomputed[:5]) + ("…" if len(recomputed) > 5 else "")
+            preview = ", ".join(str(n) for n in recomputed[:5]) + (
+                "…" if len(recomputed) > 5 else ""
+            )
             warnings.warn(
                 f"Recomputed section properties for {len(recomputed)} dimension-only "
                 f"section(s) — {preview} — from their shape dimensions.",

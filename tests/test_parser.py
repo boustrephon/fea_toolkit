@@ -1654,6 +1654,82 @@ def test_p59_general_section_not_recomputed(tmp_path):
     assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
 
 
+def test_p59_direct_modulus_columns_read_when_no_extreme_fibre(tmp_path):
+    """A directly supplied S33/S22 column is read when no extreme-fibre pair exists."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+        "Area": 0.15,
+        "I33": 0.002,
+        "I22": 0.001,
+        "TorsConst": 0.001,
+        "Z33": 0.01,
+        "Z22": 0.005,
+        "S33": 0.007,
+        "S22": 0.005,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, RectangularSection)
+    # The directly supplied moduli are retained, not derived from the inertia.
+    assert pytest.approx(0.007) == sec.S33
+    assert pytest.approx(0.005) == sec.S22
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
+
+
+def test_p59_general_direct_modulus_read(tmp_path):
+    """A ``General`` section with a direct S33/S22 column keeps the supplied moduli."""
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "General",
+        "t3": 0.5,
+        "t2": 0.3,
+        "S33": 0.003,
+        "S22": 0.002,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert sec.shape == "General"
+    assert pytest.approx(0.003) == sec.S33
+    assert pytest.approx(0.002) == sec.S22
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
+
+
+def test_p59_numeric_section_name_warns_once(tmp_path):
+    """A numeric section name is stringified only for display; exactly one warning."""
+    data = {
+        "PROGRAM CONTROL": [{"ProgramName": "SAP2000", "Version": "25", "CurrUnits": "N, m, C"}],
+        "JOINT COORDINATES": [
+            {"Joint": 1, "XorR": 0, "Y": 0, "Z": 0},
+            {"Joint": 2, "XorR": 1, "Y": 0, "Z": 0},
+        ],
+        "MATERIAL PROPERTIES 01 - GENERAL": [
+            {"Material": "Steel", "Type": "Steel", "SymType": "Isotropic"},
+        ],
+        "FRAME SECTION PROPERTIES 01 - GENERAL": [
+            {"SectionName": 5, "Material": "Steel", "Shape": "Rectangular", "t3": 0.5, "t2": 0.3},
+        ],
+        "CONNECTIVITY - FRAME": [{"Frame": 1, "JointI": 1, "JointJ": 2}],
+        "FRAME SECTION ASSIGNMENTS": [{"Frame": 1, "AnalSect": 5}],
+    }
+    path = tmp_path / "numeric_name.json"
+    with open(path, "w") as f:
+        json.dump(data, f)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        SAP2000Parser.from_json(path).get_model_data()
+    recomputed = [w for w in caught if "Recomputed section properties" in str(w.message)]
+    assert len(recomputed) == 1
+
+
 def test_new_tables_empty_when_missing(tmp_path):
     """All new tables return empty defaults when no data exists."""
     json_data = {
