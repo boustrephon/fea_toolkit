@@ -160,6 +160,11 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
     :func:`~fea_toolkit.opensees.runtime.resolve_opensees_python` via
     :func:`~fea_toolkit.opensees.delegate.run_modal_out_of_process`.
 
+    The verb never forwards authored nodal masses (``added_masses``) to the
+    PyNite backend, which derives member self-mass only; it therefore resolves
+    the backend with ``require_mass=True`` so a joint-mass-only model does not
+    silently fall back to PyNite under ``"auto"``.
+
     Args:
         context: The run's working state.  ``model`` must already be prepared
             (a ``mesh`` step normally precedes this one); the result is stored
@@ -175,7 +180,9 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
         ValueError: If a parameter is not declared by this verb, or a result
             named ``params["name"]`` is already stored — a recipe must give
             each modal step a distinct ``name``.
-        RuntimeError: If the out-of-process solve fails.
+        RuntimeError: If ``backend="pynite"`` is requested for a model PyNite
+            cannot faithfully model (including one with authored nodal masses),
+            or the out-of-process solve fails.
     """
     from ...opensees.runtime import opensees_available
     from ...pynite.runtime import resolve_backend
@@ -188,6 +195,10 @@ def run_modal(context: StepContext, step: Step) -> list[StepResult]:
         mesh_model=context.model,
         md=context.model_data,
         opensees_python=context.opensees_python,
+        # The modal verb never forwards authored nodal masses to the PyNite
+        # backend (which derives member self-mass only), so a joint-mass-only
+        # model must not silently fall back to PyNite under ``"auto"``.
+        require_mass=True,
     )
     context.log(f"Solver: {'PyNiteFEA' if backend == 'pynite' else 'OpenSees'}")
     if backend == "pynite":

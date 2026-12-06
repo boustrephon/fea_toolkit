@@ -37,20 +37,25 @@ def pynite_available() -> bool:
     return _pynite_import_error() is None
 
 
-def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
+def pynite_unsupported(mesh_model=None, md=None, *, require_mass: bool = False) -> list[str]:
     """Reasons PyNite cannot faithfully model this model (empty = it can).
 
     The PyNite backend maps frames, quads (4-node shells) and nodal springs, but
     has no primitive for the modelling specs below — a member end offset, a wall
     macro-element, a panel-zone spring, a rigid diaphragm, a link element, a
-    joint constraint or a triangular area would be *silently dropped*, so they
-    are reported here and the backend is refused instead.
+    joint constraint, a triangular area, a per-frame/area gravity load, or
+    (with ``require_mass``) authored nodal masses — would be *silently dropped*,
+    so they are reported here and the backend is refused instead.
 
     Args:
         mesh_model: Preprocessed :class:`~fea_toolkit.model.mesh_model.MeshModel`,
             or ``None`` (no mesh — its capabilities are then unknown and treated
             as ok, but parsed ``md`` constraints are still checked).
         md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData`, or ``None``.
+        require_mass: When True, also refuse a model that authors nodal masses
+            (``added_masses`` / ``added_rotational_masses``) — the PyNite modal
+            backend derives member self-mass only and drops them, so a
+            joint-mass-only model would return periods that ignore that mass.
 
     Returns:
         A list of human-readable reasons (possibly empty).
@@ -62,12 +67,16 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         reasons.append("joint constraints")
     if mesh_model is None:
         return reasons
-    if getattr(mesh_model, "offset_rigid_links", None) or getattr(
-        mesh_model, "frame_end_offsets", None
+    frame_end_offsets = getattr(mesh_model, "frame_end_offsets", None) or {}
+    if getattr(mesh_model, "offset_rigid_links", None) or any(
+        float(getattr(off, comp, 0.0) or 0.0) != 0.0
+        for off in frame_end_offsets.values()
+        for comp in ("end_i", "end_j", "off_y_i", "off_z_i", "off_y_j", "off_z_j")
     ):
         # Both representations are effective member end offsets (the
         # ``jntOffset`` representation lives in ``frame_end_offsets``), and
-        # ``PyniteBuilder`` applies neither.
+        # ``PyniteBuilder`` applies neither.  A frame-end-offset record whose
+        # six components are all zero is inert and does not flag the backend.
         reasons.append("member end offsets")
     if getattr(mesh_model, "wall_elements", None):
         reasons.append("shear wall macro-elements")
@@ -111,11 +120,34 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         for load in (getattr(mesh_model, "area_uniform_loads", None) or [])
     ):
         reasons.append("shell pressure")
+
+    # Per-frame and area gravity loads have no faithful PyNite equivalent (the
+    # builder raises for them); report any assignment with a nonzero multiplier.
+    # Load-pattern self-weight is *not* an excluded gravity-load assignment.
+    def _nonzero_gravity(loads) -> bool:
+        return any(
+            float(getattr(load, f"multiplier_{axis}", 0.0) or 0.0) != 0.0
+            for load in loads
+            for axis in ("x", "y", "z")
+        )
+
+    if _nonzero_gravity(getattr(mesh_model, "frame_gravity_loads", None) or []):
+        reasons.append("frame gravity loads")
+    if _nonzero_gravity(getattr(mesh_model, "area_gravity_loads", None) or []):
+        reasons.append("area gravity loads")
+
+    if require_mass and (
+        getattr(mesh_model, "added_masses", None)
+        or getattr(mesh_model, "added_rotational_masses", None)
+    ):
+        reasons.append(
+            "authored nodal masses (the PyNite modal backend derives member self-mass only)"
+        )
     return reasons
 
 
 def resolve_backend(
-    requested: str = "auto", *, mesh_model=None, md=None, opensees_python=None
+    requested: str = "auto", *, mesh_model=None, md=None, opensees_python=None, require_mass=False
 ) -> str:
     """Resolve an analysis-backend request to ``"opensees"`` or ``"pynite"``.
 
@@ -137,6 +169,9 @@ def resolve_backend(
         opensees_python: Optional path to the interpreter that runs OpenSees
             out-of-process, considered when deciding whether OpenSees is
             available under ``"auto"`` (mirrors ``resolve_opensees_python``).
+        require_mass: When True, refuse PyNite for a model that authors nodal
+            masses (``added_masses`` / ``added_rotational_masses``) that the
+            modal backend drops — see :func:`pynite_unsupported`.
 
     Returns:
         ``"opensees"`` or ``"pynite"``.
@@ -167,7 +202,7 @@ def resolve_backend(
                 f"({type(err).__name__}: {err}); a PyNiteFEA dependency may be "
                 "missing or incompatible."
             ) from err
-        unsupported = pynite_unsupported(mesh_model, md)
+        unsupported = pynite_unsupported(mesh_model, md, require_mass=require_mass)
         if unsupported:
             raise RuntimeError("PyNite cannot solve this model: " + "; ".join(unsupported) + ".")
         return "pynite"
@@ -177,7 +212,7 @@ def resolve_backend(
         if (
             not opensees_runnable(opensees_python)
             and pynite_available()
-            and not pynite_unsupported(mesh_model, md)
+            and not pynite_unsupported(mesh_model, md, require_mass=require_mass)
         ):
             return "pynite"
     return "opensees"

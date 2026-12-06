@@ -147,6 +147,12 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     to the configured OpenSees interpreter via
     :func:`~fea_toolkit.opensees.delegate.run_pushover_out_of_process`.
 
+    The modal result (chosen by ``modal_case``) must carry ``nodal_masses`` for
+    the ADRS conversion — except on the RC Tcl fallback path
+    (:func:`~fea_toolkit.analysis.pushover_tcl.run_rc_pushover_tcl`, selected by
+    ``material_type="rc"`` plus ``use_tcl_fallback``), which performs no ADRS
+    conversion and therefore needs no ``nodal_masses``.
+
     Args:
         context: The run's working state.  ``model`` and ``results["modal"]``
             must already be present (``mesh`` then ``modal`` steps precede this).
@@ -158,7 +164,8 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
         the pushover :class:`~fea_toolkit.analysis.base.AnalysisResult`.
 
     Raises:
-        ValueError: If a parameter is not declared by this verb.
+        ValueError: If a parameter is not declared by this verb, or the modal
+            result lacks ``nodal_masses`` on an ADRS path.
         RuntimeError: If the out-of-process solve fails.
     """
     from ...opensees.runtime import opensees_available
@@ -188,7 +195,14 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     config.setdefault("pushover_record_section_deformations", params["store_section_deformations"])
 
     modal_result = resolve_modal_result(context, params["modal_case"])
-    _require_nodal_masses(modal_result)
+    # The RC Tcl fallback path (run_rc_pushover_tcl) performs no ADRS
+    # conversion, so it needs no ``nodal_masses``; only the ADRS paths (steel
+    # and RC OpenSeesPy) require them.
+    rc_tcl_fallback = params["material_type"] == "rc" and bool(
+        config.get("use_tcl_fallback", False)
+    )
+    if not rc_tcl_fallback:
+        _require_nodal_masses(modal_result)
 
     if opensees_available():
         from ...analysis.pushover import run_pushover_analysis
