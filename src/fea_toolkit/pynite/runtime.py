@@ -53,7 +53,12 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         reasons.append("panel-zone springs")
     if getattr(mesh_model, "diaphragm_levels", None):
         reasons.append("rigid diaphragms")
-    for area in getattr(mesh_model, "area_elements", {}).values():
+    loads_only = set(getattr(mesh_model, "loads_only_area_ids", set()))
+    for aid, area in getattr(mesh_model, "area_elements", {}).items():
+        if aid in loads_only:
+            # Loads-only panels are never mapped to a PyNite quad (see
+            # ``PyniteBuilder._add_quads``), so they cannot be flagged.
+            continue
         if (
             getattr(area, "inactive", False)
             or getattr(area, "opening", False)

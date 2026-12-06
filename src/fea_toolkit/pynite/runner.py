@@ -292,7 +292,12 @@ def _extract_case(model, mesh_model, combo_name: str) -> dict:
             element_forces[key].append(value)
 
     reactions: dict[str, dict[str, float]] = {}
-    for nid in mesh_model.restraints:
+    # Reactions come from both fixed supports and nodal springs: a spring
+    # (soil) node carries a reaction even though it is not in ``restraints``.
+    reaction_nodes = set(mesh_model.restraints)
+    for spring in getattr(mesh_model, "point_springs", []) or []:
+        reaction_nodes.add(spring.node_id)
+    for nid in reaction_nodes:
         node = model.nodes.get(nid)
         if node is None or combo_name not in node.RxnFX:
             continue
@@ -415,34 +420,41 @@ def run_static_pynite_cases(
         model.add_load_combo(combo, dict(patterns))
         case_items.append((case_name, patterns, combo))
 
-    model.analyze_linear()
+    cancelled = len(case_items) < len(cases)
+    if should_cancel is not None and should_cancel():
+        cancelled = True
 
     raw: dict = {} if raw_out is None else raw_out
     summaries: list = []
     failed: list = []
     total = len(case_items)
-    for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
-        if on_progress is not None:
-            on_progress(index, case_name, total)
-        try:
-            out = _extract_case(model, mesh_model, combo)
-            summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
-            totals = applied_load_totals(mesh_model, patterns)
-            applied = dict.fromkeys(_FORCE_KEYS, 0.0)
-            for pname in patterns:
-                t = totals.get(pname)
-                if t:
-                    for k in _FORCE_KEYS:
-                        applied[k] += t[k]
-            summaries.append({"analysis": case_name, "applied": applied, "summed": dict(summed)})
-            raw[case_name] = {
-                "nodal_displacements": out["nodal_displacements"],
-                "element_forces": out["element_forces"],
-            }
-        except Exception as exc:
-            failed.append(case_name)
-            if log is not None and hasattr(log, "warning"):
-                log.warning("pynite", f"{case_name} failed — {exc}")
+
+    if not cancelled:
+        model.analyze_linear()
+        for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
+            if on_progress is not None:
+                on_progress(index, case_name, total)
+            try:
+                out = _extract_case(model, mesh_model, combo)
+                summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
+                totals = applied_load_totals(mesh_model, patterns)
+                applied = dict.fromkeys(_FORCE_KEYS, 0.0)
+                for pname in patterns:
+                    t = totals.get(pname)
+                    if t:
+                        for k in _FORCE_KEYS:
+                            applied[k] += t[k]
+                summaries.append(
+                    {"analysis": case_name, "applied": applied, "summed": dict(summed)}
+                )
+                raw[case_name] = {
+                    "nodal_displacements": out["nodal_displacements"],
+                    "element_forces": out["element_forces"],
+                }
+            except Exception as exc:
+                failed.append(case_name)
+                if log is not None and hasattr(log, "warning"):
+                    log.warning("pynite", f"{case_name} failed — {exc}")
 
     arrays = results_arrays(md, static_results=raw, mesh_model=mesh_model)
     return {
@@ -450,7 +462,7 @@ def run_static_pynite_cases(
         "cases": list(raw),
         "failed": failed,
         "unreduced": [],
-        "cancelled": len(case_items) < len(cases),
+        "cancelled": cancelled,
         "summaries": summaries,
     }
 
@@ -530,13 +542,15 @@ def run_modal_pynite(
 
     _assert_supported(mesh_model)
     builder = PyniteBuilder(
-        mesh_model, config={**(config or {}), "ignore_self_mass": bool(masses)}, log=log
+        mesh_model, config={**(config or {}), "ignore_self_mass": masses is not None}, log=log
     )
     model = builder.build()
 
-    if masses:
+    if masses is not None:
         # Lumped-mass path: PyNite's self-mass is zeroed (ignore_self_mass) and
         # the lumped masses are fed as nodal loads, converted back by node.M().
+        # An empty mapping still selects this path (it is an explicit "no lumped
+        # mass" source), so member self-mass is never silently substituted.
         for nid, m in masses.items():
             if m:
                 model.add_node_load(nid, load_dir, m * gravity, "MASS")

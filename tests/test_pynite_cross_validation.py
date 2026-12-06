@@ -13,6 +13,21 @@ import pytest
 opensees = pytest.importorskip("openseespy")
 Pynite = pytest.importorskip("Pynite")
 
+import openseespy.opensees as ops
+
+
+@pytest.fixture(autouse=True)
+def _wipe_opensees():
+    """Guarantee a clean OpenSees domain after every test, even on failure.
+
+    Several tests drive OpenSees in-process; without a teardown wipe a failing
+    assertion (or solver raise) would leak OpenSees global state into the next
+    test.
+    """
+    yield
+    ops.wipe()
+
+
 from fea_toolkit.model.sap_data import (
     FrameElement,
     JointLoad,
@@ -611,3 +626,79 @@ def test_run_static_verb_announces_the_solver():
 
     solver_msgs = [e["msg"] for e in log._entries if e["msg"].startswith("Solver:")]
     assert solver_msgs == ["Solver: PyNiteFEA"]
+
+
+def test_spring_supported_node_reaction_is_extracted():
+    """A node supported only by a nodal spring contributes a reaction."""
+    from fea_toolkit.model.mesh_model import NodalSpring
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+    mesh.point_springs = [NodalSpring(node_id="2", stiffness=[5.0e6, 0, 0, 0, 0, 0])]
+
+    result = run_static_pynite(mesh, {"LAT": 1.0})
+    # Node 2 carries a spring reaction even though it is not in ``restraints``.
+    assert "2" in result["reactions"]
+    assert abs(result["reactions"]["2"]["fx"]) > 0.0
+
+
+def test_run_static_pynite_cases_cancels_before_solve():
+    """Cancellation after registration skips the solver and reports cancelled."""
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite_cases
+
+    sap = _self_weight_and_lateral_model()
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    calls = []
+
+    def should_cancel():
+        calls.append(1)
+        return len(calls) > 2  # False during the two registrations, True before solve
+
+    result = run_static_pynite_cases(
+        sap,
+        mesh,
+        {"DEAD": {"DEAD": 1.0}, "LAT": {"LAT": 1.0}},
+        should_cancel=should_cancel,
+    )
+    assert result["cancelled"] is True
+    assert result["cases"] == []  # no extraction happened → the solve was skipped
+    assert result["failed"] == []
+
+
+def test_modal_empty_masses_dict_selects_lumped_path():
+    """An empty masses dict is a supplied source, not a self-mass fallback."""
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_modal_pynite
+
+    sap = _self_weight_and_lateral_model()  # has a DEAD self-weight pattern
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    # ``masses={}`` selects the lumped path (no member self-mass), so PyNite
+    # finds no mass terms and raises rather than silently using self-mass.
+    with pytest.raises(Exception, match=r"[Mm]assless"):
+        run_modal_pynite(mesh, num_modes=2, masses={}, mass_direction="X")
+
+
+def test_pynite_unsupported_skips_loads_only_areas():
+    """Loads-only panels are never mapped to quads, so they are not flagged."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.pynite.runtime import pynite_unsupported
+
+    mesh = SimpleNamespace(
+        offset_rigid_links=[],
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[],
+        area_elements={
+            "T1": SimpleNamespace(
+                node_ids=["1", "2", "3"], inactive=False, opening=False, null=False
+            )
+        },
+        loads_only_area_ids={"T1"},
+    )
+    assert pynite_unsupported(mesh, None) == []
