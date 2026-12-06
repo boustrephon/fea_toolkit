@@ -18,9 +18,9 @@ rotation about X is applied in reverse — PyNite ``(X, Y, Z) → fea_toolkit
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Optional
+from typing import Any, Optional
 
-from ..model.mesh_model import MeshModel
+from ..model.mesh_model import MeshModel, NodalSpring
 from ..model.sap_data import (
     SHAPE_NAMES,
     AngleSection,
@@ -85,7 +85,7 @@ _MOMENT_SLOT = {"MX": 3, "MY": 4, "MZ": 5}
 def import_femodel3d(
     model,
     units: Optional[dict] = None,
-    section_shapes: Optional[dict[str, str]] = None,
+    section_shapes: Optional[dict[str, Any]] = None,
     log=None,
 ) -> MeshModel:
     """Convert a PyNite ``FEModel3D`` into a frozen :class:`MeshModel`.
@@ -120,6 +120,18 @@ def import_femodel3d(
     units = dict(units or _DEFAULT_UNITS)
     section_shapes = dict(section_shapes or {})
     g = g_from_units(units)
+
+    # PyNite quads carry only a thickness and a material — no section name — so
+    # they cannot be mapped back to a fea_toolkit ``ShellSection`` faithfully.
+    # Reject them loudly rather than silently dropping the panels.
+    quads = getattr(model, "quads", None)
+    if quads:
+        raise NotImplementedError(
+            "import_femodel3d cannot import PyNite quad elements yet — the "
+            f"importer maps frames only, but the model has {len(quads)} quad(s). "
+            "Convert the quads to frame members (or a supported shell section) "
+            "before importing."
+        )
 
     # ── Nodes (inverse coordinate transform) ──────────────────────
     nodes = {}
@@ -158,6 +170,7 @@ def import_femodel3d(
         frame_assignments[name] = section_key_map[(member.section.name, member.material.name)]
 
     restraints = _import_supports(model)
+    point_springs = _import_springs(model)
     frame_releases = _import_releases(model)
     joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors = _import_loads(model)
     load_patterns = _import_patterns(model, self_weight_factors)
@@ -173,6 +186,7 @@ def import_femodel3d(
         materials=materials,
         sections=sections,
         restraints=restraints,
+        point_springs=point_springs,
         frame_releases=frame_releases,
         joint_loads=joint_loads,
         frame_point_loads=frame_point_loads,
@@ -349,6 +363,47 @@ def _import_supports(model) -> dict[str, Restraint]:
     return restraints
 
 
+def _import_springs(model) -> list[NodalSpring]:
+    """Map PyNite support springs onto fea_toolkit nodal (point) springs.
+
+    A bidirectional PyNite spring (``direction is None``) maps to a
+    :class:`~fea_toolkit.model.mesh_model.NodalSpring` stiffness; a
+    unidirectional spring (``'+'`` / ``'-'``) has no bidirectional linear
+    equivalent in the mesh, so it is rejected rather than silently dropped.
+    The DOF order inverts the builder's Z→Y swap: ``[UX, UY, UZ, RX, RY, RZ]``
+    ← PyNite ``[DX, DZ, DY, RX, RZ, RY]``.
+    """
+    springs: list[NodalSpring] = []
+    for name, node in model.nodes.items():
+        py = (
+            node.spring_DX,
+            node.spring_DZ,
+            node.spring_DY,
+            node.spring_RX,
+            node.spring_RZ,
+            node.spring_RY,
+        )
+        stiffness = [0.0] * 6
+        has_spring = False
+        for index, value in enumerate(py):
+            k = value[0] if value else None
+            if k is None or k == 0.0:
+                continue
+            direction = value[1] if value else None
+            if direction is not None:
+                raise NotImplementedError(
+                    f"PyNite spring on node {name!r} has a unidirectional "
+                    f"(compression/tension-only) direction {direction!r}, which "
+                    "the importer cannot represent — use a bidirectional spring "
+                    "or model the one-way behaviour explicitly."
+                )
+            stiffness[index] = float(k)
+            has_spring = True
+        if has_spring:
+            springs.append(NodalSpring(node_id=name, stiffness=stiffness))
+    return springs
+
+
 def _import_releases(model) -> dict[str, FrameRelease]:
     releases: dict[str, FrameRelease] = {}
     for name, member in model.members.items():
@@ -362,9 +417,18 @@ def _import_releases(model) -> dict[str, FrameRelease]:
     return releases
 
 
-#: PyNite global moment direction → (fea_toolkit axis, sign) — the moment
-#: vector transforms like the force vector under the inverse rotation.
-_MOMENT_DIR_INV = {"MX": ("X", 1.0), "MY": ("Z", 1.0), "MZ": ("Y", -1.0)}
+#: PyNite moment direction → (fea_toolkit axis, sign) — the global moment
+#: vector transforms like the force vector under the inverse rotation, while a
+#: member-local moment keeps the builder's member-local convention (local axes
+#: stay aligned under the Z→Y rotation, so ``Mx``/``My``/``Mz`` map 1:1).
+_MOMENT_DIR_INV = {
+    "MX": ("X", 1.0),
+    "MY": ("Z", 1.0),
+    "MZ": ("Y", -1.0),
+    "Mx": ("LocalX", 1.0),
+    "My": ("LocalY", 1.0),
+    "Mz": ("LocalZ", 1.0),
+}
 
 
 def _import_loads(model):
@@ -411,12 +475,17 @@ def _import_loads(model):
         length = member.L() or 1.0
         for dist in member.DistLoads:
             direction, w1, w2, x1, x2, case, self_weight = dist
-            if self_weight and direction == "FY":
-                # A downward-axis (vertical) self-weight: reconstruct the
-                # pattern's factor (the builder applies w = -factor·rho·A in
-                # 'FY'); the sign is reversed below.  Self-weight authored in
-                # any other direction is not gravity and falls through to the
-                # explicit distributed-load mapping.
+            # Collapse a downward-axis (vertical) self-weight into a pattern
+            # factor only when it covers the member's full span with uniform
+            # intensity — exactly what ``add_member_self_weight`` produces (the
+            # builder applies w = -factor·rho·A in 'FY').  A partial-span or
+            # nonuniform self-weight, and self-weight in any other direction,
+            # is not gravity and falls through to the explicit distributed-load
+            # mapping.
+            full_span = (
+                x1 is not None and x2 is not None and abs(x1) < 1e-12 and abs(x2 - length) < 1e-12
+            )
+            if self_weight and direction == "FY" and full_span and w1 == w2:
                 rho_a = member.material.rho * member.section.A
                 if rho_a:
                     self_weight_by_member[case][member.name] += -(w1 / rho_a)

@@ -1,8 +1,10 @@
 """PyNite importer tests — skipped when PyNiteFEA is unavailable.
 
-The importer is the inverse of ``PyniteBuilder``; the round-trip test proves the
-pair is lossless for the analysis-relevant fields (coordinates, section
-properties, material properties, connectivity, supports, loads).
+The importer is the inverse of ``PyniteBuilder``; ``test_round_trip_through_builder``
+verifies the fields that pair actually round-trips — node coordinates, section
+``A/I22/I33/J``, material ``E/G/nu/unit_weight``, member connectivity and roll
+angle, support restraints, and the single nodal force vector.  It does not claim
+a lossless conversion or exercise member loads such as ``Mz``.
 """
 
 import pytest
@@ -312,3 +314,88 @@ def test_split_section_names_do_not_collide():
     # Frame assignments resolve to the final allocated names.
     assert mesh.frame_assignments["M1"] == split_names[0]
     assert mesh.frame_assignments["M3"] == "SEC [Steel]"
+
+
+def test_import_rejects_quads():
+    """A PyNite model with quad elements is rejected, not silently dropped."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 1.0, 0.0, 0.0)
+    py_model.add_node("3", 1.0, 1.0, 0.0)
+    py_model.add_node("4", 0.0, 1.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_quad("Q1", "1", "2", "3", "4", 0.1, "Steel")
+    with pytest.raises(NotImplementedError, match="quad"):
+        import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+
+
+def test_import_preserves_partial_span_self_weight_as_dist_load():
+    """A partial-span self-weight is preserved, not collapsed into a factor."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_member_dist_load("M1", "FY", 10.0, 10.0, 2.0, 8.0, "DEAD", self_weight=True)
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    # Not collapsed into a self-weight factor...
+    assert mesh.load_patterns["DEAD"].self_weight_factor == 0.0
+    # ...but kept as an explicit distributed load in the FY→Z direction.
+    dist = [d for d in mesh.frame_dist_loads if d.pattern == "DEAD"]
+    assert len(dist) == 1
+    assert dist[0].direction == "Z"
+    assert dist[0].val_a == pytest.approx(10.0)
+
+
+def test_import_lowercase_member_local_moments():
+    """Member-local PyNite moments (Mx/My/Mz) map to LocalX/LocalY/LocalZ."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_member_pt_load("M1", "Mx", 10.0, 5.0, "LAT")
+    py_model.add_member_pt_load("M1", "My", 20.0, 5.0, "LAT")
+    py_model.add_member_pt_load("M1", "Mz", 30.0, 5.0, "LAT")
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    point_loads = sorted(mesh.frame_point_loads, key=lambda p: p.direction)
+    assert [(p.direction, p.load_type, round(p.value, 6)) for p in point_loads] == [
+        ("LocalX", "Moment", 10.0),
+        ("LocalY", "Moment", 20.0),
+        ("LocalZ", "Moment", 30.0),
+    ]
+
+
+def test_import_preserves_bidirectional_support_springs():
+    """Bidirectional PyNite support springs map to point_springs."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.def_support_spring("2", "DX", 100.0)  # → fea_toolkit UX
+    py_model.def_support_spring("2", "DY", 200.0)  # → fea_toolkit UZ
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    springs = {s.node_id: s.stiffness for s in mesh.point_springs}
+    assert "2" in springs
+    assert springs["2"][0] == pytest.approx(100.0)  # UX ← DX
+    assert springs["2"][2] == pytest.approx(200.0)  # UZ ← DY
+
+
+def test_import_rejects_unidirectional_support_springs():
+    """A compression/tension-only PyNite spring is rejected, not dropped."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.def_support_spring("2", "DX", 100.0, "+")
+    with pytest.raises(NotImplementedError, match="unidirectional"):
+        import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
