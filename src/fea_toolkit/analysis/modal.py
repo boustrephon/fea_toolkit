@@ -59,12 +59,12 @@ def run_modal_analysis(
         >>> result = run_modal_analysis(mesh, n_modes=12, backend="pynite")  # no OpenSees
     """
     if backend == "opensees":
-        from fea_toolkit.opensees.analysis_builder import run_modal
+        from ..opensees.analysis_builder import run_modal
 
         result = run_modal(mesh_model, n_modes=n_modes, config=config, log=log)
         metadata = {"n_modes": n_modes, "config": config or {}, "backend": "opensees"}
     elif backend == "pynite":
-        from fea_toolkit.pynite.runner import run_modal_pynite
+        from ..pynite.runner import run_modal_pynite
 
         pn = run_modal_pynite(mesh_model, num_modes=n_modes, config=config, log=log)
         result = {"modal": pn, "shapes": pn.get("shapes", {})}

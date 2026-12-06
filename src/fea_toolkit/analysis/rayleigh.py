@@ -410,8 +410,13 @@ def mass_proportional_rotation_load(
     still gives a valid Rayleigh upper bound on the **lowest** frequency — not
     on the torsion-dominated frequency — because a torque excites a *coupled*
     translational and torsional response (the rotation it induces carries the
-    tangential displacements of the off-axis masses).  The full mass-proportional
-    torsional load is the sum of both parts.
+    tangential displacements of the off-axis masses).  A torque-only estimate
+    therefore **requires the torque to produce a nonzero rotational response**:
+    with no rotational inertia (an absent or all-zero ``rotational_masses``) the
+    torque induces no rotation, the load does no work, and the estimate is
+    unavailable — in that case supply the *tangential* forces on the
+    translational masses instead.  The full mass-proportional torsional load is
+    the sum of both parts.
 
     Args:
         rotational_masses: ``{node_id: (Ix, Iy, Iz)}`` (e.g.
