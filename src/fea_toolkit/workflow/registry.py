@@ -218,8 +218,10 @@ STEP_SPECS: dict[str, StepSpec] = {
         params=MEMBER_DESIGN_CHECK_PARAMS,
         kind=TABLE,
         help=(
-            "AISC 360-16 §H1 interaction DCR (K = 1) — feed the second-order (or "
-            "B1/B2-amplified) forces per member."
+            "AISC 360-16 §H1 interaction DCR (K = 1) per member — read a solved "
+            "case's element forces (``case``) or feed explicit second-order (or "
+            "B1/B2-amplified) demand dicts; optionally combine collinear elements "
+            "into one member (``member_groups``)."
         ),
         docs=("dam_steel_frames.md", "capacity.md"),
     ),

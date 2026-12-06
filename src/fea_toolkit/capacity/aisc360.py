@@ -347,7 +347,10 @@ class MemberDesignResult:
     """Per-member AISC 360-16 §H1 interaction result (``K = 1``, DAM).
 
     Attributes:
-        elem_id: Root (parent) member ID the check resolved to.
+        elem_id: The member ID — a root (parent) element, or a ``member_groups``
+            label the check combined several roots into.
+        leaves: The sorted active leaf element IDs whose forces were enveloped
+            into this member's demands.
         section: Section name.
         Pr: Required axial compressive strength (model force units).
         Pn: Nominal compressive strength ``Fcr·Ag`` (§E3).
@@ -379,16 +382,23 @@ class MemberDesignResult:
     phi_c: float = 0.90
     phi_b: float = 0.90
     clause_key: str = "AISC360:H1.1"
+    leaves: tuple = ()
 
 
-def _resolve_demand(
-    root: str, demand: dict[str, float], elements: dict, by_magnitude: bool
+def _resolve_member_demand(
+    label: str,
+    roots: list[str],
+    demand: dict[str, float],
+    elements: dict,
+    by_magnitude: bool,
 ) -> float:
-    """Resolve a member's governing demand across its root and active leaves.
+    """Resolve a member's governing demand across its roots and active leaves.
 
     Args:
-        root: Root (parent) member ID.
-        demand: ``{element_id: value}``, keyed by root or any active leaf.
+        label: The member's id — a root element, or a ``member_groups`` label.
+        roots: The root element ids the member spans (one for a plain member).
+        demand: ``{element_id: value}``, keyed by the label, a root, or any
+            active leaf.
         elements: The model's ``frame_elements`` map.
         by_magnitude: ``True`` selects the largest-magnitude value (bending);
             ``False`` selects the largest signed value (compressive-positive
@@ -399,13 +409,58 @@ def _resolve_demand(
     """
     if not demand:
         return 0.0
-    if root in demand:
-        return float(demand[root])
-    leaves = collect_descendants(root, elements)
-    values = [demand[leaf] for leaf in leaves if leaf in demand]
+    if label in demand:
+        return float(demand[label])
+    values: list[float] = []
+    for root in roots:
+        if root in demand:
+            values.append(float(demand[root]))
+            continue
+        values.extend(
+            float(demand[leaf]) for leaf in collect_descendants(root, elements) if leaf in demand
+        )
     if not values:
         return 0.0
     return max(values, key=abs) if by_magnitude else max(values)
+
+
+def _members_to_check(
+    member_ids, member_groups: Optional[dict[str, list[str]]], elements: dict
+) -> list[tuple[str, list[str]]]:
+    """Resolve the selection (+ optional groups) to ``[(label, [roots])]``.
+
+    Each ``member_groups`` entry ``{label: [ids]}`` becomes one combined member
+    — the union of the listed elements' roots — checked once.  Every *member_id*
+    not already covered by a group becomes its own single-root member.  Order is
+    groups first (declaration order), then the remaining selection.
+
+    Args:
+        member_ids: Frame element IDs the step was scoped to (leaves or roots).
+        member_groups: ``{label: [element ids]}`` declaring combined members.
+        elements: The model's ``frame_elements`` map.
+
+    Returns:
+        ``[(label, [root ids])]`` — one entry per design member.
+    """
+    groups = member_groups or {}
+    members: list[tuple[str, list[str]]] = []
+    covered: set[str] = set()
+    for label, ids in groups.items():
+        roots: list[str] = []
+        for mid in ids:
+            root = get_root_parent(mid, elements) or mid
+            if root not in roots:
+                roots.append(root)
+            covered.add(root)
+        if roots:
+            members.append((label, roots))
+    for mid in member_ids:
+        root = get_root_parent(mid, elements) or mid
+        if root in covered:
+            continue
+        covered.add(root)
+        members.append((root, [root]))
+    return members
 
 
 def member_design_check(
@@ -419,6 +474,7 @@ def member_design_check(
     k: float = 1.0,
     phi_c: float = 0.90,
     phi_b: float = 0.90,
+    member_groups: Optional[dict[str, list[str]]] = None,
 ) -> list[MemberDesignResult]:
     """Per-member §H1 interaction DCR at ``K = 1`` — the DAM's design step.
 
@@ -437,7 +493,12 @@ def member_design_check(
 
     Each *member_id* is resolved to its **root parent** (as
     :func:`member_stability` does), so a subdivided member is checked once
-    against the parent's unsupported length and section.
+    against the parent's unsupported length and section.  An optional
+    *member_groups* map further combines several **collinear roots** — the case
+    where one physical member was authored as a string of connected elements
+    (e.g. a column broken at every floor, or a beam split at an intermediate
+    load point) — into a single member: its demands are enveloped over all the
+    listed elements and its length is their summed span.
 
     Args:
         md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData`.
@@ -452,14 +513,23 @@ def member_design_check(
             keyed by root or leaf.  When absent for a member (or the section is
             not an I-section), the major-axis flexural strength falls back to
             the plastic moment (the fully-supported limit).
+        member_groups: ``{label: [element ids]}`` — combine each listed string
+            of (typically collinear) elements into one design member, checked
+            once under the *label*.  The listed ids may be roots or leaves; each
+            is resolved to its root, the group's demands are enveloped over all
+            of them, and its length is the sum of their spans.  The group is
+            assumed **uniform-section** — the first element's section is used for
+            the whole chain (a stepped/tapered member is out of scope).  Elements
+            not in any group are checked individually.
         k: Effective length factor (``1.0`` — the DAM convention).
         phi_c: Axial resistance factor (``0.90`` LRFD).
         phi_b: Flexural resistance factor (``0.90`` LRFD).
 
     Returns:
-        One :class:`MemberDesignResult` per unique root parent (first-seen
-        order).  Members whose section, material, ``E_mod`` or ``Fy`` is missing
-        are skipped rather than given fabricated capacities.
+        One :class:`MemberDesignResult` per design member — each ``member_groups``
+        label first (declaration order), then each un-grouped root parent — in
+        first-seen order.  Members whose section, material, ``E_mod`` or ``Fy``
+        is missing are skipped rather than given fabricated capacities.
     """
     moment_major = moment_major or {}
     moment_minor = moment_minor or {}
@@ -471,26 +541,21 @@ def member_design_check(
     materials = md.materials
     sections = md.sections
 
-    seen: set[str] = set()
-    roots: list[str] = []
-    for mid in member_ids:
-        root = get_root_parent(mid, elements) or mid
-        if root not in seen:
-            seen.add(root)
-            roots.append(root)
-
     results: list[MemberDesignResult] = []
-    for root in roots:
-        elem = elements.get(root)
-        if elem is None:
-            continue
-
-        sec_name = assignments.get(root)
-        if not sec_name:
+    for label, roots in _members_to_check(member_ids, member_groups, elements):
+        # Section — the first root (or its leaf) with an assignment.  A grouped
+        # member is assumed to share one section (a stepped member is out of scope).
+        sec_name = ""
+        for root in roots:
+            sec_name = assignments.get(root) or ""
+            if sec_name:
+                break
             for leaf in collect_descendants(root, elements):
-                sec_name = assignments.get(leaf)
+                sec_name = assignments.get(leaf) or ""
                 if sec_name:
                     break
+            if sec_name:
+                break
         sec = sections.get(sec_name) if sec_name else None
         if sec is None:
             continue
@@ -503,13 +568,24 @@ def member_design_check(
         if not E or E <= 0.0 or not Fy or Fy <= 0.0:
             continue
 
-        ni = nodes.get(elem.node_i)
-        nj = nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            continue
-        length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
+        # Length — a single root's span, or the summed spans of a grouped
+        # (collinear chain) member, so §E3 sees the member's end-to-end length.
+        length = 0.0
+        for root in roots:
+            elem = elements.get(root)
+            if elem is None:
+                continue
+            ni = nodes.get(elem.node_i)
+            nj = nodes.get(elem.node_j)
+            if ni is None or nj is None:
+                continue
+            length += math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
         if length < 1e-12:
             continue
+
+        leaves = tuple(
+            sorted({leaf for root in roots for leaf in collect_descendants(root, elements)})
+        )
 
         A = (sec.A or 0.0) if (sec.A or 0.0) > 0 else 0.0
         i22 = sec.I22 or 0.0
@@ -528,7 +604,7 @@ def member_design_check(
         mny = plastic_moment(Fy, sec.Z22)
         mcy = phi_b * mny
 
-        lb = _resolve_demand(root, Lb, elements, by_magnitude=True)
+        lb = _resolve_member_demand(label, roots, Lb, elements, by_magnitude=True)
         flex = _i_section_flexure(sec) if lb > 0.0 else None
         if flex is not None:
             sx, h0 = flex
@@ -537,15 +613,15 @@ def member_design_check(
             mnx = plastic_moment(Fy, sec.Z33)
         mcx = phi_b * mnx
 
-        pr = _resolve_demand(root, axial_demand, elements, by_magnitude=False)
-        mrx = abs(_resolve_demand(root, moment_major, elements, by_magnitude=True))
-        mry = abs(_resolve_demand(root, moment_minor, elements, by_magnitude=True))
+        pr = _resolve_member_demand(label, roots, axial_demand, elements, by_magnitude=False)
+        mrx = abs(_resolve_member_demand(label, roots, moment_major, elements, by_magnitude=True))
+        mry = abs(_resolve_member_demand(label, roots, moment_minor, elements, by_magnitude=True))
 
         dcr = h1_interaction(pr, pc, mrx, mcx, mry, mcy).dcr
 
         results.append(
             MemberDesignResult(
-                elem_id=root,
+                elem_id=label,
                 section=sec_name,
                 Pr=pr,
                 Pn=pn,
@@ -559,6 +635,83 @@ def member_design_check(
                 dcr=dcr,
                 phi_c=phi_c,
                 phi_b=phi_b,
+                leaves=leaves,
             )
         )
     return results
+
+
+def _end_component(entry: dict[str, float], component: str, end: str) -> float:
+    """One local end-force component, preferring the explicit ``*_local`` alias.
+
+    :meth:`~fea_toolkit.io.results_repository.ResultsRepository.element_forces`
+    exposes each component both under its bare key (``fx_i``) and, when the
+    value is element-local, under a ``{component}_{end}_local`` alias.  A local
+    archive's bare arrays *are* the local values, but a legacy global archive
+    may carry only the explicit aliases — so read the alias first and fall back.
+
+    Args:
+        entry: One element's ``{component_end: value}`` force map.
+        component: ``"fx"`` / ``"fy"`` / ``"fz"`` / ``"mx"`` / ``"my"`` / ``"mz"``.
+        end: ``"i"`` or ``"j"``.
+
+    Returns:
+        The component value, or ``0.0`` when the archive did not record it.
+    """
+    key = f"{component}_{end}"
+    value = entry.get(f"{key}_local")
+    if value is None:
+        value = entry.get(key)
+    return 0.0 if value is None else float(value)
+
+
+def member_demands_from_forces(
+    forces: dict[str, dict[str, float]],
+) -> tuple[dict[str, float], dict[str, float], dict[str, float]]:
+    """Reduce solved element end-forces to per-element AISC design demands.
+
+    The bridge between a solved case's element forces and
+    :func:`member_design_check`: each element's two end forces collapse to one
+    governing value per demand, keyed by element id, ready for
+    :func:`member_design_check` to envelope across a member's sub-elements
+    (``collect_descendants`` leaves) and resolve to the root member.
+
+    Sign conventions follow the toolkit's local-force layout (the
+    ``eleResponse(tag, "localForces")`` 12-component order
+    ``(N, Vy, Vz, T, My, Mz)`` per end, see :func:`member_force_at_t`):
+
+    * **axial** — ``max(0, fx_i)``, the compressive force.  The local ``fx`` is
+      **compression-positive** at the I-end (verified: a compressed column
+      yields ``fx_i = +P``); the J-end is the equal-and-opposite reaction, so it
+      is *not* a second compression sample.  A member in tension clamps to
+      ``0.0`` (``§H1`` is the compression + bending check).
+    * **moment_major** — ``max(|mz_i|, |mz_j|)``, the strong-axis (local 3-3)
+      moment.
+    * **moment_minor** — ``max(|my_i|, |my_j|)``, the weak-axis (local 2-2)
+      moment.
+
+    Args:
+        forces: ``{elem_id: {component_end: value}}`` as
+            :meth:`~fea_toolkit.io.results_repository.ResultsRepository.element_forces`
+            returns it (local end forces).
+
+    Returns:
+        ``(axial, moment_major, moment_minor)`` — three ``{elem_id: value}``
+        dicts in model units (forces, and force × length).  The same three keys
+        :func:`member_design_check` takes as its ``axial_demand`` /
+        ``moment_major`` / ``moment_minor`` parameters.
+    """
+    axial: dict[str, float] = {}
+    moment_major: dict[str, float] = {}
+    moment_minor: dict[str, float] = {}
+
+    for elem_id, entry in forces.items():
+        axial[elem_id] = max(0.0, _end_component(entry, "fx", "i"))
+        moment_major[elem_id] = max(
+            abs(_end_component(entry, "mz", "i")), abs(_end_component(entry, "mz", "j"))
+        )
+        moment_minor[elem_id] = max(
+            abs(_end_component(entry, "my", "i")), abs(_end_component(entry, "my", "j"))
+        )
+
+    return axial, moment_major, moment_minor

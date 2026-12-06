@@ -155,6 +155,30 @@ WALL_SHEAR_CHECK_PARAMS: dict[str, ParamSpec] = {
 }
 
 MEMBER_DESIGN_CHECK_PARAMS: dict[str, ParamSpec] = {
+    "case": ParamSpec(
+        default="",
+        type=str,
+        help=(
+            "Solved case (or combination) whose element forces provide the demands.  "
+            "When set, the axial / major / minor demands are read from that case's "
+            "solved element forces — enveloped across each member's sub-elements — "
+            "and the explicit 'axial' / 'moment_major' / 'moment_minor' dicts are "
+            "ignored.  Leave empty to use the explicit demand dicts instead."
+        ),
+    ),
+    "member_groups": ParamSpec(
+        default={},
+        type=dict,
+        help=(
+            "Combine a string of (typically collinear) elements into one design "
+            "member, keyed by a member label: {label: [element ids ...]}.  Each "
+            "group is resolved to its roots and checked once — its forces enveloped "
+            "over all the listed elements, its length their summed span, and its "
+            "section assumed uniform (taken from the first element; stepped/tapered "
+            "chains are out of scope).  Elements not in any group are checked "
+            "individually."
+        ),
+    ),
     "axial": ParamSpec(
         default={},
         type=dict,
@@ -540,26 +564,93 @@ def run_member_shear_capacity(context: StepContext, step: Step) -> list[StepResu
     return [StepResult(kind=TABLE, label="Member shear capacity", payload=table)]
 
 
+def _root_frame_ids(model) -> list[str]:
+    """The design members — frame elements that are not a child of another.
+
+    In a prepared :class:`~fea_toolkit.model.mesh_model.MeshModel` a frame that
+    was split at its joints is ``inactive`` with ``child_ids``; its active leaf
+    sub-elements carry a ``parent_id``.  The roots (``parent_id`` absent or
+    dangling) are the *members* a design check operates on — one row each,
+    enveloping the leaves' forces.
+    """
+    elements = model.frame_elements
+    all_ids = set(elements)
+    return sorted(
+        eid
+        for eid, elem in elements.items()
+        if elem.parent_id is None or elem.parent_id not in all_ids
+    )
+
+
+def _case_demands(context: StepContext, case: str):
+    """Read a solved case's element forces and reduce them to design demands.
+
+    Assembles the in-memory archive from ``context.case_results`` (the same seam
+    :mod:`fea_toolkit.workflow.verbs.chart` uses) and reduces the case's local
+    end forces with :func:`~fea_toolkit.capacity.aisc360.member_demands_from_forces`.
+
+    Args:
+        context: The run's working state (``case_results`` + ``model``).
+        case: A solved case or combination label.
+
+    Returns:
+        ``(axial, moment_major, moment_minor)`` keyed by element id, or ``None``
+        when the case is absent or recorded no element forces.
+    """
+    from ...capacity.aisc360 import member_demands_from_forces
+    from ...io.npz_writer import results_arrays
+    from ...io.results_repository import NpzResultsRepository
+
+    arrays = results_arrays(
+        context.model_data,
+        static_results=context.case_results,
+        mesh_model=context.model,
+    )
+    forces = NpzResultsRepository(arrays).element_forces(case)
+    if not forces:
+        return None
+    return member_demands_from_forces(forces)
+
+
 def run_member_design_check(context: StepContext, step: Step) -> list[StepResult]:
     """AISC 360-16 §H1 per-member interaction DCR (``K = 1``) for the selected frames.
 
     Wraps :func:`fea_toolkit.capacity.aisc360.member_design_check`, which pairs
     the §E3 column strength and the §F2 flexural strength (incl. lateral-
     torsional buckling when an ``Lb`` is supplied for an I-section) with the
-    §H1.1 interaction.  The demands are the step's ``axial`` / ``moment_major`` /
-    ``moment_minor`` dicts — feed them the second-order (or B1/B2-amplified)
-    forces of a solved case.  Members whose section, material or ``Fy`` is
-    missing are skipped rather than given fabricated capacities.
+    §H1.1 interaction.
+
+    The demands come from one of two places:
+
+    * **a solved case** (``params["case"]`` set) — the member forces are read
+      from that case's solved element forces and enveloped across each design
+      member's sub-elements (the ``leaves`` column lists them).  This is the
+      end-to-end path: ``mesh`` → ``run_static`` → ``member_design_check``.
+    * **explicit demand dicts** (``case`` empty) — the step's ``axial`` /
+      ``moment_major`` / ``moment_minor`` dicts, for a hand-fed second-order
+      (or B1/B2-amplified) demand.
+
+    Several collinear roots may be combined into one design member with
+    ``params["member_groups"]`` (``{label: [element ids]}``) — e.g. a column
+    authored one frame per floor — so the member is checked once under its
+    label, with demands enveloped across the chain and its §E3 length the
+    summed span.
+
+    Members whose section, material or ``Fy`` is missing are skipped rather than
+    given fabricated capacities.
 
     Args:
         context: The run's working state.  ``model_data`` supplies the members,
-            sections, materials and units.
+            sections, materials and units; ``model`` (the prepared mesh) and
+            ``case_results`` are read when ``params["case"]`` is set.
         step: The step to run.  ``selection`` picks the members; ``params`` carry
-            the demand dicts, ``Lb`` and the resistance factors.
+            the demand source (``case`` or the explicit dicts), the optional
+            ``member_groups`` grouping, ``Lb`` and the resistance factors.
 
     Returns:
         One :data:`~fea_toolkit.workflow.steps.TABLE` result — one row per
-        member with the demands, available strengths and the §H1.1 DCR.
+        design member with its sub-elements (``leaves``), the demands, available
+        strengths and the §H1.1 DCR.
 
     Raises:
         ValueError: If a parameter is not declared by this verb.
@@ -570,26 +661,57 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         "member_design_check", MEMBER_DESIGN_CHECK_PARAMS, step.params
     )
     md = context.model_data
-    if step.selection is None:
-        frame_ids = sorted(md.frame_elements)
+    case = params["case"] or ""
+
+    if case:
+        # Drive the demands from a solved case.  The mesh the solve ran on
+        # supplies the split hierarchy, so a design member is its root and the
+        # case's leaf forces envelope onto it (member_design_check resolves
+        # each id to its root parent).
+        mesh = context.model
+        if mesh is None or case not in context.case_results:
+            context.log(f"Member design check: no solved case {case!r} — skipped")
+            return []
+        demands = _case_demands(context, case)
+        if demands is None:
+            context.log(f"Member design check: case {case!r} recorded no element forces — skipped")
+            return []
+        axial, moment_major, moment_minor = demands
+        model = mesh
+        if step.selection is None:
+            frame_ids = _root_frame_ids(mesh)
+        else:
+            frame_ids = sorted(step.selection.get_frame_ids(mesh))
     else:
-        frame_ids = sorted(step.selection.get_frame_ids(md))
+        axial = params["axial"]
+        moment_major = params["moment_major"] or None
+        moment_minor = params["moment_minor"] or None
+        model = md
+        if step.selection is None:
+            frame_ids = sorted(md.frame_elements)
+        else:
+            frame_ids = sorted(step.selection.get_frame_ids(md))
 
     results = member_design_check(
-        md,
+        model,
         frame_ids,
-        axial_demand=params["axial"],
-        moment_major=params["moment_major"] or None,
-        moment_minor=params["moment_minor"] or None,
+        axial_demand=axial,
+        moment_major=moment_major,
+        moment_minor=moment_minor,
         Lb=params["Lb"] or None,
+        member_groups=params["member_groups"] or None,
         k=params["k"],
         phi_c=params["phi_c"],
         phi_b=params["phi_b"],
     )
 
+    # Member composition is reviewable: each row names the sub-elements whose
+    # forces were enveloped into the member's demands (a grouped member lists
+    # the leaves of every element in its chain).
     rows = tuple(
         (
             r.elem_id,
+            ", ".join(r.leaves),
             r.section,
             _num(r.Pr),
             _num(r.Pc),
@@ -604,7 +726,19 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
     )
     table = Table(
         title="Member design (AISC 360-16 §H1)",
-        columns=("element", "section", "Pr", "Pc", "Mrx", "Mcx", "Mry", "Mcy", "DCR", "ok"),
+        columns=(
+            "element",
+            "leaves",
+            "section",
+            "Pr",
+            "Pc",
+            "Mrx",
+            "Mcx",
+            "Mry",
+            "Mcy",
+            "DCR",
+            "ok",
+        ),
         rows=rows,
     )
     context.log(f"Member design check: {len(rows)} member(s) checked")
