@@ -263,9 +263,11 @@ sequence of `docs/modal_analysis.md` §1.2 is built from static solves.  The fir
 half is already available (`mass_proportional_load` = f = M·r, `rayleigh_period` = the
 Rayleigh quotient); the full load-dependent basis is planned but unimplemented.
 
-**What.**  SAP2000/ETABS default their modal cases to **load-dependent Ritz vectors**, and
-the GB 50011 checklist (cl. 5.2) asks the engineer to confirm the Ritz load vectors cover
-the relevant acceleration directions.  A native `ritz` step lets fea_toolkit reproduce the
+**What.**  SAP2000/ETABS automatically create an **eigenvector** modal case for a new model
+and offer **load-dependent Ritz vectors** as an available — and, for response-spectrum /
+time-history superposition, recommended — method; the GB 50011 checklist (cl. 5.2) asks the
+engineer to confirm the Ritz load vectors cover the relevant acceleration directions.
+A native `ritz` step lets fea_toolkit reproduce the
 CSi Ritz basis for cross-checking response-spectrum results rather than silently differ from
 them — a *parity/verification* feature, not a speed win (OpenSees' ARPACK already returns
 all modes fast).  Ritz is load-specific and approximate (§1.3): a mode orthogonal to every
