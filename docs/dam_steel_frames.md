@@ -81,10 +81,14 @@ route.
 
 ## 4. What remains (the gap list)
 
-1. **`capacity/aisc360.py`** — a new code module holding `tau_b(alpha_pr_py)`,
-   the `0.8` stiffness factor, `B1`/`B2`, the notional-load magnitude
-   `N_i = 0.002 α Y_i`, and the H1 interaction equations.  One module per code,
-   per the `capacity/` contract.
+1. ~~**`capacity/aisc360.py`**~~ ✅ **Landed 2026-12-07** — the DAM code module
+   now holds `tau_b`, the `0.8` stiffness factors (`reduced_axial_stiffness` /
+   `reduced_flexural_stiffness`), `cm_factor`, `b1_moment_amplification` /
+   `b2_moment_amplification`, `notional_load` (`N_i = 0.002·α·Y_i`), and the H1
+   interaction (`h1_interaction`), each with a stable `clause_key`.  Registered
+   in `capacity/__init__.py`; `tests/test_capacity_aisc360.py`.  Items 2–4 below
+   (notional-load *generation* verb, reduced-stiffness *application* in the
+   Preprocessor, `K = 1` design *wiring*) remain open.
 2. **Notional-load generation** — emit `N_i` as lateral `FramePointLoad`s at
    each storey (and its direction set), reusing `build_gravity_patterns` /
    `infer_loads`.  This is a load-authoring step, i.e. a workflow verb /
@@ -170,6 +174,87 @@ are right; the mid-span moment is first-order.
    of the member, or an **internally geometrically nonlinear element** (the
    `-geomNonlinear` / `NL` / `CBDI` family), so the *analysis* itself carries
    P-δ and the reconstruction has a true second-order end state to work from.
+
+### 7.1 End-to-end consumer wiring (how the bow reaches the report)
+
+The plumbing is in place — `member_force_at_t` / `sample_member_forces` accept the
+`displaced_shape` bow, `bow_shape_from_displacements` builds it, `analysis/static.py`
+flags `second_order` in the result metadata, and `sum_storey_forces(mode="cut")`
+threads a per-member `displaced_shape` key.  The one remaining step is the
+**caller-side assembly** — the report's storey-force plot (`plotting/force_diagram.py`
+`_build_storey_series`) and the per-member force diagram (`plotting/viewer.py`
+`overlay_forces`) must build the bow and hand it in.  The flow, per case and per
+member:
+
+1. **Resolve the member's node sequence.**  Walk the parent→child hierarchy
+   (`parent_id` / `child_ids` / `t_locations`) to get the ordered node tags from
+   one end to the other, including the interior nodes a subdivided member gained
+   (P50).  A **two-node** member has no interior nodes, so its bow is zero — the
+   reconstruction is the straight-chord transport (today's behaviour).
+2. **Read the node displacements** for the case — the archive's `node_dx/dy/dz`
+   (or `ResultsRepository.nodal_displacements(case)`, `{node_id: (dx, dy, dz)}`).
+3. **Compute the local axes** with `get_local_axes(axis, angle)` (the member's
+   `angle` and its chord vector).
+4. **Build the bow callable:**
+   `bow_shape_from_displacements(node_tags, node_xyz, node_disp, vx, vy, vz, length)`.
+5. **Pass it in** — as `member["displaced_shape"]` for `sum_storey_forces`, or as
+   the `displaced_shape=` kwarg to `sample_member_forces` for the per-member
+   diagram.
+
+Gate on the result's `second_order` flag (`metadata["second_order"]`, or
+`config["geom_transf_type"] in ("PDelta", "Corotational")`): a **first-order** case
+has no bow to add, so pass `None` (the reconstruction is bit-identical to today).
+A subdivided member whose interior node displacements are missing in the archive
+degrades to the zero bow — never an error.
+
+**Granularity.**  The archive stores forces **per child element** (two nodes each),
+so a child's own bow is zero — the straight-chord transport is already exact for
+it.  The `N·v` correction is a **parent-level** quantity: it applies when a
+consumer *groups* a subdivided member's children back into the parent (via
+`parent_id` / `child_ids`) and reconstructs the **parent's** interior force from the
+parent's end force plus the interior (child-boundary) node displacements.  A
+consumer that only walks the archive's per-child records needs no bow — each child
+is straight, so `member_force_at_t` on it is already exact.
+
+```python
+from fea_toolkit.model.geometry import get_local_axes
+from fea_toolkit.model.geometry_frames import bow_shape_from_displacements
+
+def member_bow(elem, node_xyz, node_disp, geometry) -> callable | None:
+    """Build the N·v bow for one (possibly subdivided) member, or None."""
+    tags = ordered_node_sequence(elem, geometry)      # parent + interior children
+    if len(tags) < 3:                                 # two-node member → no bow
+        return None
+    axis = chord_vector(node_xyz, tags[0], tags[-1])
+    vx, vy, vz = get_local_axes(axis, elem.angle)
+    length = chord_length(node_xyz, tags[0], tags[-1])
+    return bow_shape_from_displacements(tags, node_xyz, node_disp, vx, vy, vz, length)
+```
+
+### 7.2 Section-force response (Option B) — what it means and what it affects
+
+The current `AnalysisBuilder.extract_section_force_stations` is the **statics**
+reconstruction (`member_force_at_t`) — exact for elastic and post-yield members,
+but **first-order** (it omits the `N·v` term).  **Option B** is the element's *own*
+**section-force response** — `eleResponse(tag, "section", secTag, "force")` at the
+integration points — which is the raw section force field the element computed
+internally, *including* the geometric-stiffness term:
+
+| Element family | Section response (`eleResponse("section")`) |
+|---|---|
+| **Force-based** — `forceBeamColumn`, `nonlinearBeamColumn`, `forceBeamColumnCBDI`, `mixedBeamColumn` | The **true** second-order interior force: the flexibility formulation enforces equilibrium at each section, so the section forces reflect the P-δ geometric stiffness. |
+| **Displacement-based** — `dispBeamColumn`, `elasticBeamColumn` | **Discretisation-approximate**: interpolated from the nodal displacements through the shape functions, so it is *not* a reliable second-order interior force. |
+
+**What it affects** — only the *reported interior force of a **single-element
+member** run second-order without subdivision*.  For a subdivided member the
+intermediate node displacements give an exact bow (Option C) with no extra
+OpenSees calls, so Option B is unnecessary.  For a single displacement-based
+element, Option B is approximate and adds nothing.  So Option B is the narrow,
+opt-in fallback for a **single force-based element** — e.g. `fiber_element_type =
+"forceBeamColumnCBDI"` (M1a) with no subdivision — where the archive has no
+interior nodes and the statics reconstruction would understate the mid-span
+moment by the `N·v` term.  It is a documented path, **not** the default; the
+rigorous DAM route remains `PDelta` + subdivision + Option C.
 
 ## 8. OpenSees second-order / warping element options
 

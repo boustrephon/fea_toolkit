@@ -31,6 +31,16 @@ from ._common import (
     force_length_unit_label,
     force_unit_label,
 )
+from .aisc360 import (
+    b1_moment_amplification,
+    b2_moment_amplification,
+    cm_factor,
+    h1_interaction,
+    notional_load,
+    reduced_axial_stiffness,
+    reduced_flexural_stiffness,
+    tau_b,
+)
 from .asce41 import hinge_length
 from .elwood_limit_state import (
     ElwoodColumnGeometry,
@@ -80,7 +90,10 @@ __all__ = [
     "WallShearCheckResult",
     "axial_capacity",
     "axial_capacity_surface",
+    "b1_moment_amplification",
+    "b2_moment_amplification",
     "capacity_dcr",
+    "cm_factor",
     "elwood_axial_deg_slope",
     "elwood_axial_drift_at_failure",
     "elwood_column_geometry",
@@ -92,15 +105,20 @@ __all__ = [
     "euler_buckling_load",
     "force_length_unit_label",
     "force_unit_label",
+    "h1_interaction",
     "hinge_length",
     "member_shear_capacity",
     "member_stability",
     "moment_amplification_factor",
     "moment_capacity",
+    "notional_load",
+    "reduced_axial_stiffness",
+    "reduced_flexural_stiffness",
     "report_shear_failure",
     "shear_backbone",
     "shear_capacity",
     "slenderness_ratio",
+    "tau_b",
     "three_point_axial_surface",
     "wall_shear_check",
 ]

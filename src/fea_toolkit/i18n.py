@@ -47,6 +47,7 @@ CLAUSE_DISPLAYS: dict[str, dict[str, str]] = {
     "GB50010:6.2.15": {"en": "GB 50010 §6.2.15"},
     "GB50010:6.3.4": {"en": "GB 50010 §6.3.4"},
     "ASCE41:10.8": {"en": "ASCE 41-17 §10.8"},
+    "AISC360:H1.1": {"en": "AISC 360-16 §H1.1"},
 }
 
 

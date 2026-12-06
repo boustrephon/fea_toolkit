@@ -10,6 +10,33 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-07 — M1c: the DAM code module `capacity/aisc360.py`)
+
+M1 (steel design close-out) tranche 1c landed: the AISC 360-16 Direct Analysis
+Method formulas now live in a dedicated `capacity/` module.  Relocated from
+`docs/dam_steel_frames.md` §4 gap item 1; the notional-load *generation*,
+reduced-stiffness *application* and `K = 1` *wiring* remain open (gap items 2–4).
+
+#### M1c — AISC 360-16 DAM formulas (pure code, no OpenSees)
+
+- `capacity/aisc360.py` — `tau_b` (Eq. C2-2a/b), `notional_load`
+  (`N_i = 0.002·α·Y_i`, Eq. C2-1), `cm_factor` (Eq. A-8-4),
+  `b1_moment_amplification` (Eq. A-8-3), `b2_moment_amplification` (Eq. A-8-6),
+  `reduced_axial_stiffness` / `reduced_flexural_stiffness` (`EA* = 0.8·EA`,
+  `EI* = 0.8·τ_b·EI`, §C2.3), and `h1_interaction` (Eqs. H1-1a/b) — the last
+  returning a `CapacityResult` with `clause_key = "AISC360:H1.1"`.
+- `capacity/__init__.py` — the eight names registered in the facade + `__all__`.
+- `i18n.py` — `AISC360:H1.1` added to `CLAUSE_DISPLAYS`.
+- `tests/test_capacity_aisc360.py` (18 tests) — the τ_b piecewise, the notional
+  load (LRFD/ASD), Cm single/reverse curvature, B1/B2 amplification + the
+  buckling divergence, the reduced stiffnesses, and the H1 axial-/bending-
+  dominant branches incl. the degenerate-capacity → `inf` path.
+
+`B1`/`B2` here are the *factored* (`α`) Appendix-8 forms — distinct from
+`capacity/stability.py`'s `moment_amplification_factor` (`1/(1−P/P_e)`, the
+member P-δ screen) — so both coexist without a name clash.  `B2` (the sway
+factor) is new; `stability.py` is member-level only.
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system
