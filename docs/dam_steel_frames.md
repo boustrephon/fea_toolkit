@@ -111,14 +111,105 @@ route.
    `Lb` regimes), and `member_design_check`, which feeds the second-order (or
    B1/B2-amplified) demands into a per-member §H1.1 DCR (`MemberDesignResult`)
    at `K = 1`.  It shares `euler_buckling_load` with `member_stability` (the P-δ
-   screen) and resolves each member to its root parent; an optional `Lb` map
-   switches the major-axis capacity from plastic to LTB-reduced.
+   screen) and resolves each member to its root parent; several collinear roots
+   can be combined into one member via the verb's `member_groups` map, and an
+   optional `Lb` map switches the major-axis capacity from plastic to
+   LTB-reduced.
    `tests/test_aisc360_member_design.py` (a synthetic column plus a real W14×48
    from the in-code AISC table) and `tests/test_aisc360_design_examples.py`
    (regression against published AISC *Design Examples* E.1D / E.1A / H.1A —
    `Fcr`, `Pn`, `φcPn`, the H1-1a interaction ratio and the LTB-reduced `φbMnx`
-   all reproduced).  A `member_design_check` `TABLE` verb (see §7.1) surfaces the
-   per-member DCR from a recipe's supplied demand dicts.
+   all reproduced).  A `member_design_check` `TABLE` verb (see §4.1) surfaces the
+   per-member DCR — either from a recipe's supplied demand dicts, or end-to-end
+   from a solved case's element forces (its ``case`` parameter).
+
+### 4.1 `member_design_check` — end-to-end consumer wiring
+
+The design step reads its demands from one of two places (the verb's ``case``
+parameter selects):
+
+* **a solved case** (``case="DEAD"``, …) — the verb assembles the in-memory
+  archive from ``context.case_results`` (the same ``results_arrays`` +
+  ``NpzResultsRepository`` seam :mod:`fea_toolkit.workflow.verbs.chart` uses),
+  reads the case's element end forces with
+  ``ResultsRepository.element_forces(case)``, and reduces them to the three
+  demand dicts with :func:`fea_toolkit.capacity.aisc360.member_demands_from_forces`.
+* **explicit demand dicts** (``case`` empty) — the step's ``axial`` /
+  ``moment_major`` / ``moment_minor`` dicts, for a hand-fed second-order (or
+  B1/B2-amplified) demand.
+
+The recipe is the ordinary prepare-then-solve chain:
+
+```python
+Recipe(steps=[
+    Step("mesh"),
+    Step("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}}),
+    Step("member_design_check", params={"case": "DEAD", "Lb": {"1": 3.0}}),
+])
+```
+
+**Member identification — the design member is the root, not the element.**  A
+SAP2000 frame authored between connections (or lateral restraint points) is the
+*design member*; the ``mesh`` step may subdivide it into several FEA leaf
+sub-elements (``parent_id`` / ``child_ids``, the inactive parent retained).  The
+check therefore resolves each id to its **root parent** and *envelopes* the leaf
+forces onto it — the most compressive axial and the largest-magnitude moments
+across the sub-elements.  So the check is one row per member, never one row per
+sub-element.  Each row's **``leaves`` column** lists the sub-elements whose
+forces were enveloped, making the member → elements mapping explicit and
+reviewable.
+
+**Grouping collinear roots.**  A physical member is sometimes authored as a
+*string* of collinear frames — a column broken at every floor, or a beam split
+at an intermediate load point — so no single parent spans the full member.  The
+``member_groups`` parameter combines such a string into one design member:
+
+```python
+Step("member_design_check", params={
+    "case": "DEAD",
+    "member_groups": {"C1": ["101", "102", "103"]},  # three floor segments
+})
+```
+
+Each group is checked **once** under its label: its demands are enveloped over
+all the listed elements, its §E3 length is the *sum* of their spans (the
+end-to-end length), and the ``leaves`` column then lists every element in the
+chain.
+
+**Uniform-section chains only.**  ``member_groups`` assumes every element in a
+group shares *one* cross-section — it takes the first element's section and
+checks the whole chain against it.  That is the right model for a member whose
+segments were introduced only by framing (floor breaks, load points) but are
+physically the same shape.  It is **not** a substitute for a genuinely *stepped*
+or *tapered* member — a fabricated plate girder with a variable flange, or a
+column with a reduced section over part of its height — whose strength must be
+assessed segment-by-segment.
+
+*Future development (not needed now):* non-uniform-section chains.  A proper
+treatment would give the group a **list of section names (one per segment)** or
+a step/taper definition, evaluate each segment's §E3 / §F2 capacity against its
+own section and unbraced length, and take the worst DCR along the member
+(AISC 360 **§E6 built-up / tapered members** and the **§F flexural provisions for
+tapered members** are the governing clauses).  Until then, a stepped member must
+be authored as separate ``member_groups`` labels (or checked element-by-element)
+so no segment is checked against a neighbouring segment's section.
+
+**Force reduction** (:func:`~fea_toolkit.capacity.aisc360.member_demands_from_forces`),
+from the local end forces (``localForces`` 12-component order
+``(N, Vy, Vz, T, My, Mz)`` per end):
+
+* ``Pr`` (compression) = ``max(0, fx_i)`` — the local ``fx`` is
+  **compression-positive** at the I-end (a compressed column yields ``fx_i = +P``);
+  the J-end is its equal-and-opposite reaction, not a second sample.  A member in
+  tension clamps to ``0`` (§H1 is the compression + bending check).
+* ``Mrx`` (major, local 3-3) = ``max(|mz_i|, |mz_j|)``.
+* ``Mry`` (minor, local 2-2) = ``max(|my_i|, |my_j|)``.
+
+``Lb`` (the unbraced length for §F2 lateral-torsional buckling) stays a
+user-supplied modelling input — it is a property of the lateral restraint, not
+something the solve can derive.  Members whose section, material or ``Fy`` is
+missing are skipped, not given fabricated capacities.
+
 
 ## 5. Verdict
 

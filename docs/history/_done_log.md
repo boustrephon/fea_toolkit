@@ -107,6 +107,52 @@ auto-read of solved element forces from the archive stays the deferred
 end-to-end consumer wiring.  Registered in `registry.py`;
 `tests/test_recipe.py::TestCapacityAndMeshCheckVerbs::test_member_design_check_reports_the_h1_dcr`.
 
+## DONE (2026-12-07 — M1i: `member_design_check` end-to-end consumer wiring)
+
+The deferred end-to-end wiring (noted in M1h) landed: the `member_design_check`
+verb now reads a solved case's element forces straight from the archive.  Its
+`case` parameter selects a solved case (or combination) in
+`context.case_results`; the verb assembles the in-memory archive
+(`results_arrays` + `NpzResultsRepository`, the same seam `chart` uses) and
+reduces the case's local end forces to the three demand dicts with a new pure
+helper, `capacity.aisc360.member_demands_from_forces`:
+
+- `Pr` (compression) = `max(0, fx_i)` — the local `fx` is **compression-positive**
+  at the I-end (verified against `eleResponse("localForces")`: a compressed
+  column yields `fx_i = +P`); the J-end is the equal-and-opposite reaction.
+- `Mrx` (major) = `max(|mz_i|, |mz_j|)`, `Mry` (minor) = `max(|my_i|, |my_j|)`.
+
+The check resolves each id to its **root parent** and envelops the leaf forces
+onto it, so a member subdivided by `mesh` is one row, not one row per
+sub-element; a new **`leaves` column** lists the sub-elements whose forces were
+enveloped, making the member → elements mapping reviewable.  `Lb` stays a
+user-supplied modelling input.  `capacity/__init__.py` exports
+`member_demands_from_forces`; `docs/dam_steel_frames.md` §4.1 documents the
+workflow; `tests/test_aisc360_member_design.py` (2 tests) +
+`tests/test_recipe.py::TestEndToEnd::test_member_design_check_reads_forces_from_a_solved_case`.
+
+## DONE (2026-12-07 — M1j: `member_groups` — combining a chain of roots)
+
+The design member need not be a single root parent: a physical member is often
+authored as a *string* of collinear frames (a column broken per floor, a beam
+split at a load point), so no one parent spans the member between lateral
+restraints.  `member_design_check` gained a `member_groups` parameter —
+``{label: [element ids]}`` — that combines such a string into one design member:
+
+- Each group resolves its ids to roots and is checked **once** under the label;
+  its demands (`Pr`/`Mrx`/`Mry`) are enveloped over every listed element, its
+  §E3 length is the *sum* of their spans (the end-to-end length), and its section
+  is the first element's (a stepped member is out of scope).
+- `MemberDesignResult` gained a `leaves` field (the enveloped leaf ids), so the
+  verb's `leaves` column lists a grouped member's full chain.
+- Elements not in any group are still checked individually (or scoped by the
+  selection).
+
+The `member_groups` param is exposed on the verb; `tests/test_aisc360_member_design.py`
+(`test_member_groups_combine_a_chain_of_collinear_roots`) and
+`tests/test_recipe.py::TestCapacityAndMeshCheckVerbs::test_member_design_check_combines_a_member_group`;
+`docs/dam_steel_frames.md` §4.1.
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system

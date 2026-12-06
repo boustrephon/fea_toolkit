@@ -82,7 +82,16 @@ verb — landed 2026-12-07), **M1e** (the `notional_loads` verb — landed
 2026-12-07) and **M1f** (the `K = 1` design wiring — landed 2026-12-07) close
 out **M1** — the DAM mechanics, code module, reduced-stiffness application,
 notional-load generation and member design are all landed.
-`docs/dam_steel_frames.md` §4 items 1–4 are complete.
+`docs/dam_steel_frames.md` §4 items 1–4 are complete.  The follow-on tranches
+are landed too: **M1g** (§F2 lateral-torsional buckling), **M1h** (the
+`member_design_check` `TABLE` verb), **M1i** (the end-to-end consumer wiring
+— the verb's `case` parameter reads a solved case's element forces into the
+check, enveloped per design member and surfaced with a `leaves` column) and
+**M1j** (the `member_groups` parameter — combine a string of collinear roots
+into one design member), so M1 is fully closed out.  One item is deliberately
+deferred: **non-uniform (stepped/tapered) member chains** — `member_groups`
+assumes a uniform section today; the §E6 built-up/tapered treatment is future
+work (see `docs/dam_steel_frames.md` §4.1).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
