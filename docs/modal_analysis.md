@@ -263,7 +263,8 @@ inertia (SAP2000's ``JOINT ADDED MASS ASSIGNMENTS`` ``MMI1/2/3`` columns) as
 the three rotational diagonal terms — but only when the MASS SOURCE selects
 ``Masses`` — and ``config["element_rotational_inertia"] = True`` derives each
 member's own rotary inertia (``ρ·L·(I22 + I33, I22, I33)`` — the polar moment
-about the member's own axis plus the two bending inertias) from its self-mass,
+about the member's own axis plus the two bending inertias — scaled by the
+section's ``MMod``) from its self-mass,
 gated by the ``Elements`` selection — ``ops.mass(node, m, m, m, Ix, Iy, Iz)`` —
 refining the torsional period beyond the gyratory term alone.  Inertia authored
 in a non-``Global`` ``CoordSys`` is skipped with a warning, and an inclined
@@ -448,13 +449,17 @@ entry point is missing; the plan is:
    displacements, form the next load as `M v_k`, and solve again — no
    reimplementation of the solver, only this new load entry point.
 3. **Mass-orthonormalisation** — a Gram–Schmidt pass over `masses` (or NumPy).
-4. **Rayleigh–Ritz reduction** — assemble M_r = Vᵀ M V from the diagonal lumped
-   mass and the Ritz basis V = [v₁ … v_n]; the reduced stiffness needs no K
-   assembly either, because each vector satisfies K v_j = M v_{j-1} (with
-   v₀ := r), so K_r[i,j] = v_iᵀ M v_{j-1}.  Solve the small symmetric-definite
-   generalised eigenproblem with **NumPy only** — Cholesky-factor M_r = L Lᵀ,
-   then `numpy.linalg.eigh` on L⁻¹ K_r L⁻ᵀ (no `scipy`, which is not a
-   dependency).
+4. **Rayleigh–Ritz reduction** — form the reduced matrices in the **raw** basis
+   `V_raw = [v₁ … v_n]`, where the recurrence `K v_j = M v_{j-1}` (with `v₀ := r`) is
+   valid, so the reduced stiffness needs no K assembly:
+   `M_raw = V_rawᵀ M V_raw` (diagonal lumped mass) and `K_raw[i,j] = v_iᵀ M v_{j-1}`.
+   Then mass-orthonormalise with a Gram–Schmidt pass — `Ṽ = V_raw C`, with `C` the
+   orthonormalisation coefficients — and **transform** both reduced matrices with the
+   same coefficients: `M_r = Cᵀ M_raw C`, `K_r = Cᵀ K_raw C`.  Do not apply the
+   raw-vector recurrence directly to the orthonormal basis (it does not hold there).
+   Solve the small symmetric-definite generalised eigenproblem with **NumPy only** —
+   Cholesky-factor `M_r = L Lᵀ`, then `numpy.linalg.eigh` on `L⁻¹ K_r L⁻ᵀ` (no
+   `scipy`, which is not a dependency).
 5. **A `ritz` verb + `STEP_SPECS` entry**, a GUI preset, and results fan-out
    (periods + participation, mirroring `show_modal_result`).
 6. **Validation** — assert the Ritz periods converge to the `run_modal_analysis`

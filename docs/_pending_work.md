@@ -282,11 +282,15 @@ Ritz frequencies are upper bounds (periods lower bounds).
 2. `analysis/ritz.py` — `run_ritz_analysis(mesh_model, directions=("X","Y","Z"),
    n_vectors=…)` returning Ritz periods, frequencies and participation (like
    `run_modal_analysis`), delegating to the two-stage pipeline.
-3. Mass-orthonormalise the vectors, then the Rayleigh–Ritz reduction with **NumPy only**
-   (no `scipy`, which is not a dependency): assemble M_r = Vᵀ M V from the diagonal lumped
-   mass, K_r via the recurrence `K_r[i,j] = v_iᵀ M v_{j-1}` (since `K v_j = M v_{j-1}`) —
-   no explicit K assembly — then Cholesky `M_r = L Lᵀ` + `numpy.linalg.eigh` on
-   L⁻¹ K_r L⁻ᵀ.
+3. Reduce with **NumPy only** (no `scipy`, which is not a dependency).  The recurrence
+   `K v_j = M v_{j-1}` (with `v₀ := r`) holds only for the **raw** vectors, so form the
+   reduced matrices in the raw basis first — `M_raw = V_rawᵀ M V_raw` from the diagonal
+   lumped mass, and `K_raw[i,j] = v_iᵀ M v_{j-1}` (no explicit K assembly) — then
+   mass-orthonormalise (`Ṽ = V_raw C`, with `C` the orthonormalisation coefficients) and
+   **transform** both reduced matrices with those same coefficients: `M_r = Cᵀ M_raw C`,
+   `K_r = Cᵀ K_raw C`.  Do **not** apply the raw-vector recurrence directly to the
+   orthonormal basis (it does not hold there).  Cholesky `M_r = L Lᵀ` +
+   `numpy.linalg.eigh` on L⁻¹ K_r L⁻ᵀ.
 4. A `ritz` verb + `STEP_SPECS` entry and a GUI preset (mirroring the `modal` verb and
    `show_modal_result`), with results fan-out.
 5. **Validation** — assert Ritz periods converge to the `run_modal_analysis` eigen periods

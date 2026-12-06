@@ -104,7 +104,10 @@ Consequences that the mapping below relies on:
 - Member **roll angle** (`FrameElement.angle`, degrees about the member axis) is intrinsic
   and unchanged — `rotation = angle`.
 - Member-local axes stay aligned: PyNite local `x,y,z` ↔ SAP local `1,2,3`, so member-local
-  force vectors read back **1:1 with no sign flip**.
+  force vectors read back **1:1 with no sign flip** — except for an **upward-vertical**
+  member, whose transverse components (local 2/3 shear `fy`/`fz` and the bending moments
+  about them `my`/`mz`, at both ends) must be negated: PyNite's and CSI's
+  vertical-member local-axis conventions differ by 180° (see §5).
 - Section moments of inertia map `I22 → Iy` (weak) and `I33 → Iz` (strong) — the same
   convention as OpenSees's `elasticSection(E, A, Iz, Iy, G, J)`.
 - Self-weight is applied with `add_member_self_weight('FY', -self_weight_factor, case)`
