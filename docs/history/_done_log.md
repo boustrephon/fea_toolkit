@@ -37,6 +37,20 @@ reduced-stiffness *application* and `K = 1` *wiring* remain open (gap items 2–
 member P-δ screen) — so both coexist without a name clash.  `B2` (the sway
 factor) is new; `stability.py` is member-level only.
 
+## DONE (2026-12-07 — M1d: DAM reduced-stiffness application)
+
+Gap item 2 of `docs/dam_steel_frames.md` §4 landed: the `dam_reduced_stiffness`
+workflow verb applies the AISC 360-16 §C2.3 reduced stiffness as **separate**
+section modifiers — `A → 0.8·A` and `I33/I22 → 0.8·τ_b·I33/I22` — rather than a
+single shared material `E` (which cannot express two different factors).  It
+delegates to `capacity/aisc360`'s `reduced_axial_stiffness` /
+`reduced_flexural_stiffness` (one owner per fact), targets **frame** sections
+only, and is **opt-in** — a recipe without the step is untouched, so EC3 /
+GB 50017 / HK and AISC ELM runs are unaffected.  Copy-on-write via
+`_copy_for_preprocessing` + `dataclasses.replace`; the Preprocessor/capacity
+imports stay inside the function so the manifest loads OpenSees-free.  Registered
+in `workflow/registry.py`; `tests/test_dam_reduced_stiffness.py` (5 tests).
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system

@@ -33,6 +33,7 @@ from .checks import (
 )
 from .close import CLOSE_PARAMS, run_close
 from .combine import COMBINE_PARAMS, run_combine
+from .dam_reduced_stiffness import DAM_REDUCED_STIFFNESS_PARAMS, run_dam_reduced_stiffness
 from .fix_shell_only_base import FIX_SHELL_ONLY_BASE_PARAMS, run_fix_shell_only_base
 from .ida import IDA_PARAMS, run_ida
 from .import_tables import IMPORT_TABLES_PARAMS, run_import_tables
@@ -81,6 +82,7 @@ __all__ = [
     "CLOSE_PARAMS",
     "COMBINE_PARAMS",
     "CONNECTIVITY_PARAMS",
+    "DAM_REDUCED_STIFFNESS_PARAMS",
     "FIX_SHELL_ONLY_BASE_PARAMS",
     "HINGE_LENGTH_PARAMS",
     "HYSTERETIC_CHECK_PARAMS",
@@ -121,6 +123,7 @@ __all__ = [
     "run_check_self_weight",
     "run_close",
     "run_combine",
+    "run_dam_reduced_stiffness",
     "run_fix_shell_only_base",
     "run_hinge_length",
     "run_ida",

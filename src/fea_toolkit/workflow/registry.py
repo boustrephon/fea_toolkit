@@ -40,6 +40,7 @@ from .verbs import (
     CLOSE_PARAMS,
     COMBINE_PARAMS,
     CONNECTIVITY_PARAMS,
+    DAM_REDUCED_STIFFNESS_PARAMS,
     FIX_SHELL_ONLY_BASE_PARAMS,
     HINGE_LENGTH_PARAMS,
     HYSTERETIC_CHECK_PARAMS,
@@ -80,6 +81,7 @@ from .verbs import (
     run_check_self_weight,
     run_close,
     run_combine,
+    run_dam_reduced_stiffness,
     run_fix_shell_only_base,
     run_hinge_length,
     run_ida,
@@ -318,6 +320,17 @@ STEP_SPECS: dict[str, StepSpec] = {
             "'soften the wall' option, keeping its elements, loads and mass."
         ),
         docs=("stiffness_factors.md",),
+    ),
+    "dam_reduced_stiffness": StepSpec(
+        verb="dam_reduced_stiffness",
+        run=run_dam_reduced_stiffness,
+        params=DAM_REDUCED_STIFFNESS_PARAMS,
+        kind=MODEL,
+        help=(
+            "Apply the AISC 360-16 §C2.3 reduced stiffness (A×0.8, I×0.8·τ_b) "
+            "to the selected frame sections — the Direct Analysis Method step."
+        ),
+        docs=("dam_steel_frames.md",),
     ),
     "fix_shell_only_base": StepSpec(
         verb="fix_shell_only_base",

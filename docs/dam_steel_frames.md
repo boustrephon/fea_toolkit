@@ -93,14 +93,15 @@ route.
    each storey (and its direction set), reusing `build_gravity_patterns` /
    `infer_loads`.  This is a load-authoring step, i.e. a workflow verb /
    Preprocessor concern, not analysis logic.
-3. **Reduced-stiffness application** — apply the two modifiers separately to
-   the axial and flexural rigidities, not to a single shared `E`: `EA* = 0.8 EA`
-   (axial modifier `0.8`) and `EI* = 0.8 τ_b EI` (flexural modifier `0.8 τ_b`).
-   Because the two reductions differ, scaling one material `E` through
-   `scale_material_dict` alone cannot implement both — the axial and flexural
-   modifiers must be applied separately (e.g. as distinct section `A` / `I`
-   modifiers), with the SI→model-unit conversion applied **exactly once** per
-   quantity and never hand-converted.
+3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
+   `dam_reduced_stiffness` workflow verb applies the two modifiers **separately**
+   (`A → 0.8·A`, `I33/I22 → 0.8·τ_b·I33/I22`) as distinct section `A`/`I`
+   modifiers, never a single shared `E`; it delegates to
+   `capacity/aisc360.reduced_axial_stiffness` / `reduced_flexural_stiffness`
+   (the SI→model-unit conversion stays on the existing `scale_material_dict`
+   path, applied exactly once).  It is **opt-in and AISC-scoped** — a recipe that
+   omits the step (EC3 / GB 50017 / HK, or AISC ELM) is untouched.
+   `tests/test_dam_reduced_stiffness.py`.
 4. **`K = 1` design wiring** — feed the second-order forces (rigorous) or the
    `B1`/`B2`-amplified forces (Appendix 8) into `member_stability` (`K = 1`)
    and the H1 check; surface a per-member DCR like the other `capacity/`
