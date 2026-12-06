@@ -685,6 +685,35 @@ def brace_buckling_check(md: "SAPModelData", n_longest: int = 2, K: float = 1.0)
 # ═══════════════════════════════════════════════════════════════════
 
 
+def _frame_wmod(md: "SAPModelData", sec_name: str) -> float:
+    """A frame section's ``WMod`` modifier (default 1.0; explicit 0.0 kept)."""
+    sec = md.sections.get(sec_name)
+    if sec is None:
+        return 1.0
+    wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+    return 1.0 if wmod is None else float(wmod)
+
+
+def _analysis_self_weight(md: "SAPModelData", takeoff) -> float:
+    """Expected *analysis* self-weight: frame weight × ``WMod`` + area weight.
+
+    The shared takeoff (:func:`~fea_toolkit.model.quantities.model_quantities`)
+    computes the geometric weight (``A·unit_weight·L`` per frame) for the BOM /
+    report pipeline, which must stay unmodified.  The builders' *applied*
+    self-weight scales each frame by its section's ``WMod`` modifier, so the
+    consistency check's *expected* side applies the same scaling (default 1.0,
+    an explicit 0.0 preserved); area self-weight carries no ``WMod`` and is
+    taken as-is.
+    """
+    total = 0.0
+    for row in takeoff.rows:
+        weight = row.weight
+        if row.kind == "frame":
+            weight *= _frame_wmod(md, row.section)
+        total += weight
+    return total
+
+
 def check_self_weight_consistency(
     md: "SAPModelData",
     load_totals: Optional[dict[str, dict[str, float]]] = None,
@@ -717,7 +746,10 @@ def check_self_weight_consistency(
     from .quantities import model_quantities
 
     takeoff = model_quantities(md)
-    expected = takeoff.total.weight
+    # The geometric takeoff (by_section / by_material) is the BOM/report figure
+    # and stays unmodified; the analysis-consistent expected weight applies the
+    # frame sections' WMod (matching the applied self-weight the builders emit).
+    expected = _analysis_self_weight(md, takeoff)
     by_section = {name: group.weight for name, group in takeoff.by_section.items()}
     by_material = {name: group.weight for name, group in takeoff.by_material.items()}
 

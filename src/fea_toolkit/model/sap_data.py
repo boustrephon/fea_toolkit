@@ -840,6 +840,11 @@ class Material:
     # Hysteretic stress-strain curve parameters (from MATERIAL PROPERTIES 03X)
     ss_curve: Optional[StressStrainCurve] = None
     extra: dict[str, Any] = field(default_factory=dict)  # all other properties
+    #: True when ``unit_weight`` / ``unit_mass`` were authored explicitly (e.g.
+    #: by the PyNite importer, which reads PyNite's ``rho`` verbatim).  An
+    #: explicit zero is then preserved by :func:`apply_material_defaults` rather
+    #: than being treated as "missing" and replaced with a default density.
+    _density_explicit: bool = False
 
     def shear_modulus(self, E_mod: Optional[float] = None) -> float:
         """Elastic shear modulus (model units).
@@ -2967,15 +2972,21 @@ def apply_material_defaults(materials: dict[str, Material], units: dict[str, str
             else:
                 mat.G_mod = DEFAULT_G_MOD_FRAC * mat.E_mod
 
-        # unit_weight (N/m³ → model units)
-        if not mat.unit_weight or abs(mat.unit_weight) < 1e-12:
+        # unit_weight (N/m³ → model units).  An explicitly-authored density —
+        # including an explicit zero (a PyNite weightless material) — is kept;
+        # only a *missing* density (defaulted 0.0) is filled.
+        if not getattr(mat, "_density_explicit", False) and (
+            not mat.unit_weight or abs(mat.unit_weight) < 1e-12
+        ):
             if is_concrete:
                 mat.unit_weight = DEFAULT_RHO_WC_SI * wdsf
             else:
                 mat.unit_weight = DEFAULT_RHO_WS_SI * wdsf
 
         # unit_mass (kg/m³ → model units)
-        if not mat.unit_mass or abs(mat.unit_mass) < 1e-12:
+        if not getattr(mat, "_density_explicit", False) and (
+            not mat.unit_mass or abs(mat.unit_mass) < 1e-12
+        ):
             if is_concrete:
                 mat.unit_mass = DEFAULT_RHO_MC_SI * mdsf
             else:

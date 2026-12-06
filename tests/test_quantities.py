@@ -102,6 +102,20 @@ def test_agrees_with_self_weight_check():
     assert {k: v.weight for k, v in report.by_material.items()} == check["by_material"]
 
 
+def test_self_weight_check_applies_wmod_to_expected():
+    """The analysis self-weight check scales frame weight by the section WMod."""
+    from fea_toolkit.model.checks import check_self_weight_consistency
+
+    # BEAM: A=0.01 × unit_weight 7850 × L=2 = 157 N; slab = 500 N (no WMod).
+    for wmod, expected_frame in ((0.0, 0.0), (0.5, 78.5), (1.0, 157.0)):
+        model = _model()
+        model.sections["BEAM"].modifiers = {"WMod": wmod}
+        check = check_self_weight_consistency(model, verbose=False)
+        assert check["expected"] == expected_frame + 500.0
+        # The geometric takeoff stays unmodified.
+        assert check["by_section"]["BEAM"] == 157.0
+
+
 def test_inactive_and_unassigned_are_skipped():
     model = _model()
     model.frame_elements["2"] = FrameElement(
