@@ -13,6 +13,17 @@ if TYPE_CHECKING:
     from fea_toolkit.model.sap_data import SAPModelData
 
 
+def second_order_from_config(config: Optional[dict]) -> bool:
+    """Whether *config* runs a second-order (geometric-nonlinear) analysis.
+
+    ``geom_transf_type`` of ``"PDelta"`` (chord P-Δ) or ``"Corotational"``
+    (large displacement) makes the analysis second-order; ``"Linear"`` (the
+    builder default) does not.  Used to flag a result so consumers can apply
+    the ``N·v`` second-order reconstruction to the member interior forces.
+    """
+    return bool((config or {}).get("geom_transf_type") in ("PDelta", "Corotational"))
+
+
 def run_static_analysis(
     mesh_model: "MeshModel",
     md: "SAPModelData",
@@ -75,5 +86,10 @@ def run_static_analysis(
         name=name,
         analysis_type="StaticAnalysis",
         data=data,
-        metadata={"spec_cfg": spec_cfg, "linear_cfg": linear_cfg, "config": config or {}},
+        metadata={
+            "spec_cfg": spec_cfg,
+            "linear_cfg": linear_cfg,
+            "config": config or {},
+            "second_order": second_order_from_config(config),
+        },
     )

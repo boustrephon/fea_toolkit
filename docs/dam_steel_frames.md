@@ -128,6 +128,13 @@ architecture.
 
 ## 7. The missing N·v term (B/C)
 
+> ✅ **Landed 2026-12-06 (M1b).**  Option C is implemented — the `N·v`
+> correction in `member_force_at_t` / `sample_member_forces` (via the optional
+> `displaced_shape` bow), `bow_shape_from_displacements`, the `second_order`
+> result flag, and the `sum_storey_forces(mode="cut")` wiring.  The end-to-end
+> consumer wiring (building the bow from archive node displacements) and Option B
+> (section-force response) remain.
+
 **Finding (verified against the OpenSees formulation).**  A member under
 `PDelta` carries the **same six force resultants** (`N, Vy, Vz, T, My, Mz`) as
 a `Linear` member — the geometric nonlinearity lives *entirely in the

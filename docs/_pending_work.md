@@ -1777,19 +1777,21 @@ parent scoping.  Still open: the **chain/effective-length identification** (a
 string of members between lateral restraints, 2–3 members) — deferred until a
 "what is a lateral restraint" rule is benchmark-validated.
 
-**Deferred — B/C.**  Faithful reporting of an *already* second-order (P-Δ)
-analysis is **not yet implemented** — the reconstruction stays first-order even
-under `geom_transf_type="PDelta"`, understating the interior moment by the
-`N·v` term.  The concrete plan is written in `docs/dam_steel_frames.md` →
-*The missing N·v term*: (1) thread a `second_order` flag into the case
-metadata, (2) add an optional displaced-shape `N·v(x)` correction to
-`member_force_at_t` (Option C, recommended), (3) the section-response fallback
-(Option B, force-based elements only), (4) `Corotational`/subdivision or an
-in-basic-system element (`dispBeamColumnNL` / `forceBeamColumnCBDI` /
-`mixedBeamColumn -geomNonlinear`) so the analysis itself carries P-δ.
-OpenSees warping elements (`ndf=7`,
-`elasticBeamColumnWarping`/`dispBeamColumnWarping`) and the HK CoP 2011 §6.1
-method mapping are recorded in the same doc.
+**Deferred — B/C.** ✅ **Landed 2026-12-06 (M1b).**  The `N·v` second-order
+correction is in: `member_force_at_t` / `sample_member_forces` accept an optional
+`displaced_shape` bow callable and add `N·v` to `My`/`Mz` and `N·dv/dx` to
+`Vy`/`Vz`; `bow_shape_from_displacements` builds the bow from per-node
+displacements; `analysis/static.py` flags `second_order` in the result metadata;
+and `sum_storey_forces(mode="cut")` threads a per-member `displaced_shape`
+through its reconstruction.  `tests/test_second_order_reconstruction.py` covers
+the pure mechanics, the AC3 cantilever (≈ `1/(1−P/P_e)`), and the AC1 AISC
+Benchmark Case 2 (fixed-base W14×48, published base moments within 5 %).
+**Remaining:** the end-to-end consumer wiring — the report / storey-profile
+caller still has to build the bow from the archive's node displacements and pass
+it to `sum_storey_forces` / the per-member force diagram — and Option B
+(section-force response, force-based elements only) for single-element members
+stays deferred.  The plan was written in `docs/dam_steel_frames.md` →
+*The missing N·v term*.
 
 **Follow-up — expose the in-basic-system P-δ elements.** ✅ **Landed 2026-12-06**
 (M1a — `docs/milestones.md` AC2).  All four names — `dispBeamColumnNL`,

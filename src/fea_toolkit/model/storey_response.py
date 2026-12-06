@@ -1205,10 +1205,13 @@ def sum_storey_forces(
             ``[Fx, Fy, Fz, Mx, My, Mz]`` at the I- and J-end.  A member may
             additionally carry ``span_loads`` (the element-local span-load
             trapezoids ``member_force_at_t`` consumes), ``local_f_i`` (the
-            local I-end 6-tuple ``(N, Vy, Vz, T, My, Mz)``) and ``angle`` (the
-            section rotation in degrees) — when all three are present,
+            local I-end 6-tuple ``(N, Vy, Vz, T, My, Mz)``), ``angle`` (the
+            section rotation in degrees) — when these are present,
             ``mode="cut"`` reconstructs the interior force from them instead of
-            the force-constant / moment-linear transport.
+            the force-constant / moment-linear transport — and ``displaced_shape``
+            (the second-order bow callable, see
+            :func:`~fea_toolkit.model.geometry_frames.bow_shape_from_displacements`),
+            which adds the ``N·v`` P-δ term to the reconstruction.
         z_tolerance: Elevations within this distance are treated as one level.
             The default (a numerical coincidence tolerance) makes **every**
             distinct node elevation its own level, so no member is lost; pass
@@ -1336,7 +1339,9 @@ def sum_storey_forces(
         # credits; upward connectivity (node_i is the lower end) needs neither.
         downward = p_i[2] > p_j[2]
         t_i = t if not downward else 1.0 - t
-        n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, t_i, L, point_loads)
+        n, vy, vz, tor, my, mz = member_force_at_t(
+            local_f_i, span_loads, t_i, L, point_loads, member.get("displaced_shape")
+        )
         vx, vy_ax, vz_ax = get_local_axes(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
         )

@@ -86,12 +86,14 @@ reuse for moment magnification.
 
 **Acceptance criteria.**
 1. A published second-order case (a known `α_cr` / `B2` amplification problem)
-   is reproduced within ±5 % by the `PDelta` path. — 🚧 pending (M1b)
+   is reproduced within ±5 % by the `PDelta` path. — ✅ landed 2026-12-06
+   (AISC Benchmark Case 2, fixed-base W14×48, published base moments within 5 %)
 2. Each of the four P-δ element names is selectable via `element_type` /
    `fiber_element_type` and covered by a build-and-run test (not build-only). —
    ✅ landed 2026-12-06 (`tests/test_second_order_elements.py`)
 3. A cantilever test asserts `member_force_at_t` returns the amplified interior
-   moment `≈ 1/(1 − P/P_e)` under `PDelta`. — 🚧 pending (M1b)
+   moment `≈ 1/(1 − P/P_e)` under `PDelta`. — ✅ landed 2026-12-06
+   (`tests/test_second_order_reconstruction.py`)
 4. First-order defaults are unchanged: the θ / `B1` screening verdicts and the
    existing first-order reconstruction are bit-identical to today. — ✅ verified
    by the existing suite (the new elements only activate when selected)

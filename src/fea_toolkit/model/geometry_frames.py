@@ -929,7 +929,7 @@ def _trapezoid_integrals(
     return i1, i2
 
 
-def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
+def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, displaced_shape=None):
     """Local interior force/moment at parametric position *t* (0..1).
 
     Reconstructs the section force from the I-end force and the span loads by
@@ -956,6 +956,13 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
             kink in the moment at ``a``.
         t: Parametric position (clamped to 0..1).
         length: Member length in model units.
+        displaced_shape: Optional callable ``t -> (v_y, v_z, dv_y_dx, dv_z_dx)``
+            returning the member's **second-order bow** — the local transverse
+            displacement *relative to the straight chord*, and its derivative
+            w.r.t. the axial coordinate ``x``, at parametric *t*.  When supplied,
+            the compressive axial force ``N`` acting through the bow adds
+            ``N·v`` to ``My``/``Mz`` and ``N·dv/dx`` to ``Vy``/``Vz`` (the P-δ
+            term).  ``None`` (default) is the first-order reconstruction.
 
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
@@ -1021,6 +1028,16 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None):
         My += pz * (x - x_p)
         Mz += -py * (x - x_p)
 
+    if displaced_shape is not None:
+        v_y, v_z, dv_y, dv_z = displaced_shape(ts)
+        # Second-order P-δ: the compressive axial force N acting through the
+        # bow (displacement relative to the straight chord) adds N·v to the
+        # bending moments and N·dv/dx to the shears.
+        Mz += N * v_y
+        My += N * v_z
+        Vy += N * dv_y
+        Vz += N * dv_z
+
     return (N, Vy, Vz, T, My, Mz)
 
 
@@ -1048,6 +1065,7 @@ def sample_member_forces(
     component: str,
     n_samples: int = 5,
     point_loads=None,
+    displaced_shape=None,
 ) -> tuple[np.ndarray, np.ndarray]:
     """Sample one local force component at ``n_samples`` stations along a member.
 
@@ -1070,6 +1088,8 @@ def sample_member_forces(
         n_samples: Number of stations (clamped to at least 2).
         point_loads: Optional iterable of point-load entries (see
             :func:`member_force_at_t`).
+        displaced_shape: Optional second-order bow callable (see
+            :func:`member_force_at_t`), threaded through to every station.
 
     Returns:
         ``(ts, values)`` — ``ts`` the parametric stations ``0..1`` and
@@ -1085,10 +1105,83 @@ def sample_member_forces(
     point_loads = list(point_loads or ())
     ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
     values = np.array(
-        [member_force_at_t(end_force_i, span_loads, t, length, point_loads)[index] for t in ts],
+        [
+            member_force_at_t(end_force_i, span_loads, t, length, point_loads, displaced_shape)[
+                index
+            ]
+            for t in ts
+        ],
         dtype=float,
     )
     return ts, values
+
+
+def bow_shape_from_displacements(node_tags, node_xyz, node_disp, vx, vy, vz, length):
+    """Build a second-order bow callable from per-node displacements.
+
+    Returns the ``t -> (v_y, v_z, dv_y_dx, dv_z_dx)`` callable that
+    :func:`member_force_at_t`'s *displaced_shape* parameter expects: the member's
+    local transverse displacement *relative to the straight chord* (the bow) and
+    its x-derivative, interpolated from the displaced node positions.
+
+    The bow is only meaningful for a member with **interior** nodes (a
+    subdivided member): a two-node member's chord passes through both ends, so
+    its bow is identically zero.
+
+    Args:
+        node_tags: Ordered node tags/ids from one end of the member to the
+            other, including any interior nodes.
+        node_xyz: ``{tag: (x, y, z)}`` undeformed node coordinates.
+        node_disp: ``{tag: (dx, dy, dz)}`` global displacement vectors.
+        vx: The member's local x (axial) unit vector (length-3).
+        vy: The member's local y unit vector (length-3).
+        vz: The member's local z unit vector (length-3).
+        length: The member's total length.
+
+    Returns:
+        A callable ``t -> (v_y, v_z, dv_y_dx, dv_z_dx)`` for ``t`` in 0..1.
+    """
+    vx = np.asarray(vx, dtype=float)
+    vy = np.asarray(vy, dtype=float)
+    vz = np.asarray(vz, dtype=float)
+    origin = np.asarray(node_xyz[node_tags[0]], dtype=float)
+
+    t_nodes = []
+    bow_y = []
+    bow_z = []
+    for tag in node_tags:
+        p = np.asarray(node_xyz[tag], dtype=float) - origin
+        t_nodes.append(float(np.dot(p, vx)) / float(length))
+        d = np.asarray(node_disp[tag], dtype=float)[:3]
+        bow_y.append(float(np.dot(d, vy)))
+        bow_z.append(float(np.dot(d, vz)))
+    t_nodes = np.asarray(t_nodes)
+    bow_y = np.asarray(bow_y)
+    bow_z = np.asarray(bow_z)
+
+    # Subtract the straight chord between the end nodes.
+    chord_y = bow_y[0] + (bow_y[-1] - bow_y[0]) * t_nodes
+    chord_z = bow_z[0] + (bow_z[-1] - bow_z[0]) * t_nodes
+    bow_y = bow_y - chord_y
+    bow_z = bow_z - chord_z
+
+    # Piecewise-constant slopes of the bow.
+    dt = np.diff(t_nodes)
+    dt[dt <= 0.0] = np.inf
+    slope_y = np.diff(bow_y) / dt
+    slope_z = np.diff(bow_z) / dt
+    if slope_y.size == 0:
+        slope_y = np.zeros(1)
+        slope_z = np.zeros(1)
+
+    def shape(t):
+        tt = min(max(float(t), 0.0), 1.0)
+        v_y = float(np.interp(tt, t_nodes, bow_y))
+        v_z = float(np.interp(tt, t_nodes, bow_z))
+        idx = min(max(int(np.searchsorted(t_nodes, tt, side="right")) - 1, 0), slope_y.size - 1)
+        return (v_y, v_z, float(slope_y[idx]), float(slope_z[idx]))
+
+    return shape
 
 
 def beam_moment_to_nodal_moments(

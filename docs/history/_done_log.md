@@ -50,6 +50,31 @@ row (its `AS2`/`AS3` match `depth·tw` / `2·bf·tf`).
 
 Tests: `tests/test_second_order_elements.py` (5 tests).
 
+## DONE (2026-12-06 — M1b: the second-order `N·v` reconstruction)
+
+M1 (steel design close-out) tranche 1b landed: the missing `N·v` term.  Relocated
+from `_pending_work.md` P52's "Deferred — B/C"; the end-to-end consumer wiring and
+Option B (section-force response) remain, tracked in the P52 entry.
+
+#### M1b — second-order (N·v) member-force reconstruction
+
+- `model/geometry_frames.py` — `member_force_at_t` / `sample_member_forces` accept
+  an optional `displaced_shape` bow callable and add `N·v` to `My`/`Mz` and
+  `N·dv/dx` to `Vy`/`Vz`; `bow_shape_from_displacements` builds the bow from
+  per-node displacements (relative to the chord).
+- `analysis/static.py` — `second_order_from_config()` and the `second_order`
+  result-metadata flag.
+- `model/storey_response.py` — `sum_storey_forces(mode="cut")` threads a per-member
+  `displaced_shape` through its interior-force reconstruction.
+- `tests/test_second_order_reconstruction.py` (11 tests) — the pure `N·v`/`N·dv/dx`
+  mechanics, the AC3 cantilever (`≈ 1/(1−P/P_e)`), and the AC1 AISC Benchmark
+  Case 2 (fixed-base W14×48 column: published base moments 469/598/848 kip·in
+  reproduced within 5 % by a subdivided `PDelta` run).
+
+Note: the exact cantilever beam-column amplification is `tan(u)/u` (with
+`u = L·√(P/EI)`), not the Euler `B1 ≈ 1/(1−P/P_e)` approximation — the two diverge
+noticeably once `P/P_e` exceeds ~0.3.
+
 ## DONE (2026-11-26 — IK-2005 collapse closed + the P43 transient block archived)
 
 P42b (IK-2005 generic-frame collapse) was brought to a close and P43 (the

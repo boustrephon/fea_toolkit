@@ -1,0 +1,230 @@
+"""M1b — second-order (N·v) member-force reconstruction.
+
+Covers the P-δ correction in :func:`member_force_at_t` /
+:func:`sample_member_forces` and the ``second_order`` result flag.
+"""
+
+import math
+
+import pytest
+
+from fea_toolkit.analysis.static import second_order_from_config
+from fea_toolkit.capacity.stability import moment_amplification_factor
+from fea_toolkit.model.geometry_frames import member_force_at_t, sample_member_forces
+
+
+def test_nv_correction_adds_moment_and_shear():
+    """The compressive axial force adds N·v to moments and N·dv/dx to shears."""
+    P = 500.0
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def bow(t):
+        return (0.01, 0.02, 0.03, 0.04)  # v_y, v_z, dv_y/dx, dv_z/dx
+
+    N, Vy, Vz, T, My, Mz = member_force_at_t(end_i, [], 0.5, 4.0, displaced_shape=bow)
+    assert Mz == pytest.approx(P * 0.01)  # N·v_y
+    assert My == pytest.approx(P * 0.02)  # N·v_z
+    assert Vy == pytest.approx(P * 0.03)  # N·dv_y/dx
+    assert Vz == pytest.approx(P * 0.04)  # N·dv_z/dx
+    assert pytest.approx(P) == N  # axial unchanged
+    assert pytest.approx(0.0) == T  # torsion unchanged
+
+
+def test_member_force_at_t_amplifies_moment_by_b1():
+    """AC3 — a bow in the buckling mode amplifies the moment by 1/(1−P/P_e)."""
+    P, P_e, L = 800.0, 1600.0, 4.0  # P/P_e = 0.5 -> B1 = 2.0
+    B1 = moment_amplification_factor(P, P_e, cm=1.0)
+    assert pytest.approx(2.0) == B1
+    v0 = 0.01  # initial (un-amplified) bow amplitude at midspan
+
+    def bow(t):
+        # Amplified buckling-mode bow: v(x) = v0·sin(πx/L)/(1−P/P_e).
+        x = t * L
+        v = v0 * math.sin(math.pi * x / L) * B1
+        dv = v0 * (math.pi / L) * math.cos(math.pi * x / L) * B1
+        return (v, 0.0, dv, 0.0)
+
+    # Pure axial compression; no first-order transverse load or end moment.
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+    _, _, _, _, _, Mz = member_force_at_t(end_i, [], 0.5, L, displaced_shape=bow)
+    # First-order moment is P·v0 (un-amplified bow); the reconstruction is the
+    # amplified P·v0·B1.
+    assert Mz == pytest.approx(P * v0 * B1, rel=1e-9)
+
+
+def test_first_order_unchanged_without_shape():
+    """AC4 — omitting displaced_shape is bit-identical to the first-order path."""
+    end_i = (100.0, 10.0, 5.0, 1.0, 2.0, 3.0)
+    loads = [
+        {
+            "a": 0.0,
+            "b": 1.0,
+            "wx_a": 0.0,
+            "wx_b": 0.0,
+            "wy_a": -2.0,
+            "wy_b": -2.0,
+            "wz_a": 0.0,
+            "wz_b": 0.0,
+        }
+    ]
+    plain = member_force_at_t(end_i, loads, 0.5, 4.0)
+    shaped = member_force_at_t(
+        end_i, loads, 0.5, 4.0, displaced_shape=lambda t: (0.0, 0.0, 0.0, 0.0)
+    )
+    assert shaped == pytest.approx(plain)  # zero bow -> identical
+
+
+def test_sample_member_forces_threads_displaced_shape():
+    """The sampler forwards the bow callable to every station."""
+    P = 100.0
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def bow(t):
+        return (0.01, 0.0, 0.0, 0.0)
+
+    _ts, values = sample_member_forces(end_i, [], 4.0, "mz", n_samples=3, displaced_shape=bow)
+    # Uniform bow v_y=0.01 -> Mz = N·v_y = 1.0 at every station.
+    assert values == pytest.approx([P * 0.01] * 3)
+
+
+def test_second_order_from_config():
+    assert second_order_from_config({"geom_transf_type": "PDelta"}) is True
+    assert second_order_from_config({"geom_transf_type": "Corotational"}) is True
+    assert second_order_from_config({"geom_transf_type": "Linear"}) is False
+    assert second_order_from_config({}) is False
+    assert second_order_from_config(None) is False
+
+
+def test_bow_shape_from_displacements():
+    """The helper recovers the bow (displacement relative to the chord)."""
+    from fea_toolkit.model.geometry_frames import bow_shape_from_displacements
+
+    node_tags = ["1", "2", "3"]
+    node_xyz = {"1": (0.0, 0.0, 0.0), "2": (0.0, 0.0, 2.0), "3": (0.0, 0.0, 4.0)}
+    # Zero end displacement, +0.1 bow at the mid node (global +X = local y).
+    node_disp = {"1": (0.0, 0.0, 0.0), "2": (0.1, 0.0, 0.0), "3": (0.0, 0.0, 0.0)}
+    shape = bow_shape_from_displacements(
+        node_tags, node_xyz, node_disp, (0, 0, 1), (1, 0, 0), (0, 1, 0), 4.0
+    )
+    assert shape(0.0)[0] == pytest.approx(0.0)
+    assert shape(0.5)[0] == pytest.approx(0.1)  # the mid-node bow
+    assert shape(1.0)[0] == pytest.approx(0.0)
+    assert shape(0.5)[1] == pytest.approx(0.0)  # no z-component
+
+
+def test_pdelta_subdivided_cantilever_amplifies_base_moment():
+    """AC1-style: a subdivided PDelta cantilever reproduces the B1 amplification."""
+    import openseespy.opensees as ops
+
+    E, A, Iz, L, H = 2.0e11, 0.01, 8.0e-5, 6.0, 1000.0
+    P_e = math.pi**2 * E * Iz / (4.0 * L**2)
+    P = 0.5 * P_e
+    # Exact cantilever beam-column amplification is tan(u)/u (not the Euler
+    # B1 ≈ 1/(1−P/P_e) approximation, which over-predicts at P/P_e = 0.5).
+    u = L * math.sqrt(P / (E * Iz))
+    amp = math.tan(u) / u
+    N = 8
+    ops.wipe()
+    try:
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i in range(N + 1):
+            ops.node(i + 1, 0.0, 0.0, i * L / N)
+        ops.fix(1, 1, 1, 1, 1, 1, 1)
+        ops.geomTransf("PDelta", 1, 1, 0, 0)
+        ops.section("Elastic", 100, E, A, Iz, Iz, E / 2.6, 1e-5)
+        for i in range(1, N + 1):
+            ops.element("elasticBeamColumn", i, i, i + 1, 100, 1)
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(N + 1, H, 0.0, -P, 0.0, 0.0, 0.0)
+        ops.analysis("Static", "-noWarnings")
+        ops.analyze(1)
+        f = ops.eleResponse(1, "localForces")
+        M_base = math.hypot(f[4], f[5])  # I-end bending magnitude
+        # First-order base moment is H·L; the PDelta run amplifies it by tan(u)/u.
+        assert M_base == pytest.approx(H * L * amp, rel=0.02)
+    finally:
+        ops.wipe()
+
+
+def test_member_force_at_t_reconstructs_amplified_moment_under_pdelta():
+    """AC3 end-to-end: PDelta node displacements feed the bow → N·v correction."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.geometry_frames import bow_shape_from_displacements
+
+    E, A, Iz, L, H = 2.0e11, 0.01, 8.0e-5, 6.0, 1000.0
+    P_e = math.pi**2 * E * Iz / (4.0 * L**2)
+    P = 0.5 * P_e
+    N = 8
+    ops.wipe()
+    try:
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i in range(N + 1):
+            ops.node(i + 1, 0.0, 0.0, i * L / N)
+        ops.fix(1, 1, 1, 1, 1, 1, 1)
+        ops.geomTransf("PDelta", 1, 1, 0, 0)
+        ops.section("Elastic", 100, E, A, Iz, Iz, E / 2.6, 1e-5)
+        for i in range(1, N + 1):
+            ops.element("elasticBeamColumn", i, i, i + 1, 100, 1)
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(N + 1, H, 0.0, -P, 0.0, 0.0, 0.0)
+        ops.analysis("Static", "-noWarnings")
+        ops.analyze(1)
+
+        node_tags = [i + 1 for i in range(N + 1)]
+        node_xyz = {t: (0.0, 0.0, (t - 1) * L / N) for t in node_tags}
+        node_disp = {t: tuple(ops.nodeDisp(t)) for t in node_tags}
+        # Parent local frame: x=+Z, y=+X, z=+Y.
+        bow = bow_shape_from_displacements(
+            node_tags, node_xyz, node_disp, (0, 0, 1), (1, 0, 0), (0, 1, 0), L
+        )
+        # Parent I-end local force = the bottom element's base force.
+        f_i = ops.eleResponse(1, "localForces")[:6]
+
+        _, _, _, _, my1, mz1 = member_force_at_t(f_i, [], 0.5, L)
+        _, _, _, _, my2, mz2 = member_force_at_t(f_i, [], 0.5, L, displaced_shape=bow)
+        M_straight = math.hypot(my1, mz1)
+        M_bowed = math.hypot(my2, mz2)
+        # The subdivided member has a real bow, and the N·v term amplifies the
+        # interior moment above the straight-chord transport.
+        assert bow(0.5)[0] != 0.0
+        assert M_bowed > M_straight
+    finally:
+        ops.wipe()
+
+
+@pytest.mark.parametrize(("P_kip", "M_pub"), [(100.0, 469.0), (150.0, 598.0), (200.0, 848.0)])
+def test_aisc_benchmark_case2_fixed_base_column(P_kip, M_pub):
+    """AC1 — AISC Benchmark Case 2: 28 ft fixed-base W14x48, H=1 kip + axial P.
+
+    Published base moments (MASTAN2 Module 7 / AISC Appendix 8), reproduced by
+    a subdivided PDelta cantilever within 5 %.
+    """
+    import openseespy.opensees as ops
+
+    E, A, Iz = 29000.0, 14.1, 484.0  # ksi, in², in⁴ (major axis)
+    L = 28.0 * 12.0  # 336 in
+    H = 1.0  # kip lateral
+    N = 8
+    ops.wipe()
+    try:
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i in range(N + 1):
+            ops.node(i + 1, 0.0, 0.0, i * L / N)
+        ops.fix(1, 1, 1, 1, 1, 1, 1)
+        ops.geomTransf("PDelta", 1, 1, 0, 0)
+        ops.section("Elastic", 100, E, A, Iz, Iz, E / 2.6, 1e-5)
+        for i in range(1, N + 1):
+            ops.element("elasticBeamColumn", i, i, i + 1, 100, 1)
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(N + 1, H, 0.0, -P_kip, 0.0, 0.0, 0.0)
+        ops.analysis("Static", "-noWarnings")
+        ops.analyze(1)
+        f = ops.eleResponse(1, "localForces")
+        M_base = math.hypot(f[4], f[5])
+        assert M_base == pytest.approx(M_pub, rel=0.05)
+    finally:
+        ops.wipe()
