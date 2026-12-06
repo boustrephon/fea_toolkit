@@ -423,10 +423,16 @@ def run_static_pynite_cases(
 
     Notes:
         The archive produced here carries **frame** results only —
-        ``nodal_displacements`` / ``element_forces`` per case.  Unlike the
-        OpenSees path, quad (shell) force resultants (``shell_forces`` /
-        ``shell_corner_forces``) are **not** exported; a caller that needs
-        shell results must run the OpenSees backend.
+        ``nodal_displacements`` / ``element_forces`` per case.  Two blocks the
+        OpenSees archive records are **not** exported here: quad (shell) force
+        resultants (``shell_forces`` / ``shell_corner_forces``), and the
+        per-element ``span_load_*`` block (the element-local, case-scaled
+        distributed loads the OpenSees builder records via
+        ``LoadMixin._record_span_load``).  Without the span-load block a
+        member-force diagram over a PyNite archive draws the straight line
+        between the two end forces instead of the reconstructed interior.  A
+        caller that needs shell results or interior-force reconstruction must
+        run the OpenSees backend.
     """
     from ..io.npz_writer import results_arrays
 
