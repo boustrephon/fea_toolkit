@@ -104,14 +104,19 @@ Consequences that the mapping below relies on:
 - Member **roll angle** (`FrameElement.angle`, degrees about the member axis) is intrinsic
   and unchanged — `rotation = angle`.
 - Member-local axes stay aligned: PyNite local `x,y,z` ↔ SAP local `1,2,3`, so member-local
-  force vectors read back **1:1 with no sign flip** — except for an **upward-vertical**
+  force vectors map **1:1 with no sign flip** — except for an **exactly-upward-vertical**
   member, whose transverse components (local 2/3 shear `fy`/`fz` and the bending moments
-  about them `my`/`mz`, at both ends) must be negated: PyNite's and CSI's
-  vertical-member local-axis conventions differ by 180° (see §5).
+  about them `my`/`mz`, at both ends) must be negated *on both the load side and the
+  read-back side*: PyNite's and CSI's vertical-member local-axis conventions differ by 180°.
+  A *near*-vertical member takes PyNite's general branch, whose axes stay aligned, so it is
+  **not** flipped (see §5).
 - Section moments of inertia map `I22 → Iy` (weak) and `I33 → Iz` (strong) — the same
   convention as OpenSees's `elasticSection(E, A, Iz, Iy, G, J)`.
-- Self-weight is applied with `add_member_self_weight('FY', -self_weight_factor, case)`
-  (SAP self-weight is +down = −Z, which is −Y in PyNite).
+- Self-weight is applied per load pattern — frames with
+  `add_member_self_weight('FY', -self_weight_factor, case)`, and shells by distributing
+  `net_area × thickness × unit_weight × factor` to their corner nodes (PyNite's
+  `add_member_self_weight` ignores quads).  SAP self-weight is +down = −Z, which is −Y in
+  PyNite.
 
 ## 4. Mapping reference
 
@@ -129,7 +134,7 @@ Consequences that the mapping below relies on:
 | `FrameRelease` | `def_releases(...)` | released DOF flag → `True` |
 | `JointLoad` | `add_node_load('FX'/'FY'/'FZ'/'MX'…)` | 6-vector transformed, emitted per non-zero comp |
 | `FrameDistributedLoad` (Force) | `add_member_dist_load(dir, w1, w2, dist_a, dist_b, case)` | see direction table below |
-| `LoadPattern.self_weight_factor` | `add_member_self_weight('FY', -factor, case)` | |
+| `LoadPattern.self_weight_factor` | `add_member_self_weight('FY', -factor, case)` + per-shell corner-node loads | frames and shells |
 | `LoadCombination` (Linear Add) | `add_load_combo(name, {case: factor})` | non-linear combos skipped with a warning |
 
 Distributed-load direction mapping (the +value convention is preserved):
@@ -140,7 +145,7 @@ Distributed-load direction mapping (the +value convention is preserved):
 | `Y` | `FZ` | `-w` |
 | `Z` | `FY` | `w` |
 | `Gravity` | `FY` | `-w` |
-| `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` |
+| `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` (negated for an exactly-upward-vertical member) |
 | `Projected` | — | skipped (warn) — needs horizontal projection |
 | `Moment` load type | — | skipped (warn) — PyNite dist loads are force-only |
 
@@ -151,9 +156,10 @@ section properties before the call — `A·AMod`, `I22·I2Mod`, `I33·I3Mod`, `J
 `A2Mod`/`A3Mod` are parsed but not applied, because elastic frame elements carry no
 shear deformation (again matching OpenSees).  The *mass* and *weight* modifiers
 `MMod`/`WMod` are **not** applied by this backend: self-weight and consistent
-self-mass read the material's weight density (`rho = unit_weight`) directly, so a
-section with `MMod`/`WMod ≠ 1.0` diverges from the OpenSees result — a documented
-fidelity gap, not a bug.
+self-mass read the material's weight density (`rho = unit_weight`) directly and
+use PyNite's stored section area (`A·AMod`), so a section with `AMod`/`MMod`/`WMod
+≠ 1.0` diverges from the OpenSees result (which self-weighs `authored A × WMod`) —
+a documented fidelity gap, not a bug.
 
 ## 5. Results seam
 
@@ -165,7 +171,7 @@ adapter, not a reimplementation:
   the builder keys results by `node_id` directly (`_collect_static` line 334).
 - Static: `nodal_displacements` ← `node.DX/DY/DZ/RX/RY/RZ[combo]` (inverse-transformed);
   `element_forces` ← `member.f()` (12-comp local, mapped 1:1 except the transverse
-  components of an upward-vertical member, which are negated — PyNite's and CSI's
+  components of an exactly-upward-vertical member, which are negated — PyNite's and CSI's
   vertical-member local-axis conventions differ by 180°); `reactions` ← `node.Rxn…`.
 - Modal: `frequencies` ← `model.frequencies`; shapes ← the `'Mode N'` combos;
   **participation factors / effective mass must be computed** from `model.M()` + the
@@ -186,6 +192,11 @@ with "pynite cannot solve this model") rather than returning a wrong answer:
   macro-elements, panel-zone springs** — no PyNite primitive.  These are detected by
   `pynite.pynite_unsupported()` and refuse the run.
 - **`Projected` / moment distributed loads, non-linear combos** — skipped with warnings.
+- **Area (shell) pressure / gravity loads, and per-frame gravity loads** —
+  `area_uniform_loads`, `area_gravity_loads` and `frame_gravity_loads` have no faithful
+  PyNite equivalent, so `PyniteBuilder` raises `NotImplementedError` rather than silently
+  dropping them.  Shell *self-weight* (the load pattern's `self_weight_factor`) **is**
+  applied — see §3.
 
 ## 7. Decisions carried over from planning
 
