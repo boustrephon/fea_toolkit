@@ -513,7 +513,9 @@ class PyniteBuilder:
         Area (shell) pressure, area gravity and per-frame gravity loads have no
         faithful PyNite equivalent in the builder today; raising here is
         deliberate (guardrails §9 anti-pattern 18) — a silently-dropped load
-        would produce a silently-different model.
+        would produce a silently-different model.  An inert gravity assignment
+        (every ``multiplier_*`` zero) is ignored, matching the capability check
+        in :func:`~fea_toolkit.pynite.runtime.pynite_unsupported`.
         """
         mm = self.mesh_model
         # SAP "UNIFORM TO FRAME" records were already converted by the
@@ -529,10 +531,27 @@ class PyniteBuilder:
             if not getattr(load, "to_frame", False)
             and getattr(load, "area_id", "") not in loads_only
         ]
+
+        def _nonzero_gravity(loads) -> list:
+            return [
+                load
+                for load in loads
+                if any(
+                    float(getattr(load, f"multiplier_{axis}", 0.0) or 0.0) != 0.0
+                    for axis in ("x", "y", "z")
+                )
+            ]
+
         for label, loads in (
             ("area uniform loads", area_pressures),
-            ("area gravity loads", getattr(mm, "area_gravity_loads", None) or []),
-            ("frame gravity loads", getattr(mm, "frame_gravity_loads", None) or []),
+            (
+                "area gravity loads",
+                _nonzero_gravity(getattr(mm, "area_gravity_loads", None) or []),
+            ),
+            (
+                "frame gravity loads",
+                _nonzero_gravity(getattr(mm, "frame_gravity_loads", None) or []),
+            ),
         ):
             if loads:
                 raise NotImplementedError(

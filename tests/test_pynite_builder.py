@@ -342,6 +342,25 @@ def test_rejects_unsupported_frame_gravity_loads():
         PyniteBuilder(mesh).build()
 
 
+def test_zero_valued_gravity_loads_are_ignored():
+    """Inert (all-zero) gravity-load assignments do not reject the build."""
+    from fea_toolkit.model.sap_data import AreaGravityLoad, GravityLoad
+
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (L, 0.0, 0.0), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    mesh.frame_gravity_loads = [
+        GravityLoad(
+            pattern="DEAD", frame_id="1", multiplier_x=0.0, multiplier_y=0.0, multiplier_z=0.0
+        )
+    ]
+    mesh.area_gravity_loads = [
+        AreaGravityLoad(
+            pattern="DEAD", area_id="A1", multiplier_x=0.0, multiplier_y=0.0, multiplier_z=0.0
+        )
+    ]
+    model = PyniteBuilder(mesh).build()  # must not raise NotImplementedError
+    assert "1" in model.members
+
+
 def test_shell_self_weight_distributed_to_nodes():
     """A shell-only model's self-weight is distributed to its corner nodes."""
     from fea_toolkit.model.sap_data import AreaElement, ShellSection
