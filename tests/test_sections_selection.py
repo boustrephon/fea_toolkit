@@ -301,6 +301,15 @@ class TestBeamMomentToNodalMoments:
         result = beam_moment_to_nodal_moments(self._load("LocalX"), elem, node_coords, length=0.0)
         assert result["i"]["mx"] == 0.0 and result["j"]["mx"] == 0.0
 
+    def test_zero_length_invalid_direction_returns_none(self):
+        # Direction is validated before the zero-length guard, so an
+        # unsupported direction returns None even for a degenerate member.
+        elem, node_coords = self._elem_and_coords()
+        assert (
+            beam_moment_to_nodal_moments(self._load("Gravity"), elem, node_coords, length=0.0)
+            is None
+        )
+
     def _load_span(self, direction, val_a, val_b, rdist_a, rdist_b):
         return FrameDistributedLoad(
             pattern="DEAD",

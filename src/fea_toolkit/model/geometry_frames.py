@@ -1111,6 +1111,10 @@ def beam_moment_to_nodal_moments(
     The direction is matched after stripping surrounding whitespace (so
     ``" X "`` resolves like ``"X"``).  ``"Gravity"`` and any other token are
     not a moment axis, so ``None`` is returned and the caller skips the load.
+    The direction is validated *before* the length, so an unsupported token
+    returns ``None`` even for a zero-length member, while a supported
+    direction on a zero-length (degenerate) member returns zero end moments
+    instead of dividing by a vanishing length.
 
     Args:
         load: The distributed moment load (``load_type == "Moment"``).
@@ -1121,23 +1125,28 @@ def beam_moment_to_nodal_moments(
     Returns:
         ``{"i": {fx…mz}, "j": {fx…mz}}`` with zero forces and the two
         statically-equivalent end moments in **global** coordinates, or
-        ``None`` for a non-moment direction.  ``val_a`` / ``val_b`` are the
-        intensities at ``rdist_a`` / ``rdist_b``; a linear intensity is
-        integrated exactly, so a partial-span uniform moment yields an
+        ``None`` for a non-moment direction.  A supported direction on a
+        zero-length member yields zero end moments.  ``val_a`` / ``val_b``
+        are the intensities at ``rdist_a`` / ``rdist_b``; a linear intensity
+        is integrated exactly, so a partial-span uniform moment yields an
         unequal end-moment pair.
     """
     zeros = {"fx": 0.0, "fy": 0.0, "fz": 0.0, "mx": 0.0, "my": 0.0, "mz": 0.0}
+
+    direction = str(load.direction).strip()
+    if direction not in ("X", "Y", "Z", "LocalX", "LocalY", "LocalZ"):
+        return None
+
     if length <= 0.0:
         return {"i": dict(zeros), "j": dict(zeros)}
 
-    direction = str(load.direction).strip()
     if direction == "X":
         axis = np.array([1.0, 0.0, 0.0])
     elif direction == "Y":
         axis = np.array([0.0, 1.0, 0.0])
     elif direction == "Z":
         axis = np.array([0.0, 0.0, 1.0])
-    elif direction in ("LocalX", "LocalY", "LocalZ"):
+    else:
         a = np.array(node_coords[elem.node_i])
         b = np.array(node_coords[elem.node_j])
         vec_x = (b - a) / length
@@ -1146,8 +1155,6 @@ def beam_moment_to_nodal_moments(
         vec_y = np.cross(vec_z, vec_x)
         vec_y = vec_y / np.linalg.norm(vec_y)
         axis = {"LocalX": vec_x, "LocalY": vec_y, "LocalZ": vec_z}[direction]
-    else:
-        return None
 
     a = float(load.rdist_a)
     b = float(load.rdist_b)
