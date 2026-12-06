@@ -287,7 +287,10 @@ Ritz frequencies are upper bounds (periods lower bounds).
 3. Reduce with **NumPy only** (no `scipy`, which is not a dependency).  The recurrence
    `K v_j = M v_{j-1}` (with `v₀ := r`) holds only for the **raw** vectors, so form the
    reduced matrices in the raw basis first — `M_raw = V_rawᵀ M V_raw` from the diagonal
-   lumped mass, and `K_raw[i,j] = v_iᵀ M v_{j-1}` (no explicit K assembly) — then
+   lumped mass, and `K_raw[i,j] = v_iᵀ M · pred(v_j)` (no explicit K assembly) — where
+   ``pred(v_j)`` is the same-chain predecessor: the chain's own ``r_d`` at the head of each
+   direction's chain, the preceding raw vector of that chain thereafter (a global
+   ``v_{j-1}`` crosses chain boundaries) — then
    mass-orthonormalise (`Ṽ = V_raw C`, with `C` the orthonormalisation coefficients) and
    **transform** both reduced matrices with those same coefficients: `M_r = Cᵀ M_raw C`,
    `K_r = Cᵀ K_raw C`.  Do **not** apply the raw-vector recurrence directly to the

@@ -454,7 +454,13 @@ entry point is missing; the plan is:
 4. **Rayleigh–Ritz reduction** — form the reduced matrices in the **raw** basis
    `V_raw = [v₁ … v_n]`, where the recurrence `K v_j = M v_{j-1}` (with `v₀ := r`) is
    valid, so the reduced stiffness needs no K assembly:
-   `M_raw = V_rawᵀ M V_raw` (diagonal lumped mass) and `K_raw[i,j] = v_iᵀ M v_{j-1}`.
+   `M_raw = V_rawᵀ M V_raw` (diagonal lumped mass) and
+   `K_raw[i,j] = v_iᵀ M · pred(v_j)` — where ``pred(v_j)`` is the **same-chain**
+   predecessor: the chain's own starting vector ``r_d`` for the *first* vector of each
+   direction's chain, and the preceding raw vector of that same chain thereafter.  A
+   global ``v_{j-1}`` is wrong when ``V_raw`` concatenates the X/Y/Z chains, because
+   ``M v_{j-1} = K v_j`` holds only within a chain — the head of a chain has predecessor
+   ``r_d``, not the tail of the previous chain.
    Then mass-orthonormalise with a Gram–Schmidt pass — `Ṽ = V_raw C`, with `C` the
    orthonormalisation coefficients — and **transform** both reduced matrices with the
    same coefficients: `M_r = Cᵀ M_raw C`, `K_r = Cᵀ K_raw C`.  Do not apply the
