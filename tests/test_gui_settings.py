@@ -7,6 +7,7 @@ import pytest
 from fea_toolkit.gui.controllers.settings import (
     DISPLAY_DEFAULTS,
     THEME_DEFAULTS,
+    TOOLBAR_STYLES,
     ThemeSettings,
     load_analysis_config,
     load_gui_settings,
@@ -14,12 +15,14 @@ from fea_toolkit.gui.controllers.settings import (
     load_report_geometry,
     load_report_quantity,
     load_theme_settings,
+    load_window_state,
     resolve_display,
     resolve_theme,
     save_analysis_config,
     save_display_settings,
     save_report_geometry,
     save_report_quantity,
+    save_window_state,
     theme_stylesheet,
 )
 
@@ -154,6 +157,60 @@ def test_unknown_restraint_style_falls_back_to_the_default():
     settings, notes = resolve_display({"restraint_style": "nope"})
     assert settings.restraint_style == DISPLAY_DEFAULTS.restraint_style
     assert any("restraint_style" in note for note in notes)
+
+
+def test_toolbar_style_defaults_to_icons():
+    assert DISPLAY_DEFAULTS.toolbar_style == "icons"
+
+
+def test_toolbar_style_accepts_text():
+    settings, notes = resolve_display({"toolbar_style": "text"})
+    assert settings.toolbar_style == "text"
+    assert notes == []
+
+
+def test_unknown_toolbar_style_falls_back_to_the_default():
+    settings, notes = resolve_display({"toolbar_style": "labels"})
+    assert settings.toolbar_style == DISPLAY_DEFAULTS.toolbar_style
+    assert any("toolbar_style" in note for note in notes)
+
+
+def test_language_defaults_to_english():
+    assert DISPLAY_DEFAULTS.language == "en"
+
+
+def test_language_is_applied():
+    settings, notes = resolve_display({"language": "zh-Hans-CN"})
+    assert settings.language == "zh-Hans-CN"
+    assert notes == []
+
+
+def test_unknown_language_falls_back_to_the_default():
+    settings, notes = resolve_display({"language": "fr"})
+    assert settings.language == DISPLAY_DEFAULTS.language
+    assert any("language" in note for note in notes)
+
+
+def test_window_state_round_trips_through_the_settings_file(tmp_path):
+    """The ``window`` section (geometry + state hex) survives a write/read."""
+    target = tmp_path / "gui.json"
+    assert save_window_state(target, "0102", "a0b1c2") == []
+    assert load_window_state(target) == {"geometry": "0102", "state": "a0b1c2"}
+
+
+def test_window_state_does_not_clobber_other_sections(tmp_path):
+    """Saving the window section preserves the display section (and vice versa)."""
+    target = tmp_path / "gui.json"
+    save_display_settings(target, {"shrink": 0.8})
+    save_window_state(target, "01", "02")
+    assert load_window_state(target) == {"geometry": "01", "state": "02"}
+    resolved, _ = resolve_display(json.loads(target.read_text())["display"])
+    assert resolved.shrink == 0.8
+
+
+def test_window_state_is_empty_when_absent(tmp_path):
+    assert load_window_state(tmp_path / "missing.json") == {}
+    assert TOOLBAR_STYLES == ("icons", "text")
 
 
 def test_show_extruded_defaults_to_false():

@@ -69,6 +69,12 @@ docs = [
 [tool.setuptools.packages.find]
 where = ["src"]
 
+# Toolbar icons ship beside the gui package so they survive a non-editable
+# install (docs/gui_roadmap.md §1.3); the Nuitka build must include the same
+# files via `--include-package-data=fea_toolkit.gui`.
+[tool.setuptools.package-data]
+"fea_toolkit.gui.icons" = ["*.svg"]
+
 # Optional: Add a write_to file so you can inspect the generated string
 [tool.setuptools_scm]
 write_to = "src/fea_toolkit/_version.py" 

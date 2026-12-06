@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!-- Created with Inkscape (http://www.inkscape.org/) -->
+
+<svg
+   width="24.0px"
+   height="24.0px"
+   viewBox="0 0 24.0 24.0"
+   version="1.1"
+   id="SVGRoot"
+   sodipodi:docname="Icon 10 Extrusions.svg"
+   inkscape:version="1.2 (dc2aeda, 2022-05-15)"
+   xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
+   xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
+   xmlns="http://www.w3.org/2000/svg"
+   xmlns:svg="http://www.w3.org/2000/svg">
+  <sodipodi:namedview
+     id="namedview193"
+     pagecolor="#ffffff"
+     bordercolor="#666666"
+     borderopacity="1.0"
+     inkscape:showpageshadow="2"
+     inkscape:pageopacity="0.0"
+     inkscape:pagecheckerboard="0"
+     inkscape:deskcolor="#d1d1d1"
+     inkscape:document-units="px"
+     showgrid="true"
+     inkscape:zoom="35.614619"
+     inkscape:cx="11.147108"
+     inkscape:cy="12.270242"
+     inkscape:window-width="1520"
+     inkscape:window-height="1074"
+     inkscape:window-x="1612"
+     inkscape:window-y="149"
+     inkscape:window-maximized="0"
+     inkscape:current-layer="layer1">
+    <inkscape:grid
+       type="xygrid"
+       id="grid316" />
+  </sodipodi:namedview>
+  <defs
+     id="defs188" />
+  <g
+     inkscape:label="Layer 1"
+     inkscape:groupmode="layer"
+     id="layer1">
+    <path
+       style="fill:#717171;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="m 9.8786479,2.077062 -7.015651,4.0573171 0.02358,1.918311 2.998513,-1.71144 v 7.8997579 l -3.03389,1.847558 0.0118,1.941895 6.978673,-4.087891 0.0118,-1.844355 -3.000114,1.594102 0.100742,-7.9737139 2.948142,-1.6980454 z"
+       id="path5019-7"
+       sodipodi:nodetypes="ccccccccccccc" />
+    <path
+       style="fill:#969696;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="M 2.8359142,16.060821 12.944123,21.086846 19.963712,17.071641 9.7712681,12.101772 Z"
+       id="path5408-3" />
+    <path
+       style="fill:#7b7b7b;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1;fill-opacity:1"
+       d="M 2.8920708,17.970149 2.8359141,16.088899 13.00028,21.03069 v 1.797015 z"
+       id="path5410" />
+    <path
+       style="fill:#646464;fill-opacity:1;stroke:none;stroke-width:1.00138px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="M 5.8684541,14.235727 16.004509,19.14944 16.06082,11.175187 5.8402984,6.3457088 Z"
+       id="path5434"
+       sodipodi:nodetypes="ccccc" />
+    <path
+       style="fill:#969696;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1;fill-opacity:1"
+       d="M 2.8359141,6.0649252 12.944123,11.090951 19.963712,7.0757461 9.7712684,2.1058768 Z"
+       id="path5408" />
+    <path
+       style="fill:#3c3c3c;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="m 20.014935,7.0188529 -7.015651,4.0573171 0.02358,1.918311 2.998513,-1.71144 0,7.899758 -3.03389,1.847558 0.0118,1.941895 6.978673,-4.087891 0.0118,-1.844355 -3.000114,1.594102 0.100742,-7.973714 2.948142,-1.6980454 z"
+       id="path5019"
+       sodipodi:nodetypes="ccccccccccccc" />
+    <path
+       style="fill:#808080;fill-opacity:1;stroke:none;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="M 2.8078357,6.0368468 13.00028,11.119029 13.028363,12.916044 2.8639925,8.0023319 Z"
+       id="path5406"
+       sodipodi:nodetypes="ccccc" />
+  </g>
+</svg>

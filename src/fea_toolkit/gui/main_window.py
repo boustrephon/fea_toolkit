@@ -12,7 +12,11 @@ view controls (single/quad panes, the visibility drop-down and the decoration
 radio buttons), the message log, the units and cursor readouts, tree selection
 driving the inspector and -- since Milestone 4 -- highlighting the selected
 entity in the viewport, plus the results overlays and the ``File ▸ Open Recent``
-list.
+list.  The toolbars are **icon-only** by default (``View ▸ Toolbar text``
+switches to labels); the dock panels can be hidden to maximise the viewport
+(``View ▸ Maximise view``); and the interface language is chosen live from the
+Config dialog's **Language** selector (English / Español / العربية / 繁體中文 /
+简体中文, with right-to-left layout for Arabic).
 """
 
 import contextlib
@@ -21,10 +25,12 @@ from typing import Any, Optional
 
 import numpy as np
 from qtpy.QtCore import (
+    QByteArray,
     QItemSelection,
     QItemSelectionModel,
     QItemSelectionRange,
     QMimeData,
+    QSize,
     Qt,
     QTimer,
     QUrl,
@@ -36,10 +42,12 @@ from qtpy.QtGui import (
     QDragMoveEvent,
     QDropEvent,
     QGuiApplication,
+    QIcon,
     QKeySequence,
 )
 from qtpy.QtWidgets import (
     QAbstractItemView,
+    QApplication,
     QComboBox,
     QDialog,
     QDockWidget,
@@ -63,6 +71,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import LANGUAGES, is_rtl, set_language, tr
 from ..io.model_loader import (
     ETABS_SUFFIXES,
     SAFE_DB_SUFFIXES,
@@ -109,7 +118,9 @@ from .controllers.settings import (
     load_gui_settings,
     load_opensees_setting,
     load_theme_settings,
+    load_window_state,
     save_display_settings,
+    save_window_state,
     theme_stylesheet,
 )
 from .controllers.view_registry import (
@@ -123,6 +134,7 @@ from .controllers.view_registry import (
 )
 from .controllers.view_state import clear_view_state, load_view_state, save_view_state
 from .doc_links import DOCS_URL
+from .icons import icon, icon_path
 from .models.tree_model import ModelTreeModel
 from .session import Session
 from .views.interactor import PickResult, ViewportInteraction
@@ -191,9 +203,46 @@ _SKELETON_LOAD_GLYPHS = {
 }
 
 
+# ── Toolbar icon map ─────────────────────────────────────────────────
+#: Action key → packaged icon name (see :data:`fea_toolkit.gui.icons.FILES`).
+_ACTION_ICONS = {
+    "file.open": "open",
+    "file.open_project": "open_project",
+    "file.open_example": "open_examples",
+    "file.save_project": "save_project",
+    "file.save_results": "save_results",
+    "analysis.run": "static",
+    "analysis.stop": "stop",
+    "view.fit": "zoom_extents",
+    "view.reset_view": "reset_view",
+    "view.cycle_orientation": "cycle",
+    "model.mesh": "mesh",
+    "decoration.centreline": "centreline",
+    "decoration.deformed": "deflected",
+    "decoration.animated": "animated",
+    "decoration.extrusions": "extrusions",
+    "decoration.loads": "loads",
+    "decoration.force": "forces_1d",
+    "decoration.shell": "forces_2d",
+}
+
+
+def _two_state_icon(off_name: str, on_name: str) -> QIcon:
+    """A single ``QIcon`` that swaps between two SVGs by checked (On/Off) state.
+
+    The Off state shows when a checkable action is unchecked; the On state when
+    it is checked.  Used for the single/quad toggle and the maximise/restore
+    toggle, which are one button whose icon reflects its state.
+    """
+    qicon = QIcon()
+    qicon.addFile(icon_path(off_name), QSize(), QIcon.Mode.Normal, QIcon.State.Off)
+    qicon.addFile(icon_path(on_name), QSize(), QIcon.Mode.Normal, QIcon.State.On)
+    return qicon
+
+
 def _menu_header(text: str) -> QAction:
     """A disabled menu action used as a section heading in a menu."""
-    action = QAction(text)
+    action = QAction(tr(text))
     action.setEnabled(False)
     return action
 
@@ -359,7 +408,16 @@ class MainWindow(QMainWindow):
         #: step by :meth:`_sync_view_mode_actions`.
         self._view_mode = "centreline"
         self._decoration_actions: dict = {}
+        #: Panel objectNames shown before the last "maximise view" — so a restore
+        #: never re-opens a panel the user had already closed.
+        self._panels_visible_before: set = set()
+        #: ``(label_widget, msgid)`` pairs from the config dialog, for live retranslate.
+        self._config_labels: list = []
+        #: Whether a saved window geometry was restored (read by ``app.main``).
+        self.restored_geometry = False
         self._policy, self._display, self._policy_notes = load_gui_settings()
+        set_language(self._display.language)
+        self._apply_layout_direction(self._display.language)
         self._theme, self._theme_notes = load_theme_settings()
         #: Recently-opened paths (most-recent-first), for File ▸ Open Recent.
         self._recent, self._recent_notes = load_recent_files()
@@ -408,6 +466,7 @@ class MainWindow(QMainWindow):
         self._build_menus()
         self._build_toolbars()
         self._build_docks()
+        self.restored_geometry = self._restore_window_state()
         self._build_status_bar()
         self._set_model_actions_enabled(False)
         self._set_analysis_actions_enabled()
@@ -1292,19 +1351,24 @@ class MainWindow(QMainWindow):
         tip: Optional[str] = None,
     ) -> QAction:
         """Build a connected, enabled action (shared by menus and toolbars)."""
-        act = QAction(text, self)
+        act = QAction(tr(text), self)
+        act.setProperty("_msgid", text)  # English source, for live retranslate
+        act.setProperty("_tip_msgid", tip)
         if shortcut:
             act.setShortcut(QKeySequence(shortcut))
-        act.setStatusTip(tip or text)
-        if tip:
-            act.setToolTip(tip)
+        label = tr(text)
+        hover = tr(tip) if tip else label
+        act.setStatusTip(hover)
+        act.setToolTip(hover)
         act.triggered.connect(slot)
         return act
 
     def _placeholder(self, text: str, milestone: str) -> QAction:
         """Build a disabled placeholder tagged with the milestone that wires it."""
-        act = QAction(text, self)
+        act = QAction(tr(text), self)
+        act.setProperty("_msgid", text)
         tip = f"Available in {milestone}"
+        act.setProperty("_tip_msgid", tip)
         act.setStatusTip(tip)
         act.setToolTip(tip)
         act.setEnabled(False)
@@ -1325,12 +1389,15 @@ class MainWindow(QMainWindow):
         otherwise — while a *results* overlay starts unchecked and disabled,
         because it needs a view that can supply the data.
         """
-        act = QAction(text, self)
+        act = QAction(tr(text), self)
+        act.setProperty("_msgid", text)
+        act.setProperty("_tip_msgid", tip)
         act.setCheckable(True)
         act.setChecked(checked)
-        act.setStatusTip(tip or text)
-        if tip:
-            act.setToolTip(tip)
+        label = tr(text)
+        hover = tr(tip) if tip else label
+        act.setStatusTip(hover)
+        act.setToolTip(hover)
         act.setEnabled(enabled)
         act.toggled.connect(slot)
         return act
@@ -1359,6 +1426,18 @@ class MainWindow(QMainWindow):
             "Reset view",
             self._on_reset_view,
             tip="Reset the camera, show all hidden elements, and forget this model's saved view state",
+        )
+        a["view.maximise_view"] = self._toggle_action(
+            "Maximise view",
+            self._on_maximise_view_toggled,
+            tip="Hide the dock panels to maximise the 3-D viewport; toggle to restore them",
+            checked=False,
+        )
+        a["view.toolbar_text"] = self._toggle_action(
+            "Toolbar text",
+            self._on_toolbar_text_toggled,
+            tip="Show toolbar buttons as language-specific text labels instead of icons",
+            checked=self._display.toolbar_style == "text",
         )
         a["view.single_view"] = self._toggle_action(
             "Single view",
@@ -1550,10 +1629,12 @@ class MainWindow(QMainWindow):
             ("deformed", "Deformed", "Draw the deformed shape"),
             ("animated", "Animated", "Animate the deformed shape"),
         ):
-            act = QAction(label, self)
+            act = QAction(tr(label), self)
+            act.setProperty("_msgid", label)
+            act.setProperty("_tip_msgid", tip)
             act.setCheckable(True)
-            act.setToolTip(tip)
-            act.setStatusTip(tip)
+            act.setToolTip(tr(tip))
+            act.setStatusTip(tr(tip))
             act.triggered.connect(lambda _checked=False, m=mode: self._set_view_mode(m))
             a[f"decoration.{mode}"] = act
             self._decoration_actions[mode] = act
@@ -1714,6 +1795,21 @@ class MainWindow(QMainWindow):
             tip="Remove the deformed shape and force diagrams from the viewport",
         )
 
+        self._apply_action_icons()
+
+    def _apply_action_icons(self) -> None:
+        """Attach packaged SVGs to the toolbar actions (menus share the icon).
+
+        The single/quad and maximise/restore toggles get a two-state icon that
+        reflects their checked state.
+        """
+        a = self._actions
+        for key, name in _ACTION_ICONS.items():
+            if key in a:
+                a[key].setIcon(icon(name))
+        a["view.single_view"].setIcon(_two_state_icon("four_panel", "single_panel"))
+        a["view.maximise_view"].setIcon(_two_state_icon("maximise", "minimise"))
+
     # ── Menus + toolbars ────────────────────────────────────────────
 
     def _build_menus(self) -> None:
@@ -1748,9 +1844,11 @@ class MainWindow(QMainWindow):
         m.addAction(a["edit.preferences"])
 
         m = bar.addMenu("&View")
+        self._view_menu = m
         m.addAction(a["view.fit"])
         m.addAction(a["view.reset_view"])
         m.addAction(a["view.single_view"])
+        m.addAction(a["view.maximise_view"])
         m.addSeparator()
         camera = m.addMenu("Camera")
         for key in ("view.iso", "view.xy", "view.xz", "view.yz", "view.cycle_orientation"):
@@ -1777,6 +1875,7 @@ class MainWindow(QMainWindow):
         display.addAction(a["view.show_all"])
         display.addAction(a["view.clear_highlights"])
         m.addSeparator()
+        m.addAction(a["view.toolbar_text"])
         m.addAction(a["view.reset_layout"])
 
         m = bar.addMenu("&Model")
@@ -2016,10 +2115,11 @@ class MainWindow(QMainWindow):
         main = QToolBar("Main", self)
         main.setObjectName("toolbar_main")
         main.setMovable(False)
-        main.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
         for key in (
             "file.open",
+            "file.open_project",
             "file.open_example",
+            "file.save_project",
             "file.save_results",
             None,
             "analysis.run",
@@ -2037,19 +2137,19 @@ class MainWindow(QMainWindow):
         view = QToolBar("View", self)
         view.setObjectName("toolbar_view")
         view.setMovable(True)
-        view.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
 
-        view.addAction(a["view.single_view"])
         view.addAction(a["view.fit"])
+        view.addAction(a["view.reset_view"])
         view.addAction(a["view.cycle_orientation"])
+        view.addAction(a["view.single_view"])
         view.addSeparator()
 
         # Element-type visibility is a drop-down checkbox menu.
         visibility = QToolButton(view)
-        visibility.setText("Visibility")
-        visibility.setToolButtonStyle(Qt.ToolButtonStyle.ToolButtonTextOnly)
+        visibility.setText(tr("Visibility"))
+        visibility.setIcon(icon("visibility"))
         visibility.setPopupMode(QToolButton.ToolButtonPopupMode.InstantPopup)
-        visibility.setToolTip("Show or hide node markers, frames, shells and restraints")
+        visibility.setToolTip(tr("Show or hide node markers, frames, shells and restraints"))
         vis_menu = QMenu(visibility)
         for key in (
             "view.show_nodes",
@@ -2078,15 +2178,124 @@ class MainWindow(QMainWindow):
             view.addAction(a[f"decoration.{mode}"])
         view.addSeparator()
 
+        # Maximise / restore the dock panels so the 3-D viewport fills the window.
+        view.addAction(a["view.maximise_view"])
+
         # Config (gear) opens the modeless display-settings dialog.
         config_btn = QToolButton(view)
-        config_btn.setText("\u2699")  # gear
-        config_btn.setToolTip("Display settings: scales, quantities, load source, styles")
+        config_btn.setText(tr("Settings"))
+        config_btn.setIcon(icon("settings"))
+        config_btn.setToolTip(tr("Display settings: scales, quantities, load source, styles"))
         config_btn.clicked.connect(self._on_open_config)
         view.addWidget(config_btn)
 
         self.addToolBar(Qt.ToolBarArea.TopToolBarArea, view)
         self._toolbar_view = view
+        self._visibility_button = visibility
+        self._config_button = config_btn
+
+        self._apply_toolbar_style()
+
+    def _apply_toolbar_style(self) -> None:
+        """Apply the ``toolbar_style`` display setting to both toolbars.
+
+        Icon-only (the default) shows each SVG with the localised label as the
+        hover text; ``"text"`` shows the label.
+        """
+        style = (
+            Qt.ToolButtonStyle.ToolButtonTextOnly
+            if self._display.toolbar_style == "text"
+            else Qt.ToolButtonStyle.ToolButtonIconOnly
+        )
+        self._toolbar_main.setToolButtonStyle(style)
+        self._toolbar_view.setToolButtonStyle(style)
+        # The Visibility and Config buttons are QToolButtons, not actions, so
+        # they carry their own style.
+        for button in (self._visibility_button, self._config_button):
+            button.setToolButtonStyle(style)
+
+    def _on_toolbar_text_toggled(self, checked: bool) -> None:
+        """**View ▸ Toolbar text**: switch the toolbars between icons and text."""
+        from dataclasses import replace
+
+        self._display = replace(self._display, toolbar_style="text" if checked else "icons")
+        self._apply_toolbar_style()
+
+    def _panel_docks(self) -> list:
+        """The dock panels that a maximise/restore toggles (trees, inspector,
+        message log and recipe)."""
+        docks = [self._tree_dock, self._inspector_dock, self._log_dock]
+        recipe_dock = getattr(self._recipe_controller, "_dock", None)
+        if recipe_dock is not None:
+            docks.append(recipe_dock)
+        return docks
+
+    def _on_maximise_view_toggled(self, checked: bool) -> None:
+        """Hide the dock panels (checked) or restore the previously shown ones.
+
+        ``isHidden()`` (not ``isVisible()``) records the before-state, so a panel
+        the user had already closed stays closed on restore.  Qt keeps each
+        dock's ``toggleViewAction()`` in step with ``setVisible``, so the
+        View ▸ Panels menu follows automatically.
+
+        This is the simple *hide/show* form of "maximise the view".  The
+        auto-hide / collapse-to-edge-tab style (Visual Studio / Blender, where a
+        panel tucks into a slim tab that pops out on hover) is a possible future
+        enhancement — ``QDockWidget`` has no native support for it, so it would
+        need custom edge tab-bars and is deliberately deferred.
+        """
+        docks = self._panel_docks()
+        if checked:
+            self._panels_visible_before = {d.objectName() for d in docks if not d.isHidden()}
+            for dock in docks:
+                dock.setVisible(False)
+        else:
+            for dock in docks:
+                if dock.objectName() in self._panels_visible_before:
+                    dock.setVisible(True)
+
+    def _sync_maximise_checked(self) -> None:
+        """Set ``view.maximise_view`` to reflect whether every panel is hidden."""
+        action = self._actions.get("view.maximise_view")
+        if action is None:
+            return
+        hidden = all(dock.isHidden() for dock in self._panel_docks())
+        action.blockSignals(True)
+        action.setChecked(hidden)
+        action.blockSignals(False)
+
+    def _restore_window_state(self) -> bool:
+        """Restore the saved window geometry and dock/toolbar state, best effort.
+
+        Returns:
+            ``True`` when a saved geometry was applied (so the caller can skip
+            its default resize), else ``False``.
+        """
+        saved = load_window_state()
+        restored_geometry = False
+        if saved.get("geometry"):
+            restored_geometry = bool(
+                self.restoreGeometry(QByteArray.fromHex(saved["geometry"].encode("ascii")))
+            )
+        if saved.get("state"):
+            with contextlib.suppress(Exception):
+                self.restoreState(QByteArray.fromHex(saved["state"].encode("ascii")))
+            # The maximised toggle follows the restored panel visibility.
+            self._sync_maximise_checked()
+        return restored_geometry
+
+    def _save_window_state(self) -> None:
+        """Persist the window geometry and dock/toolbar state, best effort."""
+        geometry_hex = bytes(self.saveGeometry().toHex()).decode("ascii")
+        state_hex = bytes(self.saveState().toHex()).decode("ascii")
+        for note in save_window_state(default_config_path(), geometry_hex, state_hex):
+            self.log(note, "warn")
+
+    def _config_label(self, msgid: str) -> QLabel:
+        """A ``tr()``-wrapped label, recorded so :meth:`_retranslate_ui` re-sets it."""
+        label = QLabel(tr(msgid))
+        self._config_labels.append((label, msgid))
+        return label
 
     def _build_config_dialog(self) -> None:
         """Build the modeless display-settings dialog behind the gear button.
@@ -2097,42 +2306,64 @@ class MainWindow(QMainWindow):
         because each is the *same* widget (and signal) the old toolbar used.
         """
         self._config_dialog = QDialog(self)
-        self._config_dialog.setWindowTitle("Display settings")
+        self._config_dialog.setWindowTitle(tr("Display settings"))
         self._config_dialog.setWindowFlag(Qt.WindowType.Tool, True)
         self._config_dialog.setWindowOpacity(0.92)
         self._config_dialog.setModal(False)
 
         grid = QGridLayout(self._config_dialog)
-        grid.addWidget(QLabel("Deform %"), 0, 0)
-        grid.addWidget(self._deformed_slider, 0, 1)
-        grid.addWidget(self._deformed_scale, 0, 2)
-        grid.addWidget(QLabel("Flags %"), 1, 0)
-        grid.addWidget(self._force_slider, 1, 1)
-        grid.addWidget(self._force_scale, 1, 2)
-        grid.addWidget(QLabel("Loads %"), 2, 0)
-        grid.addWidget(self._load_slider, 2, 1)
-        grid.addWidget(self._load_scale, 2, 2)
-        grid.addWidget(QLabel("Force"), 3, 0)
-        grid.addWidget(self._force_quantity, 3, 1, 1, 2)
-        grid.addWidget(QLabel("Shell"), 4, 0)
-        grid.addWidget(self._shell_quantity, 4, 1, 1, 2)
-        grid.addWidget(QLabel("Load source"), 5, 0)
-        grid.addWidget(self._load_source, 5, 1, 1, 2)
-        grid.addWidget(QLabel("Area"), 6, 0)
-        grid.addWidget(self._area_style, 6, 1, 1, 2)
-        grid.addWidget(QLabel("Shells"), 7, 0)
-        grid.addWidget(self._shell_opacity, 7, 1, 1, 2)
-        grid.addWidget(QLabel("Shrink"), 8, 0)
-        grid.addWidget(self._shrink, 8, 1, 1, 2)
+
+        # Language leads the dialog: it re-renders the whole interface, so the
+        # one UI-wide preference sits above the viewport-specific knobs.  A small
+        # globe marks the locale control, as is conventional for language pickers.
+        self._language_label = QLabel(tr("Language"))
+        self._language = QComboBox(self._config_dialog)
+        for code, name in LANGUAGES:
+            self._language.addItem(name, code)
+        self._language.setCurrentIndex(max(0, self._language.findData(self._display.language)))
+        self._language.currentIndexChanged.connect(self._on_language_changed)
+        language_row = QWidget(self._config_dialog)
+        language_row_layout = QHBoxLayout(language_row)
+        language_row_layout.setContentsMargins(0, 0, 0, 0)
+        language_row_layout.setSpacing(4)
+        globe = QLabel()
+        globe.setPixmap(icon("globe").pixmap(16, 16))
+        language_row_layout.addWidget(globe)
+        language_row_layout.addWidget(self._language_label)
+        language_row_layout.addStretch(1)
+        grid.addWidget(language_row, 0, 0)
+        grid.addWidget(self._language, 0, 1, 1, 2)
+
+        grid.addWidget(self._config_label("Deform %"), 1, 0)
+        grid.addWidget(self._deformed_slider, 1, 1)
+        grid.addWidget(self._deformed_scale, 1, 2)
+        grid.addWidget(self._config_label("Flags %"), 2, 0)
+        grid.addWidget(self._force_slider, 2, 1)
+        grid.addWidget(self._force_scale, 2, 2)
+        grid.addWidget(self._config_label("Loads %"), 3, 0)
+        grid.addWidget(self._load_slider, 3, 1)
+        grid.addWidget(self._load_scale, 3, 2)
+        grid.addWidget(self._config_label("Force"), 4, 0)
+        grid.addWidget(self._force_quantity, 4, 1, 1, 2)
+        grid.addWidget(self._config_label("Shell"), 5, 0)
+        grid.addWidget(self._shell_quantity, 5, 1, 1, 2)
+        grid.addWidget(self._config_label("Load source"), 6, 0)
+        grid.addWidget(self._load_source, 6, 1, 1, 2)
+        grid.addWidget(self._config_label("Area"), 7, 0)
+        grid.addWidget(self._area_style, 7, 1, 1, 2)
+        grid.addWidget(self._config_label("Shells"), 8, 0)
+        grid.addWidget(self._shell_opacity, 8, 1, 1, 2)
+        grid.addWidget(self._config_label("Shrink"), 9, 0)
+        grid.addWidget(self._shrink, 9, 1, 1, 2)
         # Support / spring glyph styles live at the bottom, under the numeric
         # knobs, so the two "how a support is drawn" selectors sit together.
-        grid.addWidget(QLabel("Support"), 9, 0)
-        grid.addWidget(self._restraint_style, 9, 1, 1, 2)
-        grid.addWidget(QLabel("Spring"), 10, 0)
-        grid.addWidget(self._spring_style, 10, 1, 1, 2)
-        reset = QPushButton("Reset to defaults")
-        reset.clicked.connect(self._on_reset_display)
-        grid.addWidget(reset, 11, 0, 1, 3)
+        grid.addWidget(self._config_label("Support"), 10, 0)
+        grid.addWidget(self._restraint_style, 10, 1, 1, 2)
+        grid.addWidget(self._config_label("Spring"), 11, 0)
+        grid.addWidget(self._spring_style, 11, 1, 1, 2)
+        self._reset_button = QPushButton(tr("Reset to defaults"))
+        self._reset_button.clicked.connect(self._on_reset_display)
+        grid.addWidget(self._reset_button, 12, 0, 1, 3)
 
     def _bind_log_slider(
         self, spin: QDoubleSpinBox, low: float, high: float, steps: int = 1000
@@ -2178,6 +2409,66 @@ class MainWindow(QMainWindow):
         self._config_dialog.show()
         self._config_dialog.raise_()
         self._config_dialog.activateWindow()
+
+    def _on_language_changed(self, _index: int) -> None:
+        """Config ▸ Language: switch the interface language live."""
+        from dataclasses import replace
+
+        lang = self._language.currentData()
+        if not lang or lang == self._display.language:
+            return
+        self._display = replace(self._display, language=lang)
+        set_language(lang)
+        self._apply_layout_direction(lang)
+        self._retranslate_ui()
+
+    def _apply_layout_direction(self, language: str) -> None:
+        """Set the whole application's layout direction for *language*.
+
+        RTL scripts (Arabic, Hebrew, …) flip every layout, menu, toolbar and
+        dock to right-to-left; Qt mirrors them automatically, and the Unicode
+        bidi algorithm keeps embedded numbers / unit labels / technical notation
+        left-to-right inside the text.  The 3-D viewport is outside Qt's layout
+        system and is deliberately left as-is.
+        """
+        direction = (
+            Qt.LayoutDirection.RightToLeft if is_rtl(language) else Qt.LayoutDirection.LeftToRight
+        )
+        QApplication.setLayoutDirection(direction)
+
+    def _retranslate_ui(self) -> None:
+        """Re-apply the current language to every already-built label.
+
+        Actions are built once with :func:`fea_toolkit.i18n.tr`, so a live
+        language switch re-walks them (and the widget buttons, dock titles and
+        config-dialog labels) and re-sets each string from its stored English
+        msgid.  The ``_menu_header`` section headings ("Linear" / "Nonlinear")
+        are not held in :attr:`_actions`, so they translate at start-up only and
+        do not live-switch — a known minor gap.
+        """
+        for act in self._actions.values():
+            msgid = act.property("_msgid")
+            if not msgid:
+                continue
+            act.setText(tr(msgid))
+            tip_msgid = act.property("_tip_msgid")
+            hover = tr(tip_msgid) if tip_msgid else tr(msgid)
+            act.setStatusTip(hover)
+            act.setToolTip(hover)
+        # Widget buttons and the config dialog's own labels.
+        self._visibility_button.setText(tr("Visibility"))
+        self._config_button.setText(tr("Settings"))
+        self._language_label.setText(tr("Language"))
+        self._reset_button.setText(tr("Reset to defaults"))
+        for label, msgid in self._config_labels:
+            label.setText(tr(msgid))
+        self._config_dialog.setWindowTitle(tr("Display settings"))
+        # Dock titles, and their View ▸ Panels menu toggles.
+        for dock in self._panel_docks():
+            msgid = dock.property("_title_msgid")
+            if msgid:
+                dock.setWindowTitle(tr(msgid))
+                dock.toggleViewAction().setText(tr(msgid))
 
     def _on_reset_display(self) -> None:
         """Restore every display knob to its default, live in the dialog."""
@@ -2256,13 +2547,15 @@ class MainWindow(QMainWindow):
 
         trees.addTab(tree_panel, "Model Tree")
         trees.addTab(self._placeholder_panel("Property tree", "a future release"), "Property Tree")
-        self._tree_dock = QDockWidget("Model", self)
+        self._tree_dock = QDockWidget(tr("Model"), self)
+        self._tree_dock.setProperty("_title_msgid", "Model")
         self._tree_dock.setObjectName("dock_trees")
         self._tree_dock.setWidget(trees)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self._tree_dock)
 
         self._inspector = PropertyInspector(self)
-        self._inspector_dock = QDockWidget("Inspector", self)
+        self._inspector_dock = QDockWidget(tr("Inspector"), self)
+        self._inspector_dock.setProperty("_title_msgid", "Inspector")
         self._inspector_dock.setObjectName("dock_inspector")
         self._inspector_dock.setWidget(self._inspector)
         self.addDockWidget(Qt.DockWidgetArea.LeftDockWidgetArea, self._inspector_dock)
@@ -2270,12 +2563,20 @@ class MainWindow(QMainWindow):
 
         self._message_log = MessageLog(self)
         self._message_log.setObjectName("log_messages")
-        self._log_dock = QDockWidget("Messages", self)
+        self._log_dock = QDockWidget(tr("Messages"), self)
+        self._log_dock.setProperty("_title_msgid", "Messages")
         self._log_dock.setObjectName("dock_messages")
         self._log_dock.setWidget(self._message_log)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._log_dock)
         self._recipe_controller.build_dock()
+        self._build_panels_menu()
         self._build_example_dialog()
+
+    def _build_panels_menu(self) -> None:
+        """Append a View ▸ Panels submenu with one show/hide toggle per panel."""
+        panels = self._view_menu.addMenu(tr("Panels"))
+        for dock in self._panel_docks():
+            panels.addAction(dock.toggleViewAction())
 
     def _build_example_dialog(self) -> None:
         """Build the modeless "Open example" chooser (builders + benchmarks).
@@ -5241,6 +5542,7 @@ class MainWindow(QMainWindow):
         with contextlib.suppress(Exception):
             self._save_display_settings()
             self._save_view_state()
+            self._save_window_state()
         if self._cursor_timer is not None:
             self._cursor_timer.stop()
         if self._mouse_filter is not None:
@@ -5378,6 +5680,8 @@ class MainWindow(QMainWindow):
         """
         values = self._collect_display_values()
         values["single_view"] = self._display.single_view
+        values["toolbar_style"] = self._display.toolbar_style
+        values["language"] = self._display.language
         for note in save_display_settings(default_config_path(), values):
             self.log(note, "warn")
 

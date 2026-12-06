@@ -16,6 +16,7 @@ from typing import Any, Optional
 from qtpy.QtCore import Qt
 from qtpy.QtWidgets import QDockWidget, QFileDialog
 
+from ...i18n import tr
 from .worker import TaskWorker
 
 __all__ = ["RecipeController"]
@@ -106,7 +107,8 @@ class RecipeController:
         # single object the window runs and saves — so there is no write-back.
         self._recipe_panel.set_session(self._window._session)
         self._recipe_panel.copied.connect(self._window.log)
-        self._dock = QDockWidget("Recipe", self._window)
+        self._dock = QDockWidget(tr("Recipe"), self._window)
+        self._dock.setProperty("_title_msgid", "Recipe")
         self._dock.setObjectName("dock_recipe")
         self._dock.setWidget(self._recipe_panel)
         self._window.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._dock)

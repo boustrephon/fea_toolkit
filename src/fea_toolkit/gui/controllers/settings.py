@@ -44,6 +44,7 @@ __all__ = [
     "RESTRAINT_STYLES",
     "THEME_DEFAULTS",
     "THEME_FIELDS",
+    "TOOLBAR_STYLES",
     "DisplaySettings",
     "ThemeSettings",
     "load_analysis_config",
@@ -52,12 +53,14 @@ __all__ = [
     "load_report_geometry",
     "load_report_quantity",
     "load_theme_settings",
+    "load_window_state",
     "resolve_display",
     "resolve_theme",
     "save_analysis_config",
     "save_display_settings",
     "save_report_geometry",
     "save_report_quantity",
+    "save_window_state",
     "theme_stylesheet",
 ]
 
@@ -87,6 +90,11 @@ EXTRUDED_DETAILS = ("plates", "solid")
 #: Area-load glyph styles ``load_area_style`` may name.
 AREA_LOAD_STYLES = ("arrows", "extrusion")
 
+#: Toolbar button styles ``toolbar_style`` may name — icons (the default) or
+#: language-specific text labels (the alternative).  Applied to the Main and
+#: View toolbars by ``main_window._apply_toolbar_style``.
+TOOLBAR_STYLES = ("icons", "text")
+
 #: Every field a ``theme`` section may name.
 THEME_FIELDS = frozenset({"panel_colour"})
 
@@ -115,6 +123,8 @@ DISPLAY_FIELDS = frozenset(
         "show_load_colours",
         "show_load_values",
         "single_view",
+        "toolbar_style",
+        "language",
     )
 )
 
@@ -177,6 +187,12 @@ class DisplaySettings:
             and unit (only while ``show_loads`` is on).
         single_view: Show one viewport (the active view) rather than the
             2×2 grid of four — the desktop app's single/quad layout.
+        toolbar_style: How toolbar buttons are drawn — ``"icons"`` (icon-only,
+            the default, with the label as hover text) or ``"text"`` (the
+            language-specific text label).
+        language: Interface language code (a key of
+            :data:`fea_toolkit.i18n.LANGUAGES`), e.g. ``"en"``, ``"es"``,
+            ``"zh-Hant-HK"`` or ``"zh-Hans-CN"``.
     """
 
     shell_opacity: float = 0.7
@@ -202,6 +218,8 @@ class DisplaySettings:
     show_load_colours: bool = False
     show_load_values: bool = False
     single_view: bool = True
+    toolbar_style: str = "icons"
+    language: str = "en"
 
 
 #: The defaults, as a reusable constant (callers may ``replace`` over it).
@@ -305,6 +323,29 @@ def resolve_display(config: Any = None) -> "tuple[DisplaySettings, list[str]]":
         else:
             overrides["spring_style"] = style
 
+    if "toolbar_style" in settings:
+        style = str(settings["toolbar_style"])
+        if style not in TOOLBAR_STYLES:
+            notes.append(
+                f"display setting 'toolbar_style' {style!r} is not one of "
+                f"{TOOLBAR_STYLES}; using {DISPLAY_DEFAULTS.toolbar_style!r}"
+            )
+        else:
+            overrides["toolbar_style"] = style
+
+    if "language" in settings:
+        from ...i18n import LANGUAGES
+
+        lang = str(settings["language"])
+        codes = {code for code, _name in LANGUAGES}
+        if lang not in codes:
+            notes.append(
+                f"display setting 'language' {lang!r} is not one of "
+                f"{sorted(codes)}; using {DISPLAY_DEFAULTS.language!r}"
+            )
+        else:
+            overrides["language"] = lang
+
     if "show_extruded" in settings:
         value = settings["show_extruded"]
         if not isinstance(value, bool):
@@ -401,7 +442,7 @@ def load_gui_settings(
     interaction_data = {
         key: value
         for key, value in data.items()
-        if key not in ("display", "opensees", "theme", "report", "recent", "analysis")
+        if key not in ("display", "opensees", "theme", "report", "recent", "analysis", "window")
     }
     policy, policy_notes = resolve_policy(interaction_data)
     policy_notes = [f"{target}: {note}" for note in policy_notes]
@@ -694,6 +735,85 @@ def _jsonable(value: Any) -> Any:
     if value is None or isinstance(value, (int, float, str)):
         return value
     return str(value)
+
+
+def load_window_state(path: Optional[Union[str, Path]] = None) -> dict:
+    """Read the persisted ``window`` section (dock/toolbar state + geometry).
+
+    The ``window`` section holds ``QMainWindow.saveState()`` / ``saveGeometry()``
+    hex (see :func:`save_window_state`); this reader returns ``{"state": …,
+    "geometry": …}`` with any missing/empty entries dropped.  A missing file,
+    malformed JSON, or absent section reads as ``{}``.
+
+    The layout lives in ``gui.json`` rather than ``QSettings`` (the roadmap's
+    original plan, ``docs/gui_roadmap.md`` §9 item 9) so that the same
+    ``FEA_TOOLKIT_GUI_CONFIG`` environment variable the tests already use to
+    pin the settings file also isolates window state — ``QSettings`` has no
+    equivalent per-test redirection.
+
+    Args:
+        path: Settings file to read; defaults to :func:`default_config_path`.
+
+    Returns:
+        The saved hex strings keyed by ``"state"`` and ``"geometry"``.
+    """
+    target = Path(path).expanduser() if path is not None else default_config_path()
+    if not target.is_file():
+        return {}
+    try:
+        data: Any = json.loads(target.read_text())
+    except (OSError, json.JSONDecodeError, UnicodeError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    section = data.get("window")
+    if not isinstance(section, dict):
+        return {}
+    result: dict[str, str] = {}
+    for key in ("geometry", "state"):
+        value = section.get(key)
+        if isinstance(value, str) and value:
+            result[key] = value
+    return result
+
+
+def save_window_state(
+    path: Union[str, Path],
+    geometry_hex: str,
+    state_hex: str,
+) -> list[str]:
+    """Persist the ``window`` section (``saveGeometry`` / ``saveState`` hex).
+
+    Reads the existing file (if any), replaces only the ``window`` object, and
+    writes it back — so every other owned section survives unchanged.  A missing
+    file is created.
+
+    Args:
+        path: Settings file to write; typically :func:`default_config_path`.
+        geometry_hex: ``bytes(window.saveGeometry().toHex())`` as ASCII.
+        state_hex: ``bytes(window.saveState().toHex())`` as ASCII.
+
+    Returns:
+        Notes to log, or ``[]`` when the write succeeded silently.
+    """
+    target = Path(path).expanduser()
+    data: dict = {}
+    if target.is_file():
+        try:
+            loaded = json.loads(target.read_text())
+        except (OSError, json.JSONDecodeError) as exc:
+            return [f"could not read {target}: {exc}; window state not saved"]
+        if not isinstance(loaded, dict):
+            return [f"{target} must contain a JSON object; window state not saved"]
+        data = loaded
+
+    data["window"] = {"geometry": geometry_hex, "state": state_hex}
+    payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
+    try:
+        atomic_write_text(target, payload)
+    except OSError as exc:
+        return [f"could not write {target}: {exc}; window state not saved"]
+    return []
 
 
 def load_analysis_config(path: Optional[Union[str, Path]] = None) -> dict:

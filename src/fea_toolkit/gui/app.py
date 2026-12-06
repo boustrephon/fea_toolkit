@@ -227,7 +227,9 @@ def main(argv: Optional[list] = None) -> int:
     from .main_window import MainWindow
 
     window = MainWindow(model=model)
-    window.resize(1200, 800)
+    if not window.restored_geometry:
+        # A previously-saved window geometry wins over the default size.
+        window.resize(1200, 800)
     window.show()
     # Cosmetic and macOS-only: Qt labels the Application menu from the process
     # bundle ("About Python" / "Quit Python"), so retitle it once the native
