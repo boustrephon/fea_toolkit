@@ -199,8 +199,12 @@ def import_femodel3d(
         an explicit :class:`~fea_toolkit.model.sap_data.FrameDistributedLoad`
         with its ``self_weight`` flag preserved, rather than collapsed into a
         ``LoadPattern.self_weight_factor`` (see ``docs/pynite_backend.md`` §4
-        "Self-weight on import").  A rectangular ``Plate3D`` retains its source
-        formulation as ``shell_type="Plate-Thin"``.  Imported materials are
+        "Self-weight on import").  A ``Plate3D`` and a ``Quad3D`` are both full
+        shells — bending plus in-plane (membrane) stiffness — so each imports
+        as a generic thin shell (``shell_type=None``), never a CSI bending-only
+        ``Plate-*`` type.  The builder's ``add_quad`` maps every shell area onto
+        a ``Quad3D``, so a build→import round-trip returns quads, not plates.
+        Imported materials are
         marked ``_density_explicit=True`` so an explicitly-zero (weightless)
         PyNite density survives :func:`apply_material_defaults`.
     """
@@ -487,10 +491,10 @@ def _import_quads_and_plates(model, materials, sections, shell_materials, log) -
     :class:`~fea_toolkit.pynite.builder.PyniteBuilder` reproduces the same quads.
     The quad's membrane stiffness modifiers (``kx_mod``/``ky_mod``) are preserved
     on the synthesized section as its ``f11``/``f22`` modifiers, and a surface
-    pressure (which has no ``AreaElement`` equivalent) is rejected.  A
-    rectangular ``Plate3D`` (a Kirchhoff bending-only plate) is imported with
-    ``shell_type="Plate-Thin"``, retaining its source formulation rather than
-    silently becoming a bending+in-plane shell.
+    pressure (which has no ``AreaElement`` equivalent) is rejected.  Both a
+    ``Plate3D`` and a ``Quad3D`` are full shells — bending plus in-plane
+    (membrane) stiffness — so each is imported as a generic thin shell
+    (``shell_type=None``) rather than a CSI bending-only ``Plate-*`` type.
 
     Returns:
         ``(area_elements, area_assignments)``.  Synthetic shell sections are
@@ -507,7 +511,7 @@ def _import_quads_and_plates(model, materials, sections, shell_materials, log) -
     for name, plate in getattr(model, "plates", {}).items():
         elements.append((name, plate, True))
 
-    for area_tag, (name, el, is_plate) in enumerate(elements, start=1):
+    for area_tag, (name, el, _is_plate) in enumerate(elements, start=1):
         node_ids = [
             el.i_node.name,
             el.j_node.name,
@@ -557,11 +561,11 @@ def _import_quads_and_plates(model, materials, sections, shell_materials, log) -
             material=material_name,
             thickness=thickness,
             modifiers=mods,
-            # A PyNite ``Plate3D`` is a rectangular Kirchhoff plate (bending
-            # only); retain that source formulation as the section's
-            # ``shell_type`` rather than silently re-labelling it a
-            # bending+in-plane shell.  A ``Quad3D`` stays a generic thin shell.
-            shell_type="Plate-Thin" if is_plate else None,
+            # PyNite's ``Plate3D`` and ``Quad3D`` are both full shells —
+            # bending plus in-plane (membrane) stiffness — so neither is
+            # labelled a CSI bending-only ``Plate-*`` modelling type; the
+            # generic thin-shell default (``None``) applies to both.
+            shell_type=None,
         )
         area_elements[area_id] = AreaElement(
             area_id=area_id,
