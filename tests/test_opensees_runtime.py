@@ -18,7 +18,7 @@ class TestOpenseesAvailable:
         real_import = importlib.import_module
 
         def _raising(name, *args, **kwargs):
-            if name == "openseespy":
+            if name == "openseespy.opensees":
                 raise ImportError("excluded")
             return real_import(name, *args, **kwargs)
 
@@ -179,6 +179,7 @@ class TestDescribeOpenseesRuntime:
         assert runtime.describe_opensees_runtime() == "OpenSeesPy 3.8.0.0 available in-process."
 
     def test_out_of_process_reports_the_interpreter_and_version(self, monkeypatch):
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
         monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "3.8.0")
@@ -187,6 +188,7 @@ class TestDescribeOpenseesRuntime:
         assert "OpenSeesPy 3.8.0" in message
 
     def test_out_of_process_omits_the_version_when_the_probe_fails(self, monkeypatch):
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
         monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "")
@@ -241,3 +243,29 @@ class TestOpenseesRunnable:
         monkeypatch.setattr(runtime, "resolve_opensees_python", lambda explicit: "/venv/bin/python")
         monkeypatch.setattr(runtime, "opensees_version_of", lambda python: "")
         assert runtime.opensees_runnable() is False
+
+    def test_probe_cache_uses_the_resolved_interpreter(self, monkeypatch):
+        """Repeated probes of one interpreter reuse the cache; a change re-probes."""
+        monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
+        monkeypatch.setattr(runtime, "opensees_available", lambda: False)
+
+        current = {"python": "/first/python"}
+        probes = []
+
+        def _resolve(explicit):
+            return current["python"]
+
+        def _version_of(python):
+            probes.append(python)
+            return {"/first/python": "3.8.0", "/second/python": "3.8.1"}.get(python, "")
+
+        monkeypatch.setattr(runtime, "resolve_opensees_python", _resolve)
+        monkeypatch.setattr(runtime, "opensees_version_of", _version_of)
+
+        assert runtime.opensees_runnable() is True
+        assert runtime.opensees_runnable() is True
+        assert probes == ["/first/python"]  # cached — no re-probe
+
+        current["python"] = "/second/python"  # env var changed → fresh probe
+        assert runtime.opensees_runnable() is True
+        assert probes == ["/first/python", "/second/python"]

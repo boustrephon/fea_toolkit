@@ -55,16 +55,18 @@ _VERSION_TIMEOUT = 20.0
 
 
 def opensees_available() -> bool:
-    """Return True when ``openseespy`` can actually be imported in this interpreter.
+    """Return True when the ``openseespy.opensees`` solver extension imports here.
 
-    ``find_spec`` is **not** enough: the "separate" Nuitka build embeds an
-    ``openseespy`` stub (``--nofollow-import-to``) whose spec resolves but whose
-    import raises :class:`ImportError` ("Module … actively excluded from Nuitka
-    compilation"), so an actual import is the only honest test.  Either the
-    excluded stub or an absent package means "not here".
+    ``find_spec`` is **not** enough, and neither is importing the parent
+    ``openseespy`` package: the "separate" Nuitka build embeds an ``openseespy``
+    stub (``--nofollow-import-to``) whose spec resolves but whose solver import
+    raises :class:`ImportError` ("Module … actively excluded from Nuitka
+    compilation").  Only a successful import of the solver extension
+    (``openseespy.opensees``) proves analyses can run in-process; an excluded
+    stub, a metadata-only install or an absent package means "not here".
     """
     try:
-        importlib.import_module("openseespy")
+        importlib.import_module("openseespy.opensees")
     except ImportError:
         return False
     return True
@@ -122,10 +124,13 @@ def should_delegate() -> bool:
     return not opensees_available()
 
 
-#: Cache of the delegate probe, keyed by the explicit interpreter path (``""`` =
-#: the default resolution) — the subprocess probe runs once per interpreter per
-#: process, and its (runnable, version) result is shared by
-#: :func:`opensees_runnable` and :func:`describe_opensees_runtime`.
+#: Cache of the delegate probe, keyed by the *resolved* interpreter path — the
+#: subprocess probe runs once per interpreter per process, and its (runnable,
+#: version) result is shared by :func:`opensees_runnable` and
+#: :func:`describe_opensees_runtime`.  Keying on the resolved interpreter (rather
+#: than the raw ``explicit`` argument) means a changed
+#: ``FEA_TOOLKIT_OPENSEES_PYTHON`` re-probes, while repeated probes of the same
+#: interpreter reuse the cache.
 _opensees_probe_cache: dict[str, tuple[bool, str]] = {}
 
 
@@ -133,16 +138,16 @@ def _probe_opensees(explicit: Optional[str] = None) -> tuple[bool, str]:
     """Probe OpenSeesPy availability once, cached: ``(runnable, version_or_empty)``.
 
     In-process availability short-circuits without a subprocess; otherwise the
-    resolved delegate interpreter is probed for an ``openseespy`` install.
+    resolved delegate interpreter is probed for an ``openseespy.opensees``
+    solver install.
     """
     if opensees_available():
         return True, opensees_version()
-    key = explicit or ""
-    if key not in _opensees_probe_cache:
-        python = resolve_opensees_python(explicit)
+    python = resolve_opensees_python(explicit)
+    if python not in _opensees_probe_cache:
         version = opensees_version_of(python)
-        _opensees_probe_cache[key] = (bool(version), version)
-    return _opensees_probe_cache[key]
+        _opensees_probe_cache[python] = (bool(version), version)
+    return _opensees_probe_cache[python]
 
 
 def opensees_runnable(explicit: Optional[str] = None) -> bool:
