@@ -534,8 +534,9 @@ class StaticRunnerMixin:
         the parsed joint mass moments of inertia (``added_rotational_masses``),
         and ``config["element_rotational_inertia"]`` derives each member's own
         rotary inertia from its self-mass (the polar moment ``ρ·L·(I22 + I33)``
-        about the member's own axis plus the two bending inertias), refining
-        the torsional period beyond the gyratory term.
+        about the member's own axis plus the two bending inertias, each scaled
+        by the section's ``MMod``), refining the torsional period beyond the
+        gyratory term.
 
         Returns:
             Dictionary mapping node ID → total lumped mass (tonnes).
@@ -663,7 +664,7 @@ class StaticRunnerMixin:
         return masses
 
     def _mass_from_elements(self, mm, elements, assignments, node_mass, g):
-        """Add mass from element self-weight (material density × volume).
+        """Add mass from element self-weight (material density × volume × MMod).
 
         Returns:
             Total mass added (model mass units).
@@ -689,7 +690,10 @@ class StaticRunnerMixin:
             if L < 1e-12:
                 continue
             weight = getattr(sec, "A", 0.0) * mat.unit_weight * L
-            mmod = float((getattr(sec, "modifiers", {}) or {}).get("MMod", 1.0) or 1.0)
+            # Default to 1.0 only when the modifier is missing or None — an
+            # explicit zero suppresses this member's mass contribution.
+            mmod = (getattr(sec, "modifiers", {}) or {}).get("MMod")
+            mmod = 1.0 if mmod is None else float(mmod)
             mass = weight / g * mmod
             node_mass[elem.node_i] = node_mass.get(elem.node_i, 0.0) + mass * 0.5
             node_mass[elem.node_j] = node_mass.get(elem.node_j, 0.0) + mass * 0.5
@@ -893,11 +897,14 @@ class StaticRunnerMixin:
         """Derive per-node rotary inertia from frame element self-mass.
 
         For each frame element the member's own rotary inertia about its local
-        axes is ``ρ·L·(I22 + I33, I22, I33)`` — the polar moment of area
+        axes is ``ρ·L·MMod·(I22 + I33, I22, I33)`` — the polar moment of area
         ``I22 + I33`` about local 1 (the member's own axis, which equals the
         torsional constant ``J`` only for circular sections), minor bending
         about local 2, major bending about local 3 — with ``ρ = unit_weight /
-        g`` the mass density.  Half is lumped to each end node (matching
+        g`` the mass density and ``MMod`` the section's mass modifier (the same
+        value :meth:`_mass_from_elements` applies to the translational member
+        mass; an explicit zero suppresses the inertia).  Half is lumped to each
+        end node (matching
         :meth:`_mass_from_elements`), rotated local → global, and only the
         global diagonal is kept: ``ops.mass`` is diagonal-only, so the
         off-diagonal product-of-inertia terms are dropped.  Axis-aligned
@@ -932,9 +939,15 @@ class StaticRunnerMixin:
                 continue
 
             rho = mat.unit_weight / g
-            i1 = rho * (sec.I22 + sec.I33) * length
-            i2 = rho * sec.I22 * length
-            i3 = rho * sec.I33 * length
+            # MMod scales the member's own rotary inertia exactly as it scales
+            # the translational member mass in ``_mass_from_elements`` (an
+            # explicit zero suppresses it); independently authored joint
+            # inertia is left unscaled.
+            mmod = (getattr(sec, "modifiers", {}) or {}).get("MMod")
+            mmod = 1.0 if mmod is None else float(mmod)
+            i1 = rho * (sec.I22 + sec.I33) * length * mmod
+            i2 = rho * sec.I22 * length * mmod
+            i3 = rho * sec.I33 * length * mmod
 
             vx, vy, vz = self.get_local_axes(elem)
             ixx = vx[0] ** 2 * i1 + vy[0] ** 2 * i2 + vz[0] ** 2 * i3

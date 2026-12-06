@@ -570,6 +570,50 @@ class TestSeismicMassComponents:
         assert sample_ab.node_rotational_masses["1"] == pytest.approx(expected, rel=1e-9)
         assert sample_ab.node_rotational_masses["2"] == pytest.approx(expected, rel=1e-9)
 
+    def test_element_rotational_inertia_applies_mmod(self, sample_ab, monkeypatch):
+        """Member rotary inertia is scaled by the same MMod as translational mass."""
+        from fea_toolkit.utils import g_from_units
+
+        mm = sample_ab.mesh_model
+        mm.sections["UB300"].modifiers["MMod"] = 0.5
+        monkeypatch.setitem(sample_ab.config, "element_rotational_inertia", True)
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+
+        g = g_from_units(mm.units)
+        rho = mm.materials["Steel"].unit_weight / g
+        sec = mm.sections["UB300"]
+        length = 10.0
+        expected = (
+            rho * length * sec.I22 * 0.5 / 2,
+            rho * length * sec.I33 * 0.5 / 2,
+            rho * length * (sec.I22 + sec.I33) * 0.5 / 2,
+        )
+        assert sample_ab.node_rotational_masses["1"] == pytest.approx(expected, rel=1e-9)
+        assert sample_ab.node_rotational_masses["2"] == pytest.approx(expected, rel=1e-9)
+
+    def test_mmod_zero_suppresses_member_mass(self, sample_ab):
+        """An explicit zero MMod suppresses a member's mass contribution."""
+        mm = sample_ab.mesh_model
+        mm.sections["UB300"].modifiers["MMod"] = 0.0
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.mass_components["elements"] == pytest.approx(0.0)
+        assert sum(sample_ab.node_masses.values()) == pytest.approx(0.0)
+        tag = mm.nodes["2"].node_tag
+        assert list(ops.nodeMass(tag)) == pytest.approx([0.0, 0.0, 0.0, 0.0, 0.0, 0.0])
+
+    def test_mmod_positive_scales_member_mass(self, sample_ab):
+        """A positive MMod scales the translational member mass."""
+        mm = sample_ab.mesh_model
+        sample_ab.build_domain()
+        sample_ab.compute_seismic_masses()
+        baseline = sample_ab.mass_components["elements"]
+
+        mm.sections["UB300"].modifiers["MMod"] = 0.5
+        sample_ab.compute_seismic_masses()
+        assert sample_ab.mass_components["elements"] == pytest.approx(baseline * 0.5)
+
     def test_element_rotational_inertia_inclined_warns(self, caplog):
         """An inclined member drops off-diagonal terms and warns once."""
         import logging

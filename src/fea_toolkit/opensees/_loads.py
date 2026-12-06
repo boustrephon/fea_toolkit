@@ -117,7 +117,11 @@ class LoadMixin:
         return elem.node_j if nj.z >= ni.z else elem.node_i
 
     def _member_self_weight(self, eid: str) -> float:
-        """Total self-weight of a frame element (model force, downward +)."""
+        """Total self-weight of a frame element (model force, downward +).
+
+        Scaled by the section's ``WMod`` modifier (1.0 when missing or ``None``;
+        an explicit zero suppresses the weight).
+        """
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
             return 0.0
@@ -134,16 +138,20 @@ class LoadMixin:
         if ni is None or nj is None:
             return 0.0
         L = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        wmod = float((getattr(sec, "modifiers", {}) or {}).get("WMod", 1.0) or 1.0)
+        # Default to 1.0 only when the modifier is missing or None — an
+        # explicit zero suppresses this member's self-weight (so e.g.
+        # ``_stack_gravity_axial`` excludes it).
+        wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+        wmod = 1.0 if wmod is None else float(wmod)
         return a * mat.unit_weight * L * wmod
 
     def _member_vertical_gravity_load(self, eid: str, grav_patterns: set) -> float:
         """Total vertical gravity load on a member (model force, downward +).
 
-        Self-weight (with the pattern's ``self_weight_factor`` and explicit
-        ``frame_gravity_loads`` multipliers) plus the vertical component of
-        distributed loads in gravity patterns.  Positive = downward
-        (compression at a supporting joint).
+        Self-weight (scaled by the section's ``WMod`` modifier, with the
+        pattern's ``self_weight_factor`` and explicit ``frame_gravity_loads``
+        multipliers) plus the vertical component of distributed loads in gravity
+        patterns.  Positive = downward (compression at a supporting joint).
         """
         elem = self.mesh_model.frame_elements.get(eid)
         if elem is None or getattr(elem, "inactive", False):
@@ -161,6 +169,11 @@ class LoadMixin:
         L = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
 
         total = 0.0
+        # WMod scales the member self-weight here too, matching the plain
+        # self-weight emission path (``_create_loads``) and
+        # ``_member_self_weight``.
+        wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+        wmod = 1.0 if wmod is None else float(wmod)
         # ── Self-weight (per gravity pattern, with its SWF) ──
         for pname in grav_patterns:
             pat = self.mesh_model.load_patterns.get(pname)
@@ -168,13 +181,13 @@ class LoadMixin:
                 continue
             swf = float(getattr(pat, "self_weight_factor", 0.0) or 0.0)
             if mat.unit_weight != 0.0 and a > 0.0 and swf != 0.0:
-                total += a * mat.unit_weight * L * swf
+                total += a * mat.unit_weight * L * swf * wmod
             # Explicit frame gravity-load multipliers (vertical component)
             for gl in getattr(self.mesh_model, "frame_gravity_loads", []):
                 if gl.pattern == pname and gl.frame_id == eid:
                     mz = float(getattr(gl, "multiplier_z", 0.0) or 0.0)
                     if mat.unit_weight != 0.0 and a > 0.0:
-                        total += a * mat.unit_weight * L * mz
+                        total += a * mat.unit_weight * L * mz * wmod
 
         # ── Distributed loads projected onto the global vertical axis ──
         for dl in self.mesh_model.frame_dist_loads:
@@ -588,22 +601,13 @@ class LoadMixin:
         for eid, elem in elements.items():
             if getattr(elem, "inactive", False):
                 continue
-            sec_name = assignments.get(eid, "")
-            sec = self.mesh_model.sections.get(sec_name)
-            if sec is None:
+            # Reuse the WMod-scaled member self-weight so the emitted
+            # self-weight agrees with the gravity-axial tributary estimate
+            # (``_member_self_weight`` applies ``WMod``, preserving an
+            # explicit zero).
+            total_w = self._member_self_weight(eid)
+            if total_w <= 0.0:
                 continue
-            mat = self.mesh_model.materials.get(sec.material)
-            if mat is None or mat.unit_weight == 0:
-                continue
-            _A = getattr(sec, "A", 0.0)
-            if _A <= 0:
-                continue
-            ni = self.mesh_model.nodes.get(elem.node_i)
-            nj = self.mesh_model.nodes.get(elem.node_j)
-            if ni is None or nj is None:
-                continue
-            L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
-            total_w = _A * mat.unit_weight * L
             nd_i = self.mesh_model.nodes.get(elem.node_i)
             nd_j = self.mesh_model.nodes.get(elem.node_j)
             if nd_i is not None:
@@ -1097,10 +1101,13 @@ class LoadMixin:
             L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
             if L < 1e-12:
                 continue
-            sw_per_len = getattr(sec, "A", 0.0) * mat.unit_weight
-            fx = sw_per_len * L * gl.multiplier_x * scale * 0.5
-            fy = sw_per_len * L * gl.multiplier_y * scale * 0.5
-            fz = sw_per_len * L * gl.multiplier_z * scale * 0.5
+            # WMod-scaled member self-weight (the same value the gravity-axial
+            # tributary estimate uses), so explicit gravity multipliers stay
+            # consistent with the plain self-weight path.
+            total_w = self._member_self_weight(gl.frame_id)
+            fx = total_w * gl.multiplier_x * scale * 0.5
+            fy = total_w * gl.multiplier_y * scale * 0.5
+            fz = total_w * gl.multiplier_z * scale * 0.5
             ops.load(ni.node_tag, fx, fy, fz, 0.0, 0.0, 0.0)
             ops.load(nj.node_tag, fx, fy, fz, 0.0, 0.0, 0.0)
             if pname not in self._gravity_load_totals:
