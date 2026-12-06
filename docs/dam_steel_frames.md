@@ -111,7 +111,10 @@ route.
    demands into a per-member §H1.1 DCR (`MemberDesignResult`) at `K = 1`.  It
    shares `euler_buckling_load` with `member_stability` (the P-δ screen) and
    resolves each member to its root parent.  `tests/test_aisc360_member_design.py`
-   (a synthetic column plus a real W14×48 from the in-code AISC table).
+   (a synthetic column plus a real W14×48 from the in-code AISC table) and
+    `tests/test_aisc360_design_examples.py` (regression against published AISC
+    *Design Examples* E.1D / E.1A / H.1A — `Fcr`, `Pn`, `φcPn` and the H1-1a
+    interaction ratio all reproduced).
 
 ## 5. Verdict
 

@@ -76,7 +76,10 @@ into a per-member §H1.1 `MemberDesignResult` at `K = 1` — `Pc = φc·Pn`,
 `flexural_buckling_stress`/`column_strength`/`plastic_moment`/`member_design_check`
 registered in `capacity/__init__.py`; `AISC360:E3` / `AISC360:F2` added to
 `i18n.CLAUSE_DISPLAYS`; `tests/test_aisc360_member_design.py` (7 tests, incl. a
-real W14×48 from the in-code AISC table).
+real W14×48 from the in-code AISC table) plus
+`tests/test_aisc360_design_examples.py` — regression tests reproducing published
+AISC *Design Examples* results (E.1D: `Fcr=38.9 ksi`/`Pn=1030 kip`; E.1A:
+`φcPn=893 kip`; H.1A: interaction 0.929 LRFD / 0.933 ASD).
 
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
