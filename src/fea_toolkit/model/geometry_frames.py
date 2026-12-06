@@ -1108,8 +1108,9 @@ def beam_moment_to_nodal_moments(
     The moment axis is resolved from ``load.direction``: ``"X"``/``"Y"``/
     ``"Z"`` are global axes; ``"LocalX"``/``"LocalY"``/``"LocalZ"`` are the
     element local 1/2/3 axes (so ``"LocalX"`` is torsion about the member).
-    ``"Gravity"`` and any other token are not a moment axis, so ``None`` is
-    returned and the caller skips the load.
+    The direction is matched after stripping surrounding whitespace (so
+    ``" X "`` resolves like ``"X"``).  ``"Gravity"`` and any other token are
+    not a moment axis, so ``None`` is returned and the caller skips the load.
 
     Args:
         load: The distributed moment load (``load_type == "Moment"``).
@@ -1129,7 +1130,7 @@ def beam_moment_to_nodal_moments(
     if length <= 0.0:
         return {"i": dict(zeros), "j": dict(zeros)}
 
-    direction = str(load.direction)
+    direction = str(load.direction).strip()
     if direction == "X":
         axis = np.array([1.0, 0.0, 0.0])
     elif direction == "Y":
