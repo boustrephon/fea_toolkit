@@ -2,7 +2,7 @@
 
 Run in an env with both openseespy and PyNiteFEA (Python ≥ 3.11), e.g.::
 
-    /Users/andrew/Projects/OpenSeesPy/venv_opensees/bin/python -m pytest tests/test_pynite_cross_validation.py -q
+    source "$VENV/bin/activate" && python -m pytest tests/test_pynite_cross_validation.py -q
 
 This is the QA payoff of the PyNite backend: two independently-written solvers
 must agree on static displacements and reactions for an identical topology.
@@ -289,6 +289,8 @@ def test_distributed_mass_modal_agrees_with_opensees_lumped():
 
     # Identical lumped mass + identical stiffness → the whole spectrum matches
     # (two degenerate sway modes, their second pair, and the two axial modes).
+    assert len(os_modal["periods"]) == 6
+    assert len(pn_modal["periods"]) == 6
     _assert_spectra_agree(os_modal["periods"], pn_modal["periods"])
 
 
@@ -509,6 +511,18 @@ def test_pynite_unsupported_lists_unmodellable_specs():
     )
     assert "triangular area elements" in pynite_unsupported(tri, None)
 
+    # A mesh carrying offsets only in the ``frame_end_offsets`` (jntOffset)
+    # representation is flagged too — PyniteBuilder applies neither form.
+    end_offsets = SimpleNamespace(
+        offset_rigid_links=[],
+        frame_end_offsets={"1": object()},
+        wall_elements={},
+        panel_zones={},
+        diaphragm_levels=[],
+        area_elements={},
+    )
+    assert "member end offsets" in pynite_unsupported(end_offsets, None)
+
     # A bare frame-only mesh is fully supported (no reasons).
     ok = SimpleNamespace(
         offset_rigid_links=[],
@@ -644,13 +658,25 @@ def test_spring_supported_node_reaction_is_extracted():
     assert abs(result["reactions"]["2"]["fx"]) > 0.0
 
 
-def test_run_static_pynite_cases_cancels_before_solve():
+def test_run_static_pynite_cases_cancels_before_solve(monkeypatch):
     """Cancellation after registration skips the solver and reports cancelled."""
+    from Pynite import FEModel3D
+
     from fea_toolkit.opensees.preprocessor import preprocess_model
     from fea_toolkit.pynite.runner import run_static_pynite_cases
 
     sap = _self_weight_and_lateral_model()
     mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    # Spy on the built model's solver so we can prove the solve was skipped.
+    solves = []
+    real_analyze = FEModel3D.analyze_linear
+
+    def spy_analyze(self):
+        solves.append(1)
+        return real_analyze(self)
+
+    monkeypatch.setattr(FEModel3D, "analyze_linear", spy_analyze)
 
     calls = []
 
@@ -667,6 +693,7 @@ def test_run_static_pynite_cases_cancels_before_solve():
     assert result["cancelled"] is True
     assert result["cases"] == []  # no extraction happened → the solve was skipped
     assert result["failed"] == []
+    assert solves == []  # analyze_linear was never called
 
 
 def test_modal_empty_masses_dict_selects_lumped_path():

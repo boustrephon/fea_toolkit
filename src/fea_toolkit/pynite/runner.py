@@ -26,8 +26,9 @@ _FORCE_KEYS = ("fx", "fy", "fz", "mx", "my", "mz")
 
 #: PyNite's 12 local end-force components, in ``Member3D.f()`` order, mapped to
 #: the NPZ frame-force array keys.  Member-local axes stay aligned under the
-#: Z→Y rotation (docs/pynite_backend.md §3), so the mapping is 1:1 with no sign
-#: flip.
+#: Z→Y rotation (docs/pynite_backend.md §3), so the *key* mapping is 1:1 — the
+#: transverse components of an exactly-upward-vertical member are then sign
+#: flipped separately via :data:`_TRANSVERSE_FLIP`.
 _END_FORCE_KEYS = (
     "fx_i",
     "fy_i",
@@ -44,8 +45,9 @@ _END_FORCE_KEYS = (
 )
 
 #: Indices into PyNite's 12-component local end-force vector whose sign must be
-#: negated for an upward-vertical member (see :func:`_transverse_flip`).  Local 1
-#: (axial ``fx`` / torsion ``mx``) is always aligned, so it is never flipped.
+#: negated for an exactly-upward-vertical member (see :func:`_transverse_flip`).
+#: Local 1 (axial ``fx`` / torsion ``mx``) is always aligned, so it is never
+#: flipped.
 _TRANSVERSE_FLIP = frozenset((1, 2, 4, 5, 7, 8, 10, 11))
 
 
@@ -83,12 +85,19 @@ def _transverse_flip(mm, elem) -> bool:
     """Whether this member's transverse force components must be negated.
 
     PyNite and fea_toolkit (CSI/OpenSees) agree on the local 1-axis (member axis,
-    I→J) but choose *opposite* local 2/3 orientations for an **upward-vertical**
-    member: CSI's ``vecxz`` is ``+global_Y`` while PyNite's vertical-member
-    convention puts local 2 on ``−X``, so local y/z (and the moments about them)
-    come back 180° rolled.  For every other orientation the two conventions
-    align, so only the transverse components of an upward-vertical member are
-    negated.
+    I→J) but choose *opposite* local 2/3 orientations for an
+    **exactly-upward-vertical** member: CSI's ``vecxz`` is ``+global_Y`` while
+    PyNite's vertical-member convention puts local 2 on ``−X``, so local y/z (and
+    the moments about them) come back 180° rolled.  For every other orientation
+    the two conventions align, so only the transverse components of an
+    exactly-upward-vertical member are negated.
+
+    PyNite's roll happens only in its *vertical-member* branch — ``isclose(Xi,
+    Xj) and isclose(Zi, Zj)`` in PyNite's Y-up frame, i.e. an **exactly**
+    vertical member in fea_toolkit.  A *near*-vertical member takes PyNite's
+    general branch, whose local 2/3 axes stay aligned with CSI's, so flipping it
+    would invert the transverse forces (verified for a zero-roll member from
+    ``(0, 0, 0)`` to ``(-0.05, 0, 10)``: both local 3 axes point ``+Y``).
     """
     ni = mm.nodes.get(elem.node_i)
     nj = mm.nodes.get(elem.node_j)
@@ -100,7 +109,7 @@ def _transverse_flip(mm, elem) -> bool:
     length = math.hypot(dx, dy, dz)
     if length < 1e-12:
         return False
-    return dz / length > 0.9999
+    return dz > 0 and math.hypot(dx, dy) <= 1e-12 * length
 
 
 def _direction_global(mm, elem, direction: str) -> tuple[float, float, float]:
@@ -282,6 +291,12 @@ def _extract_case(model, mesh_model, combo_name: str) -> dict:
             continue
         member = model.members.get(eid)
         if member is None:
+            # An active frame the builder skipped (no/unknown section or
+            # material) still occupies a geometry-order slot — fill it with NaN
+            # so the force arrays stay aligned with the archive geometry
+            # (``frame_sap_id`` and each force value stay paired per frame).
+            for key in _END_FORCE_KEYS:
+                element_forces[key].append(float("nan"))
             continue
         f = np.asarray(member.f(combo_name)).reshape(-1)
         flip = _transverse_flip(mesh_model, elem)
@@ -405,6 +420,13 @@ def run_static_pynite_cases(
         — the same shape :func:`~fea_toolkit.analysis.linear.run_case_set`
         returns (``"unreduced"`` is always empty here; reduction is the
         ``combine`` verb's concern).
+
+    Notes:
+        The archive produced here carries **frame** results only —
+        ``nodal_displacements`` / ``element_forces`` per case.  Unlike the
+        OpenSees path, quad (shell) force resultants (``shell_forces`` /
+        ``shell_corner_forces``) are **not** exported; a caller that needs
+        shell results must run the OpenSees backend.
     """
     from ..io.npz_writer import results_arrays
 
@@ -417,8 +439,13 @@ def run_static_pynite_cases(
         if should_cancel is not None and should_cancel():
             break
         combo = f"PYNITE:{index}:{case_name}"
-        model.add_load_combo(combo, dict(patterns))
-        case_items.append((case_name, patterns, combo))
+        # Snapshot the factors once and use that same snapshot for both the
+        # solve and the case summary, so a later mutation of the caller's
+        # mapping cannot change the reported factors independently of the load
+        # PyNite actually applied.
+        snapshot = dict(patterns)
+        model.add_load_combo(combo, snapshot)
+        case_items.append((case_name, snapshot, combo))
 
     cancelled = len(case_items) < len(cases)
     if should_cancel is not None and should_cancel():
@@ -431,7 +458,14 @@ def run_static_pynite_cases(
 
     if not cancelled:
         model.analyze_linear()
+        # The batch solve is a single pass and is not interruptible, but the
+        # cooperative contract is still honoured: poll for cancellation after
+        # the solve returns and between extractions, stopping with only the
+        # results already published.
         for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
+            if should_cancel is not None and should_cancel():
+                cancelled = True
+                break
             if on_progress is not None:
                 on_progress(index, case_name, total)
             try:
@@ -476,6 +510,30 @@ _MASS_DIR_TO_PYNITE = {
     "Y": ("FZ", "Z"),
     "Z": ("FY", "Y"),
 }
+
+
+def _unique_case_name(model, base: str) -> str:
+    """A load-case / combo name that collides with nothing already authored.
+
+    PyNite's ``analyze_modal`` converts the named mass combo's loads to mass; a
+    synthetic name must not shadow an authored load case or combination, or
+    PyNite would fold the wrong loads into the modal mass.
+    """
+    taken: set[str] = set(model.load_combos)
+    for node in model.nodes.values():
+        for _, _, case in node.NodeLoads:
+            taken.add(case)
+    for member in model.members.values():
+        for dist in member.DistLoads:
+            taken.add(dist[5])
+        for pt in member.PtLoads:
+            taken.add(pt[3])
+    name = base
+    counter = 2
+    while name in taken:
+        name = f"{base}_{counter}"
+        counter += 1
+    return name
 
 
 def run_modal_pynite(
@@ -546,27 +604,51 @@ def run_modal_pynite(
     )
     model = builder.build()
 
+    # Clamp the requested mode count below the reduced system's size.  PyNite
+    # solves ``scipy.sparse.linalg.eigsh(k=num_modes)``, which requires
+    # ``k < N`` (the matrix dimension), so requesting as many modes as there are
+    # free DOFs would raise.
+    requested_modes = num_modes
+    n_fixed_dofs = sum(
+        sum(bool(d) for d in (getattr(r, "dofs", None) or []))
+        for r in mesh_model.restraints.values()
+    )
+    system_size = 6 * len(mesh_model.nodes) - n_fixed_dofs
+    num_modes = max(1, min(num_modes, system_size - 1))
+    if num_modes != requested_modes and log is not None and hasattr(log, "warning"):
+        log.warning(
+            "pynite",
+            f"modal: requested {requested_modes} modes exceeds the reduced "
+            f"system size ({system_size}); using {num_modes}",
+        )
+
     if masses is not None:
         # Lumped-mass path: PyNite's self-mass is zeroed (ignore_self_mass) and
         # the lumped masses are fed as nodal loads, converted back by node.M().
         # An empty mapping still selects this path (it is an explicit "no lumped
-        # mass" source), so member self-mass is never silently substituted.
+        # mass" source), so member self-mass is never silently substituted.  A
+        # fresh case/combo name avoids shadowing an authored case or combo, and
+        # the combo references only the synthetic nodal masses, never authored
+        # loads.
+        mass_case = _unique_case_name(model, "MASS")
         for nid, m in masses.items():
             if m:
-                model.add_node_load(nid, load_dir, m * gravity, "MASS")
-        model.add_load_combo("MASS", {"MASS": 1.0})
+                model.add_node_load(nid, load_dir, m * gravity, mass_case)
+        mass_combo = _unique_case_name(model, "MASS")
+        model.add_load_combo(mass_combo, {mass_case: 1.0})
     else:
-        # Self-mass path: a mass combo over the self-weight load cases (the
-        # builder emits one per pattern with self_weight_factor != 0), which
-        # PyNite's consistent_m() converts to member self-mass.
-        sw_cases = {
-            pname: 1.0
-            for pname, lp in mesh_model.load_patterns.items()
-            if getattr(lp, "self_weight_factor", 0.0) != 0.0
-        }
-        model.add_load_combo("MASS", sw_cases)
+        # Self-mass path: one dedicated self-weight case applies each member's
+        # physical weight exactly once (downward), independent of any authored
+        # gravity patterns — so positive-density members contribute mass even
+        # when no self-weight pattern exists, and members are never counted
+        # twice when several (e.g. DEAD + SW2) do.  PyNite's consistent_m()
+        # converts that single case to member self-mass.
+        sw_case = _unique_case_name(model, "SW")
+        model.add_member_self_weight("FY", -1.0, sw_case)
+        mass_combo = _unique_case_name(model, "MASS")
+        model.add_load_combo(mass_combo, {sw_case: 1.0})
 
-    model.analyze_modal(num_modes, "MASS", pynite_dir, gravity)
+    model.analyze_modal(num_modes, mass_combo, pynite_dir, gravity)
 
     frequencies = list(model.frequencies)
     periods = [1.0 / f for f in frequencies if f > 0.0]
@@ -588,5 +670,6 @@ def run_modal_pynite(
         "frequencies": frequencies,
         "eigenvalues": eigenvalues,
         "num_modes": len(frequencies),
+        "num_modes_requested": requested_modes,
         "shapes": shapes,
     }

@@ -45,7 +45,12 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
     reasons: list[str] = []
     if mesh_model is None:
         return reasons
-    if getattr(mesh_model, "offset_rigid_links", None):
+    if getattr(mesh_model, "offset_rigid_links", None) or getattr(
+        mesh_model, "frame_end_offsets", None
+    ):
+        # Both representations are effective member end offsets (the
+        # ``jntOffset`` representation lives in ``frame_end_offsets``), and
+        # ``PyniteBuilder`` applies neither.
         reasons.append("member end offsets")
     if getattr(mesh_model, "wall_elements", None):
         reasons.append("shear wall macro-elements")
