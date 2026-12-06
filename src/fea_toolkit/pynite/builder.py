@@ -11,9 +11,10 @@ Coordinate convention (see ``docs/pynite_backend.md`` §3): PyNite is Y-up while
 fea_toolkit is Z-up, so the whole model is carried across by a rigid rotation of
 −90° about the global X axis — ``(x, y, z) → (x, z, −y)`` — and results are read
 back through its inverse.  Member-local axes stay aligned under this rotation, so
-member-local force vectors map 1:1 with no sign flip — except the transverse
-components of an upward-vertical member, which are negated on read-back (see
-``docs/pynite_backend.md`` §5).
+member-local force vectors map 1:1 with no sign flip — except for an
+**exactly-upward-vertical** member, whose local 2/3 axes are rolled 180° and are
+therefore negated on both the load side (:meth:`_is_upward_vertical`) and the
+read-back side (``docs/pynite_backend.md`` §5).
 """
 
 from __future__ import annotations
@@ -352,10 +353,57 @@ class PyniteBuilder:
     # ── Loads / combinations ───────────────────────────────────────
 
     def _add_loads(self) -> None:
+        self._reject_unsupported_loads()
         self._add_joint_loads()
         self._add_member_dist_loads()
         self._add_member_point_loads()
         self._add_self_weights()
+
+    def _reject_unsupported_loads(self) -> None:
+        """Fail fast on loads PyNite cannot faithfully model.
+
+        Area (shell) pressure, area gravity and per-frame gravity loads have no
+        faithful PyNite equivalent in the builder today; raising here is
+        deliberate (guardrails §9 anti-pattern 18) — a silently-dropped load
+        would produce a silently-different model.
+        """
+        mm = self.mesh_model
+        for label, loads in (
+            ("area uniform loads", getattr(mm, "area_uniform_loads", None) or []),
+            ("area gravity loads", getattr(mm, "area_gravity_loads", None) or []),
+            ("frame gravity loads", getattr(mm, "frame_gravity_loads", None) or []),
+        ):
+            if loads:
+                raise NotImplementedError(
+                    f"PyNite cannot model {label} yet ({len(loads)} present); "
+                    "remove them or run with the OpenSees backend "
+                    "(backend='opensees')."
+                )
+
+    def _is_upward_vertical(self, frame_id: str) -> bool:
+        """Whether a frame runs straight up (+Z), where CSI and PyNite local 2/3 axes are rolled 180°.
+
+        For an **exactly** upward-vertical member CSI's ``vecxz`` puts local 2
+        on ``+Y`` while PyNite's vertical-member branch rolls the transverse
+        axes, so a member-local transverse load (``LocalY``/``LocalZ`` and their
+        moments) must be negated to land in PyNite's local frame.  A
+        *near*-vertical member takes PyNite's general branch, whose axes stay
+        aligned, so only the exactly-upward vertical member is flipped.
+        """
+        elem = self.mesh_model.frame_elements.get(frame_id)
+        if elem is None:
+            return False
+        ni = self.mesh_model.nodes.get(elem.node_i)
+        nj = self.mesh_model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            return False
+        dx = nj.x - ni.x
+        dy = nj.y - ni.y
+        dz = nj.z - ni.z
+        length = (dx * dx + dy * dy + dz * dz) ** 0.5
+        if length < 1e-12:
+            return False
+        return dz > 0 and (dx * dx + dy * dy) ** 0.5 <= 1e-12 * length
 
     def _add_joint_loads(self) -> None:
         for jl in self.mesh_model.joint_loads:
@@ -377,7 +425,12 @@ class PyniteBuilder:
                     self.model.add_node_load(jl.node_id, direction, comp, jl.pattern)
 
     def _add_member_dist_loads(self) -> None:
-        for ld in self.mesh_model.frame_dist_loads:
+        # Both the authored frame distributed loads and the edge loads the
+        # Preprocessor derived from area pressures are frame distributed loads;
+        # convert each source load exactly once.
+        loads = list(self.mesh_model.frame_dist_loads)
+        loads += list(getattr(self.mesh_model, "edge_loads_from_areas", None) or [])
+        for ld in loads:
             if getattr(ld, "inactive", False):
                 continue
             if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
@@ -400,6 +453,8 @@ class PyniteBuilder:
                 )
                 continue
             pdir, sign = mapped
+            if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(ld.frame_id):
+                sign = -sign
             self.model.add_member_dist_load(
                 ld.frame_id,
                 pdir,
@@ -426,15 +481,53 @@ class PyniteBuilder:
                 self._warn(f"point load on {pl.frame_id}: unknown direction {direction!r} skipped")
                 continue
             pdir, sign = mapped
+            if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(pl.frame_id):
+                sign = -sign
             self.model.add_member_pt_load(pl.frame_id, pdir, pl.value * sign, pl.dist, pl.pattern)
 
     def _add_self_weights(self) -> None:
+        from ..model.openings import net_area
+
         for pname, lp in self.mesh_model.load_patterns.items():
             swf = getattr(lp, "self_weight_factor", 0.0) or 0.0
-            if swf != 0.0:
-                # SAP self-weight is +down (−Z); PyNite applies factor·rho·A in
-                # the given global direction, so −factor in 'FY' is downward.
-                self.model.add_member_self_weight("FY", -swf, pname)
+            if swf == 0.0:
+                continue
+            # Frame self-weight: SAP self-weight is +down (−Z); PyNite applies
+            # factor·rho·A in the given global direction, so −factor in 'FY' is
+            # downward.
+            self.model.add_member_self_weight("FY", -swf, pname)
+            # Shell self-weight: ``add_member_self_weight`` ignores quads, so a
+            # shell-only model would otherwise receive no gravity.  Distribute
+            # each active shell's weight to its corner nodes as a downward (−Y)
+            # nodal load, matching the OpenSees builder's convention
+            # (``net_area × thickness × unit_weight``, split equally).
+            for aid, area in self.mesh_model.area_elements.items():
+                if getattr(area, "inactive", False):
+                    continue
+                if getattr(area, "opening", False) or getattr(area, "null", False):
+                    continue
+                sec = self.mesh_model.sections.get(self.mesh_model.area_assignments.get(aid, ""))
+                if sec is None:
+                    continue
+                mat = self.mesh_model.materials.get(getattr(sec, "material", ""))
+                if mat is None:
+                    continue
+                thickness = getattr(area, "thickness", 0.0) or 0.0
+                if thickness <= 0.0:
+                    continue
+                area_mag = net_area(self.mesh_model, area)
+                if area_mag <= 0.0:
+                    continue
+                weight = area_mag * thickness * (mat.unit_weight or 0.0) * swf
+                if weight == 0.0:
+                    continue
+                node_ids = getattr(area, "node_ids", None) or []
+                if not node_ids:
+                    continue
+                per_node = -weight / len(node_ids)  # downward: −Z (fea) = −Y (PyNite)
+                for nid in node_ids:
+                    if nid in self.mesh_model.nodes:
+                        self.model.add_node_load(nid, "FY", per_node, pname)
 
     def _add_combos(self) -> None:
         for cname, combo in self.mesh_model.load_combinations.items():

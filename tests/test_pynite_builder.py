@@ -2,7 +2,7 @@
 
 Run in an env with PyNiteFEA (Python ≥ 3.11), e.g.::
 
-    /Users/andrew/Projects/OpenSeesPy/venv_opensees/bin/python -m pytest tests/test_pynite_builder.py -q
+    source "$VENV/bin/activate" && python -m pytest tests/test_pynite_builder.py -q
 
 The cantilever test is orientation-independent (``I33 == I22``), so it exercises
 the basic node/section/material/load/support mapping and the Z-up→Y-up transform.
@@ -170,7 +170,9 @@ def test_point_moment_direction_z_maps_to_my():
     loads = model.members["1"].PtLoads
     by_direction = {load[0]: load[1] for load in loads}
     assert by_direction["MY"] == pytest.approx(100.0)  # global Z → MY, sign +1
-    assert by_direction["Mz"] == pytest.approx(50.0)  # local Z → Mz, 1:1
+    # Local Z on an upward-vertical member is rolled 180° (see
+    # _transverse_flip), so the member-local moment is negated.
+    assert by_direction["Mz"] == pytest.approx(-50.0)
 
 
 def test_release_on_member_skipped_for_missing_assignment_is_ignored():
@@ -204,3 +206,134 @@ def test_collinear_midpoint_node_does_not_subdivide_member():
     assert dx == pytest.approx(expected, rel=1e-4)
     assert dy == pytest.approx(0.0, abs=1e-10)
     assert dz == pytest.approx(0.0, abs=1e-8)
+
+
+def test_edge_loads_from_areas_are_converted():
+    """Preprocessed edge loads from areas are converted alongside frame loads."""
+    from fea_toolkit.model.sap_data import FrameDistributedLoad
+
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (L, 0.0, 0.0), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    mesh.frame_dist_loads = []
+    mesh.edge_loads_from_areas = [
+        FrameDistributedLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="Z",
+            load_type="Force",
+            shape="Uniform",
+            val_a=5.0,
+            val_b=5.0,
+            rdist_a=0.0,
+            rdist_b=1.0,
+            dist_a=0.0,
+            dist_b=L,
+        )
+    ]
+    model = PyniteBuilder(mesh).build()
+    loads = model.members["1"].DistLoads
+    assert len(loads) == 1
+    assert loads[0][0] == "FY"  # global Z → FY
+    assert loads[0][1] == pytest.approx(5.0)
+
+
+def test_local_transverse_load_flips_for_vertical_member():
+    """LocalY/LocalZ loads flip sign for an upward-vertical member, not horizontal."""
+    from fea_toolkit.model.sap_data import FramePointLoad
+
+    # Upward-vertical member: local transverse loads are rolled 180°.
+    vmesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    vmesh.frame_point_loads = [
+        FramePointLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="LocalY",
+            load_type="Force",
+            value=10.0,
+            rdist=0.5,
+            dist=L / 2,
+        )
+    ]
+    vmodel = PyniteBuilder(vmesh).build()
+    vloads = vmodel.members["1"].PtLoads
+    assert vloads[0][0] == "Fy"
+    assert vloads[0][1] == pytest.approx(-10.0)
+
+    # Horizontal member: no flip.
+    hmesh = _cantilever_mesh((0.0, 0.0, 0.0), (L, 0.0, 0.0), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    hmesh.frame_point_loads = [
+        FramePointLoad(
+            pattern="LAT",
+            frame_id="1",
+            direction="LocalY",
+            load_type="Force",
+            value=10.0,
+            rdist=0.5,
+            dist=L / 2,
+        )
+    ]
+    hmodel = PyniteBuilder(hmesh).build()
+    hloads = hmodel.members["1"].PtLoads
+    assert hloads[0][0] == "Fy"
+    assert hloads[0][1] == pytest.approx(10.0)
+
+
+def test_rejects_unsupported_frame_gravity_loads():
+    """Frame gravity loads raise instead of being silently dropped."""
+    from fea_toolkit.model.sap_data import GravityLoad
+
+    mesh = _cantilever_mesh((0.0, 0.0, 0.0), (L, 0.0, 0.0), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
+    mesh.frame_gravity_loads = [GravityLoad(pattern="DEAD", frame_id="1", multiplier_z=-1.0)]
+    with pytest.raises(NotImplementedError, match="frame gravity loads"):
+        PyniteBuilder(mesh).build()
+
+
+def test_shell_self_weight_distributed_to_nodes():
+    """A shell-only model's self-weight is distributed to its corner nodes."""
+    from fea_toolkit.model.sap_data import AreaElement, ShellSection
+
+    # A horizontal 5×3 m slab, 0.3 m thick, steel (rho = 78500 N/m³).
+    mesh = MeshModel(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=5.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=5.0, y=3.0, z=0.0),
+            "4": Node(node_id="4", node_tag=4, x=0.0, y=3.0, z=0.0),
+        },
+        frame_elements={},
+        frame_assignments={},
+        area_elements={
+            "A1": AreaElement(
+                area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"], thickness=0.3
+            )
+        },
+        area_assignments={"A1": "SLAB"},
+        frame_dist_loads=[],
+        materials={
+            "Steel": Material(
+                name="Steel",
+                type="Steel",
+                E_mod=E,
+                G_mod=E / 2.6,
+                nu=0.3,
+                unit_weight=78500.0,
+                Fy=2.5e8,
+            )
+        },
+        sections={
+            "SLAB": ShellSection(shape="Shell", name="SLAB", material="Steel", thickness=0.3)
+        },
+        restraints={},
+        load_patterns={
+            "DEAD": LoadPattern(name="DEAD", pattern_type="DEAD", self_weight_factor=1.0)
+        },
+        joint_loads=[],
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    model = PyniteBuilder(mesh).build()
+    # Weight = area(15) × thickness(0.3) × rho(78500) = 353 250 N, split equally
+    # across the four corners, downward (−FY).
+    expected = -353250.0 / 4
+    for nid in ("1", "2", "3", "4"):
+        loads = [entry for entry in model.nodes[nid].NodeLoads if entry[0] == "FY"]
+        assert len(loads) == 1
+        assert loads[0][1] == pytest.approx(expected)
