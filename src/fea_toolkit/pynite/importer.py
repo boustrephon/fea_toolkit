@@ -290,7 +290,8 @@ def _import_sections(model, section_shapes):
     PyNite ties material to the *member* (``add_member(..., material, section)``)
     while fea_toolkit ties material to the *section* (``Section.material``).  A
     PyNite section used with several materials is split into one fea_toolkit
-    section per material (suffixed ``[material]``).
+    section per material (suffixed ``[material]``, with a ``#N`` suffix appended
+    when that name would collide with an authored section or another split).
     """
     section_materials: dict[str, set[str]] = defaultdict(set)
     for member in model.members.values():
@@ -298,11 +299,23 @@ def _import_sections(model, section_shapes):
 
     sections: dict[str, Section] = {}
     key_map: dict[tuple[str, str], str] = {}
+    # Authored section names are reserved; a split section (``[material]``
+    # suffix) must never collide with an authored name or another allocation.
+    taken: set[str] = set(model.sections.keys())
     for sec_name, mat_names in section_materials.items():
         sec = model.sections[sec_name]
         spec = section_shapes.get(sec_name, "General")
         for mat_name in sorted(mat_names):
-            ft_name = sec_name if len(mat_names) == 1 else f"{sec_name} [{mat_name}]"
+            if len(mat_names) == 1:
+                ft_name = sec_name
+            else:
+                base = f"{sec_name} [{mat_name}]"
+                ft_name = base
+                counter = 2
+                while ft_name in taken:
+                    ft_name = f"{base} #{counter}"
+                    counter += 1
+            taken.add(ft_name)
             sections[ft_name] = _build_section(ft_name, mat_name, sec, spec)
             key_map[(sec_name, mat_name)] = ft_name
     return sections, key_map
@@ -351,7 +364,7 @@ def _import_releases(model) -> dict[str, FrameRelease]:
 
 #: PyNite global moment direction → (fea_toolkit axis, sign) — the moment
 #: vector transforms like the force vector under the inverse rotation.
-_MOMENT_DIR_INV = {"MX": ("X", 1.0), "MY": ("Z", -1.0), "MZ": ("Y", 1.0)}
+_MOMENT_DIR_INV = {"MX": ("X", 1.0), "MY": ("Z", 1.0), "MZ": ("Y", -1.0)}
 
 
 def _import_loads(model):
@@ -359,7 +372,7 @@ def _import_loads(model):
     joint_loads: list[JointLoad] = []
     frame_dist_loads: list[FrameDistributedLoad] = []
     frame_point_loads: list[FramePointLoad] = []
-    self_weight_factors: dict[str, list[float]] = defaultdict(list)
+    self_weight_by_member: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
 
     # ── Nodal loads (full 6-vector inverse transform; coalesced per node+case) ──
     joint_load_map: dict[tuple[str, str], list[float]] = {}
@@ -398,12 +411,15 @@ def _import_loads(model):
         length = member.L() or 1.0
         for dist in member.DistLoads:
             direction, w1, w2, x1, x2, case, self_weight = dist
-            if self_weight:
-                # Reconstruct the pattern's self-weight factor (builder applies
-                # w = -factor·rho·A in 'FY'); the sign is reversed below.
+            if self_weight and direction == "FY":
+                # A downward-axis (vertical) self-weight: reconstruct the
+                # pattern's factor (the builder applies w = -factor·rho·A in
+                # 'FY'); the sign is reversed below.  Self-weight authored in
+                # any other direction is not gravity and falls through to the
+                # explicit distributed-load mapping.
                 rho_a = member.material.rho * member.section.A
                 if rho_a:
-                    self_weight_factors[case].append(-(w1 / rho_a))
+                    self_weight_by_member[case][member.name] += -(w1 / rho_a)
                 continue
             mapped = _DIST_DIR_INV.get(direction)
             if mapped is None:
@@ -447,8 +463,14 @@ def _import_loads(model):
                 )
             )
 
-    # Collapse per-member self-weight factors to one per pattern (they are equal).
-    factors = {case: sum(vals) / len(vals) for case, vals in self_weight_factors.items() if vals}
+    # Collapse per-member self-weight factors to one per pattern.  Repeated
+    # self-weight applications on one member are summed first (they add, not
+    # average); the per-member totals are then equal, so the shared value is
+    # the pattern factor.  Members that disagree fall back to their mean.
+    factors: dict[str, float] = {}
+    for case, by_member in self_weight_by_member.items():
+        totals = list(by_member.values())
+        factors[case] = totals[0] if len(set(totals)) == 1 else sum(totals) / len(totals)
     return joint_loads, frame_dist_loads, frame_point_loads, factors
 
 
@@ -476,7 +498,7 @@ def _import_patterns(model, self_weight_factors: dict[str, float]) -> dict[str, 
 def _import_combos(model) -> dict[str, LoadCombination]:
     combos: dict[str, LoadCombination] = {}
     for name, combo in model.load_combos.items():
-        if combo.combo_tags:  # skip modal-mode combos (tagged)
+        if combo.combo_tags and "modal" in combo.combo_tags:  # skip modal-mode combos only
             continue
         entries = [
             LoadCombinationEntry(name=case, factor=factor, kind="case")

@@ -215,3 +215,100 @@ def test_modal_analysis_backend_dispatch():
 
     with pytest.raises(ValueError):
         run_modal_analysis(mesh, n_modes=3, backend="bogus")
+
+
+def test_import_moment_point_load_direction():
+    """PyNite moments map to the fea_toolkit axes consistently with nodal moments."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_member_pt_load("M1", "MY", 100.0, 5.0, "LAT")  # about PyNite Y
+    py_model.add_member_pt_load("M1", "MZ", 200.0, 5.0, "LAT")  # about PyNite Z
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    point_loads = sorted(mesh.frame_point_loads, key=lambda p: p.direction)
+    # MY → Z with +1; MZ → Y with −1 (aligning member moments with the nodal
+    # moment transform ``from_pynite_vec6``).
+    assert [(p.direction, p.load_type, round(p.value, 6)) for p in point_loads] == [
+        ("Y", "Moment", -200.0),
+        ("Z", "Moment", 100.0),
+    ]
+
+
+def test_import_preserves_tagged_static_combos():
+    """Only modal-tagged combos are skipped; tagged static combos are kept."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_load_combo("DEAD", {"DEAD": 1.2}, ["static"])
+    py_model.add_load_combo("Mode 1", {}, ["modal"])
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    assert "DEAD" in mesh.load_combinations
+    assert mesh.load_combinations["DEAD"].entries[0].factor == pytest.approx(1.2)
+    assert "Mode 1" not in mesh.load_combinations
+
+
+def test_import_sums_repeated_self_weight_factors():
+    """Repeated self-weight applications on one member sum, not average."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_member_self_weight("FY", -1.0, "DEAD")
+    py_model.add_member_self_weight("FY", -0.5, "DEAD")
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    assert mesh.load_patterns["DEAD"].self_weight_factor == pytest.approx(1.5)
+
+
+def test_import_preserves_nonvertical_self_weight_as_dist_load():
+    """Self-weight authored in a non-downward axis stays an explicit dist load."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_section("SEC1", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC1")
+    py_model.add_member_dist_load("M1", "FX", 10.0, 10.0, case="DEAD", self_weight=True)
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    # It is not collapsed into a self-weight factor...
+    assert mesh.load_patterns["DEAD"].self_weight_factor == 0.0
+    # ...but kept as an explicit distributed load in direction X.
+    dist = [d for d in mesh.frame_dist_loads if d.pattern == "DEAD"]
+    assert len(dist) == 1
+    assert dist[0].direction == "X"
+    assert dist[0].val_a == pytest.approx(10.0)
+
+
+def test_split_section_names_do_not_collide():
+    """A split section never overwrites an authored name or another allocation."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 0.0, 10.0, 0.0)
+    py_model.add_node("3", 0.0, 0.0, 5.0)
+    py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_material("Alum", 7.0e10, 2.7e10, 0.33, 27000.0, 2.5e8)
+    py_model.add_section("SEC", 0.005, 7.0e-6, 8.0e-5, 2.0e-6)
+    # An authored name that the "SEC" split would otherwise collide with.
+    py_model.add_section("SEC [Steel]", 0.006, 8.0e-6, 9.0e-5, 3.0e-6)
+    py_model.add_member("M1", "1", "2", "Steel", "SEC")
+    py_model.add_member("M2", "1", "3", "Alum", "SEC")
+    py_model.add_member("M3", "1", "2", "Steel", "SEC [Steel]")
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    assert "SEC [Steel]" in mesh.sections  # the authored section is preserved
+    split_names = [n for n in mesh.sections if n.startswith("SEC [Steel] #")]
+    assert len(split_names) == 1
+    # Frame assignments resolve to the final allocated names.
+    assert mesh.frame_assignments["M1"] == split_names[0]
+    assert mesh.frame_assignments["M3"] == "SEC [Steel]"
