@@ -20,9 +20,8 @@ related: [modal_analysis.md, results_schema.md, workflow.md, philosophy.md]
 **MIT-licensed** 3-D elastic finite-element library.  This backend maps a frozen
 :class:`~fea_toolkit.model.mesh_model.MeshModel` onto a PyNite `FEModel3D` and solves it
 as an **independent verification** of the OpenSees results — a second, separately-written
-solver (different element formulations, `scipy.sparse.linalg.eigsh` Lanczos instead of
-ARPACK) that must agree on displacements, reactions, modal periods and (later)
-response-spectrum base shear.
+solver (different element formulations and model assembly) that must agree on
+displacements, reactions, modal periods and (later) response-spectrum base shear.
 
 The headline value is **cross-validation / QA**, not speed or feature breadth:
 
@@ -62,7 +61,16 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   (`{"shape": "I/Wide Flange", "depth": 0.3, "bf": 0.2, "tf": 0.02, "tw":
   0.01}`) — so the viewer draws the true profile — and `"override": True`
   recomputes `A/I/J/S/Z` from those dimensions.  Omitted sections default to
-  `"General"` (back-calculated display box).
+  `"General"` (back-calculated display box).  PyNite quads and rectangular
+  plates (which carry no section name, only thickness + material) are imported
+  as 4-node shell areas with a synthesized `ShellSection`, its material
+  recovered from the material name the builder records on the quad (see
+  "Material identity" below), else matched from the element's copied `E`/`nu`.
+  Because a *stock* PyNite element copies only `E`/`nu` (not the material name
+  or its weight density `rho`), two materials that share `E`/`nu` but differ in
+  density are ambiguous on import — pass `shell_materials` (keyed by element
+  name, or by the `(E, nu)` pair to pin every shell of that stiffness) to pin
+  the right one, otherwise the importer warns and assumes the first match.
 - **Backend seam.**  `analysis.run_modal_analysis(..., backend="pynite")`
   dispatches to `run_modal_pynite` (PyNite's native consistent self-mass) with
   the same `AnalysisResult` contract, so a caller can switch solver without
@@ -78,6 +86,38 @@ stage, and the PyNite builder is a **one-way** `MeshModel → FEModel3D`, using 
   archive, and per-case applied/summed summaries for the load/reaction table —
   so `combine` and `load_verification` work unchanged on the PyNite path.  RS
   stays a post-process over modal results (no separate RS backend).
+
+### Material identity in PyNite — frames vs shells
+
+PyNite stores materials as named `Material` objects (`E`, `G`, `nu`, `rho`,
+`fy`) in `model.materials`, but its elements reference them inconsistently:
+
+- **Frames** (`Member3D`) keep `self.material = model.materials[name]` — a
+  reference to the shared material — so every member carries the full material
+  identity, including its weight density `rho`.
+- **Shells** (`Quad3D` / `Plate3D`) copy only two scalars —
+  `self.E = material.E` and `self.nu = material.nu` — and drop the material name
+  (and with it `rho`, `G`, `fy`).
+
+That asymmetry has two consequences:
+
+- **Shells are stiffness-only and massless.** PyNite's global mass matrix walks
+  only `members` (consistent mass) and `nodes` (translational mass);
+  `Quad3D`/`Plate3D` have no mass method and no `rho`.  PyNite likewise has no
+  shell self-weight — `add_member_self_weight` handles frames only
+  (`w = −factor·rho·A`).  Shell weight must therefore be supplied as *nodal*
+  loads: `PyniteBuilder` does exactly that for static self-weight
+  (`net_area × thickness × unit_weight × factor`, split across the corner
+  nodes), and for modal mass shells need lumped nodal mass (PyNite computes no
+  consistent shell mass).
+- **The importer cannot recover a shell's material identity from a *stock*
+  PyNite model.** Because a stock shell records only `E`/`nu`,
+  `import_femodel3d` matches those against `model.materials`; that match is
+  ambiguous when several materials share `E`/`nu` but differ in density, which
+  is what `shell_materials={...}` exists to resolve (see the importer bullet
+  above).  *Our own* round-trip is lossless: `PyniteBuilder` records the
+  material name on each quad it creates (`quad.material_name`), and the
+  importer reads that back before falling back to `E`/`nu` matching.
 
 ## 3. Coordinate convention: PyNite is Y-up
 
@@ -145,9 +185,9 @@ Distributed-load direction mapping (the +value convention is preserved):
 | `Y` | `FZ` | `-w` |
 | `Z` | `FY` | `w` |
 | `Gravity` | `FY` | `-w` |
-| `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` (negated for an exactly-upward-vertical member) |
+| `LocalX` / `LocalY` / `LocalZ` | `Fx` / `Fy` / `Fz` | `w` (`LocalX` is axial and unchanged; only `LocalY` / `LocalZ` are negated for an exactly-upward-vertical member) |
 | `Projected` | — | skipped (warn) — needs horizontal projection |
-| `Moment` load type | — | skipped (warn) — PyNite dist loads are force-only |
+| `Moment` load type | — | rejected (`NotImplementedError`) — PyNite dist loads are force-only |
 
 **Section-modifier shortcut.**  PyNite's `add_section(name, A, Iy, Iz, J)` takes no
 modifier argument, so the builder folds the four *stiffness* modifiers into the
@@ -189,14 +229,32 @@ with "pynite cannot solve this model") rather than returning a wrong answer:
 - **Triangles** — PyNite's `Tri3D` is a stub (no `add_triangle`, no K/M assembly); a
   3-node area is flagged unsupported (fea_toolkit's own meshers are quad-oriented).
 - **Member end offsets, rigid links / joint constraints, rigid diaphragms, wall
-  macro-elements, panel-zone springs** — no PyNite primitive.  These are detected by
-  `pynite.pynite_unsupported()` and refuse the run.
-- **`Projected` / moment distributed loads, non-linear combos** — skipped with warnings.
+  macro-elements, panel-zone springs, link elements (isolators / connections)** — no
+  PyNite primitive.  These are detected by `pynite.pynite_unsupported()` and refuse
+  the run (joint constraints are read from the parsed model, independent of the mesh).
+- **Membrane shells** — PyNite's `kx_mod`/`ky_mod` map only the membrane
+  `f11`/`f22` modifiers, so a Membrane (in-plane-only) shell formulation cannot be
+  reproduced; `PyniteBuilder` raises `NotImplementedError`.
+- **Compression-only nodal springs and partial-fixity (semi-rigid) releases** —
+  PyNite's support springs are bidirectional linear and its `def_releases` can only
+  free a DOF fully, so both are rejected (`NotImplementedError`) rather than silently
+  degraded to a different behaviour.
+- **Distributed *Moment* loads** — PyNite distributed loads are force-only, so a
+  distributed moment is rejected (`NotImplementedError`).  **`Projected` distributed
+  loads and non-linear load combinations** are skipped with a warning instead.
+- **Nested load-combination references** — a combination that references another
+  combination (rather than load cases) is rejected (`NotImplementedError`); expand it
+  to direct load cases or use OpenSees.
 - **Area (shell) pressure / gravity loads, and per-frame gravity loads** —
-  `area_uniform_loads`, `area_gravity_loads` and `frame_gravity_loads` have no faithful
-  PyNite equivalent, so `PyniteBuilder` raises `NotImplementedError` rather than silently
-  dropping them.  Shell *self-weight* (the load pattern's `self_weight_factor`) **is**
-  applied — see §3.
+  `area_uniform_loads` (shell pressures with `to_frame=False`), `area_gravity_loads`
+  and `frame_gravity_loads` have no faithful PyNite equivalent, so `PyniteBuilder`
+  raises `NotImplementedError` rather than silently dropping them.  Shell
+  *self-weight* (the load pattern's `self_weight_factor`) **is** applied — see §3.
+
+The **importer** (`pynite/importer.py`) mirrors these guards for models authored in
+PyNite: tension-only / compression-only members and unidirectional
+(compression/tension-only) support springs are rejected (`NotImplementedError`) rather
+than silently re-mapped to bidirectional equivalents.
 
 ## 7. Decisions carried over from planning
 

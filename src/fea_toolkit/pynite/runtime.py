@@ -30,19 +30,24 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
 
     The PyNite backend maps frames, quads (4-node shells) and nodal springs, but
     has no primitive for the modelling specs below — a member end offset, a wall
-    macro-element, a panel-zone spring, a rigid diaphragm, a joint constraint or
-    a triangular area would be *silently dropped*, so they are reported here and
-    the backend is refused instead.
+    macro-element, a panel-zone spring, a rigid diaphragm, a link element, a
+    joint constraint or a triangular area would be *silently dropped*, so they
+    are reported here and the backend is refused instead.
 
     Args:
         mesh_model: Preprocessed :class:`~fea_toolkit.model.mesh_model.MeshModel`,
-            or ``None`` (no mesh — capability is then unknown and treated as ok).
+            or ``None`` (no mesh — its capabilities are then unknown and treated
+            as ok, but parsed ``md`` constraints are still checked).
         md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData`, or ``None``.
 
     Returns:
         A list of human-readable reasons (possibly empty).
     """
     reasons: list[str] = []
+    if md is not None and getattr(md, "constraints", None):
+        # Parsed joint constraints are independent of the mesh — a parsed model
+        # with constraints must be refused even when no mesh is supplied.
+        reasons.append("joint constraints")
     if mesh_model is None:
         return reasons
     if getattr(mesh_model, "offset_rigid_links", None) or getattr(
@@ -58,6 +63,8 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         reasons.append("panel-zone springs")
     if getattr(mesh_model, "diaphragm_levels", None):
         reasons.append("rigid diaphragms")
+    if getattr(mesh_model, "links", None):
+        reasons.append("link elements (isolators / connections)")
     loads_only = set(getattr(mesh_model, "loads_only_area_ids", set()))
     for aid, area in getattr(mesh_model, "area_elements", {}).items():
         if aid in loads_only:
@@ -73,19 +80,20 @@ def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
         if len(getattr(area, "node_ids", ())) == 3:
             reasons.append("triangular area elements")
             break
-    if md is not None and getattr(md, "constraints", None):
-        reasons.append("joint constraints")
     return reasons
 
 
-def resolve_backend(requested: str = "auto", *, mesh_model=None, md=None) -> str:
+def resolve_backend(
+    requested: str = "auto", *, mesh_model=None, md=None, opensees_python=None
+) -> str:
     """Resolve an analysis-backend request to ``"opensees"`` or ``"pynite"``.
 
-    * ``"auto"`` prefers OpenSees (in-process); it falls back to PyNite when
-      PyNite is importable, OpenSees is not, **and** PyNite can model the mesh
-      (see :func:`pynite_unsupported`).  When neither applies it still resolves
-      to ``"opensees"`` — the OpenSees verb may then run out-of-process via its
-      configured delegate interpreter.
+    * ``"auto"`` prefers OpenSees (in-process, or via the configured delegate
+      interpreter *opensees_python* when it can run analyses); it falls back to
+      PyNite when PyNite is importable, OpenSees is not runnable, **and** PyNite
+      can model the mesh (see :func:`pynite_unsupported`).  When neither applies
+      it still resolves to ``"opensees"`` — the OpenSees verb may then run
+      out-of-process via its configured delegate interpreter.
     * ``"opensees"`` always resolves to ``"opensees"`` (its in-process /
       out-of-process split is the verb's own concern).
     * ``"pynite"`` raises :class:`RuntimeError` when PyNiteFEA is not installed,
@@ -95,6 +103,9 @@ def resolve_backend(requested: str = "auto", *, mesh_model=None, md=None) -> str
         requested: ``"auto"``, ``"opensees"`` or ``"pynite"``.
         mesh_model: Optional preprocessed ``MeshModel`` for the capability check.
         md: Optional parsed ``SAPModelData`` for the capability check.
+        opensees_python: Optional path to the interpreter that runs OpenSees
+            out-of-process, considered when deciding whether OpenSees is
+            available under ``"auto"`` (mirrors ``resolve_opensees_python``).
 
     Returns:
         ``"opensees"`` or ``"pynite"``.
@@ -109,18 +120,19 @@ def resolve_backend(requested: str = "auto", *, mesh_model=None, md=None) -> str
     if requested == "pynite":
         if not pynite_available():
             raise RuntimeError(
-                "backend 'pynite' requested but PyNiteFEA is not installed — "
-                "pip install -e '.[pynite]'"
+                "backend 'pynite' requested but PyNiteFEA is not installed.  "
+                "PyNiteFEA requires Python 3.11 or newer — switch to Python 3.11+ "
+                "and run pip install -e '.[pynite]'."
             )
         unsupported = pynite_unsupported(mesh_model, md)
         if unsupported:
             raise RuntimeError("PyNite cannot solve this model: " + "; ".join(unsupported) + ".")
         return "pynite"
     if requested == "auto":
-        from ..opensees.runtime import opensees_available
+        from ..opensees.runtime import opensees_runnable
 
         if (
-            not opensees_available()
+            not opensees_runnable(opensees_python)
             and pynite_available()
             and not pynite_unsupported(mesh_model, md)
         ):

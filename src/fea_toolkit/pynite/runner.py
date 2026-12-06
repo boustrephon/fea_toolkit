@@ -457,6 +457,11 @@ def run_static_pynite_cases(
     total = len(case_items)
 
     if not cancelled:
+        if on_progress is not None:
+            # Signal the batch-solving phase (index 0, no case name) so the
+            # recipe's case indicator can show that solving is active before
+            # any per-case extraction begins.
+            on_progress(0, "", total)
         model.analyze_linear()
         # The batch solve is a single pass and is not interruptible, but the
         # cooperative contract is still honoured: poll for cancellation after
@@ -557,9 +562,12 @@ def run_modal_pynite(
       converts back to lumped translational mass (``node.M``, translation only)
       — the same diagonal mass OpenSees poses.
 
-    Because PyNite's ``analyze_modal`` converts loads to mass in a *single*
-    direction, a full three-direction mass is obtained by calling this once per
-    direction (X/Y/Z) and merging — see ``docs/pynite_backend.md`` §5.
+    ``mass_direction`` is a *load-conversion selector*, not a mass-direction
+    filter: the lumped mass is supplied as ``F = m·g`` nodal loads along one
+    axis, and PyNite converts those loads back to a **diagonal** translational
+    mass — so a mass supplied in any one direction populates all three
+    translational mass terms (``node.M``).  There is no need to run X/Y/Z
+    solves and merge their results.
 
     Args:
         mesh_model: Pre-processed topology from the Preprocessor.
@@ -568,8 +576,10 @@ def run_modal_pynite(
             e.g. ``{node_id: m}`` from ``added_masses``.  ``None`` uses member
             self-mass only; when given, member self-mass is ignored so the two
             never double-count.
-        mass_direction: Direction to lump *masses* into — ``"X"``, ``"Y"`` or
-            ``"Z"`` in the fea_toolkit (Z-up) frame.  Default ``"X"``.
+        mass_direction: Which axis to apply the ``m·g`` conversion load along
+            (``"X"``, ``"Y"`` or ``"Z"`` in the fea_toolkit Z-up frame).  This is
+            a conversion detail only: the resulting mass is diagonal, so it
+            populates all three translational terms.  Default ``"X"``.
         gravity: Acceleration due to gravity; ``None`` derives it from the
             model's length unit via :func:`~fea_toolkit.utils.g_from_units`.
         config: Optional builder-config dict forwarded to
@@ -578,9 +588,11 @@ def run_modal_pynite(
 
     Returns:
         ``{"periods": [...], "frequencies": [...], "eigenvalues": [...],
-        "num_modes": int, "shapes": {mode: {node_id: (dx, dy, dz)}}}`` — the
-        periods/frequencies in the model's own units (seconds / Hz), and shapes
-        in the fea_toolkit (Z-up) frame.
+        "num_modes": int, "num_modes_requested": int,
+        "shapes": {mode: {node_id: (dx, dy, dz)}}}`` — the
+        periods/frequencies in the model's own units (seconds / Hz), shapes in
+        the fea_toolkit (Z-up) frame, and ``num_modes_requested`` (the caller's
+        *num_modes*, before any clamp to the reduced system size).
 
     Raises:
         ImportError: If PyNiteFEA is not installed (or Python < 3.11).
@@ -614,6 +626,12 @@ def run_modal_pynite(
         for r in mesh_model.restraints.values()
     )
     system_size = 6 * len(mesh_model.nodes) - n_fixed_dofs
+    if system_size < 2:
+        raise ValueError(
+            f"PyNite's modal solve needs at least 2 free DOFs, but this model "
+            f"has {system_size}; solve the reduced system directly or run the "
+            "OpenSees backend."
+        )
     num_modes = max(1, min(num_modes, system_size - 1))
     if num_modes != requested_modes and log is not None and hasattr(log, "warning"):
         log.warning(
@@ -654,15 +672,21 @@ def run_modal_pynite(
     periods = [1.0 / f for f in frequencies if f > 0.0]
     eigenvalues = [(2.0 * math.pi * f) ** 2 for f in frequencies if f > 0.0]
 
-    shapes: dict[int, dict[str, tuple[float, float, float]]] = {}
+    shapes: dict[int, dict[int, tuple[float, float, float]]] = {}
     for i in range(len(frequencies)):
         combo = f"Mode {i + 1}"
-        per_node: dict[str, tuple[float, float, float]] = {}
+        per_node: dict[int, tuple[float, float, float]] = {}
         for nid, node in model.nodes.items():
             if combo not in node.DX:
                 continue
             dx, dy, dz = from_pynite_point(node.DX[combo], node.DY[combo], node.DZ[combo])
-            per_node[nid] = (dx, dy, dz)
+            # Key shapes by the OpenSees integer node tag (not the SAP string
+            # id), so archive writing and the mode1 pushover loader resolve the
+            # same nodes as the OpenSees modal backend.
+            ft_node = mesh_model.nodes.get(nid)
+            if ft_node is None:
+                continue
+            per_node[ft_node.node_tag] = (dx, dy, dz)
         shapes[i] = per_node
 
     return {

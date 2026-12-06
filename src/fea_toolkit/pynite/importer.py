@@ -17,6 +17,7 @@ rotation about X is applied in reverse — PyNite ``(X, Y, Z) → fea_toolkit
 
 from __future__ import annotations
 
+import warnings
 from collections import defaultdict
 from typing import Any, Optional
 
@@ -24,6 +25,7 @@ from ..model.mesh_model import MeshModel, NodalSpring
 from ..model.sap_data import (
     SHAPE_NAMES,
     AngleSection,
+    AreaElement,
     BoxSection,
     ChannelSection,
     CircularSection,
@@ -45,6 +47,7 @@ from ..model.sap_data import (
     RectangularSection,
     Restraint,
     Section,
+    ShellSection,
     TeeSection,
 )
 from ..model.section_properties import (
@@ -86,6 +89,7 @@ def import_femodel3d(
     model,
     units: Optional[dict] = None,
     section_shapes: Optional[dict[str, Any]] = None,
+    shell_materials: Optional[dict[Any, str]] = None,
     log=None,
 ) -> MeshModel:
     """Convert a PyNite ``FEModel3D`` into a frozen :class:`MeshModel`.
@@ -104,6 +108,21 @@ def import_femodel3d(
             ``A/I/J/S/Z`` from those dimensions via
             :mod:`~fea_toolkit.model.section_properties`.  A section absent here
             imports as ``"General"``.
+        shell_materials: Optional mapping that pins the material for PyNite
+            quads / rectangular plates, keyed either by element name (a ``str``)
+            or by the element's copied stiffness pair (an ``(E, nu)`` tuple).
+            A *stock* PyNite shell copies only its material's ``E``/``nu`` (not
+            the name or weight density), so this is the reliable way to
+            disambiguate when several model materials share the same ``E``/``nu``
+            but differ in density.  A name key pins one element; an ``(E, nu)``
+            key pins every shell sharing that pair (valid when the
+            stiffness→material mapping is uniform).  A quad built by our own
+            :class:`~fea_toolkit.pynite.builder.PyniteBuilder` carries the
+            material name as a side-channel, read back after an explicit
+            ``shell_materials[name]`` override and before ``E``/``nu`` matching —
+            so our build→import round-trip is lossless with no entry here.
+            Without an entry (or a recorded name) the importer picks the first
+            ``E``/``nu`` match and warns.
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog`.
 
     Returns:
@@ -115,23 +134,23 @@ def import_femodel3d(
         no display shape or fiber conversion; its 3-D envelope is
         back-calculated from ``A/Iy/Iz`` by the viewer.  PyNite's ``rho`` is
         weight density and maps to ``Material.unit_weight``; ``unit_mass`` is
-        derived via :func:`~fea_toolkit.utils.g_from_units`.
+        derived via :func:`~fea_toolkit.utils.g_from_units`.  PyNite quads and
+        rectangular plates carry no section name, and a stock PyNite element
+        copies only its material's ``E``/``nu`` (no material name) — our own
+        builder records the name as a side-channel, which the importer reads
+        back first — so each is imported as an ``AreaElement`` with a
+        synthesized ``ShellSection`` whose material is recovered by name when
+        recorded, else by matching ``E``/``nu``.  When several model materials
+        share the same ``E``/``nu`` but differ in weight density, the recovered
+        material (and therefore self-weight / mass) is ambiguous for a *stock*
+        PyNite model: pass ``shell_materials`` to pin the correct one, or the
+        importer warns and assumes the first match.  A ``section_shapes`` entry
+        is not consulted for shells.
     """
     units = dict(units or _DEFAULT_UNITS)
     section_shapes = dict(section_shapes or {})
+    shell_materials = dict(shell_materials or {})
     g = g_from_units(units)
-
-    # PyNite quads carry only a thickness and a material — no section name — so
-    # they cannot be mapped back to a fea_toolkit ``ShellSection`` faithfully.
-    # Reject them loudly rather than silently dropping the panels.
-    quads = getattr(model, "quads", None)
-    if quads:
-        raise NotImplementedError(
-            "import_femodel3d cannot import PyNite quad elements yet — the "
-            f"importer maps frames only, but the model has {len(quads)} quad(s). "
-            "Convert the quads to frame members (or a supported shell section) "
-            "before importing."
-        )
 
     # ── Nodes (inverse coordinate transform) ──────────────────────
     nodes = {}
@@ -156,10 +175,21 @@ def import_femodel3d(
     # ── Sections (Iy→I22, Iz→I33; shape from the optional mapping) ─
     sections, section_key_map = _import_sections(model, section_shapes)
 
+    # ── Areas (quads / rectangular plates → shell areas) ──────────
+    area_elements, area_assignments = _import_quads_and_plates(
+        model, materials, sections, shell_materials, log
+    )
+
     # ── Members ───────────────────────────────────────────────────
     frame_elements = {}
     frame_assignments = {}
     for tag, (name, member) in enumerate(model.members.items(), start=1):
+        if getattr(member, "tension_only", False) or getattr(member, "comp_only", False):
+            raise NotImplementedError(
+                f"PyNite member {name!r} is tension-only / compression-only, "
+                "which the importer cannot represent as a bidirectional "
+                "FrameElement."
+            )
         frame_elements[name] = FrameElement(
             elem_id=name,
             elem_tag=tag,
@@ -180,8 +210,8 @@ def import_femodel3d(
         nodes=nodes,
         frame_elements=frame_elements,
         frame_assignments=frame_assignments,
-        area_elements={},
-        area_assignments={},
+        area_elements=area_elements,
+        area_assignments=area_assignments,
         frame_dist_loads=frame_dist_loads,
         materials=materials,
         sections=sections,
@@ -335,6 +365,169 @@ def _import_sections(model, section_shapes):
     return sections, key_map
 
 
+def _import_quads_and_plates(model, materials, sections, shell_materials, log) -> tuple[dict, dict]:
+    """Import PyNite quads/plates as shell areas + synthesized ``ShellSection``s.
+
+    PyNite's ``Quad3D`` / ``Plate3D`` store only their ``i/j/m/n_node``
+    references, a thickness ``t`` and the material's ``E``/``nu`` (copied at
+    construction) — no section name and no material name.  The material is
+    recovered via :func:`_resolve_shell_material`, and one synthetic
+    :class:`~fea_toolkit.model.sap_data.ShellSection` (thickness + material,
+    thin-shell default) is created per element, so the round-trip back through
+    :class:`~fea_toolkit.pynite.builder.PyniteBuilder` reproduces the same quads.
+
+    Returns:
+        ``(area_elements, area_assignments)``.  Synthetic shell sections are
+        added to *sections* (and a synthesized material to *materials*) in
+        place.
+    """
+    area_elements: dict[str, AreaElement] = {}
+    area_assignments: dict[str, str] = {}
+    taken = set(sections)
+
+    elements: list[tuple[str, Any]] = []
+    for name, quad in getattr(model, "quads", {}).items():
+        elements.append((name, quad))
+    for name, plate in getattr(model, "plates", {}).items():
+        elements.append((name, plate))
+
+    for area_tag, (name, el) in enumerate(elements, start=1):
+        node_ids = [
+            el.i_node.name,
+            el.j_node.name,
+            el.m_node.name,
+            el.n_node.name,
+        ]
+        thickness = getattr(el, "t", 0.0) or 0.0
+        material_name = _resolve_shell_material(model, el, name, materials, shell_materials, log)
+        sec_name = name
+        counter = 2
+        while sec_name in taken:
+            sec_name = f"{name} #{counter}"
+            counter += 1
+        taken.add(sec_name)
+        sections[sec_name] = ShellSection(
+            name=sec_name,
+            shape="Shell",
+            material=material_name,
+            thickness=thickness,
+        )
+        area_elements[name] = AreaElement(
+            area_id=name,
+            area_tag=area_tag,
+            node_ids=node_ids,
+            thickness=thickness,
+        )
+        area_assignments[name] = sec_name
+
+    return area_elements, area_assignments
+
+
+def _match_materials_by_e_nu(model, element) -> list[str]:
+    """All model materials whose ``E``/``nu`` match a quad/plate's copied values."""
+    E = getattr(element, "E", None)
+    nu = getattr(element, "nu", None)
+    return [
+        name
+        for name, mat in model.materials.items()
+        if getattr(mat, "E", None) == E and getattr(mat, "nu", None) == nu
+    ]
+
+
+def _resolve_shell_material(model, element, name, materials, shell_materials, log) -> str:
+    """Resolve the material name for one imported quad/plate.
+
+    Resolution order:
+
+    1. an explicit ``shell_materials[name]`` override — pins this element's
+       material;
+    2. a ``material_name`` attribute recorded on the element by our own
+       :meth:`~fea_toolkit.pynite.builder.PyniteBuilder._add_quads` — makes the
+       build→import round-trip lossless (a stock-PyNite element has none);
+    3. an explicit ``shell_materials[(E, nu)]`` override — one entry pins the
+       material for every shell sharing that stiffness pair (valid when the
+       stiffness→material mapping is uniform);
+    4. a unique material whose ``E``/``nu`` match the element's copies;
+    5. several ``E``/``nu`` matches — the choice is arbitrary for elastic
+       stiffness but *does* matter when their weight densities differ (it
+       changes self-weight / mass), so that case is warned about;
+    6. no match — a fresh weightless steel material is synthesized.
+    """
+    E = getattr(element, "E", None)
+    nu = getattr(element, "nu", None)
+
+    override = shell_materials.get(name, "")
+    if not override:
+        # Our own build→import round-trip records the material name on the
+        # element (see ``PyniteBuilder._add_quads``); a stock-PyNite element
+        # has no such attribute.
+        override = getattr(element, "material_name", "") or ""
+    if not override:
+        override = shell_materials.get((E, nu), "")
+    if override:
+        if override in materials:
+            return override
+        _warn(
+            log,
+            f"shell {name}: shell_materials names unknown material {override!r}; "
+            "falling back to E/nu matching",
+        )
+
+    candidates = _match_materials_by_e_nu(model, element)
+    if len(candidates) == 1:
+        return candidates[0]
+    if candidates:
+        densities = {getattr(model.materials[c], "rho", None) for c in candidates}
+        chosen = candidates[0]
+        if len(densities) > 1:
+            _warn(
+                log,
+                f"shell {name}: E/nu match several materials with different "
+                f"weight densities ({', '.join(sorted(candidates))}); assumed "
+                f"{chosen!r}.  Pass shell_materials={{'{name}': '<material>'}} "
+                "to disambiguate.",
+            )
+        return chosen
+    return _synthesize_shell_material(element, name, materials)
+
+
+def _warn(log, message: str) -> None:
+    """Surface an import caveat via the pipeline log, or a stdlib warning."""
+    if log is not None and hasattr(log, "warning"):
+        log.warning("pynite", message)
+    else:
+        warnings.warn(message, UserWarning, stacklevel=2)
+
+
+def _synthesize_shell_material(element, element_name, materials) -> str:
+    """Create a minimal material for a quad/plate whose ``E``/``nu`` match none.
+
+    This is a defensive fallback: PyNite raises during construction if a
+    quad/plate's material is missing from the model, so a live element should
+    always match — but a hand-constructed element with a copied ``E``/``nu``
+    that no longer matches anything is given a fresh weightless steel material.
+    """
+    E = getattr(element, "E", 0.0) or 0.0
+    nu = getattr(element, "nu", 0.0) or 0.0
+    G = E / (2.0 * (1.0 + nu)) if (E and nu) else 0.0
+    base = f"{element_name}_mat"
+    name = base
+    counter = 2
+    while name in materials:
+        name = f"{base}_{counter}"
+        counter += 1
+    materials[name] = Material(
+        name=name,
+        type="Steel",
+        E_mod=E,
+        G_mod=G,
+        nu=nu,
+        unit_weight=0.0,
+        unit_mass=0.0,
+    )
+    return name
+
+
 def _import_supports(model) -> dict[str, Restraint]:
     restraints: dict[str, Restraint] = {}
     for name, node in model.nodes.items():
@@ -431,12 +624,35 @@ _MOMENT_DIR_INV = {
 }
 
 
+def _is_upward_vertical_pynite(member) -> bool:
+    """Whether a PyNite member runs straight up (+Z fea, +Y PyNite).
+
+    Mirrors :meth:`~fea_toolkit.pynite.builder.PyniteBuilder._is_upward_vertical`
+    in PyNite's Y-up frame: a member with constant X/Z and increasing Y is the
+    exact-vertical branch whose local 2/3 axes are rolled 180°, so its
+    ``LocalY``/``LocalZ`` loads/moments need the same inverse sign flip on
+    import as the builder applies on export.
+    """
+    i = member.i_node
+    j = member.j_node
+    dx = j.X - i.X
+    dy = j.Y - i.Y
+    dz = j.Z - i.Z
+    length = (dx * dx + dy * dy + dz * dz) ** 0.5
+    if length < 1e-12:
+        return False
+    return dy > 0 and (dx * dx + dz * dz) ** 0.5 <= 1e-12 * length
+
+
 def _import_loads(model):
     """Return ``(joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors)``."""
     joint_loads: list[JointLoad] = []
     frame_dist_loads: list[FrameDistributedLoad] = []
     frame_point_loads: list[FramePointLoad] = []
     self_weight_by_member: dict[str, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    # Raw self-weight candidates, retained so unequal per-member factors can be
+    # re-emitted as explicit loads instead of averaged into a pattern factor.
+    self_weight_loads: dict[str, list[tuple[str, float, float, float, float]]] = defaultdict(list)
 
     # ── Nodal loads (full 6-vector inverse transform; coalesced per node+case) ──
     joint_load_map: dict[tuple[str, str], list[float]] = {}
@@ -489,11 +705,14 @@ def _import_loads(model):
                 rho_a = member.material.rho * member.section.A
                 if rho_a:
                     self_weight_by_member[case][member.name] += -(w1 / rho_a)
+                    self_weight_loads[case].append((member.name, w1, x1, x2, length))
                 continue
             mapped = _DIST_DIR_INV.get(direction)
             if mapped is None:
                 continue
             ft_dir, sign = mapped
+            if ft_dir in ("LocalY", "LocalZ") and _is_upward_vertical_pynite(member):
+                sign = -sign
             frame_dist_loads.append(
                 FrameDistributedLoad(
                     pattern=case,
@@ -520,6 +739,8 @@ def _import_loads(model):
                 if moment is None:
                     continue
                 ft_dir, sign, load_type = moment[0], moment[1], "Moment"
+            if ft_dir in ("LocalY", "LocalZ") and _is_upward_vertical_pynite(member):
+                sign = -sign
             frame_point_loads.append(
                 FramePointLoad(
                     pattern=case,
@@ -534,12 +755,32 @@ def _import_loads(model):
 
     # Collapse per-member self-weight factors to one per pattern.  Repeated
     # self-weight applications on one member are summed first (they add, not
-    # average); the per-member totals are then equal, so the shared value is
-    # the pattern factor.  Members that disagree fall back to their mean.
+    # average).  The collapse is only valid when every member that received the
+    # generated load agrees on the factor — otherwise the individual loads are
+    # retained rather than averaged (which would apply one member's factor to
+    # the others).
     factors: dict[str, float] = {}
     for case, by_member in self_weight_by_member.items():
         totals = list(by_member.values())
-        factors[case] = totals[0] if len(set(totals)) == 1 else sum(totals) / len(totals)
+        if len(set(totals)) == 1:
+            factors[case] = totals[0]
+        else:
+            for member_name, w1, x1, x2, length in self_weight_loads[case]:
+                frame_dist_loads.append(
+                    FrameDistributedLoad(
+                        pattern=case,
+                        frame_id=member_name,
+                        direction="Z",  # PyNite FY (downward) → fea −Z
+                        load_type="Force",
+                        shape="Uniform",
+                        val_a=w1,
+                        val_b=w1,
+                        rdist_a=x1 / length,
+                        rdist_b=x2 / length,
+                        dist_a=x1,
+                        dist_b=x2,
+                    )
+                )
     return joint_loads, frame_dist_loads, frame_point_loads, factors
 
 

@@ -316,8 +316,8 @@ def test_split_section_names_do_not_collide():
     assert mesh.frame_assignments["M3"] == "SEC [Steel]"
 
 
-def test_import_rejects_quads():
-    """A PyNite model with quad elements is rejected, not silently dropped."""
+def test_import_quads_as_shell_areas():
+    """A PyNite quad imports as an ``AreaElement`` with a synthesized shell."""
     py_model = Pynite.FEModel3D()
     py_model.add_node("1", 0.0, 0.0, 0.0)
     py_model.add_node("2", 1.0, 0.0, 0.0)
@@ -325,8 +325,158 @@ def test_import_rejects_quads():
     py_model.add_node("4", 0.0, 1.0, 0.0)
     py_model.add_material("Steel", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
     py_model.add_quad("Q1", "1", "2", "3", "4", 0.1, "Steel")
-    with pytest.raises(NotImplementedError, match="quad"):
-        import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+
+    assert "Q1" in mesh.area_elements
+    area = mesh.area_elements["Q1"]
+    assert area.node_ids == ["1", "2", "3", "4"]
+    assert area.thickness == pytest.approx(0.1)
+
+    sec = mesh.sections[mesh.area_assignments["Q1"]]
+    assert sec.material == "Steel"
+    assert sec.thickness == pytest.approx(0.1)
+
+    # Round-trip: the builder reproduces the same quad from the imported mesh.
+    rebuilt = PyniteBuilder(mesh).build()
+    assert "Q1" in rebuilt.quads
+    quad = rebuilt.quads["Q1"]
+    assert [quad.i_node.name, quad.j_node.name, quad.m_node.name, quad.n_node.name] == [
+        "1",
+        "2",
+        "3",
+        "4",
+    ]
+    assert quad.t == pytest.approx(0.1)
+
+
+def test_import_plates_as_shell_areas():
+    """A PyNite rectangular plate imports as a shell area too."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 2.0, 0.0, 0.0)
+    py_model.add_node("3", 2.0, 1.0, 0.0)
+    py_model.add_node("4", 0.0, 1.0, 0.0)
+    py_model.add_material("Conc", 3.0e10, 1.25e10, 0.2, 24000.0, 0.0)
+    py_model.add_plate("P1", "1", "2", "3", "4", 0.2, "Conc")
+
+    mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+
+    assert "P1" in mesh.area_elements
+    assert mesh.area_elements["P1"].node_ids == ["1", "2", "3", "4"]
+    sec = mesh.sections[mesh.area_assignments["P1"]]
+    assert sec.material == "Conc"
+
+
+def test_import_quad_material_ambiguity_is_warned_and_overridable():
+    """A quad whose E/nu match two materials of differing density is warned,
+    and ``shell_materials`` pins the correct one."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 1.0, 0.0, 0.0)
+    py_model.add_node("3", 1.0, 1.0, 0.0)
+    py_model.add_node("4", 0.0, 1.0, 0.0)
+    # Same E and nu, different weight density (rho).
+    py_model.add_material("Light", 2.0e11, 7.7e10, 0.3, 10.0, 2.5e8)
+    py_model.add_material("Heavy", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_quad("Q1", "1", "2", "3", "4", 0.1, "Heavy")
+
+    # Without an override the importer warns and assumes the first match.
+    with pytest.warns(UserWarning, match="shell_materials"):
+        mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
+    assert mesh.sections[mesh.area_assignments["Q1"]].material in ("Light", "Heavy")
+
+    # The override pins the correct (dense) material.
+    mesh = import_femodel3d(
+        py_model,
+        units={"F": "N", "L": "m", "T": "C"},
+        shell_materials={"Q1": "Heavy"},
+    )
+    assert mesh.sections[mesh.area_assignments["Q1"]].material == "Heavy"
+
+
+def test_import_quad_material_override_by_stiffness_pair():
+    """An ``(E, nu)`` key in ``shell_materials`` pins shells by stiffness pair."""
+    py_model = Pynite.FEModel3D()
+    py_model.add_node("1", 0.0, 0.0, 0.0)
+    py_model.add_node("2", 1.0, 0.0, 0.0)
+    py_model.add_node("3", 1.0, 1.0, 0.0)
+    py_model.add_node("4", 0.0, 1.0, 0.0)
+    py_model.add_material("Light", 2.0e11, 7.7e10, 0.3, 10.0, 2.5e8)
+    py_model.add_material("Heavy", 2.0e11, 7.7e10, 0.3, 78500.0, 2.5e8)
+    py_model.add_quad("Q1", "1", "2", "3", "4", 0.1, "Heavy")
+
+    mesh = import_femodel3d(
+        py_model,
+        units={"F": "N", "L": "m", "T": "C"},
+        shell_materials={(2.0e11, 0.3): "Heavy"},
+    )
+    assert mesh.sections[mesh.area_assignments["Q1"]].material == "Heavy"
+
+
+def test_builder_import_round_trip_preserves_shell_material():
+    """Our own build→import round-trip is lossless for shells (material + rho).
+
+    Two materials share ``E``/``nu`` but differ in density — exactly the case
+    where ``E``/``nu`` matching alone is ambiguous.  The builder records the
+    material name on the quad, so the importer recovers the correct (dense)
+    one instead of warning and assuming the first match.
+    """
+    from fea_toolkit.model.sap_data import AreaElement, ShellSection
+
+    mesh = MeshModel(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=1.0, y=1.0, z=0.0),
+            "4": Node(node_id="4", node_tag=4, x=0.0, y=1.0, z=0.0),
+        },
+        frame_elements={},
+        frame_assignments={},
+        area_elements={
+            "A1": AreaElement(
+                area_id="A1", area_tag=1, node_ids=["1", "2", "3", "4"], thickness=0.2
+            )
+        },
+        area_assignments={"A1": "SLAB"},
+        frame_dist_loads=[],
+        materials={
+            "LightConc": Material(
+                name="LightConc",
+                type="Concrete",
+                E_mod=3.0e10,
+                G_mod=1.25e10,
+                nu=0.2,
+                unit_weight=10.0,
+                Fy=0.0,
+            ),
+            "HeavyConc": Material(
+                name="HeavyConc",
+                type="Concrete",
+                E_mod=3.0e10,
+                G_mod=1.25e10,
+                nu=0.2,
+                unit_weight=24000.0,
+                Fy=0.0,
+            ),
+        },
+        sections={
+            "SLAB": ShellSection(shape="Shell", name="SLAB", material="HeavyConc", thickness=0.2)
+        },
+        restraints={},
+        load_patterns={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+
+    py_model = PyniteBuilder(mesh).build()
+    mesh2 = import_femodel3d(py_model, units=mesh.units)
+
+    assert "A1" in mesh2.area_elements
+    assert mesh2.area_elements["A1"].thickness == pytest.approx(0.2)
+    sec = mesh2.sections[mesh2.area_assignments["A1"]]
+    assert sec.material == "HeavyConc"
+    # Density round-trips: the material carries unit_weight = rho.
+    assert mesh2.materials["HeavyConc"].unit_weight == pytest.approx(24000.0)
 
 
 def test_import_preserves_partial_span_self_weight_as_dist_load():
@@ -350,7 +500,12 @@ def test_import_preserves_partial_span_self_weight_as_dist_load():
 
 
 def test_import_lowercase_member_local_moments():
-    """Member-local PyNite moments (Mx/My/Mz) map to LocalX/LocalY/LocalZ."""
+    """Member-local PyNite moments (Mx/My/Mz) map to LocalX/LocalY/LocalZ.
+
+    The member is exactly-upward-vertical, so the importer applies the inverse
+    of the builder's transverse flip: LocalY/LocalZ are negated while the axial
+    LocalX stays unchanged.  Rebuilding the member restores the original signs.
+    """
     py_model = Pynite.FEModel3D()
     py_model.add_node("1", 0.0, 0.0, 0.0)
     py_model.add_node("2", 0.0, 10.0, 0.0)
@@ -365,9 +520,16 @@ def test_import_lowercase_member_local_moments():
     point_loads = sorted(mesh.frame_point_loads, key=lambda p: p.direction)
     assert [(p.direction, p.load_type, round(p.value, 6)) for p in point_loads] == [
         ("LocalX", "Moment", 10.0),
-        ("LocalY", "Moment", 20.0),
-        ("LocalZ", "Moment", 30.0),
+        ("LocalY", "Moment", -20.0),
+        ("LocalZ", "Moment", -30.0),
     ]
+
+    # Rebuilding the PyNite member restores the original positive My/Mz.
+    rebuilt = PyniteBuilder(mesh).build()
+    loads = {load[0]: load[1] for load in rebuilt.members["M1"].PtLoads}
+    assert loads["Mx"] == pytest.approx(10.0)
+    assert loads["My"] == pytest.approx(20.0)
+    assert loads["Mz"] == pytest.approx(30.0)
 
 
 def test_import_preserves_bidirectional_support_springs():

@@ -130,7 +130,16 @@ class PyniteBuilder:
         """
         from Pynite import FEModel3D  # heavy import stays inside
 
+        # Each build attempt reports only that attempt's warnings — a previous
+        # (possibly failed) build must not leak its caveats into this one.
+        self.warnings = []
+
         mm = self.mesh_model
+        if getattr(mm, "links", None):
+            raise NotImplementedError(
+                "PyNite cannot model link elements (isolators / connections); "
+                "run with the OpenSees backend."
+            )
         # Guarantee non-zero model-unit E/G/unit_weight on builder-owned copies
         # so the mapping below can read them directly (same contract the
         # OpenSees builder relies on) — without mutating the caller's frozen
@@ -306,7 +315,21 @@ class PyniteBuilder:
             # Membrane (in-plane) stiffness modifiers default to 1.0 — PyNite's
             # kx_mod/ky_mod map only the membrane f11/f22 modifiers, so the
             # bending modifiers are not represented.
-            self.model.add_quad(aid, nids[0], nids[1], nids[2], nids[3], thickness, material)
+            shell_type = str(getattr(sec, "shell_type", None) or "").strip().lower()
+            if shell_type == "membrane":
+                raise NotImplementedError(
+                    f"area {aid}: PyNite cannot reproduce a Membrane shell "
+                    "formulation (in-plane only); use a shell/plate section or "
+                    "run with the OpenSees backend."
+                )
+            quad_name = self.model.add_quad(
+                aid, nids[0], nids[1], nids[2], nids[3], thickness, material
+            )
+            # Record the material name on the element as a side-channel: PyNite's
+            # ``Quad3D`` copies only ``E``/``nu`` and drops the name, so this
+            # makes our own build→import round-trip lossless (see
+            # docs/pynite_backend.md §2).
+            self.model.quads[quad_name].material_name = material
 
     def _add_springs(self) -> None:
         """Map resolved nodal (soil) springs onto PyNite support springs."""
@@ -315,13 +338,17 @@ class PyniteBuilder:
             nid = spring.node_id
             if nid not in mm.nodes:
                 continue
+            if getattr(spring, "compression_only", None):
+                raise NotImplementedError(
+                    f"PyNite cannot model compression-only spring DOFs on node "
+                    f"{nid}: its support springs are bidirectional linear.  Run "
+                    "with the OpenSees backend (which emits ENT for these DOFs)."
+                )
             stiffness = getattr(spring, "stiffness", None) or [0.0] * 6
             for index, dof in enumerate(_SPRING_DOF_MAP):
                 k = stiffness[index] if index < len(stiffness) else 0.0
                 if k:
                     self.model.def_support_spring(nid, dof, k)
-            if getattr(spring, "compression_only", None):
-                self._warn(f"spring on {nid}: compression-only DOFs mapped as bidirectional linear")
 
     def _add_releases(self) -> None:
         mm = self.mesh_model
@@ -331,6 +358,15 @@ class PyniteBuilder:
             # assignments are absent, and ``def_releases`` would raise.
             if eid not in self.model.members:
                 continue
+            # A partial-fixity spring (a semi-rigid end) has no PyNite
+            # primitive: ``def_releases`` can only free a DOF fully, so a
+            # semi-rigid connection would silently degrade to a full release.
+            if rel.has_partial_fixity:
+                raise NotImplementedError(
+                    f"frame release on {eid} carries a partial-fixity spring "
+                    "stiffness, which the PyNite backend cannot represent; run "
+                    "with the OpenSees backend."
+                )
             # end_i / end_j order [P, V2, V3, T, M2, M3] ↔ PyNite
             # (Dx, Dy, Dz, Rx, Ry, Rz) — local axes aligned, so 1:1.
             ei, ej = rel.end_i, rel.end_j
@@ -368,8 +404,17 @@ class PyniteBuilder:
         would produce a silently-different model.
         """
         mm = self.mesh_model
+        # SAP "UNIFORM TO FRAME" records were already converted by the
+        # Preprocessor into ``edge_loads_from_areas`` (frame distributed loads),
+        # so they must not be rejected here — only genuine shell pressures
+        # (``to_frame=False``) still require shell loading.
+        area_pressures = [
+            load
+            for load in (getattr(mm, "area_uniform_loads", None) or [])
+            if not getattr(load, "to_frame", False)
+        ]
         for label, loads in (
-            ("area uniform loads", getattr(mm, "area_uniform_loads", None) or []),
+            ("area uniform loads", area_pressures),
             ("area gravity loads", getattr(mm, "area_gravity_loads", None) or []),
             ("frame gravity loads", getattr(mm, "frame_gravity_loads", None) or []),
         ):
@@ -405,6 +450,17 @@ class PyniteBuilder:
             return False
         return dz > 0 and (dx * dx + dy * dy) ** 0.5 <= 1e-12 * length
 
+    def _member_length(self, frame_id: str) -> float:
+        """Straight-line length of a frame element (model length units)."""
+        elem = self.mesh_model.frame_elements.get(frame_id)
+        if elem is None:
+            return 0.0
+        ni = self.mesh_model.nodes.get(elem.node_i)
+        nj = self.mesh_model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            return 0.0
+        return ((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2) ** 0.5
+
     def _add_joint_loads(self) -> None:
         for jl in self.mesh_model.joint_loads:
             if str(jl.coord_sys or "").upper() not in ("", "GLOBAL"):
@@ -434,11 +490,11 @@ class PyniteBuilder:
             if getattr(ld, "inactive", False):
                 continue
             if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
-                self._warn(
-                    f"distributed {ld.load_type!r} load on {ld.frame_id} skipped "
-                    "(PyNite distributed loads are force-only)"
+                raise NotImplementedError(
+                    f"PyNite cannot model distributed {ld.load_type!r} loads "
+                    f"(load on {ld.frame_id}): PyNite distributed loads are "
+                    "force-only.  Remove it or run with the OpenSees backend."
                 )
-                continue
             direction = str(ld.direction or "").strip()
             if direction == "Projected":
                 self._warn(
@@ -455,13 +511,17 @@ class PyniteBuilder:
             pdir, sign = mapped
             if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(ld.frame_id):
                 sign = -sign
+            # Redistributed (split-child) loads carry child-relative ``rdist_*``
+            # and zeroed ``dist_*`` (see ``_redistribute_span_load_to_children``),
+            # so the absolute endpoints must be rebuilt from the child's length.
+            length = self._member_length(ld.frame_id)
             self.model.add_member_dist_load(
                 ld.frame_id,
                 pdir,
                 ld.val_a * sign,
                 ld.val_b * sign,
-                ld.dist_a,
-                ld.dist_b,
+                ld.rdist_a * length,
+                ld.rdist_b * length,
                 ld.pattern,
             )
 
@@ -483,7 +543,16 @@ class PyniteBuilder:
             pdir, sign = mapped
             if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(pl.frame_id):
                 sign = -sign
-            self.model.add_member_pt_load(pl.frame_id, pdir, pl.value * sign, pl.dist, pl.pattern)
+            # A redistributed (split-child) point load carries a child-relative
+            # ``rdist`` and a zeroed ``dist``, so the position is rebuilt from
+            # the child's length (``rdist * L`` also holds for unsplit frames).
+            self.model.add_member_pt_load(
+                pl.frame_id,
+                pdir,
+                pl.value * sign,
+                pl.rdist * self._member_length(pl.frame_id),
+                pl.pattern,
+            )
 
     def _add_self_weights(self) -> None:
         from ..model.openings import net_area
@@ -541,10 +610,11 @@ class PyniteBuilder:
             factors: dict[str, float] = {}
             for entry in combo.entries:
                 if entry.kind == "combo":
-                    self._warn(
-                        f"combination {cname}: nested combo reference {entry.name!r} skipped"
+                    raise NotImplementedError(
+                        f"combination {cname}: nested combo reference "
+                        f"{entry.name!r} is not supported by the PyNite backend; "
+                        "expand it to direct load cases or run with the OpenSees backend."
                     )
-                    continue
                 factors[entry.name] = factors.get(entry.name, 0.0) + entry.factor
             if factors:
                 self.model.add_load_combo(cname, factors)
