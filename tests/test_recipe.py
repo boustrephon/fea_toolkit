@@ -147,6 +147,7 @@ class TestManifest:
             "check_brace_buckling",
             "mesh_checks",
             "hinge_length",
+            "member_design_check",
             "member_shear_capacity",
             "wall_shear_check",
             "check_hysteretic_backbone",
@@ -1319,6 +1320,70 @@ class TestCapacityAndMeshCheckVerbs:
         table = run.results[0].payload
         assert table.columns == ("section", "Vc", "Vs", "Vn", "Vn_upper", "d", "dv", "bw")
         assert [row[0] for row in table.rows] == ["COL"]
+
+    def test_member_design_check_reports_the_h1_dcr(self):
+        from fea_toolkit.model.sap_data import FrameElement, ISection, Material, Node, SAPModelData
+
+        # W14x99 beam-column, A992 — the AISC Design Example H.1A member.
+        model = SAPModelData(
+            nodes={"1": Node("1", 1, 0.0, 0.0, 0.0), "2": Node("2", 2, 0.0, 0.0, 168.0)},
+            restraints={},
+            materials={"A992": Material(name="A992", type="Steel", E_mod=29000.0, Fy=50.0)},
+            sections={
+                "W14X99": ISection(
+                    name="W14X99",
+                    shape="I/Wide Flange",
+                    material="A992",
+                    A=29.1,
+                    I22=402.0,
+                    I33=1110.0,
+                    J=5.37,
+                    Z33=173.0,
+                    Z22=83.6,
+                    S33=157.0,
+                    depth=14.2,
+                    bf=14.6,
+                    tf=0.780,
+                    tw=0.485,
+                )
+            },
+            frame_elements={"C1": FrameElement("C1", 1, "1", "2")},
+            area_elements={},
+            frame_assignments={"C1": "W14X99"},
+            area_assignments={},
+            groups={},
+            frame_auto_mesh={},
+        )
+        step = Step(
+            "member_design_check",
+            params={
+                "axial": {"C1": 400.0},
+                "moment_major": {"C1": 250.0 * 12.0},
+                "moment_minor": {"C1": 80.0 * 12.0},
+                "Lb": {"C1": 14.0 * 12.0},
+            },
+        )
+        run = run_recipe(Recipe(steps=[step]), model)
+        table = run.results[0].payload
+        assert table.columns == (
+            "element",
+            "section",
+            "Pr",
+            "Pc",
+            "Mrx",
+            "Mcx",
+            "Mry",
+            "Mcy",
+            "DCR",
+            "ok",
+        )
+        assert len(table.rows) == 1
+        row = table.rows[0]
+        assert row[0] == "C1"
+        assert row[1] == "W14X99"
+        # H.1A's published interaction ratio (0.929), rendered to 6 significant digits.
+        assert float(row[8]) == pytest.approx(0.929, rel=0.02)
+        assert row[9] == "True"  # DCR ≤ 1.0
 
     def test_wall_shear_check_reports_stress_against_the_code_limits(self):
         model = _slab_model()

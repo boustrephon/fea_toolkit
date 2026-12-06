@@ -42,6 +42,7 @@ __all__ = [
     "BRACE_BUCKLING_PARAMS",
     "CONNECTIVITY_PARAMS",
     "HINGE_LENGTH_PARAMS",
+    "MEMBER_DESIGN_CHECK_PARAMS",
     "MEMBER_SHEAR_CAPACITY_PARAMS",
     "MESH_CHECKS_PARAMS",
     "SELF_WEIGHT_PARAMS",
@@ -50,6 +51,7 @@ __all__ = [
     "run_check_connectivity",
     "run_check_self_weight",
     "run_hinge_length",
+    "run_member_design_check",
     "run_member_shear_capacity",
     "run_mesh_checks",
     "run_wall_shear_check",
@@ -149,6 +151,44 @@ WALL_SHEAR_CHECK_PARAMS: dict[str, ParamSpec] = {
         default=0.0,
         type=float,
         help="Vertical membrane resultant, force per unit width (model units).",
+    ),
+}
+
+MEMBER_DESIGN_CHECK_PARAMS: dict[str, ParamSpec] = {
+    "axial": ParamSpec(
+        default={},
+        type=dict,
+        help="Per-member compressive axial force, keyed by element id (compressive-positive).",
+    ),
+    "moment_major": ParamSpec(
+        default={},
+        type=dict,
+        help="Per-member major-axis moment (local 3-3 axis), keyed by element id.",
+    ),
+    "moment_minor": ParamSpec(
+        default={},
+        type=dict,
+        help="Per-member minor-axis moment (local 2-2 axis), keyed by element id.",
+    ),
+    "Lb": ParamSpec(
+        default={},
+        type=dict,
+        help="Per-member unbraced length for lateral-torsional buckling, keyed by element id.",
+    ),
+    "k": ParamSpec(
+        default=1.0,
+        type=float,
+        help="Effective length factor (1.0 — the Direct Analysis Method convention).",
+    ),
+    "phi_c": ParamSpec(
+        default=0.90,
+        type=float,
+        help="Axial resistance factor (0.90 LRFD).",
+    ),
+    "phi_b": ParamSpec(
+        default=0.90,
+        type=float,
+        help="Flexural resistance factor (0.90 LRFD).",
     ),
 }
 
@@ -498,6 +538,77 @@ def run_member_shear_capacity(context: StepContext, step: Step) -> list[StepResu
     )
     context.log(f"Member shear capacity: {len(rows)} section(s) checked")
     return [StepResult(kind=TABLE, label="Member shear capacity", payload=table)]
+
+
+def run_member_design_check(context: StepContext, step: Step) -> list[StepResult]:
+    """AISC 360-16 §H1 per-member interaction DCR (``K = 1``) for the selected frames.
+
+    Wraps :func:`fea_toolkit.capacity.aisc360.member_design_check`, which pairs
+    the §E3 column strength and the §F2 flexural strength (incl. lateral-
+    torsional buckling when an ``Lb`` is supplied for an I-section) with the
+    §H1.1 interaction.  The demands are the step's ``axial`` / ``moment_major`` /
+    ``moment_minor`` dicts — feed them the second-order (or B1/B2-amplified)
+    forces of a solved case.  Members whose section, material or ``Fy`` is
+    missing are skipped rather than given fabricated capacities.
+
+    Args:
+        context: The run's working state.  ``model_data`` supplies the members,
+            sections, materials and units.
+        step: The step to run.  ``selection`` picks the members; ``params`` carry
+            the demand dicts, ``Lb`` and the resistance factors.
+
+    Returns:
+        One :data:`~fea_toolkit.workflow.steps.TABLE` result — one row per
+        member with the demands, available strengths and the §H1.1 DCR.
+
+    Raises:
+        ValueError: If a parameter is not declared by this verb.
+    """
+    from ...capacity.aisc360 import member_design_check
+
+    params: dict[str, Any] = validate_params(
+        "member_design_check", MEMBER_DESIGN_CHECK_PARAMS, step.params
+    )
+    md = context.model_data
+    if step.selection is None:
+        frame_ids = sorted(md.frame_elements)
+    else:
+        frame_ids = sorted(step.selection.get_frame_ids(md))
+
+    results = member_design_check(
+        md,
+        frame_ids,
+        axial_demand=params["axial"],
+        moment_major=params["moment_major"] or None,
+        moment_minor=params["moment_minor"] or None,
+        Lb=params["Lb"] or None,
+        k=params["k"],
+        phi_c=params["phi_c"],
+        phi_b=params["phi_b"],
+    )
+
+    rows = tuple(
+        (
+            r.elem_id,
+            r.section,
+            _num(r.Pr),
+            _num(r.Pc),
+            _num(r.Mrx),
+            _num(r.Mcx),
+            _num(r.Mry),
+            _num(r.Mcy),
+            _num(r.dcr),
+            str(r.dcr <= 1.0),
+        )
+        for r in results
+    )
+    table = Table(
+        title="Member design (AISC 360-16 §H1)",
+        columns=("element", "section", "Pr", "Pc", "Mrx", "Mcx", "Mry", "Mcy", "DCR", "ok"),
+        rows=rows,
+    )
+    context.log(f"Member design check: {len(rows)} member(s) checked")
+    return [StepResult(kind=TABLE, label="Member design", payload=table)]
 
 
 def run_wall_shear_check(context: StepContext, step: Step) -> list[StepResult]:

@@ -95,6 +95,18 @@ against H.1A's published `φbMnx = 642 kip-ft` (W14×99, `Lb = 14 ft`), reproduc
 within 0.1 %.  `tests/test_aisc360_member_design.py` (5 new tests) +
 `tests/test_aisc360_design_examples.py` (`test_example_h1a_w14x99_flexural_strength_with_ltb`).
 
+## DONE (2026-12-07 — M1h: the `member_design_check` report verb)
+
+The `K = 1` design check is now surfaceable from a recipe: a new
+`member_design_check` `TABLE` verb (in `workflow/verbs/checks.py`, beside the
+other capacity checks) wraps `capacity.aisc360.member_design_check` and reports
+one row per member — `Pr`/`Pc`, `Mrx`/`Mcx`, `Mry`/`Mcy` and the §H1.1 `DCR`
+(plus an `ok` verdict).  The demands are the step's `axial` / `moment_major` /
+`moment_minor` / `Lb` dicts (the second-order, or B1/B2-amplified, forces).  The
+auto-read of solved element forces from the archive stays the deferred
+end-to-end consumer wiring.  Registered in `registry.py`;
+`tests/test_recipe.py::TestCapacityAndMeshCheckVerbs::test_member_design_check_reports_the_h1_dcr`.
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system

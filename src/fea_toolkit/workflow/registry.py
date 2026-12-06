@@ -48,6 +48,7 @@ from .verbs import (
     IMPORT_TABLES_PARAMS,
     ISOLATE_BASE_PARAMS,
     LOAD_VERIFICATION_PARAMS,
+    MEMBER_DESIGN_CHECK_PARAMS,
     MEMBER_SHEAR_CAPACITY_PARAMS,
     MESH_CHECKS_PARAMS,
     MESH_PARAMS,
@@ -89,6 +90,7 @@ from .verbs import (
     run_import_tables,
     run_isolate_base,
     run_load_verification,
+    run_member_design_check,
     run_member_shear_capacity,
     run_mesh,
     run_mesh_checks,
@@ -209,6 +211,17 @@ STEP_SPECS: dict[str, StepSpec] = {
         kind=TABLE,
         help="Plastic hinge length per ASCE 41-17 §10.8 for the selected members.",
         docs=("capacity.md",),
+    ),
+    "member_design_check": StepSpec(
+        verb="member_design_check",
+        run=run_member_design_check,
+        params=MEMBER_DESIGN_CHECK_PARAMS,
+        kind=TABLE,
+        help=(
+            "AISC 360-16 §H1 interaction DCR (K = 1) — feed the second-order (or "
+            "B1/B2-amplified) forces per member."
+        ),
+        docs=("dam_steel_frames.md", "capacity.md"),
     ),
     "member_shear_capacity": StepSpec(
         verb="member_shear_capacity",

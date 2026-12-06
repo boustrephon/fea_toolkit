@@ -117,7 +117,8 @@ route.
    from the in-code AISC table) and `tests/test_aisc360_design_examples.py`
    (regression against published AISC *Design Examples* E.1D / E.1A / H.1A —
    `Fcr`, `Pn`, `φcPn`, the H1-1a interaction ratio and the LTB-reduced `φbMnx`
-   all reproduced).
+   all reproduced).  A `member_design_check` `TABLE` verb (see §7.1) surfaces the
+   per-member DCR from a recipe's supplied demand dicts.
 
 ## 5. Verdict
 
