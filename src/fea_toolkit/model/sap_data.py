@@ -2915,6 +2915,11 @@ class FrameDistributedLoad:
     load_id: str = ""  # stable id set on the retained authored source
     parent_load_id: str = ""  # a redistributed child's authored source load_id
     inactive: bool = False  # True for the retained authored source load
+    #: True when this load was authored as PyNite self-weight (``add_member_self_weight``
+    #: / a flagged ``self_weight=True`` dist load).  The PyNite builder re-applies the
+    #: ``self_weight`` flag so a modal path keeps the consistent-mass treatment for the
+    #: flagged member instead of ordinary load-derived mass.
+    self_weight: bool = False
 
 
 def apply_material_defaults(materials: dict[str, Material], units: dict[str, str]) -> None:

@@ -580,6 +580,12 @@ class PyniteBuilder:
         for ld in loads:
             if getattr(ld, "inactive", False):
                 continue
+            if ld.frame_id not in self.model.members:
+                self._warn(
+                    f"distributed load on {ld.frame_id}: member not built "
+                    "(missing/unknown section or material) — skipped"
+                )
+                continue
             if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
                 raise NotImplementedError(
                     f"PyNite cannot model distributed {ld.load_type!r} loads "
@@ -605,6 +611,8 @@ class PyniteBuilder:
             # and zeroed ``dist_*`` (see ``_redistribute_span_load_to_children``),
             # so the absolute endpoints must be rebuilt from the child's length.
             length = self._member_length(ld.frame_id)
+            # Re-apply the self_weight flag so a flagged (imported) self-weight
+            # load keeps PyNite's consistent-mass treatment on the modal path.
             self.model.add_member_dist_load(
                 ld.frame_id,
                 pdir,
@@ -613,11 +621,18 @@ class PyniteBuilder:
                 ld.rdist_a * length,
                 ld.rdist_b * length,
                 ld.pattern,
+                self_weight=bool(getattr(ld, "self_weight", False)),
             )
 
     def _add_member_point_loads(self) -> None:
         for pl in getattr(self.mesh_model, "frame_point_loads", []) or []:
             if getattr(pl, "inactive", False):
+                continue
+            if pl.frame_id not in self.model.members:
+                self._warn(
+                    f"point load on {pl.frame_id}: member not built "
+                    "(missing/unknown section or material) — skipped"
+                )
                 continue
             direction = str(pl.direction or "").strip()
             if direction == "Projected":
