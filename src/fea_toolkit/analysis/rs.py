@@ -32,7 +32,12 @@ def run_response_spectrum_analysis(
 
     Args:
         mesh_model: Pre-processed topology.
-        modal_result: Result from a preceding :func:`run_modal_analysis`.
+        modal_result: Result from a preceding :func:`run_modal_analysis`.  A
+            PyNite-backend result (``metadata["backend"] == "pynite"``) supplies
+            PyNite's consistent-mass periods, but the RS combination runs in the
+            OpenSees domain, so those periods/eigenvalues are recomputed in
+            OpenSees and substituted — the pass never pairs PyNite periods with
+            OpenSees mode shapes.
         direction: ``"X"`` or ``"Y"``.
         T_spec: Period axis of the demand spectrum.
         Sa_spec: Spectral accelerations corresponding to *T_spec*.
@@ -105,8 +110,21 @@ def run_response_spectrum_analysis(
     ab = AnalysisBuilder(mesh_model, builder_config, log=log)
     ab.build_domain()
     ab.compute_seismic_masses()
-    # Must run modal on the builder's domain before RS
-    ab.run_modal_analysis(num_modes=n_modes, print_results=False)
+    # Must run modal on the builder's domain before RS.
+    recomputed = ab.run_modal_analysis(num_modes=n_modes, print_results=False)
+
+    # A PyNite modal result supplies PyNite's consistent-mass periods and
+    # eigenvalues, but the RS combination runs in the OpenSees domain whose
+    # modes were just recomputed — pairing PyNite periods with OpenSees mode
+    # shapes would be inconsistent.  Substitute the recomputed OpenSees modal
+    # result; the OpenSees-to-OpenSees path keeps the caller's result unchanged
+    # (the same mesh/config was just re-solved, so they agree).
+    backend = (modal_result.metadata or {}).get("backend", "opensees")
+    eigenvalues = modal.get("eigenvalues", [])
+    if backend == "pynite":
+        periods = recomputed.get("periods", [])
+        eigenvalues = recomputed.get("eigenvalues", [])
+        n_modes = len(periods) if n_modes is None else min(n_modes, len(periods))
 
     rs_result = ab.run_response_spectrum_analysis(
         n_modes,
@@ -126,7 +144,6 @@ def run_response_spectrum_analysis(
     # computation; kept best-effort, because a model with no usable eigenvectors
     # still reports its base shears.
     node_displacements: dict = {}
-    eigenvalues = modal.get("eigenvalues", [])
     if eigenvalues:
         try:
             import numpy as np
