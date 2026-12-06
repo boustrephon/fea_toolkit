@@ -28,9 +28,7 @@ The headline value is **cross-validation / QA**, not speed or feature breadth:
 - **Independent implementation.** Agreement between OpenSees and PyNite on the same
   frozen topology is genuine evidence (the two codebases share no formulation code), and
   it catches axis-convention, unit and mass-model bugs that neither finds alone.
-- **Redistributable linear tier.** PyNite is pip-installable, pure Python and MIT, so it
-  removes OpenSeesPy's licence/install friction for *linear* static and modal work — a
-  practical on-ramp before someone installs OpenSeesPy for the nonlinear tier.
+- **Redistributable linear tier.** PyNite is pip-installable, pure Python and MIT.
   Response-spectrum analysis is still an OpenSees workflow: it builds an OpenSees
   domain and recomputes the modes there, accepting a PyNite modal result only as the
   period source.
