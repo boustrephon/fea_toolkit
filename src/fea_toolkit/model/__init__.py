@@ -154,7 +154,7 @@ from .sap_data import (
 )
 from .sections import SectionLibrary
 from .selection import Selection
-from .self_weight import SelectionWeight, selection_weight
+from .self_weight import SelectionWeight, selection_weight, storey_gravity_loads
 from .source_resolver import ResolvedSource, resolve_model_source
 from .stories import (
     StoryLevel,
@@ -436,6 +436,7 @@ __all__ = [
     # Storey response
     "storey_displacements",
     "storey_drifts",
+    "storey_gravity_loads",
     "storey_shears",
     "stories_dataframe",
     "subdivide_elements",

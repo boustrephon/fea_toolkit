@@ -1,0 +1,110 @@
+"""The ``notional_loads`` verb — AISC 360-16 §C2.2b notional loads.
+
+The Direct Analysis Method models frame out-of-plumbness as a **notional load**
+applied laterally at each level: ``Nᵢ = 0.002·α·Yᵢ``, where ``α = 1.0`` (LRFD) /
+``1.6`` (ASD) and ``Yᵢ`` is the gravity load at level ``i``.  This verb tallies
+each storey's gravity (frame self-weight + downward joint loads, via
+:func:`fea_toolkit.model.self_weight.storey_gravity_loads`), computes ``Nᵢ`` with
+:func:`fea_toolkit.capacity.aisc360.notional_load` (the 0.002·α factor lives in
+exactly one place), and emits it as lateral ``JointLoad``s split evenly across
+the nodes at each storey level, in the requested direction.
+
+The **base** (lowest) level is skipped — a notional load is applied at the
+floor/roof levels, not at the restrained ground.  One step emits one direction's
+loads under its own pattern (``"Notional +X"``, …); a full DAM case authors one
+step per lateral direction and runs them alongside the gravity + second-order
+analysis.
+
+Like the other authoring verbs, the model is **copied before it is edited** and
+the heavy imports stay inside the function, so the manifest loads OpenSees-free.
+"""
+
+from typing import Any
+
+from ..steps import MODEL, ParamSpec, Step, StepContext, StepResult, validate_params
+
+__all__ = ["NOTIONAL_LOADS_PARAMS", "run_notional_loads"]
+
+NOTIONAL_LOADS_PARAMS: dict[str, ParamSpec] = {
+    "alpha": ParamSpec(
+        default=1.0,
+        type=float,
+        help="Load factor α: 1.0 (LRFD) or 1.6 (ASD).",
+    ),
+    "direction": ParamSpec(
+        default="+X",
+        type=str,
+        help="Lateral direction to push: '+X', '-X', '+Y' or '-Y'.",
+    ),
+    "pattern": ParamSpec(
+        default="",
+        type=str,
+        help="Load-pattern name; empty → 'Notional {direction}'.",
+    ),
+    "z_tolerance": ParamSpec(
+        default=0.5,
+        type=float,
+        help="Storey-clustering band, in model length units.",
+    ),
+}
+
+
+def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
+    """Emit AISC 360-16 §C2.2b notional loads at each storey level.
+
+    Args:
+        context: The run's working state; ``model_data`` is replaced with the
+            edited copy.
+        step: The step to run.  ``params`` are ``alpha``, ``direction``,
+            ``pattern`` and ``z_tolerance``.
+
+    Returns:
+        One :data:`~fea_toolkit.workflow.steps.MODEL` result.
+
+    Raises:
+        ValueError: On an unknown *direction*, or a parameter not declared.
+    """
+    params: dict[str, Any] = validate_params("notional_loads", NOTIONAL_LOADS_PARAMS, step.params)
+    alpha = params["alpha"]
+    direction = str(params["direction"]).strip()
+    pattern = params["pattern"] or f"Notional {direction}"
+    z_tolerance = params["z_tolerance"]
+
+    sign = -1.0 if direction.startswith("-") else 1.0
+    axis = direction.lstrip("+-").upper()
+    if axis not in ("X", "Y"):
+        raise ValueError(
+            f"notional_loads: unknown direction {direction!r} (expected '+X', '-X', '+Y', '-Y')"
+        )
+
+    from ...capacity.aisc360 import notional_load
+    from ...model.model_builder import ModelBuilder
+    from ...model.self_weight import storey_gravity_loads
+    from ...opensees.preprocessor import _copy_for_preprocessing
+
+    b = ModelBuilder(model=_copy_for_preprocessing(context.model_data))
+    gravity = storey_gravity_loads(b.model, z_tolerance)
+
+    applied = 0
+    # gravity[1:] drops the lowest (base) level — notional loads act at the
+    # floor/roof levels, not at the restrained ground.
+    for _elev, yi, node_ids in gravity[1:]:
+        ni = notional_load(alpha, yi)
+        if ni <= 0.0 or not node_ids:
+            continue
+        share = ni / len(node_ids)
+        for nid in node_ids:
+            b.add_joint_load(
+                pattern,
+                nid,
+                fx=share * sign if axis == "X" else 0.0,
+                fy=share * sign if axis == "Y" else 0.0,
+            )
+            applied += 1
+
+    context.model_data = b.model
+    context.log(
+        f"notional_loads: {direction} (α={alpha}) on {len(gravity) - 1} storey(s) — "
+        f"{applied} joint load(s) as {pattern!r}"
+    )
+    return [StepResult(kind=MODEL, label="Notional loads added", payload=b.model)]

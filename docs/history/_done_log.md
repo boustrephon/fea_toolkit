@@ -51,6 +51,18 @@ GB 50017 / HK and AISC ELM runs are unaffected.  Copy-on-write via
 imports stay inside the function so the manifest loads OpenSees-free.  Registered
 in `workflow/registry.py`; `tests/test_dam_reduced_stiffness.py` (5 tests).
 
+## DONE (2026-12-07 — M1e: DAM notional-load generation)
+
+Gap item 2 of `docs/dam_steel_frames.md` §4 landed: the `notional_loads` workflow
+verb emits AISC 360-16 §C2.2b notional loads `Nᵢ = 0.002·α·Yᵢ` laterally at each
+storey (one step per direction; the restrained base is skipped), with the storey
+gravity `Yᵢ` tallied by the new `model.self_weight.storey_gravity_loads` — frame
+self-weight (`A·unit_weight·L`) split half to each end node, plus downward joint
+loads, attributed to storey levels via `storey_levels_from_z`.  Delegates to
+`capacity/aisc360.notional_load` (the 0.002·α factor lives in one place).  Opt-in,
+copy-on-write, OpenSees-free manifest.  Registered in `workflow/registry.py`;
+`tests/test_notional_loads.py` (5 tests).
+
 ## DONE (2026-12-06 — M1a: the four in-basic-system P-δ elements)
 
 M1 (steel design close-out) tranche 1a landed: the four in-basic-system

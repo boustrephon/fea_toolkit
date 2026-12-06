@@ -77,11 +77,11 @@ reconstruction via P19 Option A for reporting) — both halves are landed
 tested, with SAP2000 `AS2`/`AS3` shear areas parsed and preferred — see the P52
 follow-up entry and `docs/milestones.md` AC2.  **M1b** (the `N·v` term in
 `member_force_at_t` — landed 2026-12-06), **M1c** (the DAM note /
-`capacity/aisc360.py` — landed 2026-12-07) and **M1d** (the
-`dam_reduced_stiffness` verb — landed 2026-12-07) close out the M1 mechanics,
-code module and reduced-stiffness application; the remaining DAM items are the
-notional-load *generation* and the `K = 1` design *wiring*
-(`docs/dam_steel_frames.md` §4 items 2 and 4).
+`capacity/aisc360.py` — landed 2026-12-07), **M1d** (the `dam_reduced_stiffness`
+verb — landed 2026-12-07) and **M1e** (the `notional_loads` verb — landed
+2026-12-07) close out the M1 mechanics, code module, reduced-stiffness
+application and notional-load generation; the remaining DAM item is the `K = 1`
+design *wiring* (`docs/dam_steel_frames.md` §4 item 4).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,

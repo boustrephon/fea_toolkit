@@ -54,6 +54,7 @@ from .verbs import (
     MODAL_PARAMS,
     NEW_MODEL_PARAMS,
     NLD_PARAMS,
+    NOTIONAL_LOADS_PARAMS,
     OPEN_PARAMS,
     OPEN_RESULTS_PARAMS,
     PUSHOVER_PARAMS,
@@ -94,6 +95,7 @@ from .verbs import (
     run_modal,
     run_new_model,
     run_nonlinear_dynamic,
+    run_notional_loads,
     run_open,
     run_open_results,
     run_pushover,
@@ -329,6 +331,17 @@ STEP_SPECS: dict[str, StepSpec] = {
         help=(
             "Apply the AISC 360-16 §C2.3 reduced stiffness (A×0.8, I×0.8·τ_b) "
             "to the selected frame sections — the Direct Analysis Method step."
+        ),
+        docs=("dam_steel_frames.md",),
+    ),
+    "notional_loads": StepSpec(
+        verb="notional_loads",
+        run=run_notional_loads,
+        params=NOTIONAL_LOADS_PARAMS,
+        kind=MODEL,
+        help=(
+            "Emit AISC 360-16 §C2.2b notional loads (Nᵢ = 0.002·α·Yᵢ) laterally "
+            "at each storey — the Direct Analysis Method's out-of-plumbness step."
         ),
         docs=("dam_steel_frames.md",),
     ),

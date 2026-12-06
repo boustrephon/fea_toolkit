@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     from .sap_data import SAPModelData
     from .selection import Selection
 
-__all__ = ["SelectionWeight", "selection_weight"]
+__all__ = ["SelectionWeight", "selection_weight", "storey_gravity_loads"]
 
 
 @dataclass
@@ -94,3 +94,86 @@ def selection_weight(
         area_count=takeoff.area_total.count,
         unit=takeoff.force_unit,
     )
+
+
+def storey_gravity_loads(
+    model: Union["SAPModelData", "MeshModel"],
+    z_tolerance: float = 0.5,
+) -> list[tuple[float, float, list[str]]]:
+    """Per-storey gravity load ``Yᵢ`` — the Direct Analysis Method's notional-load base.
+
+    Tallies the downward gravity acting at each storey level so a caller can emit
+    AISC 360-16 §C2.2b notional loads ``Nᵢ = 0.002·α·Yᵢ``:
+
+    * each active frame element contributes its self-weight
+      ``A × unit_weight × L``, split **half to each end node**;
+    * each downward joint load (``fz < 0``) contributes ``|fz|`` at its node.
+
+    Each node's contribution is attributed to the storey level its Z coordinate
+    clusters into (via
+    :func:`fea_toolkit.model.storey_response.storey_levels_from_z`, the same
+    greedy clustering :func:`~fea_toolkit.model.stories.identify_stories` uses).
+    Area (shell) self-weight is **not** tallied — the notional load is a
+    steel-frame provision and slab self-weight attribution (net area, openings)
+    is a separate refinement.
+
+    Args:
+        model: A ``SAPModelData`` or ``MeshModel``.
+        z_tolerance: Storey-clustering band, in model length units.
+
+    Returns:
+        ``[(elevation, gravity_force, node_ids), ...]`` ascending by elevation,
+        where ``node_ids`` are the node ids at that level (for load placement).
+    """
+    import math
+
+    from .storey_response import storey_levels_from_z
+
+    node_keys = list(model.nodes)
+    levels = storey_levels_from_z([model.nodes[k].z for k in node_keys], z_tolerance)
+
+    # node id → its clustered elevation
+    node_elev: dict[str, float] = {}
+    node_ids_at: dict[float, list[str]] = {}
+    for elev, idxs in levels:
+        ids = [node_keys[i] for i in idxs]
+        node_ids_at[float(elev)] = ids
+        for nid in ids:
+            node_elev[nid] = float(elev)
+
+    gravity: dict[float, float] = {float(elev): 0.0 for elev, _ in levels}
+
+    # ── Frame self-weight, half to each end node ──
+    for elem in model.frame_elements.values():
+        if getattr(elem, "inactive", False):
+            continue
+        sec_name = model.frame_assignments.get(elem.elem_id)
+        sec = model.sections.get(sec_name) if sec_name else None
+        if sec is None:
+            continue
+        mat = model.materials.get(sec.material)
+        if mat is None:
+            continue
+        unit_weight = getattr(mat, "unit_weight", 0.0) or 0.0
+        area = getattr(sec, "A", 0.0) or 0.0
+        if unit_weight <= 0.0 or area <= 0.0:
+            continue
+        ni = model.nodes.get(elem.node_i)
+        nj = model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
+        weight = area * unit_weight * length
+        for nid in (elem.node_i, elem.node_j):
+            elev = node_elev.get(nid)
+            if elev is not None:
+                gravity[elev] += 0.5 * weight
+
+    # ── Downward joint loads ──
+    for load in model.joint_loads:
+        if load.fz < 0.0:
+            elev = node_elev.get(load.node_id)
+            if elev is not None:
+                gravity[elev] += -load.fz
+
+    return [(elev, gravity[elev], node_ids_at.get(elev, [])) for elev, _ in levels]

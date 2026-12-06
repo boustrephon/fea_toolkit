@@ -161,6 +161,7 @@ class TestManifest:
             "remove_frames",
             "scale_sections",
             "dam_reduced_stiffness",
+            "notional_loads",
             "fix_shell_only_base",
             "isolate_base",
             "mesh",

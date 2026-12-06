@@ -89,10 +89,12 @@ route.
    in `capacity/__init__.py`; `tests/test_capacity_aisc360.py`.  Items 2–4 below
    (notional-load *generation* verb, reduced-stiffness *application* in the
    Preprocessor, `K = 1` design *wiring*) remain open.
-2. **Notional-load generation** — emit `N_i` as lateral `FramePointLoad`s at
-   each storey (and its direction set), reusing `build_gravity_patterns` /
-   `infer_loads`.  This is a load-authoring step, i.e. a workflow verb /
-   Preprocessor concern, not analysis logic.
+2. ~~**Notional-load generation**~~ ✅ **Landed 2026-12-07** — the
+   `notional_loads` verb emits `Nᵢ = 0.002·α·Yᵢ` as lateral `JointLoad`s at each
+   storey (the direction set is one step per direction), with the storey gravity
+   `Yᵢ` tallied by `model.self_weight.storey_gravity_loads` (frame self-weight +
+   downward joint loads, attributed to storey levels via
+   `storey_levels_from_z`).  `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
    `dam_reduced_stiffness` workflow verb applies the two modifiers **separately**
    (`A → 0.8·A`, `I33/I22 → 0.8·τ_b·I33/I22`) as distinct section `A`/`I`

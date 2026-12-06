@@ -57,6 +57,7 @@ from .model_edits import (
 )
 from .new_model import NEW_MODEL_PARAMS, run_new_model
 from .nonlinear_dynamic import NLD_PARAMS, run_nonlinear_dynamic
+from .notional_loads import NOTIONAL_LOADS_PARAMS, run_notional_loads
 from .open import OPEN_PARAMS, run_open
 from .open_results import OPEN_RESULTS_PARAMS, run_open_results
 from .pushover import PUSHOVER_PARAMS, run_pushover
@@ -96,6 +97,7 @@ __all__ = [
     "MODAL_PARAMS",
     "NEW_MODEL_PARAMS",
     "NLD_PARAMS",
+    "NOTIONAL_LOADS_PARAMS",
     "OPEN_PARAMS",
     "OPEN_RESULTS_PARAMS",
     "PUSHOVER_PARAMS",
@@ -136,6 +138,7 @@ __all__ = [
     "run_modal",
     "run_new_model",
     "run_nonlinear_dynamic",
+    "run_notional_loads",
     "run_open",
     "run_open_results",
     "run_pushover",
