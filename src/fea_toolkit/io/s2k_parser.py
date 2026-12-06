@@ -2406,19 +2406,25 @@ class SAP2000Parser:
             # is then re-derived from the resolved inertia on the symmetric
             # axes (see the loop below).  A non-parametric shape (``General``,
             # ``SD``) is left as read.
-            if canonical in _PARAMETRIC_FALLBACK_SHAPES and any(
-                _col not in sec for _col in _RECOMPUTED_KEY_SOURCE_COLUMN.values()
-            ):
+            if canonical in _PARAMETRIC_FALLBACK_SHAPES:
+                # Compute the dimension-derived properties once; they fill only
+                # the columns that are *absent* below, and a nonzero S33/S22 in
+                # them marks the symmetric axes where 2·I/t holds.
                 computed = _recompute_section_props(canonical, t3, t2, tw_val, tf_val, sec)
-                for _key, _col in _RECOMPUTED_KEY_SOURCE_COLUMN.items():
-                    if _col not in sec and _key in computed:
-                        common[_key] = computed[_key]
+                if any(_col not in sec for _col in _RECOMPUTED_KEY_SOURCE_COLUMN.values()):
+                    for _key, _col in _RECOMPUTED_KEY_SOURCE_COLUMN.items():
+                        if _col not in sec and _key in computed:
+                            common[_key] = computed[_key]
+                    recomputed.append(name)
                 # On the symmetric axes the elastic moduli are S33 = 2·I33/t3 and
                 # S22 = 2·I22/t2.  Derive an absent modulus from the *resolved*
                 # inertia (the explicit value when supplied, else the one just
                 # recomputed) so a partial row that supplies I33 but omits S33
                 # keeps them consistent, rather than falling back to the
-                # dimension-derived inertia.  A circular section (``C`` / ``CHS``)
+                # dimension-derived inertia.  This runs independently of whether
+                # any fallback column was missing: a fully-mapped row (all six
+                # mapped columns present) that omits both modulus pairs still
+                # gets its S33/S22 derived.  A circular section (``C`` / ``CHS``)
                 # has a single diameter ``t3`` for both axes, so its weak-axis
                 # modulus uses ``t3`` (not ``t2``, which is absent / meaningless
                 # for a circle); every other parametric shape keeps ``t2`` for the
@@ -2430,7 +2436,6 @@ class SAP2000Parser:
                 for _mod, _inertia, _dim in (("S33", "I33", t3), ("S22", "I22", weak_dim)):
                     if common[_mod] is None and computed.get(_mod, 0.0) != 0.0 and _dim > 0.0:
                         common[_mod] = 2.0 * common[_inertia] / _dim
-                recomputed.append(name)
 
             if shape == "Shell":
                 sec_data = ShellSection(**common, thickness=float(sec.get("thickness", 0)))

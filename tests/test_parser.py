@@ -1601,6 +1601,41 @@ def test_p59_circular_weak_modulus_uses_diameter(tmp_path):
         assert pytest.approx(2.0 * 0.002 / 0.5) == sec.S22
 
 
+def test_p59_fully_mapped_row_derives_missing_moduli(tmp_path):
+    """A fully-mapped row (all six columns) with no modulus pairs still gets S33/S22.
+
+    The elastic-modulus derivation must run even when no fallback column is
+    missing: a section carrying Area/I33/I22/TorsConst/Z33/Z22 but omitting
+    S33Top/S33Bot/S22Left/S22Right derives S33 = 2·I33/t3 and S22 = 2·I22/t2.
+    """
+    row = {
+        "SectionName": "SEC1",
+        "Material": "Steel",
+        "Shape": "Rectangular",
+        "t3": 0.5,
+        "t2": 0.3,
+        "Area": 0.15,
+        "I33": 0.002,
+        "I22": 0.001,
+        "TorsConst": 0.001,
+        "Z33": 0.01,
+        "Z22": 0.005,
+    }
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        md = _parse_p59_section(tmp_path, row)
+    sec = md.sections["SEC1"]
+    assert isinstance(sec, RectangularSection)
+    # No fallback column was missing, so nothing is recomputed / warned.
+    assert not [w for w in caught if "Recomputed section properties" in str(w.message)]
+    # The missing moduli derive from the resolved (explicit) inertia.
+    assert pytest.approx(2.0 * 0.002 / 0.5) == sec.S33
+    assert pytest.approx(2.0 * 0.001 / 0.3) == sec.S22
+    # The explicit plastic moduli are preserved.
+    assert pytest.approx(0.01) == sec.Z33
+    assert pytest.approx(0.005) == sec.Z22
+
+
 def test_p59_general_section_not_recomputed(tmp_path):
     """A ``General`` section with only dimensions is left as read (zeros)."""
     row = {
