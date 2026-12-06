@@ -15,6 +15,7 @@ from typing import Optional
 
 import numpy as np
 
+from ..model.geometry import get_local_axes, span_load_local_intensities
 from ..utils import sum_reactions_with_overturning
 from .builder import PyniteBuilder, from_pynite_point, from_pynite_vec6
 
@@ -131,8 +132,6 @@ def _direction_global(mm, elem, direction: str) -> tuple[float, float, float]:
         "Z": (0.0, 0.0, 1.0),
     }
     if direction in local_map:
-        from ..model.geometry_core import get_local_axes
-
         ni = mm.nodes.get(elem.node_i)
         nj = mm.nodes.get(elem.node_j)
         axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z], dtype=float)
@@ -267,6 +266,73 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
             )
 
     return totals
+
+
+#: Distributed-load directions the PyNite builder actually applies (mirrors
+#: ``PyniteBuilder._DIST_DIR_MAP``) — the only directions the span-load
+#: projection (:func:`~fea_toolkit.model.geometry_frames.span_load_local_intensities`)
+#: represents faithfully.
+_SPAN_LOAD_DIRECTIONS = frozenset(("X", "Y", "Z", "Gravity", "LocalX", "LocalY", "LocalZ"))
+
+
+def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
+    """Element-local, case-scaled span-load records for one case's patterns.
+
+    The PyNite analogue of the OpenSees builder's ``LoadMixin._record_span_load``:
+    for every distributed load the builder actually applied, the clamped
+    parametric span and the local ``(wx/wy/wz)`` trapezoid, scaled by the load's
+    pattern factor in *patterns*.  These are the ``span_loads`` entries the
+    archive writer turns into the ``span_load_*`` block (schema v6), so a
+    member-force diagram over a PyNite archive reconstructs the interior force
+    instead of the straight I→J line — parity with the OpenSees path.
+
+    Args:
+        mesh_model: Frozen topology (``frame_dist_loads`` +
+            ``edge_loads_from_areas`` hold the applied distributed loads).
+        patterns: The case's ``{pattern: factor}`` mapping; only loads whose
+            pattern is present are recorded, scaled by its factor.
+
+    Returns:
+        A list of ``{"frame_id", "a", "b", "wx_a", "wy_a", "wz_a", "wx_b",
+        "wy_b", "wz_b"}`` records.
+    """
+    records: list[dict] = []
+    loads = list(getattr(mesh_model, "frame_dist_loads", []) or [])
+    loads += list(getattr(mesh_model, "edge_loads_from_areas", []) or [])
+    for load in loads:
+        if getattr(load, "inactive", False):
+            continue
+        if str(getattr(load, "load_type", "Force")).strip().lower() != "force":
+            continue
+        if str(getattr(load, "direction", "") or "").strip() not in _SPAN_LOAD_DIRECTIONS:
+            continue
+        if load.pattern not in patterns:
+            continue
+        elem = mesh_model.frame_elements.get(load.frame_id)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        ni = mesh_model.nodes.get(elem.node_i)
+        nj = mesh_model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z], dtype=float)
+        vx, vy, vz = get_local_axes(axis, float(getattr(elem, "angle", 0.0) or 0.0))
+        sl = span_load_local_intensities(load, vx, vy, vz)
+        scale = float(patterns[load.pattern])
+        records.append(
+            {
+                "frame_id": load.frame_id,
+                "a": sl["a"],
+                "b": sl["b"],
+                "wx_a": sl["wx_a"] * scale,
+                "wy_a": sl["wy_a"] * scale,
+                "wz_a": sl["wz_a"] * scale,
+                "wx_b": sl["wx_b"] * scale,
+                "wy_b": sl["wy_b"] * scale,
+                "wz_b": sl["wz_b"] * scale,
+            }
+        )
+    return records
 
 
 def _extract_case(model, mesh_model, combo_name: str) -> dict:
@@ -423,16 +489,13 @@ def run_static_pynite_cases(
 
     Notes:
         The archive produced here carries **frame** results only —
-        ``nodal_displacements`` / ``element_forces`` per case.  Two blocks the
-        OpenSees archive records are **not** exported here: quad (shell) force
-        resultants (``shell_forces`` / ``shell_corner_forces``), and the
+        ``nodal_displacements`` / ``element_forces`` per case, plus the
         per-element ``span_load_*`` block (the element-local, case-scaled
-        distributed loads the OpenSees builder records via
-        ``LoadMixin._record_span_load``).  Without the span-load block a
-        member-force diagram over a PyNite archive draws the straight line
-        between the two end forces instead of the reconstructed interior.  A
-        caller that needs shell results or interior-force reconstruction must
-        run the OpenSees backend.
+        distributed loads) so a member-force diagram reconstructs the interior
+        force — parity with the OpenSees archive.  Quad (shell) force
+        resultants (``shell_forces`` / ``shell_corner_forces``) are **not**
+        exported; a caller that needs shell results must run the OpenSees
+        backend.
     """
     from ..io.npz_writer import results_arrays
 
@@ -495,6 +558,7 @@ def run_static_pynite_cases(
                 raw[case_name] = {
                     "nodal_displacements": out["nodal_displacements"],
                     "element_forces": out["element_forces"],
+                    "span_loads": _span_load_records(mesh_model, patterns),
                 }
             except Exception as exc:
                 failed.append(case_name)

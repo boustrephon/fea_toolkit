@@ -29,6 +29,7 @@ def _wipe_opensees():
 
 
 from fea_toolkit.model.sap_data import (
+    FrameDistributedLoad,
     FrameElement,
     JointLoad,
     LoadPattern,
@@ -478,6 +479,72 @@ def test_run_static_pynite_cases_solves_and_summarizes():
     assert "static/DEAD/fx_i" in result["arrays"]
     assert "static/LAT/node_dx" in result["arrays"]
     assert "static/LAT/mz_i" in result["arrays"]
+
+
+def test_span_loads_agree_with_opensees():
+    """The PyNite archive records the same span-load block as OpenSees."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.io.results_repository import NpzResultsRepository
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+    from fea_toolkit.pynite.runner import run_static_pynite_cases
+
+    # A weightless horizontal beam under a full-span uniform gravity load.
+    sap = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=5.0, y=0.0, z=0.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"Steel": _steel()},
+        sections={"COL": _section(2.0e-3, 1.0e-3)},
+        frame_elements={"1": _frame("1", "2", 1)},
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={
+            "DEAD": LoadPattern(name="DEAD", pattern_type="Other", self_weight_factor=0)
+        },
+        frame_dist_loads=[
+            FrameDistributedLoad(
+                pattern="DEAD",
+                frame_id="1",
+                direction="Gravity",
+                load_type="Force",
+                shape="Uniform",
+                val_a=1000.0,
+                val_b=1000.0,
+                rdist_a=0.0,
+                rdist_b=1.0,
+                dist_a=0.0,
+                dist_b=5.0,
+            )
+        ],
+        joint_loads=[],
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+    mesh = preprocess_model(sap, {"element_type": "elasticBeamColumn"})
+
+    # OpenSees records the element-local, case-scaled trapezoid.
+    ops.wipe()
+    ab = AnalysisBuilder(mesh, {})
+    os_result = ab.run_static_analysis(pattern_scales={"DEAD": 1.0})
+    ops.wipe()
+
+    # The PyNite archive records the same block.
+    pn = run_static_pynite_cases(sap, mesh, {"DEAD": {"DEAD": 1.0}})
+    assert "static/DEAD/span_load_frame_sap_id" in pn["arrays"]
+
+    os_records = {r["frame_id"]: r for r in os_result["span_loads"]}
+    pn_records = NpzResultsRepository(pn["arrays"]).span_loads("DEAD")
+    assert set(os_records) == set(pn_records)
+    for frame_id, os_rec in os_records.items():
+        pn_rec = pn_records[frame_id][0]
+        for key in ("a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b", "wz_b"):
+            assert pn_rec[key] == pytest.approx(os_rec[key], rel=1e-6, abs=1e-9), (frame_id, key)
 
 
 def test_pynite_unsupported_lists_unmodellable_specs():

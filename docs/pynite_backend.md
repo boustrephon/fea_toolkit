@@ -256,12 +256,12 @@ PyNite: tension-only / compression-only members and unidirectional
 (compression/tension-only) support springs are rejected (`NotImplementedError`) rather
 than silently re-mapped to bidirectional equivalents.
 
-**Archive parity gap.**  The PyNite static archive records per-case
-`nodal_displacements` + `element_forces` but **not** the per-element `span_load_*`
-block the OpenSees path records (via `LoadMixin._record_span_load`).  As a result a
-member-force diagram over a PyNite archive falls back to the straight line between the
-two end forces rather than the reconstructed interior (see §5); a caller that needs
-interior-force reconstruction must run the OpenSees backend.
+**Archive parity.**  The PyNite static archive records the per-element `span_load_*`
+block exactly as the OpenSees path does (element-local, case-scaled distributed-load
+trapezoids via `span_load_local_intensities`), so a member-force diagram reconstructs
+the interior force over a PyNite archive too.  The remaining gap is quad (shell) force
+resultants (`shell_forces` / `shell_corner_forces`), which the PyNite path does **not**
+export.
 
 ## 7. Decisions carried over from planning
 
