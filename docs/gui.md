@@ -57,7 +57,7 @@ results, figures and views).
 | **Inspector** dock (left, bottom) | Every field of the selected object, read-only — plus a node's supports, an element's section/material/groups and its applied loads |
 | **Messages** dock (bottom) | Log of what the application did, including any settings-file problems |
 | Status bar | Unit system, cursor coordinates, a busy indicator while preprocessing runs, and read-outs reserved for the analysis milestone |
-| Toolbars | Top: **Main** (Open, Open example, Save results, Run, Stop, Mesh) and **View** (Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons, Config) |
+| Toolbars | Top: **Main** (Open, Open project, Open example, Save project, Save results, Run, Stop, Mesh) and **View** (Zoom to fit, Reset view, Cycle orientation, Single/Quad, the Visibility drop-down, the decoration radio buttons, Maximise view, Config).  Both are **icon-only** by default (hover for the localised label) and **View ▸ Toolbar text** switches them to text labels (`display.toolbar_style`) |
 
 The Model Tree is **lazy**: groups (Nodes, Frame Elements, Materials, …) list
 their entities only when expanded, so a model with hundreds of thousands of
@@ -445,9 +445,14 @@ the same file:
 | `force_scale` | `10.0` | Force-diagram size, % of the model diagonal |
 | `force_quantity` | `"M3"` | End-force component drawn as a flag diagram (a SAP local-DOF label) |
 | `single_view` | `true` | Show one viewport (the active view) instead of the 2×2 quad grid |
+| `toolbar_style` | `"icons"` | Toolbar buttons as `"icons"` (icon-only, hover for the label) or `"text"` |
+| `language` | `"en"` | Interface language — `"en"`, `"es"`, `"zh-Hant-HK"` (Traditional) or `"zh-Hans-CN"` (Simplified) |
 
 The display section is written when the window closes; the interaction keys and
-anything else in the file are left untouched.
+anything else in the file are left untouched.  A `window` section (written on
+close, restored on open) holds the window geometry and the dock/toolbar layout —
+`saveGeometry()` / `saveState()` hex — so a rearranged or hidden panel set
+survives a restart.
 
 The file is read at start-up; the Message Log states which policy is in force
 ("Left-click an element to select it; drag to orbit") and **reports anything it
@@ -564,7 +569,7 @@ grey.
 
 ### 8.1 Display quality
 
-The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit in the **Config** dialog (the gear button on the View toolbar):
+The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit in the **Config** dialog (the gear button on the View toolbar).  The dialog's **top row** is the **Language** selector — marked with a small **globe** icon, offering English, Español, 繁體中文（香港）and 简体中文（大陆）— which re-renders the whole interface live and is remembered as the `display.language` setting.  The menu/toolbar **labels, their hover tooltips, the dock titles and the dialog's own labels** are all localised:
 
 | Knob | What it does | Default |
 |---|---|---|
@@ -764,14 +769,14 @@ jarring than a greyed-out one.
 |---|---|---|
 | **File** | Open (`Ctrl+O`), Open results…, Save model…, Save results…, Export S2K…, Quit | Export Tcl, Export screenshot |
 | **Edit** | Duplicate view, Edit view selection… | Copy, Preferences |
-| **View** | Zoom to fit, Single view, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show links, Show springs, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
+| **View** | Zoom to fit, Reset view, Single view, Maximise view, Toolbar text, Panels, Camera (Isometric / Top / Front / Side), Display (Show nodes, Show beams, Show shells, Show links, Show springs, Show restraints, Show loads, Colour area loads, Show force diagrams, Clear highlights) | Show element labels, Reset layout |
 | **Model** | Mesh… (composes a `mesh` step in a dialog and runs it on OK), Combinations (Edit… / Open… / Save…), Name selection… | Units |
 | **Analysis** | Static (`Ctrl+R`), Modal analysis, Response spectrum, Seismic inputs… (*Linear*); Pushover, Nonlinear time-history…, IDA… (*Nonlinear*); Analysis wizard…, Stop | — |
 | **Recipe** | Run recipe (`Ctrl+Shift+R`), Open recipe…, Save recipe…, Export as Python…, Import script…, Command… (`Ctrl+K`), Clear recipe | — |
 | **Results** | Deformed shape (+ Deform %), Force diagrams (+ Force selector + Flags %), Shell results (+ Shell selector), Animate deformed shape, Clear results | Storey response, Pushover curve |
 | **Help** | Documentation, Modeling guidance, Benchmark register, LLM guide, Source repository, Copy model context…, About | — |
-| Toolbars | Main: Open, Open example, Save results, Run, Stop, Mesh | Save results (until a result is shown), Export Tcl |
-| View toolbar | Single/Quad, Zoom to fit, Cycle orientation, the Visibility drop-down, the decoration radio buttons (Centreline / Extrusions / Loads / 1D force / 2D force / Deformed / Animated), the Config gear (scales, quantities, load source, styles) | Show labels |
+| Toolbars | Main: Open, Open project, Open example, Save project, Save results, Run, Stop, Mesh — icon-only by default (View ▸ Toolbar text toggles text) | Save results (until a result is shown), Export Tcl |
+| View toolbar | Zoom to fit, Reset view, Cycle orientation, Single/Quad, the Visibility drop-down, the decoration radio buttons (Centreline / Extrusions / Loads / 1D force / 2D force / Deformed / Animated), Maximise view, the Config gear (scales, quantities, load source, styles) | Show labels |
 
 ## 12. Application identity
 

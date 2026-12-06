@@ -146,6 +146,33 @@ build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 - Labels: `add_point_labels(..., always_visible=True)` — permanent overlay labels
 - Export to interactive HTML: `export_html()`
 
+> **The "globe" in the viewport is `show_grid(location="outer")`, not a Plotter
+> theme.**  `show_grid()` is a thin wrapper over `show_bounds()` whose defaults
+> are `grid='back'`, `location='outer'`, `ticks='both'`.  `location='outer'`
+> sets the `vtkCubeAxesActor` to `VTK_FLY_OUTER_EDGES`, which draws the axes
+> along the bounding box's outer edges — from the isometric camera that reads
+> as a spherical/globe wireframe cage.  `location='closest'` (or `'default'`)
+> selects `VTK_FLY_CLOSEST_TRIAD`, the straight cartesian triad.  This bit at
+> least one earlier LLM pass (agreement on the *cause* was the sticking point),
+> so the canonical fix lives in `plotting/renderers/pyvista.py::_decorate_plotter`
+> — keep `location` off `'outer'` there.  Verified against PyVista 0.48:
+> `outer→FlyMode 0`, `closest/default/front→1`, `origin→3`.
+
+> **Right-to-left (RTL) languages.**  The i18n shim (`i18n.py`) is
+> direction-agnostic; RTL is a *layout* concern, not a translation one.  A
+> language is flagged RTL by `RTL_LANGUAGES` (a script-derived frozenset:
+> `ar`, `he`, `fa`, `ur`), and `i18n.is_rtl(lang)` answers the question.  The GUI
+> applies it in one place — `MainWindow._apply_layout_direction()`, called on
+> startup and from `_on_language_changed` — via
+> `QApplication.setLayoutDirection(RightToLeft/LeftToRight)`.  Qt then mirrors
+> layouts, menus, toolbars and docks automatically, and the Unicode bidi
+> algorithm keeps embedded numbers/unit labels/technical notation LTR inside an
+> RTL string.  What it does **not** cover: the PyVista/VTK viewport (outside Qt's
+> layout system) and any in-render text — those stay LTR unless given explicit
+> RTL logic.  `ar` is seeded as a small stub catalog so the whole window can be
+> flipped RTL for inspection.
+
+
 ## 14. OpenSees RS element-force extraction — two strategies, measured
 
 `responseSpectrumAnalysis` processes **all modes** unless `-mode n` restricts it

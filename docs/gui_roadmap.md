@@ -108,20 +108,25 @@ The workflow it must support is the one the toolkit already encodes:
 
 ### 1.3 Toolbar icons — authoring and packaging
 
-Toolbar actions are currently text-only (``ToolButtonTextOnly``).  When icons
-are added:
+✅ **Landed (2026-12).**  Toolbar actions are icon-only by default (``QIcon``
+from packaged SVG), with **View ▸ Toolbar text** switching to language-specific
+text labels (``display.toolbar_style``).  The icons live in
+``src/fea_toolkit/gui/icons/`` (one 24 × 24 px Inkscape SVG per action, mapped
+in ``fea_toolkit.gui.icons.FILES``), ship via
+``[tool.setuptools.package-data] "fea_toolkit.gui.icons" = ["*.svg"]``, and are
+resolved at runtime with ``importlib.resources.files("fea_toolkit.gui.icons")``.
+
+The original authoring guidance still holds:
 
 * **Author in Inkscape as vector SVG**, one file per icon, on a **24 × 24 px**
   viewBox with ~2 px padding and 1.5–2 px strokes aligned to the pixel grid.
   Qt (via PySide6) loads ``.svg`` directly, so a single file scales to any DPI —
   no raster exports required.
-* **Ship them as package data, not as files beside the source.**  The project is
-  installed from a git clone and ``pyproject.toml`` declares no package data, so
-  an SVG under ``src/`` would be missing after install.  Add a
-  ``[tool.setuptools.package-data]`` entry (e.g.
-  ``"fea_toolkit.gui" = ["icons/*.svg"]``) and resolve paths at runtime with
-  ``importlib.resources.files("fea_toolkit.gui.icons")``.  The Nuitka build must
-  include the same files (``--include-package-data=fea_toolkit.gui``).
+* The Nuitka build must include the same files
+  (``--include-package-data=fea_toolkit.gui``).
+
+Every toolbar button is icon-ified: the Run / Stop actions are covered by
+``static.svg`` / ``stop.svg`` (authored as "Icon 27/28").
 
 ---
 
@@ -446,9 +451,13 @@ The GUI must respect the existing architectural contracts:
    drift from what is displayed.
 8. **GPU-friendly viewport updates.**  Batch geometry into a `MultiBlock` and
    render once (see §3.4); never `add_mesh` in a loop with rendering left on.
-9. **Persistent layout.**  Save window geometry and dock state with
-   `QSettings("fea_toolkit", "gui")` (`saveGeometry()` / `saveState()`) and
-   restore them in `__init__` — users rearrange docks and expect it to stick.
+9. **Persistent layout.**  Save window geometry and dock state
+   (`saveGeometry()` / `saveState()`) and restore them in `__init__` — users
+   rearrange docks and expect it to stick.  *(Implemented 2026-12 as a
+   ``window`` section of the existing ``gui.json`` settings file — see
+   :mod:`fea_toolkit.gui.controllers.settings` — rather than a separate
+   ``QSettings`` store, so the test suite's ``FEA_TOOLKIT_GUI_CONFIG``
+   isolation covers it too.)*
 10. **Quad-view ready.**  `setCentralWidget()` takes a `QWidget` **container**
     from day one, even though it currently holds a single viewport, so a grid
     of `QtInteractor`s (iso / front / top / side) can be added later with no
@@ -508,7 +517,8 @@ The GUI must respect the existing architectural contracts:
    model-layer glyph extractor (§4.1) — the only net-new viz feature.
 8. **Results + export.**  Reuse the `plot_*` / `write_results_npz` surface for
    the "View results" and "Export" menus.
-9. **Persistence.**  `QSettings` geometry + dock-state save/restore.
+9. **Persistence.**  Geometry + dock-state save/restore (as a `window` section
+   of `gui.json`, not `QSettings` — see §9 item 9).
 10. **Tests.**  Headless `QApplication` with the `offscreen` platform plugin
     (`QT_QPA_PLATFORM=offscreen`), `ops.wipe()` hygiene, a `needs_gui` marker
     alongside the existing `needs_pyvista` marker.
@@ -716,7 +726,7 @@ class QtRenderBackend(RenderBackend):
 | 5 | ⚠️ Partial — static-linear runs | ✅ Open runs `SAP2000Parser` on a worker; **Analysis ▸ Run…** lists the model's static cases and combinations (with a per-case load multiplier), solves them via `run_case_set` on a worker with progress + log, registers each result as a **view** through `ResultsRepository` — **no archive written** — and `File ▸ Save results…` writes one when wanted. Modal / spectrum / pushover landed as recipe presets via **P32** (workflow Phase E). Stop cancels cooperatively at a case boundary |
 | 6 | ✅ Load rendering | `render_loads()` + `extract_load_glyphs()` draw applied loads scaled to model units — **rectangular flags** for uniform line loads, **trapezoidal flags** for linear/trapezoidal loads (read as-authored, *before* the builder's uniform decomposition), **arrows** for joint and frame point loads, and **area pressures** as a grid of arrows or a one-sided extrusion flag.  Glyphs carry their host element (`owner_kind`/`owner_id`) and draw under per-owner overlay categories, so hiding a beam/slab/node hides its loads.  A **Load source selector** (static cases and linear combinations, plus any *orphan* pattern no case references — never "all", defaulting to the first case) drives `list_load_sources` / `extract_load_glyphs(pattern_factors=…)`, a **Combinations editor** (Model ▸ Combinations) add/edits/deletes an external JSON set, a **Colour area loads** toggle recolours the shells themselves by pressure (`render_shells(scalar_field=…)` + `area_load_values` — no separate overlay), and the **Inspector** reports an element's applied loads factored by the active source (`model/load_queries.load_rows`).  Gravity glyphs and superposed combination envelopes are designed for but deferred |
 | 7 | ✅ Deformed shape + force diagrams (storey response outstanding) | ✅ a results case's **deformed shape** draws from its own archive (`Results ▸ Deformed shape`, amplified by the toolbar `Scale` box) and its **member force diagrams** draw with the SAP local-DOF vocabulary (`Results ▸ Force diagrams` + the Force selector); `File ▸ Save results…` writes the displayed result to an NPZ.  **Still to come:** storey response — the storey profiles need member-interior force stations ([P19](_pending_work.md)) — and the pushover curve |
-| 8 | Persistence | geometry + dock state round-trip through `QSettings` |
+| 8 | ✅ Persistence | window geometry + dock/toolbar state round-trip via a `window` section of `gui.json` (`saveGeometry` / `saveState` hex, restored in `MainWindow.__init__`); reuses the `FEA_TOOLKIT_GUI_CONFIG` test isolation rather than a separate `QSettings` store |
 | 9 | Tests | headless `QT_QPA_PLATFORM=offscreen` suite green; `needs_gui` marker; `ops.wipe()` hygiene |
 | 10 | ✅ Quad-view | central `QWidget` container hosts iso/front/top/side `QtInteractor`s sharing **one scene** (the primary renders, the other three mirror its actors, so a visibility/opacity change updates every view); per-view orientation buttons, active-viewport picking and camera sync (`gui/views/quad_viewport.py`) |
 | 11 | ✅ workflow authoring (P29–P33) | ✅ **P29** (Phases A–B): the `workflow` package (verbs, steps, recipes as data), the **Recipe dock**, the `&Recipe` menu and the Model-menu presets.  **P30** (Phase C) — the three model-check verbs (`check_connectivity`, `check_self_weight`, `check_brace_buckling`) ✅ landed, a recipe's solved cases and combinations ✅ register as result views, and the `chart` verb plus the GUI's first figure view and a check-table view ✅ landed, and the capacity checks (`member_shear_capacity`, `wall_shear_check`, `hinge_length`) plus the `mesh_checks` verb ✅ landed; the four charts (`storey_forces`, pushover, modal, CSM) ✅ landed (2026-10-11) — **P33** (GUI ergonomics: the `StepDialog`, one `Model ▸ Mesh…` entry, the toolbar reorganisation and *Show beams*) ✅ landed (2026-09-30) — **P32** (Phase E, the modal/RS/pushover verbs and the `generate_report` reconciliation) ✅ landed (2026-10-02) — **P31** (Phase D, the command palette) ✅ landed (2026-11-14) — `docs/workflow_authoring.md` |
