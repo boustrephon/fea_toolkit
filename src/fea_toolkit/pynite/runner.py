@@ -911,11 +911,13 @@ def run_modal_pynite(
     Returns:
         ``{"periods": [...], "frequencies": [...], "eigenvalues": [...],
         "num_modes": int, "num_modes_requested": int,
-        "shapes": {mode: {node_id: (dx, dy, dz)}}}`` — the
+        "shapes": {mode: {node_tag: (dx, dy, dz)}}}`` — the
         periods/frequencies in the model's own units (seconds / Hz), shapes in
         the fea_toolkit (Z-up) frame, and ``num_modes_requested`` (the caller's
         *num_modes*, before any clamp to the reduced system size and then to the
-        physical translational mass DOFs).
+        physical translational mass DOFs).  Each shape is keyed by the node's
+        integer **tag** (not its SAP string id), matching the OpenSees modal
+        backend and the RC-Tcl mode1 lateral-load lookup.
 
     Raises:
         ImportError: If PyNiteFEA is not installed (or Python < 3.11).

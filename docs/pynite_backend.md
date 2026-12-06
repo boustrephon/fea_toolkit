@@ -254,7 +254,8 @@ adapter, not a reimplementation:
   `element_forces` ← the first solved sub-member's I-end and the last's J-end (12-comp
   local, mapped 1:1 — the builder aligns the local bases via the member-rotation offset);
   `reactions` ← `node.Rxn…`.
-- Modal: `frequencies` ← `model.frequencies`; shapes ← the `'Mode N'` combos;
+- Modal: `frequencies` ← `model.frequencies`; shapes ← the `'Mode N'` combos,
+  re-keyed to the node's integer OpenSees **tag** (see `run_modal_pynite`);
   **participation factors / effective mass must be computed** from `model.M()` + the
   eigenvectors (PyNite provides none).
 
@@ -291,8 +292,9 @@ with "pynite cannot solve this model") rather than returning a wrong answer:
 - **Area (shell) pressure / gravity loads, and per-frame gravity loads** —
   `area_uniform_loads` (shell pressures with `to_frame=False`), `area_gravity_loads`
   and `frame_gravity_loads` have no faithful PyNite equivalent, so `PyniteBuilder`
-  raises `NotImplementedError` rather than silently dropping them.  Shell
-  *self-weight* (the load pattern's `self_weight_factor`) **is** applied — see §3.
+  raises `NotImplementedError` rather than silently dropping them.  An *inert*
+  gravity assignment (every `multiplier_*` zero) is ignored rather than rejected.
+  Shell *self-weight* (the load pattern's `self_weight_factor`) **is** applied — see §3.
 
 The **importer** (`pynite/importer.py`) mirrors these guards for models authored in
 PyNite: tension-only / compression-only members, unidirectional (compression/tension-
@@ -300,9 +302,11 @@ only) support springs, solved members that PyNite subdivided at intermediate nod
 surface pressures on quads/plates, enforced (settlement) support displacements, and
 un-generated (or stale) parametric meshes are all rejected (`NotImplementedError`)
 rather than silently re-mapped to an equivalent the mesh cannot represent faithfully.
-A rectangular `Plate3D` (a Kirchhoff bending-only plate) is retained with its source
-formulation (`shell_type="Plate-Thin"`) rather than silently re-labelled a
-bending+in-plane shell.
+A rectangular `Plate3D` — like a `Quad3D`, a full shell with bending *and* in-plane
+(membrane) stiffness — is imported as a generic thin shell (`shell_type=None`), never
+labelled a CSI bending-only `Plate-*` modelling type.  The builder maps every shell
+area onto a `Quad3D` (`add_quad`), so a build→import round-trip returns quads rather
+than plates.
 
 **Archive parity.**  PyNite and OpenSees share the per-element `span_load_*` archive
 schema (element-local, case-scaled distributed-load records), so a member-force diagram
