@@ -60,6 +60,42 @@ def test_member_vertical_gravity_load_applies_wmod():
     assert runner._member_vertical_gravity_load("E1", {"DEAD"}) == pytest.approx(1000.0)
 
 
+def test_mesh_model_to_gravity_loads_applies_wmod():
+    """The pushover gravity-load derivation applies WMod like _member_self_weight."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.opensees.builder import mesh_model_to_gravity_loads
+
+    runner = _LoadRunner()
+    for wmod, expected in ((0.0, 0.0), (0.5, 1000.0), (1.0, 2000.0)):
+        mesh = SimpleNamespace(
+            frame_elements={"E1": SimpleNamespace(inactive=False, node_i="1", node_j="2")},
+            frame_assignments={"E1": "S"},
+            sections={"S": SimpleNamespace(material="Steel", A=2.0, modifiers={"WMod": wmod})},
+            materials={"Steel": SimpleNamespace(unit_weight=100.0, type="Steel")},
+            nodes={
+                "1": SimpleNamespace(node_tag=1, x=0.0, y=0.0, z=0.0),
+                "2": SimpleNamespace(node_tag=2, x=0.0, y=0.0, z=10.0),
+            },
+            load_patterns={
+                "DEAD": LoadPattern(name="DEAD", pattern_type="Dead", self_weight_factor=1.0)
+            },
+            frame_gravity_loads=[],
+            area_gravity_loads=[],
+            joint_loads=[],
+            area_uniform_loads=[],
+            area_elements={},
+            area_assignments={},
+            units={"F": "N", "L": "m", "T": "C"},
+        )
+        runner.mesh_model = mesh
+        # _member_self_weight is the reference conversion (A·ρ·L·WMod).
+        assert runner._member_self_weight("E1") == pytest.approx(expected)
+        gravity = mesh_model_to_gravity_loads(mesh, {"DEAD": 1.0})
+        total = -sum(v[2] for v in gravity.values())  # downward magnitude
+        assert total == pytest.approx(expected)
+
+
 def test_self_weight_reaction_applies_wmod():
     """The emitted self-weight (and hence reactions) reflect a non-identity WMod."""
     from examples.sample_model import make_sample_model

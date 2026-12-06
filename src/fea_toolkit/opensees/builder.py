@@ -1263,9 +1263,17 @@ def mesh_model_to_gravity_loads(
     rho_ms = DEFAULT_RHO_MS_SI * mass_density_scale_factor(units)
 
     def _mass_density(mat) -> float:
-        """Return mass density from material or fallback default."""
+        """Return mass density from material or fallback default.
+
+        An explicitly authored density — including an explicit zero (a
+        weightless material) — is kept, so a material marked
+        ``_density_explicit`` with both densities zero yields zero mass; only a
+        *missing* density falls back to the default.
+        """
         if mat is not None and mat.unit_weight > 0:
             return mat.unit_weight / g_acc
+        if mat is not None and getattr(mat, "_density_explicit", False):
+            return 0.0
         is_steel = mat is not None and "steel" in (mat.type or "").lower()
         return rho_ms if is_steel else rho_mc
 
@@ -1406,7 +1414,12 @@ def mesh_model_to_gravity_loads(
                 length = math.sqrt(dx * dx + dy * dy + dz * dz)
                 mat = mesh_model.materials.get(sec.material)
                 mass_density = _mass_density(mat)
-                elem_mass = sec.A * length * mass_density * factor
+                # WMod scales the member self-weight, matching the OpenSees
+                # ``_member_self_weight`` path (default 1.0 when missing or None;
+                # an explicit zero suppresses the weight).
+                wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+                wmod = 1.0 if wmod is None else float(wmod)
+                elem_mass = sec.A * length * mass_density * factor * wmod
                 half = elem_mass * 0.5
                 node_mass[ni.node_tag] += half
                 node_mass[nj.node_tag] += half

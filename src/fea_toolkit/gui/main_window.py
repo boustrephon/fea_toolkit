@@ -2705,11 +2705,15 @@ class MainWindow(QMainWindow):
             self.log(describe_opensees_runtime(explicit))
         except Exception as exc:  # a broken interpreter must not break start-up
             self.log(f"Could not detect the OpenSeesPy runtime: {exc}", "warn")
+        # ``opensees_runnable`` probes a subprocess and returns ``False`` (never
+        # raises) when the configured interpreter is missing or unusable, so the
+        # availability check needs no guard — a broken interpreter still leaves
+        # the PyNite fallback in play.
         if not opensees_runnable(explicit) and not pynite_available():
             self.log(
-                "No solver is available: OpenSeesPy is not installed (in-process "
-                "or as a delegate interpreter) and PyNiteFEA is not installed.  "
-                "Install one before running an analysis.",
+                "No usable solver was found: neither OpenSeesPy nor PyNiteFEA "
+                "could run.  Check the configured interpreter or install a "
+                "supported solver before running an analysis.",
                 "warn",
             )
 
@@ -4944,10 +4948,6 @@ class MainWindow(QMainWindow):
         """
         self._save_view_state()  # preserve the outgoing model's view before switching
         self._remember_source(model, source=source)
-        if source:
-            # Echo the model path to the terminal (in addition to the GUI log),
-            # so a scripted or headless launch also reports which model opened.
-            print(f"Opened model: {source}")
         if clear_recipe:
             panel = self._recipe_controller.panel
             if panel is not None:
@@ -5017,6 +5017,14 @@ class MainWindow(QMainWindow):
             clear_recipe=True,
         )
         self._remember_recent(path)
+        # Echo the model path to the terminal (in addition to the GUI log), so a
+        # scripted or headless launch also reports which model opened.  This is
+        # the success report, so it runs only after the session is adopted, the
+        # viewport is updated and the recent-file list is updated — and it is
+        # best-effort, so a broken stdout stream or an encoding error cannot
+        # interrupt those steps.
+        with contextlib.suppress(Exception):
+            print(f"Opened model: {path}")
         return True
 
     def _on_zoom_fit(self) -> None:

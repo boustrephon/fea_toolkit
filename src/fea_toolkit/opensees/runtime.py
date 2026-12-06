@@ -118,15 +118,18 @@ def _resolve_executable(command: str) -> str:
     """Resolve a bare command name to its PATH executable, preserving symlinks.
 
     A value that already contains a path separator (or points at an existing
-    file) passes through unchanged.  A bare name is looked up on ``PATH`` via
+    file) is made absolute — a relative path becomes an absolute one, so the
+    probe cache keys on a stable path and the subprocess launches from any
+    working directory — without resolving symlinks.  A bare name is looked up on
+    ``PATH`` via
     :func:`shutil.which`, which returns the PATH entry *without* resolving
     symlinks — so a virtualenv's ``python`` symlink stays intact and the probe
     cache keys on the path the interpreter is actually launched from.
     """
     if os.sep in command or (os.altsep and os.altsep in command):
-        return command
+        return os.path.abspath(command)
     if os.path.isfile(command):
-        return command
+        return os.path.abspath(command)
     return shutil.which(command) or command
 
 
@@ -201,6 +204,10 @@ def opensees_runnable(explicit: Optional[str] = None) -> bool:
     interpreter has an ``openseespy`` install (probed once, cached).  A
     "separate" build with no usable delegate therefore returns ``False`` — the
     signal the GUI uses to grey out the OpenSees backend and warn at start-up.
+
+    Never raises: a missing or unusable interpreter path makes the subprocess
+    probe report ``False`` (the probe catches :class:`OSError` and
+    :class:`subprocess.TimeoutExpired`), so callers need no guard around this.
     """
     return _probe_opensees(explicit)[0]
 

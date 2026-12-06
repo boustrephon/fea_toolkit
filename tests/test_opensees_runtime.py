@@ -235,8 +235,9 @@ class TestDescribeOpenseesRuntime:
         script = captured["script"]
         assert "import openseespy.opensees" in script
 
-        # Success: a stub solver on ``sys.modules`` makes the import succeed, and
-        # the script must print the success marker.
+        # Success: a stub solver (and its parent package) on ``sys.modules`` makes
+        # the import succeed, and the script must print the success marker.
+        monkeypatch.setitem(sys.modules, "openseespy", ModuleType("openseespy"))
         monkeypatch.setitem(sys.modules, "openseespy.opensees", ModuleType("openseespy.opensees"))
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
@@ -302,6 +303,9 @@ class TestOpenseesRunnable:
     def test_probe_cache_uses_the_resolved_interpreter(self, monkeypatch):
         """Repeated probes of one interpreter reuse the cache; a change re-probes."""
         monkeypatch.setattr(runtime, "_opensees_probe_cache", {})
+        # Freeze the clock so the cache TTL cannot expire mid-test (a slow CI run
+        # would otherwise re-probe and break the cache-reuse assertions).
+        monkeypatch.setattr(runtime.time, "monotonic", lambda: 0.0)
         monkeypatch.setattr(runtime, "opensees_available", lambda: False)
 
         current = {"python": "/first/python"}
