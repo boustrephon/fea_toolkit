@@ -10,19 +10,31 @@
 
 from __future__ import annotations
 
+from typing import Optional
+
 __all__ = ["pynite_available", "pynite_unsupported", "resolve_backend"]
 
 _BACKENDS = ("auto", "opensees", "pynite")
 
 
-def pynite_available() -> bool:
-    """Return True when PyNiteFEA (``import Pynite``) is available here."""
+def _pynite_import_error() -> Optional[Exception]:
+    """The exception raised by ``import Pynite``, or ``None`` when it imports.
+
+    Kept separate from :func:`pynite_available` so ``resolve_backend`` can
+    distinguish "PyNiteFEA itself is absent" from "PyNiteFEA is present but one
+    of its dependencies failed to import".
+    """
     try:
         import Pynite  # noqa: F401
 
-        return True
-    except Exception:
-        return False
+        return None
+    except Exception as exc:
+        return exc
+
+
+def pynite_available() -> bool:
+    """Return True when PyNiteFEA (``import Pynite``) is available here."""
+    return _pynite_import_error() is None
 
 
 def pynite_unsupported(mesh_model=None, md=None) -> list[str]:
@@ -118,12 +130,24 @@ def resolve_backend(
     if requested not in _BACKENDS:
         raise ValueError(f"backend must be one of {_BACKENDS} (got {requested!r})")
     if requested == "pynite":
-        if not pynite_available():
+        err = _pynite_import_error()
+        if err is not None:
+            # A bare ``ModuleNotFoundError: No module named 'Pynite'`` means
+            # PyNiteFEA itself is absent; anything else (a dependency import
+            # error, a version guard, a platform loader failure) surfaces the
+            # underlying error so the user can fix the dependency rather than
+            # re-install PyNiteFEA.
+            if isinstance(err, ModuleNotFoundError) and getattr(err, "name", None) == "Pynite":
+                raise RuntimeError(
+                    "backend 'pynite' requested but PyNiteFEA is not installed.  "
+                    "PyNiteFEA requires Python 3.11 or newer — switch to Python 3.11+ "
+                    "and run pip install -e '.[pynite]'."
+                ) from err
             raise RuntimeError(
-                "backend 'pynite' requested but PyNiteFEA is not installed.  "
-                "PyNiteFEA requires Python 3.11 or newer — switch to Python 3.11+ "
-                "and run pip install -e '.[pynite]'."
-            )
+                f"backend 'pynite' requested but importing PyNiteFEA failed "
+                f"({type(err).__name__}: {err}); a PyNiteFEA dependency may be "
+                "missing or incompatible."
+            ) from err
         unsupported = pynite_unsupported(mesh_model, md)
         if unsupported:
             raise RuntimeError("PyNite cannot solve this model: " + "; ".join(unsupported) + ".")

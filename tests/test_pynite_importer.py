@@ -384,7 +384,7 @@ def test_import_quad_material_ambiguity_is_warned_and_overridable():
     # Without an override the importer warns and assumes the first match.
     with pytest.warns(UserWarning, match="shell_materials"):
         mesh = import_femodel3d(py_model, units={"F": "N", "L": "m", "T": "C"})
-    assert mesh.sections[mesh.area_assignments["Q1"]].material in ("Light", "Heavy")
+    assert mesh.sections[mesh.area_assignments["Q1"]].material == "Light"
 
     # The override pins the correct (dense) material.
     mesh = import_femodel3d(
@@ -502,9 +502,9 @@ def test_import_preserves_partial_span_self_weight_as_dist_load():
 def test_import_lowercase_member_local_moments():
     """Member-local PyNite moments (Mx/My/Mz) map to LocalX/LocalY/LocalZ.
 
-    The member is exactly-upward-vertical, so the importer applies the inverse
-    of the builder's transverse flip: LocalY/LocalZ are negated while the axial
-    LocalX stays unchanged.  Rebuilding the member restores the original signs.
+    The importer reverses the builder's orientation offset (``rotation = angle +
+    delta``), so a member-local moment maps 1:1 with no sign flip.  Rebuilding
+    the member restores the original signs.
     """
     py_model = Pynite.FEModel3D()
     py_model.add_node("1", 0.0, 0.0, 0.0)
@@ -520,8 +520,8 @@ def test_import_lowercase_member_local_moments():
     point_loads = sorted(mesh.frame_point_loads, key=lambda p: p.direction)
     assert [(p.direction, p.load_type, round(p.value, 6)) for p in point_loads] == [
         ("LocalX", "Moment", 10.0),
-        ("LocalY", "Moment", -20.0),
-        ("LocalZ", "Moment", -30.0),
+        ("LocalY", "Moment", 20.0),
+        ("LocalZ", "Moment", 30.0),
     ]
 
     # Rebuilding the PyNite member restores the original positive My/Mz.

@@ -26,10 +26,9 @@ __all__ = ["applied_load_totals", "run_static_pynite", "run_static_pynite_cases"
 _FORCE_KEYS = ("fx", "fy", "fz", "mx", "my", "mz")
 
 #: PyNite's 12 local end-force components, in ``Member3D.f()`` order, mapped to
-#: the NPZ frame-force array keys.  Member-local axes stay aligned under the
-#: Z→Y rotation (docs/pynite_backend.md §3), so the *key* mapping is 1:1 — the
-#: transverse components of an exactly-upward-vertical member are then sign
-#: flipped separately via :data:`_TRANSVERSE_FLIP`.
+#: the NPZ frame-force array keys.  The builder aligns PyNite's local basis with
+#: the toolkit's via ``_member_roll_delta``, so the *key* mapping is 1:1 with no
+#: sign flip.
 _END_FORCE_KEYS = (
     "fx_i",
     "fy_i",
@@ -44,12 +43,6 @@ _END_FORCE_KEYS = (
     "my_j",
     "mz_j",
 )
-
-#: Indices into PyNite's 12-component local end-force vector whose sign must be
-#: negated for an exactly-upward-vertical member (see :func:`_transverse_flip`).
-#: Local 1 (axial ``fx`` / torsion ``mx``) is always aligned, so it is never
-#: flipped.
-_TRANSVERSE_FLIP = frozenset((1, 2, 4, 5, 7, 8, 10, 11))
 
 
 def _member_length(mm, elem) -> float:
@@ -80,37 +73,6 @@ def _assert_supported(mesh_model, md=None) -> None:
             + ".  Run with the OpenSees backend "
             "(backend='opensees', or 'auto' when OpenSees is available)."
         )
-
-
-def _transverse_flip(mm, elem) -> bool:
-    """Whether this member's transverse force components must be negated.
-
-    PyNite and fea_toolkit (CSI/OpenSees) agree on the local 1-axis (member axis,
-    I→J) but choose *opposite* local 2/3 orientations for an
-    **exactly-upward-vertical** member: CSI's ``vecxz`` is ``+global_Y`` while
-    PyNite's vertical-member convention puts local 2 on ``−X``, so local y/z (and
-    the moments about them) come back 180° rolled.  For every other orientation
-    the two conventions align, so only the transverse components of an
-    exactly-upward-vertical member are negated.
-
-    PyNite's roll happens only in its *vertical-member* branch — ``isclose(Xi,
-    Xj) and isclose(Zi, Zj)`` in PyNite's Y-up frame, i.e. an **exactly**
-    vertical member in fea_toolkit.  A *near*-vertical member takes PyNite's
-    general branch, whose local 2/3 axes stay aligned with CSI's, so flipping it
-    would invert the transverse forces (verified for a zero-roll member from
-    ``(0, 0, 0)`` to ``(-0.05, 0, 10)``: both local 3 axes point ``+Y``).
-    """
-    ni = mm.nodes.get(elem.node_i)
-    nj = mm.nodes.get(elem.node_j)
-    if ni is None or nj is None:
-        return False
-    dx = nj.x - ni.x
-    dy = nj.y - ni.y
-    dz = nj.z - ni.z
-    length = math.hypot(dx, dy, dz)
-    if length < 1e-12:
-        return False
-    return dz > 0 and math.hypot(dx, dy) <= 1e-12 * length
 
 
 def _direction_global(mm, elem, direction: str) -> tuple[float, float, float]:
@@ -227,7 +189,12 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
         )
 
     # Distributed loads (force type) — total = average intensity × span × length.
-    for ld in getattr(mm, "frame_dist_loads", []):
+    # Both the authored frame distributed loads and the edge loads the
+    # Preprocessor derived from area pressures are frame distributed loads, so
+    # both contribute to the factored applied-load accounting.
+    dist_loads = list(getattr(mm, "frame_dist_loads", []) or [])
+    dist_loads += list(getattr(mm, "edge_loads_from_areas", []) or [])
+    for ld in dist_loads:
         if getattr(ld, "inactive", False):
             continue
         if str(getattr(ld, "load_type", "Force")).strip().lower() != "force":
@@ -364,13 +331,20 @@ def _extract_case(model, mesh_model, combo_name: str) -> dict:
             for key in _END_FORCE_KEYS:
                 element_forces[key].append(float("nan"))
             continue
-        f = np.asarray(member.f(combo_name)).reshape(-1)
-        flip = _transverse_flip(mesh_model, elem)
+        sub_members = list(getattr(member, "sub_members", {}).values())
+        if sub_members:
+            # Read the I-end components from the first solved sub-member and the
+            # J-end components from the last — a physical member that PyNite
+            # subdivided at intermediate nodes has no single ``f()``, and the
+            # frozen builder members carry a single sub-member (so this also
+            # covers them).  Keep a single archive slot for the original frame.
+            f_i = np.asarray(sub_members[0].f(combo_name)).reshape(-1)[:6]
+            f_j = np.asarray(sub_members[-1].f(combo_name)).reshape(-1)[6:12]
+            f = np.concatenate([f_i, f_j])
+        else:
+            f = np.asarray(member.f(combo_name)).reshape(-1)
         for index, key in enumerate(_END_FORCE_KEYS):
-            value = float(f[index])
-            if flip and index in _TRANSVERSE_FLIP:
-                value = -value
-            element_forces[key].append(value)
+            element_forces[key].append(float(f[index]))
 
     reactions: dict[str, dict[str, float]] = {}
     # Reactions come from both fixed supports and nodal springs: a spring
@@ -531,39 +505,58 @@ def run_static_pynite_cases(
             # recipe's case indicator can show that solving is active before
             # any per-case extraction begins.
             on_progress(0, "", total)
-        model.analyze_linear()
-        # The batch solve is a single pass and is not interruptible, but the
-        # cooperative contract is still honoured: poll for cancellation after
-        # the solve returns and between extractions, stopping with only the
-        # results already published.
-        for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
-            if should_cancel is not None and should_cancel():
-                cancelled = True
-                break
-            if on_progress is not None:
-                on_progress(index, case_name, total)
+        # Poll for cancellation immediately after the progress callback and
+        # before the (non-interruptible) batch solve: a stop requested while the
+        # solver UI was drawing must still skip ``analyze_linear``.
+        if should_cancel is not None and should_cancel():
+            cancelled = True
+        else:
             try:
-                out = _extract_case(model, mesh_model, combo)
-                summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
-                totals = applied_load_totals(mesh_model, patterns)
-                applied = dict.fromkeys(_FORCE_KEYS, 0.0)
-                for pname in patterns:
-                    t = totals.get(pname)
-                    if t:
-                        for k in _FORCE_KEYS:
-                            applied[k] += t[k]
-                summaries.append(
-                    {"analysis": case_name, "applied": applied, "summed": dict(summed)}
-                )
-                raw[case_name] = {
-                    "nodal_displacements": out["nodal_displacements"],
-                    "element_forces": out["element_forces"],
-                    "span_loads": _span_load_records(mesh_model, patterns),
-                }
+                model.analyze_linear()
             except Exception as exc:
-                failed.append(case_name)
+                # A solver failure marks every registered case failed and
+                # returns the documented case-set result instead of propagating.
+                failed.extend(case_name for case_name, _p, _c in case_items)
                 if log is not None and hasattr(log, "warning"):
-                    log.warning("pynite", f"{case_name} failed — {exc}")
+                    log.warning("pynite", f"batch solve failed — {exc}")
+            else:
+                # The batch solve is a single pass and is not interruptible, but
+                # the cooperative contract is still honoured: poll for
+                # cancellation between extractions, stopping with only the
+                # results already published.
+                for index, (case_name, patterns, combo) in enumerate(case_items, start=1):
+                    if should_cancel is not None and should_cancel():
+                        cancelled = True
+                        break
+                    if on_progress is not None:
+                        on_progress(index, case_name, total)
+                    try:
+                        out = _extract_case(model, mesh_model, combo)
+                        summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
+                        totals = applied_load_totals(mesh_model, patterns)
+                        applied = dict.fromkeys(_FORCE_KEYS, 0.0)
+                        for pname in patterns:
+                            t = totals.get(pname)
+                            if t:
+                                for k in _FORCE_KEYS:
+                                    applied[k] += t[k]
+                        summary = {
+                            "analysis": case_name,
+                            "applied": applied,
+                            "summed": dict(summed),
+                        }
+                        payload = {
+                            "nodal_displacements": out["nodal_displacements"],
+                            "element_forces": out["element_forces"],
+                            "span_loads": _span_load_records(mesh_model, patterns),
+                        }
+                    except Exception as exc:
+                        failed.append(case_name)
+                        if log is not None and hasattr(log, "warning"):
+                            log.warning("pynite", f"{case_name} failed — {exc}")
+                    else:
+                        summaries.append(summary)
+                        raw[case_name] = payload
 
     arrays = results_arrays(md, static_results=raw, mesh_model=mesh_model)
     return {
@@ -609,6 +602,23 @@ def _unique_case_name(model, base: str) -> str:
         name = f"{base}_{counter}"
         counter += 1
     return name
+
+
+def _has_active_shells(mesh_model) -> bool:
+    """True when the mesh carries an active structural quad (a shell)."""
+    loads_only = set(getattr(mesh_model, "loads_only_area_ids", set()))
+    for aid, area in getattr(mesh_model, "area_elements", {}).items():
+        if aid in loads_only:
+            continue
+        if (
+            getattr(area, "inactive", False)
+            or getattr(area, "opening", False)
+            or getattr(area, "null", False)
+        ):
+            continue
+        if len(getattr(area, "node_ids", ())) == 4:
+            return True
+    return False
 
 
 def run_modal_pynite(
@@ -681,6 +691,17 @@ def run_modal_pynite(
         gravity = g_from_units(mesh_model.units)
 
     _assert_supported(mesh_model)
+    # PyNite supplies no mass for quads/plates; the self-mass path
+    # (``masses=None``) leaves structural shells massless, so a modal solve would
+    # silently drop their mass.  Only the lumped path (``masses`` given) can
+    # carry shell mass, so reject the self-mass path when active structural
+    # shells are present.
+    if masses is None and _has_active_shells(mesh_model):
+        raise RuntimeError(
+            "PyNite cannot supply shell mass in modal analysis (quads/plates "
+            "carry no mass); run with the OpenSees backend (backend='opensees') "
+            "or supply lumped shell mass via ``masses``."
+        )
     builder = PyniteBuilder(
         mesh_model, config={**(config or {}), "ignore_self_mass": masses is not None}, log=log
     )
@@ -739,11 +760,15 @@ def run_modal_pynite(
     model.analyze_modal(num_modes, mass_combo, pynite_dir, gravity)
 
     frequencies = list(model.frequencies)
-    periods = [1.0 / f for f in frequencies if f > 0.0]
-    eigenvalues = [(2.0 * math.pi * f) ** 2 for f in frequencies if f > 0.0]
+    # Select valid solver indices once (excluding zero / non-finite
+    # frequencies), then build every modal field from the same indices so
+    # frequencies, periods, eigenvalues, shapes and num_modes stay aligned.
+    valid = [i for i, f in enumerate(frequencies) if f > 0.0 and math.isfinite(f)]
+    periods = [1.0 / frequencies[i] for i in valid]
+    eigenvalues = [(2.0 * math.pi * frequencies[i]) ** 2 for i in valid]
 
     shapes: dict[int, dict[int, tuple[float, float, float]]] = {}
-    for i in range(len(frequencies)):
+    for mode_index, i in enumerate(valid):
         combo = f"Mode {i + 1}"
         per_node: dict[int, tuple[float, float, float]] = {}
         for nid, node in model.nodes.items():
@@ -757,13 +782,13 @@ def run_modal_pynite(
             if ft_node is None:
                 continue
             per_node[ft_node.node_tag] = (dx, dy, dz)
-        shapes[i] = per_node
+        shapes[mode_index] = per_node
 
     return {
         "periods": periods,
-        "frequencies": frequencies,
+        "frequencies": [frequencies[i] for i in valid],
         "eigenvalues": eigenvalues,
-        "num_modes": len(frequencies),
+        "num_modes": len(valid),
         "num_modes_requested": requested_modes,
         "shapes": shapes,
     }

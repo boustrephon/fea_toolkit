@@ -222,6 +222,7 @@ def test_cantilever_modal_period_agrees_with_opensees():
     ops.wipe()
     ab = AnalysisBuilder(mesh, {})
     ab.build_domain()
+    ab.compute_seismic_masses()  # include the configured tip mass in the modal solve
     os_modal = ab.run_modal_analysis(num_modes=2, print_results=False)
     pn_modal = run_modal_pynite(mesh, num_modes=2, masses={"2": m}, mass_direction="X")
     ops.wipe()
@@ -334,8 +335,9 @@ def _assert_element_forces_agree(os_ef, pn_ef):
 
 
 def test_vertical_column_element_forces_agree_with_opensees():
-    # An upward-vertical cantilever exercises the 180° roll between PyNite's and
-    # CSI's vertical-member local-axis conventions (see runner._transverse_flip).
+    # An upward-vertical cantilever exercises the orientation offset between
+    # PyNite's and CSI's vertical-member local-axis conventions (the builder
+    # passes rotation = angle + delta so the two local bases align).
     sap = SAPModelData(
         nodes={
             "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),

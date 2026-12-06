@@ -62,7 +62,7 @@ from ..model.section_properties import (
     tee_props,
 )
 from ..utils import g_from_units
-from .builder import from_pynite_point, from_pynite_vec6
+from .builder import _member_roll_delta, from_pynite_point, from_pynite_vec6
 
 __all__ = ["import_femodel3d"]
 
@@ -129,6 +129,14 @@ def import_femodel3d(
         A :class:`~fea_toolkit.model.mesh_model.MeshModel` whose topology and
         properties mirror the PyNite model (in the fea_toolkit Z-up frame).
 
+    Raises:
+        NotImplementedError: If the model cannot be represented faithfully —
+            tension-only / compression-only members, solved members that PyNite
+            subdivided at intermediate nodes, surface pressures on quads/plates,
+            or enforced (settlement) support displacements.  These are rejected
+            rather than silently re-mapped to an equivalent the ``MeshModel``
+            cannot carry.
+
     Notes:
         PyNite's section ``shape`` is not stored, so a ``"General"`` section has
         no display shape or fiber conversion; its 3-D envelope is
@@ -140,7 +148,9 @@ def import_femodel3d(
         builder records the name as a side-channel, which the importer reads
         back first — so each is imported as an ``AreaElement`` with a
         synthesized ``ShellSection`` whose material is recovered by name when
-        recorded, else by matching ``E``/``nu``.  When several model materials
+        recorded, else by matching ``E``/``nu``, and whose membrane stiffness
+        modifiers (``kx_mod``/``ky_mod``) are preserved as the section's
+        ``f11``/``f22`` modifiers.  When several model materials
         share the same ``E``/``nu`` but differ in weight density, the recovered
         material (and therefore self-weight / mass) is ambiguous for a *stock*
         PyNite model: pass ``shell_materials`` to pin the correct one, or the
@@ -170,6 +180,7 @@ def import_femodel3d(
             unit_weight=mat.rho,
             unit_mass=(mat.rho / g) if g else 0.0,
             Fy=mat.fy,
+            _density_explicit=True,
         )
 
     # ── Sections (Iy→I22, Iz→I33; shape from the optional mapping) ─
@@ -190,12 +201,33 @@ def import_femodel3d(
                 "which the importer cannot represent as a bidirectional "
                 "FrameElement."
             )
+        # A solved stock PyNite member may be subdivided at intermediate nodes;
+        # the importer cannot rebuild those segments (with their loads and
+        # releases), so reject rather than silently collapse them.  A
+        # builder-owned frozen member has a single sub-member (or none, before
+        # solving) and keeps the single-segment path.
+        sub_members = getattr(member, "sub_members", None) or {}
+        if len(sub_members) > 1:
+            raise NotImplementedError(
+                f"PyNite member {name!r} is subdivided into {len(sub_members)} "
+                "segments; the importer cannot faithfully rebuild a subdivided "
+                "member's segments, loads and releases.  Import the model before "
+                "solving, or collapse the intermediate nodes."
+            )
+        ni = nodes.get(member.i_node.name)
+        nj = nodes.get(member.j_node.name)
+        angle = member.rotation
+        if ni is not None and nj is not None:
+            # Reverse the builder's orientation offset so the authored roll
+            # round-trips (the builder sets rotation = angle + delta).
+            axis = [nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]
+            angle = member.rotation - _member_roll_delta(axis)
         frame_elements[name] = FrameElement(
             elem_id=name,
             elem_tag=tag,
             node_i=member.i_node.name,
             node_j=member.j_node.name,
-            angle=member.rotation,
+            angle=angle,
         )
         frame_assignments[name] = section_key_map[(member.section.name, member.material.name)]
 
@@ -375,6 +407,9 @@ def _import_quads_and_plates(model, materials, sections, shell_materials, log) -
     :class:`~fea_toolkit.model.sap_data.ShellSection` (thickness + material,
     thin-shell default) is created per element, so the round-trip back through
     :class:`~fea_toolkit.pynite.builder.PyniteBuilder` reproduces the same quads.
+    The quad's membrane stiffness modifiers (``kx_mod``/``ky_mod``) are preserved
+    on the synthesized section as its ``f11``/``f22`` modifiers, and a surface
+    pressure (which has no ``AreaElement`` equivalent) is rejected.
 
     Returns:
         ``(area_elements, area_assignments)``.  Synthetic shell sections are
@@ -399,26 +434,52 @@ def _import_quads_and_plates(model, materials, sections, shell_materials, log) -
             el.n_node.name,
         ]
         thickness = getattr(el, "t", 0.0) or 0.0
+        # A surface pressure has no ``AreaElement`` equivalent here — reject
+        # rather than silently retain the element while dropping its pressure.
+        pressures = getattr(el, "pressures", None) or []
+        if pressures:
+            raise NotImplementedError(
+                f"PyNite shell/plate {name!r} carries surface pressure(s) "
+                f"{pressures!r}, which the importer cannot represent; remove the "
+                "pressure or run with the OpenSees backend."
+            )
         material_name = _resolve_shell_material(model, el, name, materials, shell_materials, log)
+        # Allocate a unique section name and a unique area id independently, so
+        # a plate can never replace a same-named quad (or vice versa).
         sec_name = name
         counter = 2
         while sec_name in taken:
             sec_name = f"{name} #{counter}"
             counter += 1
         taken.add(sec_name)
+        area_id = name
+        counter = 2
+        while area_id in area_elements:
+            area_id = f"{name} #{counter}"
+            counter += 1
+        # Preserve the membrane stiffness modifiers (PyNite kx_mod/ky_mod → the
+        # f11/f22 shell modifiers) so the round-trip is lossless.
+        kx_mod = getattr(el, "kx_mod", 1.0) or 1.0
+        ky_mod = getattr(el, "ky_mod", 1.0) or 1.0
+        mods: dict[str, float] = {}
+        if kx_mod != 1.0:
+            mods["f11"] = kx_mod
+        if ky_mod != 1.0:
+            mods["f22"] = ky_mod
         sections[sec_name] = ShellSection(
             name=sec_name,
             shape="Shell",
             material=material_name,
             thickness=thickness,
+            modifiers=mods,
         )
-        area_elements[name] = AreaElement(
-            area_id=name,
+        area_elements[area_id] = AreaElement(
+            area_id=area_id,
             area_tag=area_tag,
             node_ids=node_ids,
             thickness=thickness,
         )
-        area_assignments[name] = sec_name
+        area_assignments[area_id] = sec_name
 
     return area_elements, area_assignments
 
@@ -524,6 +585,7 @@ def _synthesize_shell_material(element, element_name, materials) -> str:
         nu=nu,
         unit_weight=0.0,
         unit_mass=0.0,
+        _density_explicit=True,
     )
     return name
 
@@ -531,6 +593,24 @@ def _synthesize_shell_material(element, element_name, materials) -> str:
 def _import_supports(model) -> dict[str, Restraint]:
     restraints: dict[str, Restraint] = {}
     for name, node in model.nodes.items():
+        # An enforced (settled) displacement is not a zero-displacement
+        # support: a Restraint can only fix a DOF to zero, so reject a nonzero
+        # settlement rather than silently dropping it.
+        enforced = (
+            getattr(node, "EnforcedDX", None),
+            getattr(node, "EnforcedDY", None),
+            getattr(node, "EnforcedDZ", None),
+            getattr(node, "EnforcedRX", None),
+            getattr(node, "EnforcedRY", None),
+            getattr(node, "EnforcedRZ", None),
+        )
+        if any(v is not None and abs(float(v)) > 1e-12 for v in enforced):
+            raise NotImplementedError(
+                f"PyNite node {name!r} carries an enforced (settlement) "
+                "displacement, which the importer cannot represent — a Restraint "
+                "only fixes a DOF to zero.  Model the settlement as an explicit "
+                "load or run with the OpenSees backend."
+            )
         if not any(
             (
                 node.support_DX,
@@ -624,26 +704,6 @@ _MOMENT_DIR_INV = {
 }
 
 
-def _is_upward_vertical_pynite(member) -> bool:
-    """Whether a PyNite member runs straight up (+Z fea, +Y PyNite).
-
-    Mirrors :meth:`~fea_toolkit.pynite.builder.PyniteBuilder._is_upward_vertical`
-    in PyNite's Y-up frame: a member with constant X/Z and increasing Y is the
-    exact-vertical branch whose local 2/3 axes are rolled 180°, so its
-    ``LocalY``/``LocalZ`` loads/moments need the same inverse sign flip on
-    import as the builder applies on export.
-    """
-    i = member.i_node
-    j = member.j_node
-    dx = j.X - i.X
-    dy = j.Y - i.Y
-    dz = j.Z - i.Z
-    length = (dx * dx + dy * dy + dz * dz) ** 0.5
-    if length < 1e-12:
-        return False
-    return dy > 0 and (dx * dx + dz * dz) ** 0.5 <= 1e-12 * length
-
-
 def _import_loads(model):
     """Return ``(joint_loads, frame_dist_loads, frame_point_loads, self_weight_factors)``."""
     joint_loads: list[JointLoad] = []
@@ -693,8 +753,9 @@ def _import_loads(model):
             direction, w1, w2, x1, x2, case, self_weight = dist
             # Collapse a downward-axis (vertical) self-weight into a pattern
             # factor only when it covers the member's full span with uniform
-            # intensity — exactly what ``add_member_self_weight`` produces (the
-            # builder applies w = -factor·rho·A in 'FY').  A partial-span or
+            # intensity — exactly what a full-span self-weight dist load produces
+            # (PyNite's ``add_member_self_weight`` and our builder's per-member
+            # self-weight both emit a full-span uniform 'FY' load).  A partial-span or
             # nonuniform self-weight, and self-weight in any other direction,
             # is not gravity and falls through to the explicit distributed-load
             # mapping.
@@ -711,8 +772,6 @@ def _import_loads(model):
             if mapped is None:
                 continue
             ft_dir, sign = mapped
-            if ft_dir in ("LocalY", "LocalZ") and _is_upward_vertical_pynite(member):
-                sign = -sign
             frame_dist_loads.append(
                 FrameDistributedLoad(
                     pattern=case,
@@ -739,8 +798,6 @@ def _import_loads(model):
                 if moment is None:
                     continue
                 ft_dir, sign, load_type = moment[0], moment[1], "Moment"
-            if ft_dir in ("LocalY", "LocalZ") and _is_upward_vertical_pynite(member):
-                sign = -sign
             frame_point_loads.append(
                 FramePointLoad(
                     pattern=case,
@@ -755,14 +812,24 @@ def _import_loads(model):
 
     # Collapse per-member self-weight factors to one per pattern.  Repeated
     # self-weight applications on one member are summed first (they add, not
-    # average).  The collapse is only valid when every member that received the
-    # generated load agrees on the factor — otherwise the individual loads are
-    # retained rather than averaged (which would apply one member's factor to
-    # the others).
+    # average).  Promote to a pattern factor only when (a) the model carries no
+    # shells whose self-weight a restored factor would regenerate (double-
+    # counting the nodal loads already imported), and (b) the flagged full-span
+    # FY loads cover *every* member that would receive nonzero weight — a
+    # pattern factor applies to all members, so a partial set must stay explicit.
+    has_shells = bool(getattr(model, "quads", None) or getattr(model, "plates", None))
+    weighted_members = {
+        name
+        for name, m in model.members.items()
+        if getattr(m, "material", None) is not None
+        and getattr(m, "section", None) is not None
+        and (m.material.rho * m.section.A) != 0.0
+    }
     factors: dict[str, float] = {}
     for case, by_member in self_weight_by_member.items():
         totals = list(by_member.values())
-        if len(set(totals)) == 1:
+        fully_covered = set(by_member) == weighted_members
+        if (not has_shells) and fully_covered and len(set(totals)) == 1:
             factors[case] = totals[0]
         else:
             for member_name, w1, x1, x2, length in self_weight_loads[case]:

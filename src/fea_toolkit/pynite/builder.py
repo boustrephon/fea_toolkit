@@ -3,24 +3,28 @@
 This is the PyNite analogue of the OpenSees ``AnalysisBuilder``: a **one-way**
 function ``MeshModel → FEModel3D`` that reads the frozen topology and its
 declarative modelling specs and emits PyNite primitive elements.  It never
-writes back to the mesh, and it does **not** use PyNite's super-elements
-(``PhysMember`` / ``ShearWall`` / parametric meshers) — those would re-derive
-topology the Preprocessor already froze.
+writes back to the mesh, and it does **not** use PyNite's *parametric meshers*
+(``ShearWall`` / ``add_rectangle_mesh``) — those would re-derive topology the
+Preprocessor already froze.  It does insert a frozen ``PhysMember`` subclass
+(``add_member`` builds a ``PhysMember``) whose ``descritize()`` emits a single
+sub-member, so the connectivity stays exactly as frozen.
 
 Coordinate convention (see ``docs/pynite_backend.md`` §3): PyNite is Y-up while
 fea_toolkit is Z-up, so the whole model is carried across by a rigid rotation of
 −90° about the global X axis — ``(x, y, z) → (x, z, −y)`` — and results are read
-back through its inverse.  Member-local axes stay aligned under this rotation, so
-member-local force vectors map 1:1 with no sign flip — except for an
-**exactly-upward-vertical** member, whose local 2/3 axes are rolled 180° and are
-therefore negated on both the load side (:meth:`_is_upward_vertical`) and the
-read-back side (``docs/pynite_backend.md`` §5).
+back through its inverse.  Member-local axes do **not** stay aligned under this
+rotation in general (PyNite's default local basis and CSI's differ by an
+orientation-dependent roll), so each member's ``rotation`` is offset by
+:func:`_member_roll_delta` — after which local loads and forces map 1:1 with no
+sign flip.
 """
 
 from __future__ import annotations
 
 import copy
 from typing import Optional
+
+import numpy as np
 
 from ..model.sap_data import DEFAULT_NU_C, DEFAULT_NU_S, apply_material_defaults
 
@@ -87,6 +91,67 @@ _MOMENT_DIR_MAP: dict[str, tuple[str, float]] = {
 _SPRING_DOF_MAP: tuple[str, ...] = ("DX", "DZ", "DY", "RX", "RZ", "RY")
 
 
+def _pynite_default_local3_zup(axis) -> np.ndarray:
+    """Replicate PyNite ``Member3D.T()``'s default local-3 axis (fea Z-up).
+
+    PyNite computes its local axes in a Y-up frame; the builder carries the
+    whole model Z-up → Y-up via ``(x, y, z) → (x, z, −y)``.  Given a member
+    axis in fea_toolkit Z-up coordinates, this returns PyNite's *default* local
+    3-axis (before any member ``rotation``) expressed back in Z-up, replicating
+    ``Member3D.T()``'s vertical / horizontal / general branches verbatim.
+    """
+    import math
+
+    import numpy as np
+
+    dx, dy, dz = float(axis[0]), float(axis[1]), float(axis[2])
+    ax, ay, az = dx, dz, -dy  # Z-up → Y-up
+    length = math.hypot(ax, ay, az)
+    if length < 1e-12:
+        return np.array([0.0, 0.0, 1.0])
+    x = np.array([ax, ay, az]) / length
+    if math.isclose(0.0, ax, rel_tol=1e-9, abs_tol=0.0) and math.isclose(
+        0.0, az, rel_tol=1e-9, abs_tol=0.0
+    ):
+        # Vertical in Y-up (X and Z constant): z = [0, 0, 1].
+        z = np.array([0.0, 0.0, 1.0])
+    elif math.isclose(0.0, ay, rel_tol=1e-9, abs_tol=0.0):
+        # Horizontal in Y-up (Y constant): y = [0, 1, 0], z = x × y.
+        z = np.cross(x, np.array([0.0, 1.0, 0.0]))
+        z = z / np.linalg.norm(z)
+    else:
+        # General: project x onto the XZ plane.
+        proj = np.array([ax, 0.0, az])
+        z = np.cross(proj, x) if ay > 0 else np.cross(x, proj)
+        z = z / np.linalg.norm(z)
+    # Y-up → Z-up: (X, Y, Z) → (X, −Z, Y).
+    return np.array([z[0], -z[2], z[1]])
+
+
+def _member_roll_delta(axis) -> float:
+    """Signed roll (deg) mapping PyNite's default local-3 onto CSI's default.
+
+    Both CSI (:func:`~fea_toolkit.model.geometry.get_local_axes` at angle 0) and
+    PyNite (``Member3D.T()``) build their local frame as a rotation about the
+    member axis; their *default* bases differ by a roll angle that depends on
+    the member's orientation (for a near-vertical member PyNite's general
+    branch and CSI's vertical branch can be up to ±180° apart).  The builder
+    passes ``rotation = angle + delta`` so PyNite's local axes align with the
+    toolkit's; the importer reverses it on read-back.
+    """
+    import math
+
+    import numpy as np
+
+    from ..model.geometry import get_local_axes
+
+    vx, _vy, vz = get_local_axes(axis, 0.0)
+    z_pn = _pynite_default_local3_zup(axis)
+    cos_a = float(np.dot(z_pn, vz))
+    sin_a = float(np.dot(vx, np.cross(z_pn, vz)))
+    return math.degrees(math.atan2(sin_a, cos_a))
+
+
 class PyniteBuilder:
     """One-way mapping of a frozen ``MeshModel`` onto a PyNite ``FEModel3D``.
 
@@ -139,6 +204,13 @@ class PyniteBuilder:
             raise NotImplementedError(
                 "PyNite cannot model link elements (isolators / connections); "
                 "run with the OpenSees backend."
+            )
+        if getattr(mm, "diaphragm_components", None):
+            raise NotImplementedError(
+                f"PyNite cannot model rigid-diaphragm constraint groups "
+                f"({len(mm.diaphragm_components)} present) — its primitive "
+                "elements provide no rigid tie; run with the OpenSees backend "
+                "(backend='opensees')."
             )
         # Guarantee non-zero model-unit E/G/unit_weight on builder-owned copies
         # so the mapping below can read them directly (same contract the
@@ -254,7 +326,17 @@ class PyniteBuilder:
                 self._warn(f"frame {eid}: unknown material {sec.material!r} — skipped")
                 continue
             # Insert the member directly (not via ``add_member``) so PyNite's
-            # automatic subdivision cannot change its connectivity.
+            # automatic subdivision cannot change its connectivity.  The
+            # rotation is the authored roll plus the orientation delta between
+            # PyNite's default local basis and the toolkit's, so the two local
+            # frames align and local loads / forces map 1:1.
+            ni = self.mesh_model.nodes.get(elem.node_i)
+            nj = self.mesh_model.nodes.get(elem.node_j)
+            if ni is not None and nj is not None:
+                axis = [nj.x - ni.x, nj.y - ni.y, nj.z - ni.z]
+                rotation = (getattr(elem, "angle", 0.0) or 0.0) + _member_roll_delta(axis)
+            else:
+                rotation = getattr(elem, "angle", 0.0) or 0.0
             self.model.members[eid] = _FrozenPhysMember(
                 self.model,
                 eid,
@@ -262,7 +344,7 @@ class PyniteBuilder:
                 self.model.nodes[elem.node_j],
                 sec.material,
                 sec_name,
-                rotation=getattr(elem, "angle", 0.0) or 0.0,
+                rotation=rotation,
             )
 
     def _add_supports(self) -> None:
@@ -312,9 +394,10 @@ class PyniteBuilder:
             if thickness <= 0.0:
                 self._warn(f"area {aid}: zero thickness — skipped")
                 continue
-            # Membrane (in-plane) stiffness modifiers default to 1.0 — PyNite's
-            # kx_mod/ky_mod map only the membrane f11/f22 modifiers, so the
-            # bending modifiers are not represented.
+            # A Membrane (in-plane-only) *formulation* cannot be reproduced (PyNite
+            # quads/plates are always bending-capable), so it is rejected.  The
+            # membrane *stiffness modifiers* are carried through: kx_mod/ky_mod map
+            # the section's f11/f22 modifiers (default 1.0).
             shell_type = str(getattr(sec, "shell_type", None) or "").strip().lower()
             if shell_type == "membrane":
                 raise NotImplementedError(
@@ -322,8 +405,17 @@ class PyniteBuilder:
                     "formulation (in-plane only); use a shell/plate section or "
                     "run with the OpenSees backend."
                 )
+            mods = getattr(sec, "modifiers", {}) or {}
             quad_name = self.model.add_quad(
-                aid, nids[0], nids[1], nids[2], nids[3], thickness, material
+                aid,
+                nids[0],
+                nids[1],
+                nids[2],
+                nids[3],
+                thickness,
+                material,
+                kx_mod=mods.get("f11", 1.0),
+                ky_mod=mods.get("f22", 1.0),
             )
             # Record the material name on the element as a side-channel: PyNite's
             # ``Quad3D`` copies only ``E``/``nu`` and drops the name, so this
@@ -406,12 +498,16 @@ class PyniteBuilder:
         mm = self.mesh_model
         # SAP "UNIFORM TO FRAME" records were already converted by the
         # Preprocessor into ``edge_loads_from_areas`` (frame distributed loads),
-        # so they must not be rejected here — only genuine shell pressures
-        # (``to_frame=False``) still require shell loading.
+        # and a plain uniform pressure on a *loads-only* panel was likewise
+        # transferred to its perimeter edges — so only genuine shell pressures
+        # (a ``to_frame=False`` load on an area that actually becomes a shell)
+        # still require shell loading and must be rejected here.
+        loads_only = set(getattr(mm, "loads_only_area_ids", set()))
         area_pressures = [
             load
             for load in (getattr(mm, "area_uniform_loads", None) or [])
             if not getattr(load, "to_frame", False)
+            and getattr(load, "area_id", "") not in loads_only
         ]
         for label, loads in (
             ("area uniform loads", area_pressures),
@@ -424,31 +520,6 @@ class PyniteBuilder:
                     "remove them or run with the OpenSees backend "
                     "(backend='opensees')."
                 )
-
-    def _is_upward_vertical(self, frame_id: str) -> bool:
-        """Whether a frame runs straight up (+Z), where CSI and PyNite local 2/3 axes are rolled 180°.
-
-        For an **exactly** upward-vertical member CSI's ``vecxz`` puts local 2
-        on ``+Y`` while PyNite's vertical-member branch rolls the transverse
-        axes, so a member-local transverse load (``LocalY``/``LocalZ`` and their
-        moments) must be negated to land in PyNite's local frame.  A
-        *near*-vertical member takes PyNite's general branch, whose axes stay
-        aligned, so only the exactly-upward vertical member is flipped.
-        """
-        elem = self.mesh_model.frame_elements.get(frame_id)
-        if elem is None:
-            return False
-        ni = self.mesh_model.nodes.get(elem.node_i)
-        nj = self.mesh_model.nodes.get(elem.node_j)
-        if ni is None or nj is None:
-            return False
-        dx = nj.x - ni.x
-        dy = nj.y - ni.y
-        dz = nj.z - ni.z
-        length = (dx * dx + dy * dy + dz * dz) ** 0.5
-        if length < 1e-12:
-            return False
-        return dz > 0 and (dx * dx + dy * dy) ** 0.5 <= 1e-12 * length
 
     def _member_length(self, frame_id: str) -> float:
         """Straight-line length of a frame element (model length units)."""
@@ -509,8 +580,6 @@ class PyniteBuilder:
                 )
                 continue
             pdir, sign = mapped
-            if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(ld.frame_id):
-                sign = -sign
             # Redistributed (split-child) loads carry child-relative ``rdist_*``
             # and zeroed ``dist_*`` (see ``_redistribute_span_load_to_children``),
             # so the absolute endpoints must be rebuilt from the child's length.
@@ -541,8 +610,6 @@ class PyniteBuilder:
                 self._warn(f"point load on {pl.frame_id}: unknown direction {direction!r} skipped")
                 continue
             pdir, sign = mapped
-            if direction in ("LocalY", "LocalZ") and self._is_upward_vertical(pl.frame_id):
-                sign = -sign
             # A redistributed (split-child) point load carries a child-relative
             # ``rdist`` and a zeroed ``dist``, so the position is rebuilt from
             # the child's length (``rdist * L`` also holds for unsplit frames).
@@ -557,20 +624,46 @@ class PyniteBuilder:
     def _add_self_weights(self) -> None:
         from ..model.openings import net_area
 
+        loads_only = set(getattr(self.mesh_model, "loads_only_area_ids", set()))
         for pname, lp in self.mesh_model.load_patterns.items():
             swf = getattr(lp, "self_weight_factor", 0.0) or 0.0
             if swf == 0.0:
                 continue
-            # Frame self-weight: SAP self-weight is +down (−Z); PyNite applies
-            # factor·rho·A in the given global direction, so −factor in 'FY' is
-            # downward.
-            self.model.add_member_self_weight("FY", -swf, pname)
+            # Frame self-weight: SAP self-weight is +down (−Z).  PyNite's
+            # ``add_member_self_weight`` weighs PyNite's *stored* section area
+            # (``A·AMod``), so apply a per-member distributed load at the
+            # authored ``A × WMod`` — matching the OpenSees builder — while AMod
+            # stays folded into the stiffness section (``_add_sections``).
+            for eid, elem in self.mesh_model.frame_elements.items():
+                if getattr(elem, "inactive", False):
+                    continue
+                sec = self.mesh_model.sections.get(self.mesh_model.frame_assignments.get(eid, ""))
+                if sec is None:
+                    continue
+                mat = self.mesh_model.materials.get(getattr(sec, "material", ""))
+                if mat is None:
+                    continue
+                a = getattr(sec, "A", 0.0) or 0.0
+                unit_weight = mat.unit_weight or 0.0
+                if a <= 0.0 or unit_weight == 0.0:
+                    continue
+                wmod = (getattr(sec, "modifiers", {}) or {}).get("WMod")
+                wmod = 1.0 if wmod is None else float(wmod)
+                w = -swf * unit_weight * a * wmod  # downward (−FY)
+                length = self._member_length(eid)
+                if w != 0.0 and length > 0.0:
+                    self.model.add_member_dist_load(
+                        eid, "FY", w, w, 0.0, length, pname, self_weight=True
+                    )
             # Shell self-weight: ``add_member_self_weight`` ignores quads, so a
             # shell-only model would otherwise receive no gravity.  Distribute
             # each active shell's weight to its corner nodes as a downward (−Y)
             # nodal load, matching the OpenSees builder's convention
-            # (``net_area × thickness × unit_weight``, split equally).
+            # (``net_area × thickness × unit_weight``, split equally).  Loads-only
+            # panels (already transferred to perimeter edge loads) are skipped.
             for aid, area in self.mesh_model.area_elements.items():
+                if aid in loads_only:
+                    continue
                 if getattr(area, "inactive", False):
                     continue
                 if getattr(area, "opening", False) or getattr(area, "null", False):
@@ -599,6 +692,9 @@ class PyniteBuilder:
                         self.model.add_node_load(nid, "FY", per_node, pname)
 
     def _add_combos(self) -> None:
+        from ..model.sap_data import patterns_from_case
+
+        load_cases = getattr(self.mesh_model, "load_cases", None) or {}
         for cname, combo in self.mesh_model.load_combinations.items():
             ctype = str(combo.combo_type or "").strip().lower()
             if ctype not in ("linear add", "linearadd"):
@@ -615,6 +711,17 @@ class PyniteBuilder:
                         f"{entry.name!r} is not supported by the PyNite backend; "
                         "expand it to direct load cases or run with the OpenSees backend."
                     )
-                factors[entry.name] = factors.get(entry.name, 0.0) + entry.factor
+                # A static-case reference expands through its assigned load
+                # patterns (the strings PyNite loads are keyed by); a name that
+                # is not a load case is a direct pattern reference (e.g. an
+                # imported PyNite model whose combinations reference its load
+                # cases, which double as the pattern names).
+                lc = load_cases.get(entry.name)
+                pats = patterns_from_case(lc) if lc is not None else {}
+                if pats:
+                    for pname, pf in pats.items():
+                        factors[pname] = factors.get(pname, 0.0) + entry.factor * pf
+                else:
+                    factors[entry.name] = factors.get(entry.name, 0.0) + entry.factor
             if factors:
                 self.model.add_load_combo(cname, factors)

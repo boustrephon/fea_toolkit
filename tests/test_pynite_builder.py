@@ -170,9 +170,9 @@ def test_point_moment_direction_z_maps_to_my():
     loads = model.members["1"].PtLoads
     by_direction = {load[0]: load[1] for load in loads}
     assert by_direction["MY"] == pytest.approx(100.0)  # global Z → MY, sign +1
-    # Local Z on an upward-vertical member is rolled 180° (see
-    # _transverse_flip), so the member-local moment is negated.
-    assert by_direction["Mz"] == pytest.approx(-50.0)
+    # Local Z maps 1:1 — the builder offsets the member rotation so PyNite's
+    # local basis aligns with the toolkit's, so no sign flip is applied.
+    assert by_direction["Mz"] == pytest.approx(50.0)
 
 
 def test_release_on_member_skipped_for_missing_assignment_is_ignored():
@@ -236,11 +236,12 @@ def test_edge_loads_from_areas_are_converted():
     assert loads[0][1] == pytest.approx(5.0)
 
 
-def test_local_transverse_load_flips_for_vertical_member():
-    """LocalY/LocalZ loads flip sign for an upward-vertical member, not horizontal."""
+def test_local_transverse_load_maps_1to1_for_vertical_member():
+    """LocalY/LocalZ loads map 1:1 for vertical and horizontal members."""
     from fea_toolkit.model.sap_data import FramePointLoad
 
-    # Upward-vertical member: local transverse loads are rolled 180°.
+    # Upward-vertical member: the builder offsets the rotation so the local bases
+    # align, so a local transverse load maps 1:1 with no sign flip.
     vmesh = _cantilever_mesh((0.0, 0.0, 0.0), (0.0, 0.0, L), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
     vmesh.frame_point_loads = [
         FramePointLoad(
@@ -256,7 +257,7 @@ def test_local_transverse_load_flips_for_vertical_member():
     vmodel = PyniteBuilder(vmesh).build()
     vloads = vmodel.members["1"].PtLoads
     assert vloads[0][0] == "Fy"
-    assert vloads[0][1] == pytest.approx(-10.0)
+    assert vloads[0][1] == pytest.approx(10.0)
 
     # Horizontal member: no flip.
     hmesh = _cantilever_mesh((0.0, 0.0, 0.0), (L, 0.0, 0.0), 1.0e-3, 1.0e-3, (0.0, 0.0, 0.0))
