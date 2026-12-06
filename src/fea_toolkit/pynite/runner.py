@@ -10,6 +10,7 @@ is the frame-load account its load/reaction summary reads.
 
 from __future__ import annotations
 
+import copy
 import math
 from typing import Optional
 
@@ -17,7 +18,7 @@ import numpy as np
 
 from ..model.geometry import get_local_axes, span_load_local_intensities
 from ..model.openings import net_area
-from ..model.sap_data import FrameDistributedLoad
+from ..model.sap_data import FrameDistributedLoad, apply_material_defaults
 from ..utils import sum_reactions_with_overturning
 from .builder import PyniteBuilder, from_pynite_point, from_pynite_vec6
 
@@ -54,6 +55,23 @@ def _member_length(mm, elem) -> float:
     if ni is None or nj is None:
         return 0.0
     return math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
+
+
+def _defaulted_materials(mesh_model) -> dict:
+    """Builder-owned material copies with SI defaults applied (never mutating).
+
+    ``PyniteBuilder.build`` copies the mesh materials and calls
+    ``apply_material_defaults`` on them, so the solver reads defaulted
+    ``unit_weight`` (and E/G/nu).  The self-weight summary and span-load
+    records must read the same effective values, or a model authored with an
+    unset (zero) density would report zero self-weight while the solver applied
+    the default density.  ``apply_material_defaults`` keeps an explicitly
+    authored zero (``_density_explicit``), so a weightless material stays
+    weightless.
+    """
+    materials = {name: copy.copy(mat) for name, mat in mesh_model.materials.items()}
+    apply_material_defaults(materials, mesh_model.units)
+    return materials
 
 
 def _assert_supported(mesh_model, md=None) -> None:
@@ -111,13 +129,15 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
     A backend-agnostic account of the loads the builder applies, read straight
     from the frozen ``MeshModel`` — frame and shell self-weight (the shell
     weight with the same authored-area × WMod mapping the builder uses), joint
-    loads, frame gravity, distributed and point loads.  Area (shell) *pressure*
-    is not summed here: it is carried by the quad elements, not by the
-    frame-load lists this helper walks.  Each total is the load's own
-    contribution (already scaled by its pattern factor), so summing a case's
-    patterns gives the case's factored applied load — the same contract
-    ``AnalysisBuilder._applied_load_totals`` exposes, computed here without an
-    OpenSees build.
+    loads, frame gravity, distributed and point loads.  Self-weight is computed
+    from *defaulted* material densities (SI defaults applied to a copy, exactly
+    as ``PyniteBuilder.build`` does), so an authored-but-unset density reports
+    the same weight the solver applies.  Area (shell) *pressure* is not summed
+    here: it is carried by the quad elements, not by the frame-load lists this
+    helper walks.  Each total is the load's own contribution (already scaled by
+    its pattern factor), so summing a case's patterns gives the case's factored
+    applied load — the same contract ``AnalysisBuilder._applied_load_totals``
+    exposes, computed here without an OpenSees build.
     """
 
     def _empty():
@@ -136,6 +156,7 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
             d[k] += v
 
     mm = mesh_model
+    materials = _defaulted_materials(mm)
 
     # Self-weight — one −Z total per active member (and shell) carrying a weight
     # density, matching the builder's self-weight mapping.
@@ -151,7 +172,7 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
             sec = mm.sections.get(mm.frame_assignments.get(eid, ""))
             if sec is None:
                 continue
-            mat = mm.materials.get(sec.material)
+            mat = materials.get(sec.material)
             if mat is None:
                 continue
             # Authored area × WMod, matching the builder (default 1.0 when
@@ -178,7 +199,7 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
             sec = mm.sections.get(mm.area_assignments.get(aid, ""))
             if sec is None:
                 continue
-            mat = mm.materials.get(sec.material)
+            mat = materials.get(sec.material)
             if mat is None:
                 continue
             thickness = getattr(area, "thickness", 0.0) or 0.0
@@ -211,7 +232,7 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
         sec = mm.sections.get(mm.frame_assignments.get(gl.frame_id, ""))
         if sec is None:
             continue
-        mat = mm.materials.get(sec.material)
+        mat = materials.get(sec.material)
         if mat is None:
             continue
         w = (getattr(sec, "A", 0.0) or 0.0) * (mat.unit_weight or 0.0) * _member_length(mm, elem)
@@ -273,7 +294,9 @@ def applied_load_totals(mesh_model, pattern_scales: Optional[dict[str, float]] =
 #: Distributed-load directions the PyNite builder actually applies (mirrors
 #: ``PyniteBuilder._DIST_DIR_MAP``) — the only directions the span-load
 #: projection (:func:`~fea_toolkit.model.geometry_frames.span_load_local_intensities`)
-#: represents faithfully.
+#: represents faithfully.  That helper strips the direction internally, so a
+#: whitespace-padded spelling (e.g. ``" X "``) projects identically to the
+#: builder's own ``direction.strip()`` — no extra normalization is needed here.
 _SPAN_LOAD_DIRECTIONS = frozenset(("X", "Y", "Z", "Gravity", "LocalX", "LocalY", "LocalZ"))
 
 
@@ -301,6 +324,7 @@ def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
         "wy_b", "wz_b"}`` records.
     """
     records: list[dict] = []
+    materials = _defaulted_materials(mesh_model)
     loads = list(getattr(mesh_model, "frame_dist_loads", []) or [])
     loads += list(getattr(mesh_model, "edge_loads_from_areas", []) or [])
     for load in loads:
@@ -353,7 +377,7 @@ def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
             sec = mesh_model.sections.get(mesh_model.frame_assignments.get(eid, ""))
             if sec is None:
                 continue
-            mat = mesh_model.materials.get(sec.material)
+            mat = materials.get(sec.material)
             if mat is None:
                 continue
             a = getattr(sec, "A", 0.0) or 0.0
@@ -403,6 +427,52 @@ def _span_load_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
                     "wz_b": sl["wz_b"] * scale,
                 }
             )
+    return records
+
+
+def _span_point_records(mesh_model, patterns: dict[str, float]) -> list[dict]:
+    """Element-local, case-scaled point-force records for one case's patterns.
+
+    The PyNite analogue of the OpenSees builder's ``LoadMixin._record_point_load``:
+    for every frame point *force* the builder applied (``frame_point_loads``,
+    force type only — point moments have no point-load record), the clamped
+    parametric position and the local ``(px/py/pz)`` force, scaled by the load's
+    pattern factor in *patterns*.  Nodal forces (joint loads, self-weight corner
+    loads) are deliberately **not** recorded here.
+    """
+    records: list[dict] = []
+    for pl in getattr(mesh_model, "frame_point_loads", []) or []:
+        if getattr(pl, "inactive", False):
+            continue
+        if str(getattr(pl, "load_type", "Force")).strip().lower() != "force":
+            continue
+        direction = str(getattr(pl, "direction", "") or "").strip()
+        if direction not in _SPAN_LOAD_DIRECTIONS:
+            continue
+        if pl.pattern not in patterns:
+            continue
+        elem = mesh_model.frame_elements.get(pl.frame_id)
+        if elem is None or getattr(elem, "inactive", False):
+            continue
+        ni = mesh_model.nodes.get(elem.node_i)
+        nj = mesh_model.nodes.get(elem.node_j)
+        if ni is None or nj is None:
+            continue
+        axis = np.array([nj.x - ni.x, nj.y - ni.y, nj.z - ni.z], dtype=float)
+        vx, vy, vz = get_local_axes(axis, float(getattr(elem, "angle", 0.0) or 0.0))
+        gdir = _direction_global(mesh_model, elem, direction)
+        T = np.column_stack([vx, vy, vz])
+        local = T.T @ np.array(gdir)
+        value = float(pl.value) * float(patterns[pl.pattern])
+        records.append(
+            {
+                "frame_id": pl.frame_id,
+                "a": max(0.0, min(1.0, float(getattr(pl, "rdist", 0.0) or 0.0))),
+                "px": value * local[0],
+                "py": value * local[1],
+                "pz": value * local[2],
+            }
+        )
     return records
 
 
@@ -635,6 +705,12 @@ def run_static_pynite_cases(
                         break
                     if on_progress is not None:
                         on_progress(index, case_name, total)
+                    # Poll again immediately after the progress callback: a stop
+                    # requested while the UI drew this case (including the last)
+                    # must still mark the run cancelled before extraction.
+                    if should_cancel is not None and should_cancel():
+                        cancelled = True
+                        break
                     try:
                         out = _extract_case(model, mesh_model, combo)
                         summed = sum_reactions_with_overturning(out["reactions"], mesh_model.nodes)
@@ -654,6 +730,7 @@ def run_static_pynite_cases(
                             "nodal_displacements": out["nodal_displacements"],
                             "element_forces": out["element_forces"],
                             "span_loads": _span_load_records(mesh_model, patterns),
+                            "point_loads": _span_point_records(mesh_model, patterns),
                         }
                     except Exception as exc:
                         failed.append(case_name)
@@ -842,8 +919,9 @@ def run_modal_pynite(
 
     Raises:
         ImportError: If PyNiteFEA is not installed (or Python < 3.11).
-        ValueError: If *mass_direction* is not one of X / Y / Z, or a *masses*
-            entry is negative.
+        ValueError: If *mass_direction* is not one of X / Y / Z, a *masses*
+            entry is negative, or the lumped-mass path has no physical
+            translational mass DOFs (a massless model).
         RuntimeError: If the self-mass path (``masses=None``) is used with active
             structural shells, which PyNite cannot supply mass for.
     """
@@ -915,6 +993,12 @@ def run_modal_pynite(
         # clamped to the physical translational mass DOFs and no
         # stabilization-mass mode is reported.
         physical_dofs = _physical_translational_mass_dofs(mesh_model, masses)
+        if physical_dofs == 0:
+            raise ValueError(
+                "run_modal_pynite: the lumped-mass path is massless (no physical "
+                "translational mass DOFs — every massed node is fully restrained "
+                "or carries zero mass); supply nonzero mass on a free node."
+            )
         num_modes = max(1, min(num_modes, physical_dofs))
         if num_modes != requested_modes and log is not None and hasattr(log, "warning"):
             log.warning(
