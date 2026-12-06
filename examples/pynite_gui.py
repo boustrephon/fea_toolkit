@@ -1,8 +1,11 @@
-"""Send a PyNite model into fea-gui and view its geometry and results.
+"""Send a PyNite model into fea-gui and view its geometry.
 
 A PyNite user can author a model with PyNite's own API, import it into a
-fea_toolkit :class:`~fea_toolkit.model.mesh_model.MeshModel`, run analyses through
-the PyNite backend (no OpenSees needed), and open the result in fea-gui.
+fea_toolkit :class:`~fea_toolkit.model.mesh_model.MeshModel`, and run analyses
+through the PyNite backend (no OpenSees needed).  The results are printed to
+stdout; the fea-gui window shows the imported geometry only — the analysis menu
+entries are disabled, because they need a parsed SAP2000 model (a
+``SAPModelData``) to preprocess, not a ``MeshModel``.
 
 Usage::
 
@@ -95,9 +98,11 @@ def _parse(argv):
 def _launch_gui(mesh) -> int:
     """Open the fea-gui window showing *mesh* (geometry) in 3-D.
 
-    The window shows the model immediately; results can then be inspected by
-    running ``Analysis ▸ Modal analysis`` etc. from the menu (which uses the
-    same MeshModel), or by exporting an NPZ archive and re-opening it.
+    The window shows the imported geometry immediately.  It is geometry-only:
+    the Analysis-menu entries stay greyed because they need a parsed SAP2000
+    model (``SAPModelData``) to preprocess, and a ``MeshModel`` is already
+    preprocessed.  Analysis results are printed to stdout by :func:`main`
+    instead.
     """
     from qtpy.QtWidgets import QApplication
 
