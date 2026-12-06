@@ -232,15 +232,23 @@ def opensees_version() -> str:
 def opensees_version_of(python: str) -> str:
     """Return the OpenSeesPy package version of the *python* interpreter, or ``""``.
 
-    Probes ``python -c "import importlib.metadata as m; print(m.version('openseespy'))"``
-    — a metadata read, not an ``openseespy`` import, so it stays fast and cannot
-    trigger the excluded-module stub.  A missing interpreter, a non-zero exit or
-    a timeout yield ``""``, so the caller falls back to reporting just the path.
+    Availability is decided by actually importing ``openseespy.opensees`` (the
+    solver extension): the distribution metadata alone is not enough, because
+    the "separate" Nuitka build (``--nofollow-import-to``) keeps the
+    ``openseespy`` metadata but excludes the solver, and a metadata-only
+    install cannot run analyses.  The version string is still read from the
+    package metadata.  A missing interpreter, a solver import failure, a
+    non-zero exit or a timeout all yield ``""``, so the caller falls back to
+    reporting just the path.
     """
     try:
         code, output = run_python(
             python,
-            ["-c", "import importlib.metadata as m; print(m.version('openseespy'))"],
+            [
+                "-c",
+                "import openseespy.opensees; "
+                "import importlib.metadata as m; print(m.version('openseespy'))",
+            ],
             timeout=_VERSION_TIMEOUT,
         )
     except (OSError, subprocess.TimeoutExpired):

@@ -201,6 +201,27 @@ class TestDescribeOpenseesRuntime:
     def test_version_of_returns_empty_for_a_missing_interpreter(self):
         assert runtime.opensees_version_of("/nonexistent/python/interpreter") == ""
 
+    def test_version_of_gates_availability_on_the_solver_import(self, monkeypatch):
+        """The availability probe imports ``openseespy.opensees``, not just metadata."""
+        scripts: list[str] = []
+
+        def _run_python(python, args, **kwargs):
+            scripts.append(args[-1])
+            return 0, "3.8.0"
+
+        monkeypatch.setattr(runtime, "run_python", _run_python)
+        assert runtime.opensees_version_of("/venv/bin/python") == "3.8.0"
+        assert "openseespy.opensees" in scripts[-1]
+
+    def test_version_of_empty_when_the_solver_cannot_import(self, monkeypatch):
+        """A metadata-only install whose solver import fails is not runnable."""
+        monkeypatch.setattr(
+            runtime,
+            "run_python",
+            lambda python, args, **kwargs: (1, "ImportError: actively excluded from Nuitka"),
+        )
+        assert runtime.opensees_version_of("/venv/bin/python") == ""
+
 
 class TestOpenseesRunnable:
     def test_true_in_process(self, monkeypatch):
