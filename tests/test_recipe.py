@@ -1367,6 +1367,7 @@ class TestCapacityAndMeshCheckVerbs:
         table = run.results[0].payload
         assert table.columns == (
             "element",
+            "leaves",
             "section",
             "Pr",
             "Pc",
@@ -1380,10 +1381,64 @@ class TestCapacityAndMeshCheckVerbs:
         assert len(table.rows) == 1
         row = table.rows[0]
         assert row[0] == "C1"
-        assert row[1] == "W14X99"
+        assert row[1] == "C1"  # leaves — the unsplit member is its own single leaf
+        assert row[2] == "W14X99"
         # H.1A's published interaction ratio (0.929), rendered to 6 significant digits.
-        assert float(row[8]) == pytest.approx(0.929, rel=0.02)
-        assert row[9] == "True"  # DCR ≤ 1.0
+        assert float(row[9]) == pytest.approx(0.929, rel=0.02)
+        assert row[10] == "True"  # DCR ≤ 1.0
+
+    def test_member_design_check_combines_a_member_group(self):
+        from fea_toolkit.model.sap_data import FrameElement, Material, Node, SAPModelData, Section
+
+        # Two collinear segments authored as separate frames, grouped into one
+        # design member "MB" via member_groups.
+        model = SAPModelData(
+            nodes={
+                "1": Node("1", 1, 0.0, 0.0, 0.0),
+                "2": Node("2", 2, 0.0, 0.0, 1.5),
+                "3": Node("3", 3, 0.0, 0.0, 3.0),
+            },
+            restraints={},
+            materials={"STEEL": Material(name="STEEL", type="Steel", E_mod=2.0e11, Fy=3.45e8)},
+            sections={
+                "COL": Section(
+                    name="COL",
+                    shape="I/Wide Flange",
+                    material="STEEL",
+                    A=0.01,
+                    I22=1.0e-5,
+                    I33=4.0e-5,
+                    J=0.0,
+                    Z33=2.0e-3,
+                    Z22=5.0e-4,
+                )
+            },
+            frame_elements={
+                "1": FrameElement("1", 1, "1", "2"),
+                "2": FrameElement("2", 2, "2", "3"),
+            },
+            area_elements={},
+            frame_assignments={"1": "COL", "2": "COL"},
+            area_assignments={},
+            groups={},
+            frame_auto_mesh={},
+        )
+        step = Step(
+            "member_design_check",
+            params={
+                "axial": {"1": 400.0e3, "2": 500.0e3},
+                "member_groups": {"MB": ["1", "2"]},
+            },
+        )
+        run = run_recipe(Recipe(steps=[step]), model)
+        table = run.results[0].payload
+        assert len(table.rows) == 1
+        row = table.rows[0]
+        assert row[0] == "MB"  # the group label
+        assert row[1] == "1, 2"  # both segments listed in the leaves column
+        assert float(row[3]) == pytest.approx(
+            500.0e3
+        )  # Pr envelopes to the more compressed segment
 
     def test_wall_shear_check_reports_stress_against_the_code_limits(self):
         model = _slab_model()
@@ -1516,6 +1571,56 @@ class TestEndToEnd:
         assert [result.kind for result in run.results] == ["geometry", "cases"]
         arrays = run.results[-1].payload
         assert any(name.startswith("static/") for name in arrays)
+
+    def test_member_design_check_reads_forces_from_a_solved_case(self):
+        from fea_toolkit.model.model_builder import ModelBuilder
+        from fea_toolkit.model.sap_data import Section
+
+        # A steel column with plastic moduli (finite §H1 capacities) under
+        # self-weight — pure axial compression, no bending.
+        b = ModelBuilder()
+        b.add_node("1", 0.0, 0.0, 0.0)
+        b.add_node("2", 0.0, 0.0, 3.0)
+        b.add_restraint("1", [1, 1, 1, 1, 1, 1])
+        b.add_material(
+            "Steel", "Steel", E_mod=2.0e11, G_mod=7.7e10, nu=0.3, unit_weight=7.85e4, Fy=2.5e8
+        )
+        b.add_section(
+            Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="Steel",
+                A=0.01,
+                I33=8.39e-5,
+                I22=7.66e-6,
+                J=2.0e-6,
+                Z33=2.0e-3,
+                Z22=5.0e-4,
+            )
+        )
+        b.add_frame("1", "1", "2", section="COL")
+        b.add_load_pattern("DEAD", "Dead", self_weight_factor=1)
+        model = b.build()
+
+        recipe = Recipe(
+            steps=[
+                Step("mesh"),
+                Step("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}}),
+                Step("member_design_check", params={"case": "DEAD"}),
+            ]
+        )
+        run = run_recipe(recipe, model)
+
+        table = run.results[-1].payload
+        assert table.columns[0] == "element"
+        assert table.columns[1] == "leaves"
+        assert len(table.rows) == 1
+        row = table.rows[0]
+        assert row[0] == "1"  # the design member (root)
+        assert row[1] == "1"  # a single, unsplit leaf
+        # Compressed by self-weight: positive Pr, and a finite, positive DCR.
+        assert float(row[3]) > 0.0  # Pr
+        assert float(row[9]) > 0.0  # DCR
 
     def test_a_run_static_step_reports_each_case_before_it_solves(self):
         """``run_recipe(..., on_progress=...)`` fires per case, 1-based."""

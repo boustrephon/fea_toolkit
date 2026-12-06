@@ -15,6 +15,7 @@ from fea_toolkit.capacity.aisc360 import (
     flexural_buckling_stress,
     flexural_strength,
     h1_interaction,
+    member_demands_from_forces,
     member_design_check,
     plastic_moment,
 )
@@ -277,3 +278,134 @@ def test_member_design_check_applies_ltb_when_lb_given():
     assert r.Mny == pytest.approx(50.0 * 83.6)
     # The full H.1A interaction (published 0.929).
     assert r.dcr == pytest.approx(0.929, rel=0.02)
+
+
+# ── member_demands_from_forces — the solve → design-check bridge ──
+
+
+def test_member_demands_from_forces_reduces_local_end_forces():
+    # The local ``fx`` is compression-positive at the I-end (a compressed
+    # member yields ``fx_i = +P``); the J-end is its equal-and-opposite
+    # reaction, not a second sample.  Moments envelope over both ends.
+    forces = {
+        "1": {
+            "fx_i": 1000.0,
+            "fx_j": -1000.0,
+            "mz_i": 50.0,
+            "mz_j": -80.0,
+            "my_i": 10.0,
+            "my_j": -20.0,
+        },
+        # A member in pure tension clamps to zero compression.
+        "2": {
+            "fx_i": -500.0,
+            "fx_j": 500.0,
+            "mz_i": 0.0,
+            "mz_j": 0.0,
+            "my_i": 0.0,
+            "my_j": 0.0,
+        },
+    }
+    axial, moment_major, moment_minor = member_demands_from_forces(forces)
+    assert axial == {"1": 1000.0, "2": 0.0}
+    assert moment_major == {"1": 80.0, "2": 0.0}
+    assert moment_minor == {"1": 20.0, "2": 0.0}
+
+
+def test_member_demands_from_forces_prefers_the_local_alias():
+    # A global archive can carry only the explicit *_local aliases; those are
+    # the member-local values the design check needs, not the bare (global) ones.
+    forces = {
+        "1": {
+            "fx_i": 1.0,
+            "fx_j": -1.0,
+            "mz_i": 0.0,
+            "mz_j": 0.0,
+            "my_i": 0.0,
+            "my_j": 0.0,
+            "fx_i_local": 1000.0,
+            "fx_j_local": -1000.0,
+            "mz_i_local": 50.0,
+            "mz_j_local": -80.0,
+            "my_i_local": 10.0,
+            "my_j_local": -20.0,
+        }
+    }
+    axial, moment_major, moment_minor = member_demands_from_forces(forces)
+    assert axial == {"1": 1000.0}
+    assert moment_major == {"1": 80.0}
+    assert moment_minor == {"1": 20.0}
+
+
+# ── member_groups — combining a string of collinear roots into one member ──
+
+
+def _segmented_column_model() -> SAPModelData:
+    """A column authored as three collinear 1 m segments (one per floor)."""
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 0.0, 0.0, 1.0),
+        "3": Node("3", 3, 0.0, 0.0, 2.0),
+        "4": Node("4", 4, 0.0, 0.0, 3.0),
+    }
+    return SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={"STEEL": Material(name="STEEL", type="Steel", E_mod=E, Fy=Fy)},
+        sections={
+            "COL": Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="STEEL",
+                A=0.01,
+                I22=1.0e-5,
+                I33=4.0e-5,
+                J=0.0,
+                Z33=2.0e-3,
+                Z22=5.0e-4,
+            )
+        },
+        frame_elements={
+            "C1": FrameElement("C1", 1, "1", "2"),
+            "C2": FrameElement("C2", 2, "2", "3"),
+            "C3": FrameElement("C3", 3, "3", "4"),
+        },
+        area_elements={},
+        frame_assignments={"C1": "COL", "C2": "COL", "C3": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+    )
+
+
+def test_member_groups_combine_a_chain_of_collinear_roots():
+    md = _segmented_column_model()
+
+    results = member_design_check(
+        md,
+        ["C1", "C2", "C3"],
+        axial_demand={"C1": 1.0e6, "C2": 1.2e6, "C3": 1.1e6},
+        moment_major={"C2": 2.0e5},
+        member_groups={"COL": ["C1", "C2", "C3"]},
+    )
+
+    # One combined member under the group label, enveloping all three segments.
+    (r,) = results
+    assert r.elem_id == "COL"
+    assert r.leaves == ("C1", "C2", "C3")
+    assert r.Pr == pytest.approx(1.2e6)  # most compressive segment governs
+    assert r.Mrx == pytest.approx(2.0e5)  # the only bending demand, on C2
+
+    # §E3 sees the member's end-to-end length (3 m = the summed spans), not a
+    # single 1 m segment.
+    pe = euler_buckling_load(E, 1.0e-5, 1.0, 3.0)
+    assert r.Pn == pytest.approx(column_strength(Fy, pe / 0.01, 0.01))
+
+    # A member not listed in the group is still checked on its own.
+    md2 = _segmented_column_model()
+    (solo,) = member_design_check(md2, ["C2"], axial_demand={"C2": 1.2e6})
+    assert solo.elem_id == "C2"
+    assert solo.leaves == ("C2",)
+    # And its §E3 length is its own 1 m span.
+    pe_1m = euler_buckling_load(E, 1.0e-5, 1.0, 1.0)
+    assert solo.Pn == pytest.approx(column_strength(Fy, pe_1m / 0.01, 0.01))
