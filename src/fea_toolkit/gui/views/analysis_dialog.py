@@ -41,6 +41,7 @@ from qtpy.QtWidgets import (
     QWidget,
 )
 
+from ...i18n import translate
 from ...workflow.config_keys import BUILDER_CONFIG_KEYS
 from .config_editor import ConfigEditor
 
@@ -400,7 +401,7 @@ class AnalysisDialog(QDialog):
         from ...pynite.runtime import pynite_available, pynite_unsupported
         from ..controllers.settings import load_opensees_setting
 
-        group = QGroupBox("Solver engine", self)
+        group = QGroupBox(translate("Solver engine"), self)
         grid = QGridLayout(group)
         self._backend_combo = QComboBox(self)
 
@@ -418,27 +419,32 @@ class AnalysisDialog(QDialog):
                 item.setToolTip(tooltip)
 
         _add(
-            "auto", "auto", auto_ok, "Prefer OpenSees, fall back to PyNite when OpenSees is absent"
+            "auto",
+            "auto",
+            auto_ok,
+            translate("Prefer OpenSees, fall back to PyNite when OpenSees is absent"),
         )
         _add(
             "opensees",
-            "opensees" if os_ok else "opensees is not available",
+            "opensees" if os_ok else translate("opensees is not available"),
             os_ok,
-            "" if os_ok else "OpenSeesPy is not installed in-process or as a delegate interpreter",
+            ""
+            if os_ok
+            else translate("OpenSeesPy is not installed in-process or as a delegate interpreter"),
         )
         if not pn_available:
             _add(
                 "pynite",
-                "pynite is not available",
+                translate("pynite is not available"),
                 False,
-                "PyNiteFEA is not installed (pip install -e '.[pynite]')",
+                translate("PyNiteFEA is not installed (pip install -e '.[pynite]')"),
             )
         elif not pn_ok:
             _add(
                 "pynite",
-                "pynite cannot solve this model",
+                translate("pynite cannot solve this model"),
                 False,
-                "PyNite cannot model: " + "; ".join(pn_reasons),
+                translate("PyNite cannot model: ") + "; ".join(pn_reasons),
             )
         else:
             _add("pynite", "pynite", True)
@@ -449,8 +455,8 @@ class AnalysisDialog(QDialog):
                 self._backend_combo.setCurrentIndex(index)
                 break
 
-        self._backend_combo.setToolTip("Solver engine for the run")
-        grid.addWidget(QLabel("Engine"), 0, 0)
+        self._backend_combo.setToolTip(translate("Solver engine for the run"))
+        grid.addWidget(QLabel(translate("Engine")), 0, 0)
         grid.addWidget(self._backend_combo, 0, 1, Qt.AlignmentFlag.AlignLeft)
         return group
 
