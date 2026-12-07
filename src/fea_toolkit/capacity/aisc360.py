@@ -161,8 +161,16 @@ def h1_interaction(
     # §H1 is the compression + bending check, so a member in tension clamps to
     # zero axial utilisation rather than reducing its bending utilisation.
     Pr = max(Pr, 0.0)
-    pr_pc = Pr / Pc if Pc > 0.0 else float("inf")
-    if Pc <= 0.0 or Mcx <= 0.0 or Mcy <= 0.0:
+    pr_pc = Pr / Pc if Pc > 0.0 else (float("inf") if Pr > 0.0 else 0.0)
+    # A nonzero demand with no positive capacity is infinite utilisation; a zero
+    # demand contributes nothing and must not require a positive capacity — a
+    # member with no bending demand is checked on axial alone even when its
+    # bending capacity is absent (e.g. no plastic modulus supplied).
+    if (
+        (Pr > 0.0 and Pc <= 0.0)
+        or (abs(Mrx) > 0.0 and Mcx <= 0.0)
+        or (abs(Mry) > 0.0 and Mcy <= 0.0)
+    ):
         return CapacityResult(
             value=1.0,
             units="",
@@ -172,7 +180,13 @@ def h1_interaction(
             clause_key="AISC360:H1.1",
             extra={"pr_pc": pr_pc},
         )
-    bending = abs(Mrx) / Mcx + abs(Mry) / Mcy
+    # Omit zero-demand bending terms so a zero ``Mrx``/``Mry`` does not require a
+    # positive ``Mcx``/``Mcy``.
+    bending = 0.0
+    if abs(Mrx) > 0.0:
+        bending += abs(Mrx) / Mcx
+    if abs(Mry) > 0.0:
+        bending += abs(Mry) / Mcy
     util = pr_pc + (8.0 / 9.0) * bending if pr_pc >= 0.2 else 0.5 * pr_pc + bending
     return CapacityResult(
         value=1.0,

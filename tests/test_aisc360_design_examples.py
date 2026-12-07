@@ -74,6 +74,10 @@ def test_example_e1a_w14x132_column_via_member_design_check():
     # Pn = Fcr·Ag = 25.6 ksi · 38.8 in² ≈ 992 kip; φcPn = 0.90·992 ≈ 893 kip.
     assert r.Pn == pytest.approx(992.0, rel=0.01)
     assert r.Pc == pytest.approx(893.0, rel=0.01)  # published φcPn = 893 kips
+    # With no bending demand the H1-1b interaction is 0.5·Pr/Pc ≈ 0.056 — the
+    # zero bending terms must not trip the missing-bending-capacity guard
+    # (the W14×132 here has no plastic modulus, so Mcx = Mcy = 0).
+    assert r.dcr == pytest.approx(0.5 * 100.0 / 893.0, rel=0.01)
 
 
 @pytest.mark.parametrize(
