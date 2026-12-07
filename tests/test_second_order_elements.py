@@ -152,6 +152,34 @@ def test_elastic_timoshenko_no_shear_area_warns_and_falls_back():
     assert disp > flex
 
 
+def test_elastic_timoshenko_rejects_native_jnt_offset():
+    """A native ``-jntOffset`` is rejected for Timoshenko; the zero-offset path runs.
+
+    ``ElasticTimoshenkoBeam`` reads its length from the CrdTransf, which does not
+    correctly apply a native ``-jntOffset``, so the combination is rejected until
+    explicit rigid arms (``rigid_offset_method='beam'``/``'mpc'``) are prepared.
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import FrameEndOffset
+
+    md = _cantilever(_i_section())
+    md.frame_end_offsets = {"B1": FrameEndOffset(end_i=0.5)}
+
+    ops.wipe()
+    try:
+        mm = preprocess_model(md, {"element_type": "ElasticTimoshenkoBeam"})
+        builder = AnalysisBuilder(mm, {"element_type": "ElasticTimoshenkoBeam"})
+        with pytest.raises(ValueError, match="jntOffset"):
+            builder.build_domain()
+    finally:
+        ops.wipe()
+
+    # The zero-offset path still builds and runs.
+    res = _run(_cantilever(_i_section()), {"element_type": "ElasticTimoshenkoBeam"})
+    assert res["nodal_displacements"]["2"][1] > 0.0
+
+
 def test_fiber_sections_reject_reduced_stiffness_modifiers():
     """A reduced-stiffness section (AMod/I2Mod/I3Mod) is rejected, not silently
     dropped, when fiber sections are requested."""

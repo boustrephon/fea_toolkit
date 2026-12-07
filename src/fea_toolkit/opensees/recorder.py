@@ -540,13 +540,14 @@ def export_mesh_model_to_tcl(
       are emitted only when ``create_fiber_sections`` is true; with elastic
       sections they fall back to ``elasticBeamColumn`` (their geometric
       nonlinearity cannot be represented by a ``section Elastic``).
-    * **``ElasticTimoshenkoBeam`` is exported with gross-area shear.**  The Tcl
-      export emits the section-tag form against ``section Elastic``, which has
-      no shear term; OpenSees then substitutes the gross area for the missing
-      shear areas (``Avy = Avz = A``), so the shear areas and ``A2Mod``/``A3Mod``
-      modifiers that the in-process ``_add_elastic_timoshenko`` applies are
-      **not** carried into the exported model; the exported Timoshenko beam
-      behaves as a gross-area-shear + P-δ member, not Euler–Bernoulli.
+    * **``ElasticTimoshenkoBeam`` shear is only approximate in the non-fiber
+      path.**  With ``section Elastic`` the export emits the section-tag form,
+      which carries no shear term, so OpenSees substitutes the gross area for
+      the missing shear areas (``Avy = Avz = A``) — a gross-area-shear + P-δ
+      member, not Euler–Bernoulli.  Under ``create_fiber_sections`` the element
+      is instead emitted in its explicit-properties form ``(E, G, A, J, Iy, Iz,
+      Avy, Avz)`` with the material's shear modulus (a fiber section carries no
+      shear term), matching the in-process ``_add_elastic_timoshenko``.
 
     Fiber elements that use **inline** integration syntax (``dispBeamColumn``
     and ``nonlinearBeamColumn``) are emitted with their
@@ -983,10 +984,37 @@ def export_mesh_model_to_tcl(
                     # a fiber section — the integration-based template below is
                     # only for formulations that use beam integration.
                     if elem_type == "ElasticTimoshenkoBeam":
-                        lines.append(
-                            f"element ElasticTimoshenkoBeam {el_tag} "
-                            f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"
+                        _timo_sec = mesh_model.sections.get(sec_name)
+                        _timo_mat = (
+                            mesh_model.materials.get(_timo_sec.material)
+                            if _timo_sec is not None
+                            else None
                         )
+                        _shear = _timo_sec.shear_areas() if _timo_sec is not None else None
+                        if _timo_sec is None or _timo_mat is None or _shear is None:
+                            lines.append(
+                                f"element ElasticTimoshenkoBeam {el_tag} "
+                                f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"
+                            )
+                        else:
+                            # A fiber section carries no shear modulus (only the
+                            # torsional ``-GJ``), so ElasticTimoshenkoBeam must
+                            # be emitted in its explicit-properties 3D form
+                            # ``(E, G, A, J, Iy, Iz, Avy, Avz)`` — the shear
+                            # rigidity comes from the material, never a
+                            # substituted modulus.
+                            _E = _timo_mat.E_mod or 2.0e11
+                            _G = _timo_mat.shear_modulus()
+                            _A = getattr(_timo_sec, "A", 0.0) or 0.0
+                            _J = getattr(_timo_sec, "J", 0.0) or 0.0
+                            _I22 = getattr(_timo_sec, "I22", 0.0) or 0.0
+                            _I33 = getattr(_timo_sec, "I33", 0.0) or 0.0
+                            _avy, _avz = _shear
+                            lines.append(
+                                f"element ElasticTimoshenkoBeam {el_tag} "
+                                f"{ni.node_tag} {nj.node_tag} {_E:g} {_G:g} {_A:g} {_J:g} "
+                                f"{_I22:g} {_I33:g} {_avy:g} {_avz:g} {transf_tag} -geomNonlinear"
+                            )
                     else:
                         lines.append(
                             f"element elasticBeamColumn {el_tag} "

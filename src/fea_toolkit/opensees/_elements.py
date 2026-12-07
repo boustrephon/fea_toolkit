@@ -1016,7 +1016,7 @@ class ElementMixin:
         transf_type = self.config.get("geom_transf_type", "Linear")
         transf_tag = tag
         offset = (getattr(self.mesh_model, "frame_end_offsets", None) or {}).get(elem.elem_id)
-        if (
+        has_native_offset = (
             offset is not None
             and self._rigid_offset_method() == "jntOffset"
             and any(
@@ -1030,7 +1030,8 @@ class ElementMixin:
                     offset.off_z_j,
                 )
             )
-        ):
+        )
+        if has_native_offset:
             # Native rigid offset: the flexible span runs centroid-to-centroid
             # while the joints stay on the reference line.  Offsets are GLOBAL,
             # so the local (1, 2, 3) values are rotated via the shared helper.
@@ -1186,6 +1187,17 @@ class ElementMixin:
         if elem_type == "elasticBeamColumn":
             ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], sec_tag, transf_tag)
         elif elem_type == "ElasticTimoshenkoBeam":
+            if has_native_offset:
+                # ElasticTimoshenkoBeam's explicit-properties form reads its
+                # length from the CrdTransf, which does not correctly apply a
+                # native ``-jntOffset`` rigid offset — so the combination is
+                # rejected until explicit rigid arms are prepared in the
+                # Preprocessor (``rigid_offset_method='beam'``/``'mpc'``).
+                raise ValueError(
+                    "element_type='ElasticTimoshenkoBeam' does not support native "
+                    "'-jntOffset' rigid offsets; use rigid_offset_method='beam' or "
+                    "'mpc' (explicit rigid arms), or drop the member's end offsets."
+                )
             self._add_elastic_timoshenko(tag, ni, nj, eff_sec_name, sec_tag, transf_tag)
         else:
             integration = self.config.get("beam_integration", "Lobatto")
@@ -1245,12 +1257,13 @@ class ElementMixin:
         a reduced-material variant's ``E``/``G`` is honoured when it exists and
         the base section is used otherwise.
 
-        ``transf_tag`` may carry a native ``-jntOffset`` rigid offset (the
-        default ``rigid_offset_method``): ``ElasticTimoshenkoBeam`` reads the
-        rigid offsets through its ``CrdTransf`` (its element length is taken
-        from the transformation, which accounts for the offsets), so the shared
-        ``-jntOffset`` geomTransf path is supported directly and needs no
-        separate ``"beam"``/``"mpc"`` representation here.
+        A native ``-jntOffset`` rigid offset (the default
+        ``rigid_offset_method``) is **not** supported by this element: its
+        explicit-properties form reads the element length from the ``CrdTransf``,
+        which does not correctly apply the offsets, so :meth:`_add_beam_column`
+        rejects that combination before it reaches this method.  Use
+        ``rigid_offset_method='beam'``/``'mpc'`` (explicit rigid arms) for an
+        offset Timoshenko member instead.
         """
         sec = self.mesh_model.sections.get(sec_name)
         if sec is None:
