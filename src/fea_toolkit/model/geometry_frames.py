@@ -929,6 +929,25 @@ def _trapezoid_integrals(
     return i1, i2
 
 
+def _gauss_legendre(f, a: float, b: float, n: int = 6) -> float:
+    """Gauss-Legendre quadrature of a scalar callable *f* over ``[a, b]``.
+
+    Integrates ``f(t)`` — a scalar function of the parametric coordinate — over
+    the normalised interval ``[a, b]``.  Used for the displaced lever-arm moment
+    ``∫ w_x(t)·v(t) dt`` of an axial span load through the bow: the integrand is
+    a linear ``w_x`` times a piecewise-linear bow ``v`` (at most quadratic), so a
+    6-point rule is exact apart from the rare bow-knot misalignment, whose error
+    is negligible.  The callable is evaluated one node at a time because the bow
+    callables take a scalar ``t``.
+    """
+    nodes, weights = np.polynomial.legendre.leggauss(n)
+    total = 0.0
+    for node, weight in zip(nodes, weights):
+        t = 0.5 * (b - a) * (node + 1.0) + a
+        total += weight * f(t)
+    return 0.5 * (b - a) * total
+
+
 def member_force_at_t(
     end_force_i, span_loads, t, length, point_loads=None, displaced_shape=None, pdelta_shear=True
 ):
@@ -963,17 +982,19 @@ def member_force_at_t(
             displacement *relative to the straight chord*, and its derivative
             w.r.t. the axial coordinate ``x``, at parametric *t*.  When supplied,
             the compressive axial force ``N`` acting through the bow adds the
-            P-δ term: ``Mz += N·v_y`` and ``My −= N·v_z`` (the two moments follow
-            opposite positive senses — ``My`` sagging +ve, ``Mz`` the opposite),
-            and the matching shear ``dM/dx`` — ``Vy −= d(N·v_y)/dx`` and
-            ``Vz −= d(N·v_z)/dx`` (``Vz = dMy/dx``, ``Vy = −dMz/dx``), which
-            expands to ``N·dv/dx + dN/dx·v`` when the member carries a
-            distributed axial load.  ``None`` (default) is the first-order
+            P-δ moment ``Mz += N·v_y`` and ``My −= N·v_z`` (the two moments
+            follow opposite positive senses — ``My`` sagging +ve, ``Mz`` the
+            opposite), each reduced by the displaced lever arms of the axial
+            loads below the section (``∫w_x·v dx′`` for a distributed axial load
+            and ``px·v(x_p)`` for a concentrated one) so a *varying* ``N`` is
+            not lumped into ``N(t)·v(t)``; and the matching shear ``dM/dx`` —
+            ``Vy −= N·dv_y/dx`` and ``Vz −= N·dv_z/dx`` (``Vz = dMy/dx``,
+            ``Vy = −dMz/dx``).  ``None`` (default) is the first-order
             reconstruction.
         pdelta_shear: Whether the P-δ bow also contributes the tangent-section
             shear terms (``Vy``/``Vz``).  The bow **moment** terms (``N·v``)
             are always applied when a ``displaced_shape`` is supplied; the
-            matching shear terms ``d(N·v)/dx`` are the *tangent-section* shear
+            matching shear terms ``N·dv/dx`` are the *tangent-section* shear
             — the internal force in the deformed member's local frame — and a
             caller that needs the **fixed-frame** force resultant (e.g. a storey
             cut, which must sum to the solved *global* element forces) passes
@@ -1006,13 +1027,6 @@ def member_force_at_t(
     My += x * Vz
     Mz += -x * Vy
 
-    # Axial-force gradient ``dN/dx`` at the section — the distributed axial
-    # (``wx``) load intensity there.  A member with a non-uniform axial span
-    # load has a varying ``N``, so the second-order shear term is the full
-    # derivative ``d(N·v)/dx = N·dv/dx + dN/dx·v`` (see the bow block below),
-    # not just ``N·dv/dx``.
-    dN_dx = 0.0
-
     for ld in span_loads:
         a = min(max(float(ld["a"]), 0.0), 1.0)
         b = min(max(float(ld["b"]), 0.0), 1.0)
@@ -1030,8 +1044,6 @@ def member_force_at_t(
             i1, i2 = _trapezoid_integrals(wa, wb, span, a, a_eff, b_eff, ts)
             if w_a_key == "wx_a":
                 N += L * i1
-                if ts <= b:
-                    dN_dx += wa + (wb - wa) * (ts - a) / span
             elif w_a_key == "wy_a":
                 Vy += L * i1
                 Mz += L * L * i2
@@ -1056,20 +1068,65 @@ def member_force_at_t(
     if displaced_shape is not None:
         v_y, v_z, dv_y, dv_z = displaced_shape(ts)
         # Second-order P-δ: the compressive axial force N acting through the
-        # bow (displacement relative to the straight chord) adds N·v to the
-        # bending moments and d(N·v)/dx to the shears.  My and Mz follow the
-        # opposite positive senses of the first-order terms (My sagging +ve,
-        # Mz the opposite), so the z-bow contributes −N·v_z to My while the
-        # y-bow contributes +N·v_y to Mz.  The matching shear is the full
-        # derivative dM/dx: Vz = dMy/dx → −d(N·v_z)/dx =
-        # −(N·dv_z/dx + dN/dx·v_z), and Vy = −dMz/dx → −d(N·v_y)/dx =
-        # −(N·dv_y/dx + dN/dx·v_y).  For a constant-N member dN/dx is zero and
-        # this reduces to the N·dv/dx terms alone.
-        Mz += N * v_y
-        My -= N * v_z
+        # bow (displacement relative to the straight chord) adds a bending
+        # moment.  For a *constant* N this is ``N·v``; when N varies along the
+        # member each axial-load increment (a distributed ``wx`` span load or a
+        # concentrated ``px`` point load) acts at its **own** displaced lever
+        # arm, so the moment is ``N(x)·v(x) − ∫w_x·v dx′ − Σ px·v(x_p)`` — the
+        # total ``N·v`` minus the lever arms of the axial loads below the
+        # section.  Subtracting ``px·v(x_p)`` cancels the ``px·v(x)`` jump
+        # inside ``N·v``, so a concentrated axial force without a concentrated
+        # couple leaves the moment *continuous* across its application point.
+        # My and Mz follow the opposite positive senses of the first-order terms
+        # (My sagging +ve, Mz the opposite), so the z-bow contributes −N·v_z to
+        # My while the y-bow contributes +N·v_y to Mz.  The matching shear is
+        # the derivative of that (lever-corrected) moment: dM/dx = N·dv/dx —
+        # Vz = dMy/dx → −N·dv_z/dx, Vy = −dMz/dx → −N·dv_y/dx.  The N'·v terms
+        # cancel (the lever derivative removes the N'·v that differentiating
+        # ``N·v`` would contribute), so the shear is ``N·dv/dx`` regardless of
+        # whether N varies.
+        lever_y = 0.0
+        lever_z = 0.0
+        for pl in point_loads or ():
+            a_p = min(max(float(pl["a"]), 0.0), 1.0)
+            px = float(pl["px"])
+            if a_p >= ts or abs(px) < 1e-15:
+                continue
+            v_y_p, v_z_p, _dv_y_p, _dv_z_p = displaced_shape(a_p)
+            lever_y += px * v_y_p
+            lever_z += px * v_z_p
+        for ld in span_loads:
+            a = min(max(float(ld["a"]), 0.0), 1.0)
+            b = min(max(float(ld["b"]), 0.0), 1.0)
+            if b <= a:
+                continue
+            a_eff, b_eff = a, min(b, ts)
+            if b_eff <= a_eff:
+                continue
+            wa = float(ld["wx_a"])
+            wb = float(ld["wx_b"])
+            if abs(wa) < 1e-15 and abs(wb) < 1e-15:
+                continue
+            span = b - a
+            lever_y += L * _gauss_legendre(
+                lambda tt, wa=wa, wb=wb, span=span, a=a: (
+                    (wa + (wb - wa) * (tt - a) / span) * displaced_shape(tt)[0]
+                ),
+                a_eff,
+                b_eff,
+            )
+            lever_z += L * _gauss_legendre(
+                lambda tt, wa=wa, wb=wb, span=span, a=a: (
+                    (wa + (wb - wa) * (tt - a) / span) * displaced_shape(tt)[1]
+                ),
+                a_eff,
+                b_eff,
+            )
+        Mz += N * v_y - lever_y
+        My -= N * v_z - lever_z
         if pdelta_shear:
-            Vy -= N * dv_y + dN_dx * v_y
-            Vz -= N * dv_z + dN_dx * v_z
+            Vy -= N * dv_y
+            Vz -= N * dv_z
 
     return (N, Vy, Vz, T, My, Mz)
 

@@ -59,12 +59,13 @@ def test_fixed_frame_omits_bow_shear_but_keeps_bow_moment():
     assert vz_full == pytest.approx(-P * 0.04)
 
 
-def test_nv_shear_includes_axial_load_gradient():
-    """A distributed axial load adds dN/dx·v to the shear correction.
+def test_varying_n_shear_omits_the_axial_gradient_term():
+    """A varying axial force does not add a ``dN/dx·v`` shear term.
 
-    With ``N`` varying along the member the second-order shear is the full
-    derivative ``d(N·v)/dx = N·dv/dx + dN/dx·v`` — the constant-``N`` term
-    ``N·dv/dx`` is zero for a constant bow, so only the gradient term survives.
+    The P-δ shear is the derivative of the lever-corrected moment, which is
+    ``N·dv/dx``: the ``N′·v`` term from differentiating ``N·v`` cancels against
+    the lever-arm derivative.  With a constant bow (``dv/dx = 0``) the shear is
+    therefore zero even though the axial force varies (``dN/dx = 10``).
     """
     P = 100.0
     end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
@@ -87,11 +88,14 @@ def test_nv_shear_includes_axial_load_gradient():
         return (0.01, 0.0, 0.0, 0.0)
 
     _, Vy, Vz, _, _, Mz = member_force_at_t(end_i, loads, 0.5, 4.0, displaced_shape=bow)
-    # dN/dx·v_y = 10·0.01 → Vy is reduced by 0.1; the z-bow is zero.
-    assert Vy == pytest.approx(-10.0 * 0.01)
+    # No dN/dx·v term: the shear is N·dv/dx = 0 for a constant bow, even though
+    # dN/dx = 10.
+    assert Vy == pytest.approx(0.0)
     assert Vz == pytest.approx(0.0)
-    # Moment still picks up N·v_y (with N grown by the axial load: 100 + 4·5).
-    assert Mz == pytest.approx(120.0 * 0.01)
+    # The moment picks up N·v_y less the displaced lever arm of the distributed
+    # axial load below the section (∫w_x·v dx′ = 10·0.01·2): N·v_y = 120·0.01,
+    # minus 0.2, leaving the I-end axial force times the bow (100·0.01).
+    assert Mz == pytest.approx(100.0 * 0.01)
 
 
 def test_member_force_at_t_amplifies_moment_by_b1():

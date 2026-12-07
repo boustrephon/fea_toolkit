@@ -95,3 +95,37 @@ def test_point_load_creates_a_shear_step_and_moment_kink():
     _N, _Vy, Vz2, _T, My2, _Mz = member_force_at_t(end_i, [], 0.75, L, [point])
     assert Vz2 == pytest.approx(-P / 2.0)
     assert My2 == pytest.approx(P * L / 8.0)
+
+
+def test_point_axial_load_leaves_bow_moment_continuous():
+    """A concentrated axial force without a couple keeps the P-δ moment continuous.
+
+    The compressive axial force acting through the bow adds ``N·v``; a point
+    axial load ``px`` makes ``N`` step, so ``N·v`` would step by ``px·v(x_p)``.
+    ``member_force_at_t`` accounts for the load's displaced lever arm by
+    subtracting ``px·v(x_p)``, which cancels that jump — a concentrated axial
+    force with no concentrated couple must leave the bending moment continuous
+    across its application point.
+    """
+    import math
+
+    P, px, a, L, A = 100.0, -50.0, 0.5, 4.0, 0.01
+
+    def bow(t):
+        tt = min(max(float(t), 0.0), 1.0)
+        v = A * math.sin(math.pi * tt)
+        dv = A * math.pi / L * math.cos(math.pi * tt)
+        return (v, 0.0, dv, 0.0)
+
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+    point = {"a": a, "px": px, "py": 0.0, "pz": 0.0}
+
+    eps = 1e-6
+    _, _, _, _, _, mz_before = member_force_at_t(
+        end_i, [], a - eps, L, [point], displaced_shape=bow
+    )
+    _, _, _, _, _, mz_after = member_force_at_t(end_i, [], a + eps, L, [point], displaced_shape=bow)
+    # Continuous across the load: the jump in N·v is cancelled by the lever arm.
+    assert mz_before == pytest.approx(mz_after, rel=1e-6)
+    # Sanity — both equal the compressive force through the midspan bow.
+    assert mz_before == pytest.approx(P * bow(a)[0], rel=1e-6)
