@@ -99,6 +99,16 @@ def test_unknown_direction_raises():
         )
 
 
+def test_notional_loads_registers_its_pattern_with_zero_self_weight():
+    run = run_recipe(
+        Recipe(steps=[Step("notional_loads", None, {"direction": "+X"})]),
+        _two_storey_model(),
+    )
+    patterns = run.results[0].payload.load_patterns
+    assert "Notional +X" in patterns
+    assert patterns["Notional +X"].self_weight_factor == 0.0
+
+
 def test_the_callers_model_is_never_mutated():
     model = _two_storey_model()
     run_recipe(Recipe(steps=[Step("notional_loads", None, {})]), model)

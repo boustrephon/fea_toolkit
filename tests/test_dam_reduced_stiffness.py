@@ -47,9 +47,15 @@ def test_axial_and_flexural_stiffness_are_reduced_separately():
         _frame_model(),
     )
     col = run.results[0].payload.sections["COL"]
-    assert pytest.approx(0.01 * 0.8) == col.A  # axial: base 0.8
-    assert pytest.approx(2.0 * 0.8 * 0.9) == col.I33  # flexural: 0.8·τ_b
-    assert pytest.approx(1.0 * 0.8 * 0.9) == col.I22
+    # Gross section properties are preserved for gravity self-weight and capacity.
+    assert col.A == 0.01
+    assert col.I33 == 2.0
+    assert col.I22 == 1.0
+    # The reductions live in the stiffness modifiers the builder folds into the
+    # analysis section: AMod ×0.8, I2Mod/I3Mod ×0.8·τ_b.
+    assert col.modifiers["AMod"] == pytest.approx(0.8)
+    assert col.modifiers["I3Mod"] == pytest.approx(0.8 * 0.9)
+    assert col.modifiers["I2Mod"] == pytest.approx(0.8 * 0.9)
 
 
 def test_tau_b_defaults_to_unity():
@@ -58,9 +64,10 @@ def test_tau_b_defaults_to_unity():
         _frame_model(),
     )
     col = run.results[0].payload.sections["COL"]
-    assert pytest.approx(0.01 * 0.8) == col.A
-    assert pytest.approx(2.0 * 0.8) == col.I33  # τ_b = 1 → 0.8·1
-    assert pytest.approx(1.0 * 0.8) == col.I22
+    assert col.A == 0.01
+    assert col.modifiers["AMod"] == pytest.approx(0.8)
+    assert col.modifiers["I3Mod"] == pytest.approx(0.8)  # τ_b = 1 → 0.8·1
+    assert col.modifiers["I2Mod"] == pytest.approx(0.8)
 
 
 def test_the_callers_model_is_never_mutated():

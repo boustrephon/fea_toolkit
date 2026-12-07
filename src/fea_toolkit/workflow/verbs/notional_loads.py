@@ -83,6 +83,11 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
     from ...opensees.preprocessor import _copy_for_preprocessing
 
     b = ModelBuilder(model=_copy_for_preprocessing(context.model_data))
+    # Register the notional-load pattern before adding its loads, so the emitted
+    # joint loads reference a defined pattern.  Use zero self-weight for a newly
+    # registered pattern; an existing pattern (same name) is left untouched.
+    if pattern not in b.model.load_patterns:
+        b.add_load_pattern(pattern, "Other", self_weight_factor=0.0)
     gravity = storey_gravity_loads(b.model, z_tolerance)
 
     applied = 0

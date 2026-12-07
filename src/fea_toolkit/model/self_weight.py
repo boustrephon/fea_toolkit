@@ -117,6 +117,21 @@ def storey_gravity_loads(
     steel-frame provision and slab self-weight attribution (net area, openings)
     is a separate refinement.
 
+    Two further limits are deliberate:
+
+    * **Unfactored.**  Self-weight and downward joint loads are summed
+      as-authored — no load-pattern or load-combination factor is applied — so
+      the result is the *unfactored* gravity.  A caller that needs the gravity
+      of a specific factored combination must apply those factors itself (the
+      ``notional_loads`` verb authors one step per lateral direction under its
+      own pattern and leaves combination factoring to the case definitions).
+    * **Span loads are not tallied.**  Only member self-weight and downward
+      *joint* loads contribute; a frame carrying a downward **distributed**
+      (span) load — e.g. a floor load on a beam — contributes nothing here
+      unless it is also modelled as joint loads.  Models whose governing
+      gravity sits on frame spans must convert those span loads to equivalent
+      joint loads (or extend this helper) before the notional load is computed.
+
     Args:
         model: A ``SAPModelData`` or ``MeshModel``.
         z_tolerance: Storey-clustering band, in model length units.
