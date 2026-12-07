@@ -101,9 +101,13 @@ route.
    emitted loads are written under (one step per lateral direction), **not** a
    source-pattern filter, so a factored combination's `1.2·DEAD + 1.6·LIVE`
    split cannot be reproduced by authoring separate notional steps.  To keep
-   the DEAD and LIVE contributions distinct, filter the source patterns
-   **before** this step (or factor the merged total at the case level); see
-   ``storey_gravity_loads``'s note.
+   the DEAD and LIVE contributions distinct, author **separate** notional steps
+   — one per source pattern, filtering the source patterns before each step so
+   each pattern's gravity is tallied before it is merged.  Factoring the merged
+   total at the case level is correct **only** when the combination's effective
+   gravity factor is identical at every storey (the DEAD and LIVE storey
+   distributions are proportional) — a merged total cannot recover differing
+   per-pattern contributions; see ``storey_gravity_loads``'s note.
    `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
    `dam_reduced_stiffness` workflow verb applies the two reductions **separately**
@@ -221,7 +225,11 @@ from the local end forces (``localForces`` 12-component order
 ``Lb`` (the unbraced length for §F2 lateral-torsional buckling) stays a
 user-supplied modelling input — it is a property of the lateral restraint, not
 something the solve can derive.  Members whose section, material or ``Fy`` is
-missing are skipped, not given fabricated capacities.
+missing are skipped, not given fabricated capacities — as are, on the
+solved-case path, members whose governing moment is **interior**: one carrying
+a span (distributed) load or an interior point load, or one under compression
+with equal single-curvature end moments, whose P-δ interior moment the
+end-forces envelope understates.
 
 
 ## 5. Verdict

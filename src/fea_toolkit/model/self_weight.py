@@ -132,13 +132,16 @@ def storey_gravity_loads(
       summed as-authored — no load-pattern or load-combination factor is
       applied — so the result is the *unfactored* gravity.  Contributions from
       different load patterns (e.g. ``DEAD`` and ``LIVE``) are merged into one
-      total, so a single notional-load pattern cannot reproduce a factored
-      combination's per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  A caller
-      that needs the gravity of a specific factored combination must apply
-      those factors itself — filtering the source patterns **before** the call
-      (the ``notional_loads`` verb's ``pattern`` names its *output* pattern,
-      not a source filter), or factoring the merged total via the case
-      definition.
+      total, so a single call cannot reproduce a factored combination's
+      per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  To keep the DEAD and LIVE
+      contributions distinct, tally them **separately** — filter the source
+      patterns before each call (the ``notional_loads`` verb's ``pattern`` names
+      its *output* pattern, not a source filter) and merge the per-pattern
+      results under the case factors.  Factoring the **merged** total via the
+      case definition is correct **only** when the combination's effective
+      gravity factor is identical at every storey (the DEAD and LIVE storey
+      distributions are proportional) — a merged total cannot recover differing
+      per-pattern contributions otherwise.
     * **Span loads are not tallied.**  Only member self-weight and downward
       *joint* loads contribute; a frame carrying a downward **distributed**
       (span) load — e.g. a floor load on a beam — contributes nothing here

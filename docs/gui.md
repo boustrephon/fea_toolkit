@@ -446,7 +446,7 @@ the same file:
 | `force_quantity` | `"M3"` | End-force component drawn as a flag diagram (a SAP local-DOF label) |
 | `single_view` | `true` | Show one viewport (the active view) instead of the 2×2 quad grid |
 | `toolbar_style` | `"icons"` | Toolbar buttons as `"icons"` (icon-only, hover for the label) or `"text"` |
-| `language` | `"en"` | Interface language — `"en"`, `"es"`, `"zh-Hant-HK"` (Traditional) or `"zh-Hans-CN"` (Simplified) |
+| `language` | `"en"` | Interface language — `"en"`, `"es"`, `"ar"` (العربية), `"zh-Hant-HK"` (Traditional) or `"zh-Hans-CN"` (Simplified) |
 
 The display section is written when the window closes; the interaction keys and
 anything else in the file are left untouched.  A `window` section (written on
@@ -569,7 +569,7 @@ grey.
 
 ### 8.1 Display quality
 
-The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit in the **Config** dialog (the gear button on the View toolbar).  The dialog's **top row** is the **Language** selector — marked with a small **globe** icon, offering English, Español, 繁體中文（香港）and 简体中文（大陆）— which re-renders the whole interface live and is remembered as the `display.language` setting.  The menu/toolbar **labels, their hover tooltips, the dock titles and the dialog's own labels** are all localised:
+The results controls (Deformed shape + **Deform %**, Force diagrams + **Flags %** + the Force selector) and two display-quality knobs sit in the **Config** dialog (the gear button on the View toolbar).  The dialog's **top row** is the **Language** selector — marked with a small **globe** icon, offering English, Español, العربية, 繁體中文（香港）and 简体中文（大陆）— which re-renders the whole interface live and is remembered as the `display.language` setting.  The menu/toolbar **labels, their hover tooltips, the dock titles and the dialog's own labels** are all localised:
 
 | Knob | What it does | Default |
 |---|---|---|
