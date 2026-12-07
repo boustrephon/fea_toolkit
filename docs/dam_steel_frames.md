@@ -45,9 +45,9 @@ in every story — otherwise include notional loads in those combinations too.
 | P-δ (member bowing) capture | member subdivision (`subdivide_members_for_span_loads`, P50) gives intermediate nodes the bow can act through; or the `B1` amplification | ⚠️ partial (see below) |
 | Story P-Δ screening (`B2`) | `storey_stability_coefficient` (θ) — the generic `1/(1 − θ)` amplifier; AISC `B2 = 1/(1 − α·P_story/P_e,story)` with `P_e,story = R_M·Σ(HL/Δ_H)` and `α = 1.0` (LRFD) / `1.6` (ASD) | ✅ landed (D) |
 | Member P-δ screening (`B1`) | `moment_amplification_factor` / `member_stability` in `capacity/stability.py` (L3) | ✅ landed (L3) |
-| Notional loads `0.002 α Y_i` | load patterns + `FramePointLoad` at storeys; `build_gravity_patterns` / `infer_loads` in `_loads_infer.py` | 🚧 gap — no generator |
-| Reduced stiffness `0.8 τ_b EI`, `0.8 EA` | `scale_material_dict` / `stress_scale_factor` (author-in-SI, scale-once) | 🚧 gap — no `τ_b` helper |
-| Member design `K = 1` + H1 interaction | `member_stability` (L3) gives `P_e`/amplification; `capacity/` has GB 50010 / ASCE 41 but no AISC 360 | 🚧 gap — no `capacity/aisc360.py` |
+| Notional loads `0.002 α Y_i` | the `notional_loads` verb → lateral `JointLoad`s at each storey (gravity `Yᵢ` from `storey_gravity_loads`) | ✅ landed |
+| Reduced stiffness `0.8 τ_b EI`, `0.8 EA` | the `dam_reduced_stiffness` verb → `AMod`/`I2Mod`/`I3Mod` modifiers via `tau_b` / `reduced_axial_stiffness` / `reduced_flexural_stiffness` | ✅ landed |
+| Member design `K = 1` + H1 interaction | `capacity/aisc360.py` (`member_design_check` + §E3/§F2) and the `member_design_check` verb | ✅ landed |
 
 ## 3. The one thing to get right — P-δ is not P-Δ
 
@@ -87,8 +87,8 @@ route.
    `b2_moment_amplification`, `notional_load` (`N_i = 0.002·α·Y_i`), and the H1
    interaction (`h1_interaction`), each with a stable `clause_key`.  Registered
    in `capacity/__init__.py`; `tests/test_capacity_aisc360.py`.  Items 2–4 below
-   (notional-load *generation* verb, reduced-stiffness *application* in the
-   Preprocessor, `K = 1` design *wiring*) remain open.
+   (the notional-load *generation* verb, reduced-stiffness *application* and
+   `K = 1` design *wiring*) landed the same day — see each entry below.
 2. ~~**Notional-load generation**~~ ✅ **Landed 2026-12-07** — the
    `notional_loads` verb emits `Nᵢ = 0.002·α·Yᵢ` as lateral `JointLoad`s at each
    storey (the direction set is one step per direction), with the storey gravity
@@ -96,14 +96,16 @@ route.
    downward joint loads, attributed to storey levels via
    `storey_levels_from_z`).  `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
-   `dam_reduced_stiffness` workflow verb applies the two modifiers **separately**
-   (`A → 0.8·A`, `I33/I22 → 0.8·τ_b·I33/I22`) as distinct section `A`/`I`
-   modifiers, never a single shared `E`; it delegates to
-   `capacity/aisc360.reduced_axial_stiffness` / `reduced_flexural_stiffness`
-   (the SI→model-unit conversion stays on the existing `scale_material_dict`
-   path, applied exactly once).  It is **opt-in and AISC-scoped** — a recipe that
-   omits the step (EC3 / GB 50017 / HK, or AISC ELM) is untouched.
-   `tests/test_dam_reduced_stiffness.py`.
+   `dam_reduced_stiffness` workflow verb applies the two reductions **separately**
+   as the section's stiffness **modifiers** (`AMod → 0.8·AMod`,
+   `I2Mod/I3Mod → 0.8·τ_b·I2Mod/I3Mod`), never a single shared `E`; the gross
+   `A`/`I33`/`I22` are **preserved** so gravity self-weight and member capacity
+   keep the gross section while only the analysis stiffness is reduced.  It
+   delegates to `capacity/aisc360.reduced_axial_stiffness` /
+   `reduced_flexural_stiffness` (the SI→model-unit conversion stays on the
+   existing `scale_material_dict` path, applied exactly once).  It is **opt-in
+   and AISC-scoped** — a recipe that omits the step (EC3 / GB 50017 / HK, or
+   AISC ELM) is untouched.  `tests/test_dam_reduced_stiffness.py`.
 4. ~~**`K = 1` design wiring**~~ ✅ **Landed 2026-12-07** — `capacity/aisc360.py`
    now holds the §E3 column strength (`flexural_buckling_stress` /
    `column_strength`), the §F2 flexural strength (`plastic_moment` plus
@@ -198,10 +200,11 @@ so no segment is checked against a neighbouring segment's section.
 from the local end forces (``localForces`` 12-component order
 ``(N, Vy, Vz, T, My, Mz)`` per end):
 
-* ``Pr`` (compression) = ``max(0, fx_i)`` — the local ``fx`` is
+* ``Pr`` (compression) = ``max(0, fx_i, −fx_j)`` — the local ``fx`` is
   **compression-positive** at the I-end (a compressed column yields ``fx_i = +P``);
-  the J-end is its equal-and-opposite reaction, not a second sample.  A member in
-  tension clamps to ``0`` (§H1 is the compression + bending check).
+  the negated J-end force is also admitted for archives whose I-end value is
+  absent or not the compression sample.  A member in tension clamps to ``0``
+  (§H1 is the compression + bending check).
 * ``Mrx`` (major, local 3-3) = ``max(|mz_i|, |mz_j|)``.
 * ``Mry`` (minor, local 2-2) = ``max(|my_i|, |my_j|)``.
 
@@ -319,13 +322,57 @@ consumer *groups* a subdivided member's children back into the parent (via
 `parent_id` / `child_ids`) and reconstructs the **parent's** interior force from the
 parent's end force plus the interior (child-boundary) node displacements.  A
 consumer that only walks the archive's per-child records needs no bow — each child
-is straight, so `member_force_at_t` on it is already exact.
+is straight, so `member_force_at_t` on it is already exact.  That per-child
+exactness is **formulation-dependent**: it holds for a straight-chord element
+(`elasticBeamColumn`, `dispBeamColumn`), whose two-node record carries no
+internal bow, but **not** for an internally geometrically nonlinear child such as
+`forceBeamColumnCBDI`, which can carry P-δ *within* a single two-node element.
+Consumers must therefore not omit bow or section-response handling solely
+because a record has two nodes; the parent-level `N·v` guidance above applies
+whenever the formulation itself does not already carry the internal P-δ.
 
 ```python
+import numpy as np
+from typing import Callable, Optional
+
 from fea_toolkit.model.geometry import get_local_axes
 from fea_toolkit.model.geometry_frames import bow_shape_from_displacements
 
-def member_bow(elem, node_xyz, node_disp, geometry) -> callable | None:
+
+def ordered_node_sequence(elem, geometry) -> list[str]:
+    """Ordered node ids from the member's I-end to its J-end.
+
+    Walks the ``parent_id`` / ``child_ids`` hierarchy so a subdivided member's
+    interior (split) nodes are included in geometric order.
+    """
+    elements = geometry.frame_elements
+
+    def walk(eid: str) -> list[str]:
+        e = elements.get(eid)
+        if e is None:
+            return []
+        kids = [k for k in getattr(e, "child_ids", ()) or ()]
+        if not kids:
+            return [e.node_i, e.node_j]
+        seq = [e.node_i]
+        for k in kids:
+            seq.extend(walk(k)[1:])  # drop each child's shared leading node
+        return seq
+
+    return walk(elem.elem_id)
+
+
+def chord_vector(node_xyz, a, b) -> np.ndarray:
+    """The member's chord vector from end *a* to end *b*."""
+    return np.asarray(node_xyz[b], dtype=float) - np.asarray(node_xyz[a], dtype=float)
+
+
+def chord_length(node_xyz, a, b) -> float:
+    """The member's chord length."""
+    return float(np.linalg.norm(chord_vector(node_xyz, a, b)))
+
+
+def member_bow(elem, node_xyz, node_disp, geometry) -> Optional[Callable]:
     """Build the N·v bow for one (possibly subdivided) member, or None."""
     tags = ordered_node_sequence(elem, geometry)      # parent + interior children
     if len(tags) < 3:                                 # two-node member → no bow
@@ -347,7 +394,8 @@ internally, *including* the geometric-stiffness term:
 
 | Element family | Section response (`eleResponse("section")`) |
 |---|---|
-| **Force-based** — `forceBeamColumn`, `nonlinearBeamColumn`, `forceBeamColumnCBDI`, `mixedBeamColumn` | The **true** second-order interior force: the flexibility formulation enforces equilibrium at each section, so the section forces reflect the P-δ geometric stiffness. |
+| **Force-based (conventional)** — `forceBeamColumn`, `nonlinearBeamColumn` under `PDelta` | The section forces reflect the chord P-Δ, **not** the internal member-bow P-δ: these flexibility elements carry no in-basic-system geometric nonlinearity, so a single element has no internal P-δ for the section query to report.  Subdivide the member when its interior P-δ must be represented. |
+| **Force-based (geometrically nonlinear)** — `forceBeamColumnCBDI`, `mixedBeamColumn -geomNonlinear` | The **true** second-order interior force: the formulation carries P-δ in the basic system and enforces equilibrium at each section, so the section forces reflect the internal P-δ geometric stiffness. |
 | **Displacement-based** — `dispBeamColumn`, `elasticBeamColumn` | **Discretisation-approximate**: interpolated from the nodal displacements through the shape functions, so it is *not* a reliable second-order interior force. |
 
 **What it affects** — only the *reported interior force of a **single-element

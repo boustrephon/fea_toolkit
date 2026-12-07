@@ -92,8 +92,10 @@ reuse for moment magnification.
    `fiber_element_type` and covered by a build-and-run test (not build-only). —
    ✅ landed 2026-12-06 (`tests/test_second_order_elements.py`)
 3. A cantilever test asserts `member_force_at_t` returns the amplified interior
-   moment `≈ 1/(1 − P/P_e)` under `PDelta`. — ✅ landed 2026-12-06
-   (`tests/test_second_order_reconstruction.py`)
+   moment `≈ 1/(1 − P/P_e)` under `PDelta`. — 🚧 open (no test yet compares the
+   solved reconstruction against the cantilever numerical reference `tan(u)/u`;
+   the existing tests are an inequality check `M_bowed > M_straight` and a `B1`
+   check whose amplification is embedded in its bow input)
 4. First-order defaults are unchanged: the θ / `B1` screening verdicts and the
    existing first-order reconstruction are bit-identical to today. — ✅ verified
    by the existing suite (the new elements only activate when selected)

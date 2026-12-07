@@ -15,7 +15,8 @@ category: [archive]
 M1 (steel design close-out) tranche 1c landed: the AISC 360-16 Direct Analysis
 Method formulas now live in a dedicated `capacity/` module.  Relocated from
 `docs/dam_steel_frames.md` §4 gap item 1; the notional-load *generation*,
-reduced-stiffness *application* and `K = 1` *wiring* remain open (gap items 2–4).
+reduced-stiffness *application* and `K = 1` *wiring* follow in the M1d–M1f
+entries below (gap items 2–4).
 
 #### M1c — AISC 360-16 DAM formulas (pure code, no OpenSees)
 
@@ -41,8 +42,10 @@ factor) is new; `stability.py` is member-level only.
 
 Gap item 2 of `docs/dam_steel_frames.md` §4 landed: the `dam_reduced_stiffness`
 workflow verb applies the AISC 360-16 §C2.3 reduced stiffness as **separate**
-section modifiers — `A → 0.8·A` and `I33/I22 → 0.8·τ_b·I33/I22` — rather than a
-single shared material `E` (which cannot express two different factors).  It
+stiffness modifiers — `AMod → 0.8·AMod` and `I2Mod/I3Mod → 0.8·τ_b·I2Mod/I3Mod` —
+rather than a single shared material `E` (which cannot express two different
+factors), preserving the gross `A`/`I33`/`I22` for gravity self-weight and
+member capacity.  It
 delegates to `capacity/aisc360`'s `reduced_axial_stiffness` /
 `reduced_flexural_stiffness` (one owner per fact), targets **frame** sections
 only, and is **opt-in** — a recipe without the step is untouched, so EC3 /
@@ -117,9 +120,10 @@ verb now reads a solved case's element forces straight from the archive.  Its
 reduces the case's local end forces to the three demand dicts with a new pure
 helper, `capacity.aisc360.member_demands_from_forces`:
 
-- `Pr` (compression) = `max(0, fx_i)` — the local `fx` is **compression-positive**
-  at the I-end (verified against `eleResponse("localForces")`: a compressed
-  column yields `fx_i = +P`); the J-end is the equal-and-opposite reaction.
+- `Pr` (compression) = `max(0, fx_i, −fx_j)` — the local `fx` is
+  **compression-positive** at the I-end (verified against `eleResponse("localForces")`:
+  a compressed column yields `fx_i = +P`); the negated J-end force is also
+  admitted for archives whose I-end value is absent or not the compression sample.
 - `Mrx` (major) = `max(|mz_i|, |mz_j|)`, `Mry` (minor) = `max(|my_i|, |my_j|)`.
 
 The check resolves each id to its **root parent** and envelops the leaf forces
@@ -210,9 +214,12 @@ Option B (section-force response) remain, tracked in the P52 entry.
 - `model/storey_response.py` — `sum_storey_forces(mode="cut")` threads a per-member
   `displaced_shape` through its interior-force reconstruction.
 - `tests/test_second_order_reconstruction.py` (11 tests) — the pure `N·v`/`N·dv/dx`
-  mechanics, the AC3 cantilever (`≈ 1/(1−P/P_e)`), and the AC1 AISC Benchmark
-  Case 2 (fixed-base W14×48 column: published base moments 469/598/848 kip·in
-  reproduced within 5 % by a subdivided `PDelta` run).
+  mechanics, a subdivided `PDelta` cantilever inequality check
+  (`M_bowed > M_straight`), a `B1` amplification check whose amplification is
+  embedded in its bow input, and the AC1 AISC Benchmark Case 2 (fixed-base
+  W14×48 column: published base moments 469/598/848 kip·in reproduced within
+  5 % by a subdivided `PDelta` run).  AC3 — a solved reconstruction matching the
+  cantilever numerical reference `tan(u)/u` — remains open (see `milestones.md`).
 
 Note: the exact cantilever beam-column amplification is `tan(u)/u` (with
 `u = L·√(P/EI)`), not the Euler `B1 ≈ 1/(1−P/P_e)` approximation — the two diverge
