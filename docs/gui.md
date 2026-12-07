@@ -872,3 +872,26 @@ model asks for none.
   pickers actually return, why the gesture comes from Qt events rather than VTK
   observers, the logical-versus-device pixel conversion and the calibrated pick
   tolerance — are written up in [Development Notes](dev_notes.md).
+
+### 15.1 Editing the toolbar icons
+
+The toolbar icons are 24 × 24 px SVGs in `src/fea_toolkit/gui/icons/`, mapped
+from stable keys in `fea_toolkit.gui.icons.FILES` and resolved at runtime with
+`importlib.resources.files(...)`.  There is no compiled `.qrc` resource and no
+cache, so an edited SVG is picked up on the next launch (with an editable
+`pip install -e .`):
+
+* **Restyle an existing icon** — overwrite the `.svg` **keeping the filename**
+  (e.g. `open.svg`); no code change is needed.
+* **Add a new icon** — drop in a new `something.svg`, add a `FILES` entry in
+  `gui/icons/__init__.py`, and reference the new key from `gui/main_window.py`
+  where the toolbar action/control is built.
+* **Non-editable installs** — `pip install .` and the Nuitka-built `fea-gui`
+  binary copy/bake the SVGs at build time, so editing source files then needs a
+  reinstall/rebuild (`--include-package-data=fea_toolkit.gui` for Nuitka).
+* The SVGs are dark strokes on a transparent background (a light toolbar is
+  assumed); a dark theme would need a second tinted set or `QIcon` mode
+  recolouring.  Authoring guidance (Inkscape, viewBox, stroke widths) lives in
+  [gui_roadmap.md](gui_roadmap.md) §1.3, and the `test_gui_toolbar.py`
+  `test_every_packaged_icon_loads` test guards that each packaged icon still
+  loads.
