@@ -13,15 +13,36 @@ if TYPE_CHECKING:
     from fea_toolkit.model.sap_data import SAPModelData
 
 
+#: In-basic-system geometrically-nonlinear element types — these carry P-δ
+#: inside the element (one element per member), so a result built with them is
+#: second-order even under a ``"Linear"`` transformation.  Mirrors
+#: ``opensees._elements._GEOM_NL_FIBER_ELEMENTS`` plus the elastic
+#: ``ElasticTimoshenkoBeam`` (always emitted with ``-geomNonlinear``).
+_GEOMETRICALLY_NONLINEAR_ELEMENT_TYPES = frozenset(
+    {"dispBeamColumnNL", "forceBeamColumnCBDI", "mixedBeamColumn", "ElasticTimoshenkoBeam"}
+)
+
+
 def second_order_from_config(config: Optional[dict]) -> bool:
     """Whether *config* runs a second-order (geometric-nonlinear) analysis.
 
     ``geom_transf_type`` of ``"PDelta"`` (chord P-Δ) or ``"Corotational"``
-    (large displacement) makes the analysis second-order; ``"Linear"`` (the
-    builder default) does not.  Used to flag a result so consumers can apply
-    the ``N·v`` second-order reconstruction to the member interior forces.
+    (large displacement) makes the analysis second-order.  An in-basic-system
+    geometrically-nonlinear element (``dispBeamColumnNL``,
+    ``forceBeamColumnCBDI``, ``mixedBeamColumn``, ``ElasticTimoshenkoBeam`` —
+    all carry P-δ inside the element) is second-order too, even under a
+    ``"Linear"`` transformation; ``elasticBeamColumn`` under ``"Linear"`` (the
+    builder default) is first-order.  Used to flag a result so consumers can
+    apply the ``N·v`` second-order reconstruction to the member interior
+    forces.
     """
-    return bool((config or {}).get("geom_transf_type") in ("PDelta", "Corotational"))
+    cfg = config or {}
+    if cfg.get("geom_transf_type") in ("PDelta", "Corotational"):
+        return True
+    for key in ("element_type", "fiber_element_type"):
+        if cfg.get(key) in _GEOMETRICALLY_NONLINEAR_ELEMENT_TYPES:
+            return True
+    return False
 
 
 def run_static_analysis(

@@ -31,6 +31,41 @@ def test_nv_correction_adds_moment_and_shear():
     assert pytest.approx(0.0) == T  # torsion unchanged
 
 
+def test_nv_shear_includes_axial_load_gradient():
+    """A distributed axial load adds dN/dx·v to the shear correction.
+
+    With ``N`` varying along the member the second-order shear is the full
+    derivative ``d(N·v)/dx = N·dv/dx + dN/dx·v`` — the constant-``N`` term
+    ``N·dv/dx`` is zero for a constant bow, so only the gradient term survives.
+    """
+    P = 100.0
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+    # Uniform axial span load wx = 10 → dN/dx = 10 along the whole member.
+    loads = [
+        {
+            "a": 0.0,
+            "b": 1.0,
+            "wx_a": 10.0,
+            "wx_b": 10.0,
+            "wy_a": 0.0,
+            "wy_b": 0.0,
+            "wz_a": 0.0,
+            "wz_b": 0.0,
+        }
+    ]
+
+    def bow(t):
+        # Constant transverse bow v_y = 0.01, no slope (dv_y/dx = dv_z/dx = 0).
+        return (0.01, 0.0, 0.0, 0.0)
+
+    _, Vy, Vz, _, _, Mz = member_force_at_t(end_i, loads, 0.5, 4.0, displaced_shape=bow)
+    # dN/dx·v_y = 10·0.01 → Vy is reduced by 0.1; the z-bow is zero.
+    assert Vy == pytest.approx(-10.0 * 0.01)
+    assert Vz == pytest.approx(0.0)
+    # Moment still picks up N·v_y (with N grown by the axial load: 100 + 4·5).
+    assert Mz == pytest.approx(120.0 * 0.01)
+
+
 def test_member_force_at_t_amplifies_moment_by_b1():
     """AC3 — a bow in the buckling mode amplifies the moment by 1/(1−P/P_e)."""
     P, P_e, L = 800.0, 1600.0, 4.0  # P/P_e = 0.5 -> B1 = 2.0
@@ -154,7 +189,13 @@ def test_pdelta_subdivided_cantilever_amplifies_base_moment():
 
 
 def test_member_force_at_t_reconstructs_amplified_moment_under_pdelta():
-    """AC3 end-to-end: PDelta node displacements feed the bow → N·v correction."""
+    """PDelta node displacements feed the bow, and the ``N·v`` term is applied.
+
+    A mechanical check, not a completed AC3 validation — a solved reconstruction
+    matching the cantilever numerical reference ``tan(u)/u`` remains open (see
+    ``docs/history/_done_log.md``).  It confirms ``member_force_at_t`` adds the
+    ``N·v`` term when a ``displaced_shape`` bow is supplied.
+    """
     import openseespy.opensees as ops
 
     from fea_toolkit.model.geometry_frames import bow_shape_from_displacements
@@ -187,7 +228,12 @@ def test_member_force_at_t_reconstructs_amplified_moment_under_pdelta():
         bow = bow_shape_from_displacements(
             node_tags, node_xyz, node_disp, (0, 0, 1), (0, -1, 0), (1, 0, 0), L
         )
-        # Parent I-end local force = the bottom element's base force.
+        # Parent I-end local force = the bottom element's base force.  The
+        # bottom (first) child shares the fixed base node with the parent, so
+        # its I-end local force is the parent's I-end reaction; the assertions
+        # below verify the bow term is applied to it, not that the reconstructed
+        # interior force matches the solved station moments (that is AC3, still
+        # open — the PDelta second-order forces do not transport linearly).
         f_i = ops.eleResponse(1, "localForces")[:6]
         n_axial = f_i[0]  # compression-positive axial force
 

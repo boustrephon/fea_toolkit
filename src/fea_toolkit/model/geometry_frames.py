@@ -963,9 +963,11 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
             the compressive axial force ``N`` acting through the bow adds the
             P-δ term: ``Mz += N·v_y`` and ``My −= N·v_z`` (the two moments follow
             opposite positive senses — ``My`` sagging +ve, ``Mz`` the opposite),
-            and the matching shear ``dM/dx`` — ``Vy −= N·dv_y/dx`` and
-            ``Vz −= N·dv_z/dx`` (``Vz = dMy/dx``, ``Vy = −dMz/dx``).  ``None``
-            (default) is the first-order reconstruction.
+            and the matching shear ``dM/dx`` — ``Vy −= d(N·v_y)/dx`` and
+            ``Vz −= d(N·v_z)/dx`` (``Vz = dMy/dx``, ``Vy = −dMz/dx``), which
+            expands to ``N·dv/dx + dN/dx·v`` when the member carries a
+            distributed axial load.  ``None`` (default) is the first-order
+            reconstruction.
 
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
@@ -993,6 +995,13 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
     My += x * Vz
     Mz += -x * Vy
 
+    # Axial-force gradient ``dN/dx`` at the section — the distributed axial
+    # (``wx``) load intensity there.  A member with a non-uniform axial span
+    # load has a varying ``N``, so the second-order shear term is the full
+    # derivative ``d(N·v)/dx = N·dv/dx + dN/dx·v`` (see the bow block below),
+    # not just ``N·dv/dx``.
+    dN_dx = 0.0
+
     for ld in span_loads:
         a = min(max(float(ld["a"]), 0.0), 1.0)
         b = min(max(float(ld["b"]), 0.0), 1.0)
@@ -1010,6 +1019,8 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
             i1, i2 = _trapezoid_integrals(wa, wb, span, a, a_eff, b_eff, ts)
             if w_a_key == "wx_a":
                 N += L * i1
+                if ts <= b:
+                    dN_dx += wa + (wb - wa) * (ts - a) / span
             elif w_a_key == "wy_a":
                 Vy += L * i1
                 Mz += L * L * i2
@@ -1035,15 +1046,18 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
         v_y, v_z, dv_y, dv_z = displaced_shape(ts)
         # Second-order P-δ: the compressive axial force N acting through the
         # bow (displacement relative to the straight chord) adds N·v to the
-        # bending moments and N·dv/dx to the shears.  My and Mz follow the
+        # bending moments and d(N·v)/dx to the shears.  My and Mz follow the
         # opposite positive senses of the first-order terms (My sagging +ve,
         # Mz the opposite), so the z-bow contributes −N·v_z to My while the
-        # y-bow contributes +N·v_y to Mz.  The matching shear is dM/dx:
-        # Vz = dMy/dx → −N·dv_z/dx, and Vy = −dMz/dx → −N·dv_y/dx.
+        # y-bow contributes +N·v_y to Mz.  The matching shear is the full
+        # derivative dM/dx: Vz = dMy/dx → −d(N·v_z)/dx =
+        # −(N·dv_z/dx + dN/dx·v_z), and Vy = −dMz/dx → −d(N·v_y)/dx =
+        # −(N·dv_y/dx + dN/dx·v_y).  For a constant-N member dN/dx is zero and
+        # this reduces to the N·dv/dx terms alone.
         Mz += N * v_y
         My -= N * v_z
-        Vy -= N * dv_y
-        Vz -= N * dv_z
+        Vy -= N * dv_y + dN_dx * v_y
+        Vz -= N * dv_z + dN_dx * v_z
 
     return (N, Vy, Vz, T, My, Mz)
 

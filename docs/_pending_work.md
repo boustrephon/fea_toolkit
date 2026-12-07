@@ -748,10 +748,11 @@ long-span beams carrying pipe load.
    * Point `sum_storey_forces(mode="cut")` and the 2D per-member diagram at it,
      replacing the "force constant, moment linear" transport.
 2. **Option B (later, for nonlinear runs) — sample section forces in OpenSees.**
-   `eleResponse(tag, "section", secTag, "force")` at `K` Gauss–Lobatto stations,
-   stored as `force_stations (n_elements, K, 12)`.  Works for *any* analysis
-   (including post-yield), but bloats the archive and is still only as fine as
-   `K`.
+   `eleResponse(tag, "section", secNum, "force")` at `K` Gauss–Lobatto stations
+   (``secNum`` is the **integration-point number**, ``1 … numSections``, not a
+   section tag), stored as `force_stations (n_elements, K, 12)`.  Works for
+   *any* analysis (including post-yield), but bloats the archive and is still
+   only as fine as `K`.
 
 **Validation.** Simply-supported beam under a uniform load → midspan
 `M = wL²/8`; cantilever with a tip load → linear moment; a column under
@@ -1798,8 +1799,11 @@ correction is in: `member_force_at_t` / `sample_member_forces` accept an optiona
 displacements; `analysis/static.py` flags `second_order` in the result metadata;
 and `sum_storey_forces(mode="cut")` threads a per-member `displaced_shape`
 through its reconstruction.  `tests/test_second_order_reconstruction.py` covers
-the pure mechanics, the AC3 cantilever (≈ `1/(1−P/P_e)`), and the AC1 AISC
+the pure mechanics, a `B1` amplification check whose amplification is embedded
+in its bow input (≈ `1/(1−P/P_e)`), and the AC1 AISC
 Benchmark Case 2 (fixed-base W14×48, published base moments within 5 %).
+AC3 — a solved reconstruction matching the cantilever numerical reference
+`tan(u)/u` — remains open (see `docs/history/_done_log.md`).
 **Remaining:** the end-to-end consumer wiring — the report / storey-profile
 caller still has to build the bow from the archive's node displacements and pass
 it to `sum_storey_forces` / the per-member force diagram — and Option B

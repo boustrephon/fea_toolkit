@@ -1316,17 +1316,28 @@ def sum_storey_forces(
 
         *t* is the parametric position measured from the member's **lower** end
         (the frame ``sum_storey_forces`` uses).  When the member carries the
-        local I-end force, its span-load trapezoids and its section angle, the
-        local interior force is re-expanded with
-        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` and rotated
-        to global; otherwise ``None`` is returned so the caller falls back to
-        the force-constant transport.
+        local I-end force and its section angle, the local interior force is
+        re-expanded with
+        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` — using the
+        span-load trapezoids, point loads and/or a ``displaced_shape`` bow when
+        supplied — and rotated to global; otherwise ``None`` is returned so the
+        caller falls back to the force-constant transport.
         """
         local_f_i = member.get("local_f_i")
         span_loads = member.get("span_loads")
         point_loads = member.get("point_loads")
         angle = member.get("angle")
-        if local_f_i is None or angle is None or (not span_loads and not point_loads):
+        displaced_shape = member.get("displaced_shape")
+        # Eligible when the local I-end force and section angle are present AND
+        # either the member carries loads to re-expand or a supplied bow adds the
+        # P-δ term.  An unloaded member with only a ``displaced_shape`` still
+        # reconstructs (its bow contributes N·v), so the second-order correction
+        # is not silently dropped; the fallback stays for the all-absent case.
+        if (
+            local_f_i is None
+            or angle is None
+            or (not span_loads and not point_loads and displaced_shape is None)
+        ):
             return None
         L = math.sqrt((p_j[0] - p_i[0]) ** 2 + (p_j[1] - p_i[1]) ** 2 + (p_j[2] - p_i[2]) ** 2)
         if L <= 0.0:
@@ -1340,7 +1351,7 @@ def sum_storey_forces(
         downward = p_i[2] > p_j[2]
         t_i = t if not downward else 1.0 - t
         n, vy, vz, tor, my, mz = member_force_at_t(
-            local_f_i, span_loads, t_i, L, point_loads, member.get("displaced_shape")
+            local_f_i, span_loads, t_i, L, point_loads, displaced_shape
         )
         vx, vy_ax, vz_ax = get_local_axes(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
