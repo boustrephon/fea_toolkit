@@ -157,6 +157,10 @@ def h1_interaction(
         A :class:`CapacityResult` with ``value = 1.0`` (the interaction limit),
         ``demand = dcr = utilisation`` and ``clause_key = "AISC360:H1.1"``.
     """
+    # A negative axial demand (tension) must not act as compression credit —
+    # §H1 is the compression + bending check, so a member in tension clamps to
+    # zero axial utilisation rather than reducing its bending utilisation.
+    Pr = max(Pr, 0.0)
     pr_pc = Pr / Pc if Pc > 0.0 else float("inf")
     if Pc <= 0.0 or Mcx <= 0.0 or Mcy <= 0.0:
         return CapacityResult(
@@ -548,8 +552,9 @@ def member_design_check(
     Returns:
         One :class:`MemberDesignResult` per design member — each ``member_groups``
         label first (declaration order), then each un-grouped root parent — in
-        first-seen order.  Members whose section, material, ``E_mod`` or ``Fy``
-        is missing are skipped rather than given fabricated capacities.
+        first-seen order.  Members whose section, material, ``E_mod``, ``Fy``
+        or a flexural inertia (``I33``/``I22``) is missing or nonpositive are
+        skipped rather than given fabricated capacities.
     """
     moment_major = moment_major or {}
     moment_minor = moment_minor or {}
@@ -613,10 +618,14 @@ def member_design_check(
 
         # §E3 column strength — flexural buckling about **both** local axes;
         # the weaker axis (the smaller elastic buckling stress ``Fe = Pe/Ag``)
-        # governs.  A missing (zero) inertia is skipped, never treated as an
-        # infinitely-strong axis.
+        # governs.  A nonpositive inertia about either axis means the section
+        # data is incomplete, so the member is skipped rather than discarding
+        # that (zero-Euler-load) axis and checking only the other — which would
+        # fabricate a passing result from a zero-stiffness axis.
+        if i33 <= 0.0 or i22 <= 0.0:
+            continue
         p_e_candidates = [euler_buckling_load(E, inertia, k, length) for inertia in (i33, i22)]
-        p_e_governing = min((pe for pe in p_e_candidates if pe > 0.0), default=0.0)
+        p_e_governing = min(p_e_candidates)
         fe = p_e_governing / A if A > 0.0 else 0.0
         pn = column_strength(Fy, fe, A)
         pc = phi_c * pn
