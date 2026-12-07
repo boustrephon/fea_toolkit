@@ -537,9 +537,12 @@ def export_mesh_model_to_tcl(
     * **Fiber element types require fiber sections.**  The in-basic-system
       geometric-nonlinear elements (``dispBeamColumnNL``,
       ``forceBeamColumnCBDI``, ``mixedBeamColumn``) are fiber elements, so they
-      are emitted only when ``create_fiber_sections`` is true; with elastic
-      sections they fall back to ``elasticBeamColumn`` (their geometric
-      nonlinearity cannot be represented by a ``section Elastic``).
+      are emitted only when ``create_fiber_sections`` is true; requesting one
+      with an elastic section (``create_fiber_sections`` off, or a section that
+      does not fiber-convert) raises rather than silently downgrading to
+      ``elasticBeamColumn``.  (``ElasticTimoshenkoBeam`` is the one element
+      whose ``-geomNonlinear`` works with a ``section Elastic`` — the elastic
+      section-tag form below.)
     * **``ElasticTimoshenkoBeam`` shear is only approximate in the non-fiber
       path.**  With ``section Elastic`` the export emits the section-tag form,
       which carries no shear term, so OpenSees substitutes the gross area for
@@ -548,6 +551,15 @@ def export_mesh_model_to_tcl(
       is instead emitted in its explicit-properties form ``(E, G, A, J, Iy, Iz,
       Avy, Avz)`` with the material's shear modulus (a fiber section carries no
       shear term), matching the in-process ``_add_elastic_timoshenko``.
+    * **``section Elastic`` / ``ElasticMembranePlateSection`` fall back to a SI
+      steel ``E = 2.0e11 Pa`` when a section's material has no ``E_mod``.**  This
+      default is unit-correct only for SI (N·m) models and is dead for parsed
+      models — the Preprocessor fills every material's ``E_mod`` (via
+      ``apply_material_defaults``), so the fallback fires only for a
+      hand-built ``MeshModel`` whose material omits ``E_mod``.  The
+      ``ElasticTimoshenkoBeam`` explicit-properties path (above) instead
+      **rejects** a missing ``E_mod``, because its ``E`` is passed as an
+      explicit number alongside ``G``.
 
     Fiber elements that use **inline** integration syntax (``dispBeamColumn``
     and ``nonlinearBeamColumn``) are emitted with their
@@ -1003,13 +1015,29 @@ def export_mesh_model_to_tcl(
                             # ``(E, G, A, J, Iy, Iz, Avy, Avz)`` — the shear
                             # rigidity comes from the material, never a
                             # substituted modulus.
-                            _E = _timo_mat.E_mod or 2.0e11
+                            _E = _timo_mat.E_mod
+                            if not _E or _E <= 0.0:
+                                raise ValueError(
+                                    f"element_type='ElasticTimoshenkoBeam' but section "
+                                    f"{sec_name!r} material {_timo_mat.name!r} has no "
+                                    "positive E_mod; cannot emit the explicit-properties "
+                                    "Timoshenko form without a Young's modulus"
+                                )
                             _G = _timo_mat.shear_modulus()
                             _A = getattr(_timo_sec, "A", 0.0) or 0.0
                             _J = getattr(_timo_sec, "J", 0.0) or 0.0
                             _I22 = getattr(_timo_sec, "I22", 0.0) or 0.0
                             _I33 = getattr(_timo_sec, "I33", 0.0) or 0.0
+                            _mods = getattr(_timo_sec, "modifiers", {}) or {}
                             _avy, _avz = _shear
+                            # SAP2000 shear-area modifiers: Avy carries AS2 (the
+                            # strong-axis web shear) and Avz carries AS3 (the
+                            # weak-axis flange shear), so Avy is scaled by A2Mod
+                            # and Avz by A3Mod — matching the runtime
+                            # ``_add_elastic_timoshenko``.  A unity (or absent)
+                            # modifier leaves the shear area unchanged.
+                            _avy *= _mods.get("A2Mod", 1.0)
+                            _avz *= _mods.get("A3Mod", 1.0)
                             lines.append(
                                 f"element ElasticTimoshenkoBeam {el_tag} "
                                 f"{ni.node_tag} {nj.node_tag} {_E:g} {_G:g} {_A:g} {_J:g} "
@@ -1086,15 +1114,31 @@ def export_mesh_model_to_tcl(
                     # Section-tag form: the Tcl 'section Elastic' carries no
                     # shear, so OpenSees substitutes the gross area
                     # (Avy = Avz = A) — a gross-area shear approximation + P-δ,
-                    # not Euler-Bernoulli.
+                    # not Euler-Bernoulli.  ``-geomNonlinear`` is valid with
+                    # this elastic section: ElasticTimoshenkoBeam is the one
+                    # element whose geometric nonlinearity works with
+                    # ``section Elastic``.
                     lines.append(
                         f"element ElasticTimoshenkoBeam {el_tag} "
                         f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"
                     )
-                else:
+                elif elem_type == "elasticBeamColumn":
                     lines.append(
                         f"element elasticBeamColumn {el_tag} "
                         f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag}"
+                    )
+                else:
+                    # A fiber (or otherwise section-requiring) element type with
+                    # an elastic section cannot be emitted — silently downgrading
+                    # ``mixedBeamColumn`` / ``dispBeamColumn`` / … to
+                    # ``elasticBeamColumn`` would discard the requested
+                    # formulation, so reject the unsupported configuration.
+                    raise ValueError(
+                        f"element_type={elem_type!r} requires a fiber section, but "
+                        f"section {sec_name!r} is elastic (create_fiber_sections is "
+                        "off or the section does not fiber-convert); use "
+                        "create_fiber_sections=True or an elastic element type "
+                        "('elasticBeamColumn' / 'ElasticTimoshenkoBeam')"
                     )
 
         # ── Member end releases / partial fixity ─────────────────
