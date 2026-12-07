@@ -59,12 +59,74 @@ def _two_storey_model() -> SAPModelData:
 
 def test_storey_gravity_tallies_self_weight_and_joint_gravity():
     rows = storey_gravity_loads(_two_storey_model())
-    assert [(e, round(g, 9)) for e, g, _ in rows] == [
+    assert [(e, round(g, 9)) for e, g, _ids, _w in rows] == [
         (0.0, 15.0),
         (3.0, 90.0),
         (6.0, 15.0),
     ]
-    assert [sorted(ids) for _, _, ids in rows] == [["1"], ["2"], ["3"]]
+    assert [sorted(ids) for _, _, ids, _w in rows] == [["1"], ["2"], ["3"]]
+
+
+def test_storey_gravity_returns_per_node_contributions():
+    """Each level reports its per-node gravity share, for weighted placement."""
+    model = SAPModelData(
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 0.0, 0.0, 3.0),
+            "3": Node("3", 3, 6.0, 0.0, 3.0),
+        },
+        restraints={},
+        materials={"STEEL": Material(name="STEEL", type="Steel", E_mod=2.0e11, unit_weight=0.0)},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        joint_loads=[
+            JointLoad(pattern="DEAD", node_id="2", fz=-90.0),
+            JointLoad(pattern="DEAD", node_id="3", fz=-30.0),
+        ],
+        groups={},
+        frame_auto_mesh={},
+    )
+    floor = next(r for r in storey_gravity_loads(model) if r[0] == 3.0)
+    _elev, total, node_ids, node_gravity = floor
+    assert total == pytest.approx(120.0)
+    assert sorted(node_ids) == ["2", "3"]
+    assert node_gravity == {"2": pytest.approx(90.0), "3": pytest.approx(30.0)}
+
+
+def test_notional_loads_weighted_by_gravity_contribution():
+    """The notional load is placed proportionally to each node's gravity."""
+    model = SAPModelData(
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 0.0, 0.0, 3.0),
+            "3": Node("3", 3, 6.0, 0.0, 3.0),
+        },
+        restraints={},
+        materials={"STEEL": Material(name="STEEL", type="Steel", E_mod=2.0e11, unit_weight=0.0)},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        joint_loads=[
+            JointLoad(pattern="DEAD", node_id="2", fz=-90.0),
+            JointLoad(pattern="DEAD", node_id="3", fz=-30.0),
+        ],
+        groups={},
+        frame_auto_mesh={},
+    )
+    run = run_recipe(
+        Recipe(steps=[Step("notional_loads", None, {"direction": "+X"})]),
+        model,
+    )
+    loads = [jl for jl in run.results[0].payload.joint_loads if jl.pattern.startswith("Notional")]
+    by_node = {jl.node_id: jl.fx for jl in loads}
+    # Floor gravity 120 → N = 0.002·120, split 90:30 → 0.002·90 : 0.002·30.
+    assert by_node == {"2": pytest.approx(0.002 * 90.0), "3": pytest.approx(0.002 * 30.0)}
+    assert all(jl.fy == 0.0 for jl in loads)
 
 
 def test_notional_loads_push_x_and_skip_the_base():

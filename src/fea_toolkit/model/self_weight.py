@@ -99,7 +99,7 @@ def selection_weight(
 def storey_gravity_loads(
     model: Union["SAPModelData", "MeshModel"],
     z_tolerance: float = 0.5,
-) -> list[tuple[float, float, list[str]]]:
+) -> list[tuple[float, float, list[str], dict[str, float]]]:
     """Per-storey gravity load ``Yᵢ`` — the Direct Analysis Method's notional-load base.
 
     Tallies the downward gravity acting at each storey level so a caller can emit
@@ -119,12 +119,17 @@ def storey_gravity_loads(
 
     Two further limits are deliberate:
 
-    * **Unfactored.**  Self-weight and downward joint loads are summed
-      as-authored — no load-pattern or load-combination factor is applied — so
-      the result is the *unfactored* gravity.  A caller that needs the gravity
-      of a specific factored combination must apply those factors itself (the
-      ``notional_loads`` verb authors one step per lateral direction under its
-      own pattern and leaves combination factoring to the case definitions).
+    * **Unfactored, pattern-merged.**  Self-weight and downward joint loads are
+      summed as-authored — no load-pattern or load-combination factor is
+      applied — so the result is the *unfactored* gravity.  Contributions from
+      different load patterns (e.g. ``DEAD`` and ``LIVE``) are merged into one
+      total, so a single notional-load pattern cannot reproduce a factored
+      combination's per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  A caller
+      that needs the gravity of a specific factored combination must apply
+      those factors itself — authoring one notional step per source pattern, or
+      factoring the merged total via the case definition (the ``notional_loads``
+      verb authors one step per lateral direction under its own pattern and
+      leaves combination factoring to the case definitions).
     * **Span loads are not tallied.**  Only member self-weight and downward
       *joint* loads contribute; a frame carrying a downward **distributed**
       (span) load — e.g. a floor load on a beam — contributes nothing here
@@ -137,8 +142,10 @@ def storey_gravity_loads(
         z_tolerance: Storey-clustering band, in model length units.
 
     Returns:
-        ``[(elevation, gravity_force, node_ids), ...]`` ascending by elevation,
-        where ``node_ids`` are the node ids at that level (for load placement).
+        ``[(elevation, gravity_force, node_ids, node_gravity), ...]`` ascending
+        by elevation, where ``node_ids`` are the node ids at that level and
+        ``node_gravity`` is ``{node_id: contribution}`` — the per-node share of
+        the level's gravity, for proportional notional-load placement.
     """
     import math
 
@@ -157,6 +164,7 @@ def storey_gravity_loads(
             node_elev[nid] = float(elev)
 
     gravity: dict[float, float] = {float(elev): 0.0 for elev, _ in levels}
+    node_gravity: dict[str, float] = {}
 
     # ── Frame self-weight, half to each end node ──
     for elem in model.frame_elements.values():
@@ -183,6 +191,7 @@ def storey_gravity_loads(
             elev = node_elev.get(nid)
             if elev is not None:
                 gravity[elev] += 0.5 * weight
+                node_gravity[nid] = node_gravity.get(nid, 0.0) + 0.5 * weight
 
     # ── Downward joint loads ──
     for load in model.joint_loads:
@@ -190,5 +199,14 @@ def storey_gravity_loads(
             elev = node_elev.get(load.node_id)
             if elev is not None:
                 gravity[elev] += -load.fz
+                node_gravity[load.node_id] = node_gravity.get(load.node_id, 0.0) + (-load.fz)
 
-    return [(elev, gravity[elev], node_ids_at.get(elev, [])) for elev, _ in levels]
+    return [
+        (
+            elev,
+            gravity[elev],
+            node_ids_at.get(elev, []),
+            {nid: node_gravity.get(nid, 0.0) for nid in node_ids_at.get(elev, [])},
+        )
+        for elev, _ in levels
+    ]

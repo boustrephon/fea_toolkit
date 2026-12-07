@@ -6,8 +6,9 @@ applied laterally at each level: ``Nᵢ = 0.002·α·Yᵢ``, where ``α = 1.0`` 
 each storey's gravity (frame self-weight + downward joint loads, via
 :func:`fea_toolkit.model.self_weight.storey_gravity_loads`), computes ``Nᵢ`` with
 :func:`fea_toolkit.capacity.aisc360.notional_load` (the 0.002·α factor lives in
-exactly one place), and emits it as lateral ``JointLoad``s split evenly across
-the nodes at each storey level, in the requested direction.
+exactly one place), and emits it as lateral ``JointLoad``s distributed across
+the nodes at each storey level in proportion to each node's gravity
+contribution, in the requested direction.
 
 The **base** (lowest) level is skipped — a notional load is applied at the
 floor/roof levels, not at the restrained ground.  One step emits one direction's
@@ -93,12 +94,17 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
     applied = 0
     # gravity[1:] drops the lowest (base) level — notional loads act at the
     # floor/roof levels, not at the restrained ground.
-    for _elev, yi, node_ids in gravity[1:]:
+    for _elev, yi, node_ids, node_gravity in gravity[1:]:
         ni = notional_load(alpha, yi)
         if ni <= 0.0 or not node_ids:
             continue
-        share = ni / len(node_ids)
-        for nid in node_ids:
+        # Distribute the notional load proportionally to each node's gravity
+        # contribution, so a more heavily-loaded node carries more of it; equal
+        # (or all-zero) contributions reduce to the even split.
+        weights = [node_gravity.get(nid, 0.0) for nid in node_ids]
+        total = sum(weights)
+        for nid, w in zip(node_ids, weights):
+            share = ni * (w / total) if total > 0.0 else ni / len(node_ids)
             b.add_joint_load(
                 pattern,
                 nid,
