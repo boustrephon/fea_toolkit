@@ -597,8 +597,9 @@ def _case_demands(context: StepContext, case: str):
         ``(axial, moment_major, moment_minor, interior_loaded_ids)`` — the
         three demand dicts keyed by element id plus the set of element ids that
         carry a span load or an interior point load (whose governing moment may
-        be interior) — or ``None`` when the case is absent or recorded no
-        element forces.
+        be interior) — or ``None`` when the case is absent, recorded no element
+        forces, or recorded only **global** forces (no member-local values, so
+        the local Pr/Mr demands cannot be computed).
     """
     from ...capacity.aisc360 import member_demands_from_forces
     from ...io.npz_writer import results_arrays
@@ -612,6 +613,15 @@ def _case_demands(context: StepContext, case: str):
     repo = NpzResultsRepository(arrays)
     forces = repo.element_forces(case)
     if not forces:
+        return None
+    if not repo.forces_are_local() and not any(
+        key.endswith("_local") for entry in forces.values() for key in entry
+    ):
+        # A global-only archive: the bare end-force arrays are in global
+        # coordinates and no member-local ``*_local`` alias exists, so the local
+        # Pr/Mr demands cannot be computed.  Reject rather than pass the global
+        # forces to the helper unchanged (which would read a global ``fx`` as a
+        # local axial force and fabricate a wrong compression demand).
         return None
     axial, moment_major, moment_minor = member_demands_from_forces(forces)
     # Members whose governing moment may be interior — any span (distributed)
@@ -655,7 +665,9 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
     span (distributed) load or an interior point load is also skipped and
     logged — its governing moment may be interior, which the end-forces-only
     envelope understates.  A ``member_groups`` entry that names such a skipped
-    root is dropped wholesale (never checked as a shortened chain).
+    root is dropped wholesale — and **none** of its roots is checked
+    individually, since a surviving sibling alone would fabricate a shortened
+    member.
 
     Args:
         context: The run's working state.  ``model_data`` supplies the members,
@@ -729,10 +741,12 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         if params["member_groups"]:
             filtered_groups: dict = {}
             dropped = []
+            dropped_roots: set = set()
             for label, ids in params["member_groups"].items():
                 group_roots = {get_root_parent(eid, mesh.frame_elements) for eid in ids}
                 if group_roots & interior_roots:
                     dropped.append(label)
+                    dropped_roots |= group_roots
                 else:
                     filtered_groups[label] = ids
             if dropped:
@@ -741,6 +755,16 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
                     f"include an interior-loaded root: {', '.join(dropped)}"
                 )
             member_groups = filtered_groups or None
+            # A root that belongs to a dropped group must not be checked on its
+            # own either: the group was meant to be checked as one member, so a
+            # surviving (non-interior-loaded) root alone would fabricate a
+            # shortened member.  Remove every dropped-group root from the
+            # selection so only intact groups and unrelated members remain.
+            frame_ids = [
+                fid
+                for fid in frame_ids
+                if get_root_parent(fid, mesh.frame_elements) not in dropped_roots
+            ]
         else:
             member_groups = None
     else:

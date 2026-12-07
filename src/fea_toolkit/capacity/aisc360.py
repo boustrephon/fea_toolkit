@@ -298,7 +298,16 @@ def flexural_strength(
     Returns:
         ``Mn`` in model force × length units, or ``0.0`` when ``Fy``/``Zx`` are
         not positive or an LTB-relevant input is not positive.
+
+    Raises:
+        ValueError: If ``Lb`` is negative — a negative unbraced length is not a
+            valid LTB input and must not be read as "fully supported".
     """
+    if Lb < 0.0:
+        raise ValueError(
+            f"flexural_strength: Lb must be >= 0 (got {Lb!r}); a negative unbraced "
+            "length is not a valid lateral-torsional-buckling input"
+        )
     Mp = plastic_moment(Fy, Zx)
     if Mp <= 0.0 or Lb <= 0.0:
         return Mp  # fully supported (Lb = 0) → plastic limit; or no plastic strength
@@ -330,9 +339,11 @@ def _i_section_flexure(sec) -> Optional[tuple[float, float]]:
     ``2·I33/depth`` when ``S33`` is absent; ``h0 = depth − tf``.  Returns ``None``
     when the section is **not** an I-section (a box, pipe, channel, … — the
     I-section LTB formula does not apply) or has no usable ``depth``/``tf``
-    (a plain :class:`Section` rather than an :class:`ISection`), so
-    :func:`member_design_check` falls back to the plastic moment rather than
-    fabricating an LTB check for a non-I shape.
+    (a plain :class:`Section` rather than an :class:`ISection`).
+    :func:`member_design_check` only calls this for an I-section (``shape_id ==
+    "I"``) with a positive ``Lb``, so a ``None`` return there means the member is
+    **unavailable** (skipped), never given the unreduced plastic moment; a
+    non-I section falls through to the plastic moment without calling this.
     """
     if getattr(sec, "shape_id", None) != "I":
         return None
@@ -505,7 +516,8 @@ def member_design_check(
     * **§F2 flexural strength** — ``Mny = Fy·Z22`` (plastic); ``Mnx`` is the
       :func:`flexural_strength` (incl. lateral-torsional buckling) when *Lb* is
       supplied for an I-section, otherwise the plastic ``Fy·Z33`` (fully
-      supported);
+      supported).  An I-section with a positive ``Lb`` but no ``depth``/``tf``
+      geometry is **skipped** rather than given the unreduced plastic moment;
     * **§H1.1 interaction** — :func:`h1_interaction` with the available
       strengths ``Pc = φc·Pn``, ``Mcx = φb·Mnx``, ``Mcy = φb·Mny``.
 
@@ -536,7 +548,10 @@ def member_design_check(
         Lb: ``{element_id: unbraced length for lateral-torsional buckling}``,
             keyed by root or leaf.  When absent for a member (or the section is
             not an I-section), the major-axis flexural strength falls back to
-            the plastic moment (the fully-supported limit).
+            the plastic moment (the fully-supported limit).  A **negative**
+            value raises; a positive value on an I-section whose ``depth``/``tf``
+            are missing skips the member rather than giving it the unreduced
+            plastic moment.
         member_groups: ``{label: [element ids]}`` — combine each listed string
             of (typically collinear) elements into one design member, checked
             once under the *label*.  The listed ids may be roots or leaves; each
@@ -553,8 +568,12 @@ def member_design_check(
         One :class:`MemberDesignResult` per design member — each ``member_groups``
         label first (declaration order), then each un-grouped root parent — in
         first-seen order.  Members whose section, material, ``E_mod``, ``Fy``
-        or a flexural inertia (``I33``/``I22``) is missing or nonpositive are
-        skipped rather than given fabricated capacities.
+        or a flexural inertia (``I33``/``I22``) is missing or nonpositive — or
+        an I-section carrying a positive ``Lb`` but no ``depth``/``tf`` geometry
+        — are skipped rather than given fabricated capacities.
+
+    Raises:
+        ValueError: If a member's resolved ``Lb`` is negative.
     """
     moment_major = moment_major or {}
     moment_minor = moment_minor or {}
@@ -638,8 +657,19 @@ def member_design_check(
         mcy = phi_b * mny
 
         lb = _resolve_member_demand(label, roots, Lb, elements, by_magnitude=True)
-        flex = _i_section_flexure(sec) if lb > 0.0 else None
-        if flex is not None:
+        if lb < 0.0:
+            raise ValueError(
+                f"member_design_check: negative unbraced length {lb!r} for member "
+                f"{label!r} is invalid"
+            )
+        if lb > 0.0 and getattr(sec, "shape_id", None) == "I":
+            flex = _i_section_flexure(sec)
+            if flex is None:
+                # A positive Lb on an I-section must reduce the major-axis
+                # capacity for lateral-torsional buckling; with no usable
+                # depth/tf geometry the member is unavailable, never silently
+                # given the unreduced plastic moment.
+                continue
             sx, h0 = flex
             mnx = flexural_strength(Fy, E, sec.Z33, sx, sec.I22, A, sec.J or 0.0, h0, lb)
         else:

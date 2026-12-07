@@ -280,6 +280,30 @@ def test_member_design_check_applies_ltb_when_lb_given():
     assert r.dcr == pytest.approx(0.929, rel=0.02)
 
 
+def test_flexural_strength_rejects_negative_lb():
+    """A negative unbraced length is rejected, not treated as fully supported."""
+    with pytest.raises(ValueError, match="Lb"):
+        flexural_strength(**_W14X99, Lb=-1.0)
+
+
+def test_member_design_check_rejects_negative_lb():
+    """A negative Lb on a member is rejected, not read as fully supported."""
+    md = _column_model()
+    with pytest.raises(ValueError, match="negative unbraced length"):
+        member_design_check(md, ["C1"], axial_demand={"C1": 1.0e6}, Lb={"C1": -1.0})
+
+
+def test_member_design_check_skips_i_section_without_ltb_geometry():
+    """A positive Lb on an I-section with no depth/tf is unavailable, not plastic.
+
+    The plain ``Section(shape="I/Wide Flange")`` carries ``shape_id == "I"`` but
+    no ``depth``/``tf``, so the LTB reduction cannot be computed.  The member is
+    skipped rather than silently given the unreduced plastic moment.
+    """
+    md = _column_model()  # a plain Section, no depth/tf
+    assert member_design_check(md, ["C1"], axial_demand={"C1": 1.0e6}, Lb={"C1": 3.0}) == []
+
+
 # ── member_demands_from_forces — the solve → design-check bridge ──
 
 

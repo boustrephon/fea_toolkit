@@ -1622,6 +1622,59 @@ class TestEndToEnd:
         assert float(row[3]) > 0.0  # Pr
         assert float(row[9]) > 0.0  # DCR
 
+    def test_member_design_check_drops_a_group_with_an_interior_loaded_root(self):
+        from fea_toolkit.model.model_builder import ModelBuilder
+        from fea_toolkit.model.sap_data import Section
+
+        # Two parallel columns grouped into one member "COL"; only column "1"
+        # carries a span (distributed) load, so its governing moment is interior
+        # and the whole group is dropped — column "2" is not checked on its own.
+        b = ModelBuilder()
+        b.add_node("1", 0.0, 0.0, 0.0)
+        b.add_node("2", 0.0, 0.0, 3.0)
+        b.add_node("3", 2.0, 0.0, 0.0)
+        b.add_node("4", 2.0, 0.0, 3.0)
+        b.add_restraint("1", [1, 1, 1, 1, 1, 1])
+        b.add_restraint("3", [1, 1, 1, 1, 1, 1])
+        b.add_material(
+            "Steel", "Steel", E_mod=2.0e11, G_mod=7.7e10, nu=0.3, unit_weight=0.0, Fy=2.5e8
+        )
+        b.add_section(
+            Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="Steel",
+                A=0.01,
+                I33=8.39e-5,
+                I22=7.66e-6,
+                J=2.0e-6,
+                Z33=2.0e-3,
+                Z22=5.0e-4,
+            )
+        )
+        b.add_frame("1", "1", "2", section="COL")
+        b.add_frame("2", "3", "4", section="COL")
+        b.add_load_pattern("DEAD", "Dead", self_weight_factor=0)
+        b.add_distributed_load("DEAD", "1", "Gravity", val_a=-1000.0, val_b=-1000.0)
+        model = b.build()
+
+        recipe = Recipe(
+            steps=[
+                Step("mesh"),
+                Step("run_static", params={"cases": {"DEAD": {"DEAD": 1.0}}}),
+                Step(
+                    "member_design_check",
+                    params={"case": "DEAD", "member_groups": {"COL": ["1", "2"]}},
+                ),
+            ]
+        )
+        run = run_recipe(recipe, model)
+        table = run.results[-1].payload
+        # "COL" includes an interior-loaded root ("1"), so the group is dropped
+        # wholesale — neither "COL" nor the unloaded column "2" is checked (a
+        # lone "2" would fabricate a shortened member).
+        assert len(table.rows) == 0
+
     def test_a_run_static_step_reports_each_case_before_it_solves(self):
         """``run_recipe(..., on_progress=...)`` fires per case, 1-based."""
         from examples.sample_model import make_sample_model
