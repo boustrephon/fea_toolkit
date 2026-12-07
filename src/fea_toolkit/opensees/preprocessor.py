@@ -3414,23 +3414,31 @@ class Preprocessor:
         )
 
 
-#: Disp-based beam-column elements that silently drop partial-span
-#: ``-beamUniform`` loads (so models built with them need load-boundary
-#: subdivision — P50 Option 1).
-_PARTIAL_SPAN_ELELOAD_DROPPERS = ("dispBeamColumn", "dispBeamColumnNL")
+#: Beam-column elements that mishandle partial-span ``-beamUniform`` loads:
+#: ``dispBeamColumn`` / ``dispBeamColumnNL`` drop them outright, while
+#: ``mixedBeamColumn`` / ``ElasticTimoshenkoBeam`` ignore the partial-span
+#: bounds and apply the load as if full-span.  Models built with any of them
+#: need load-boundary subdivision (P50 Option 1).
+_PARTIAL_SPAN_ELELOAD_DROPPERS = (
+    "dispBeamColumn",
+    "dispBeamColumnNL",
+    "mixedBeamColumn",
+    "ElasticTimoshenkoBeam",
+)
 
 
 def span_load_subdivision_needed(config: dict) -> bool:
-    """Whether *config*'s element choice drops partial-span eleLoad.
+    """Whether *config*'s element choice mishandles partial-span eleLoad.
 
     ``dispBeamColumn`` / ``dispBeamColumnNL`` silently drop partial-span
-    ``-beamUniform`` loads, so a model built with them needs members carrying
-    partial-span / non-uniform loads subdivided at the load boundaries (P50
-    Option 1).  This derives that need from the element-type signals a caller
-    puts in its config: an explicit ``fiber_element_type`` / ``element_type``
-    of a disp-based element, or a fiber rebuild (``create_fiber_sections``)
-    that defaults to one.  ``forceBeamColumn`` and the elastic types accept
-    partial-span eleLoad, so they do not need it.
+    ``-beamUniform`` loads, while ``mixedBeamColumn`` and
+    ``ElasticTimoshenkoBeam`` ignore the partial-span bounds — so a model built
+    with any of them needs members carrying partial-span / non-uniform loads
+    subdivided at the load boundaries (P50 Option 1).  This derives that need
+    from the element-type signals a caller puts in its config: an explicit
+    ``fiber_element_type`` / ``element_type`` of a dropper, or a fiber rebuild
+    (``create_fiber_sections``) that defaults to one.  ``forceBeamColumn`` and
+    ``elasticBeamColumn`` apply partial-span eleLoad, so they do not need it.
     """
     fiber = str(config.get("fiber_element_type", "") or "")
     if fiber:

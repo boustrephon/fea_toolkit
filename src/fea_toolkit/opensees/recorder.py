@@ -540,12 +540,13 @@ def export_mesh_model_to_tcl(
       are emitted only when ``create_fiber_sections`` is true; with elastic
       sections they fall back to ``elasticBeamColumn`` (their geometric
       nonlinearity cannot be represented by a ``section Elastic``).
-    * **``ElasticTimoshenkoBeam`` is exported shear-free.**  The Tcl export emits
-      the section-tag form against the shear-free ``section Elastic`` (Euler–
-      Bernoulli), so the shear areas and ``A2Mod``/``A3Mod`` modifiers that the
-      in-process ``_add_elastic_timoshenko`` applies are **not** carried into the
-      exported model; the exported Timoshenko beam behaves as an Euler–Bernoulli
-      + P-δ member.
+    * **``ElasticTimoshenkoBeam`` is exported with gross-area shear.**  The Tcl
+      export emits the section-tag form against ``section Elastic``, which has
+      no shear term; OpenSees then substitutes the gross area for the missing
+      shear areas (``Avy = Avz = A``), so the shear areas and ``A2Mod``/``A3Mod``
+      modifiers that the in-process ``_add_elastic_timoshenko`` applies are
+      **not** carried into the exported model; the exported Timoshenko beam
+      behaves as a gross-area-shear + P-δ member, not Euler–Bernoulli.
 
     Args:
         mesh_model: Pre-processed mesh model to export.
@@ -970,7 +971,21 @@ def export_mesh_model_to_tcl(
                     config.get("element_type", "forceBeamColumn") if config else "forceBeamColumn"
                 )
 
-                if elem_type == "dispBeamColumn":
+                if elem_type in ("elasticBeamColumn", "ElasticTimoshenkoBeam"):
+                    # Elastic formulations emit their section/tag form even under
+                    # a fiber section — the integration-based template below is
+                    # only for formulations that use beam integration.
+                    if elem_type == "ElasticTimoshenkoBeam":
+                        lines.append(
+                            f"element ElasticTimoshenkoBeam {el_tag} "
+                            f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"
+                        )
+                    else:
+                        lines.append(
+                            f"element elasticBeamColumn {el_tag} "
+                            f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag}"
+                        )
+                elif elem_type == "dispBeamColumn":
                     # dispBeamColumn uses inline Lobatto syntax (required for Xara/OpenSeesRT)
                     lines.append(
                         f"element dispBeamColumn {el_tag} "
@@ -1027,7 +1042,9 @@ def export_mesh_model_to_tcl(
                 )
                 if elem_type == "ElasticTimoshenkoBeam":
                     # Section-tag form: the Tcl 'section Elastic' carries no
-                    # shear, so this is Euler-Bernoulli + P-δ (shear omitted).
+                    # shear, so OpenSees substitutes the gross area
+                    # (Avy = Avz = A) — a gross-area shear approximation + P-δ,
+                    # not Euler-Bernoulli.
                     lines.append(
                         f"element ElasticTimoshenkoBeam {el_tag} "
                         f"{ni.node_tag} {nj.node_tag} {sec_tag} {transf_tag} -geomNonlinear"

@@ -186,6 +186,18 @@ class SectionMixin:
             from ..model.sap_data import ShellSection as _ShellSec
 
             if not isinstance(sec, _ShellSec):
+                # A fiber section's A/I come from its fiber patches, so the
+                # AMod/I2Mod/I3Mod stiffness modifiers the elastic path folds in
+                # cannot be represented — a reduced-stiffness section (e.g. the
+                # DAM's 0.8 factors) would be silently dropped.  Reject it.
+                reduced = {k: mods.get(k, 1.0) for k in ("AMod", "I2Mod", "I3Mod")}
+                if any(abs(v - 1.0) > 1e-12 for v in reduced.values()):
+                    raise ValueError(
+                        f"Fiber sections cannot apply stiffness modifiers "
+                        f"(AMod/I2Mod/I3Mod); section {sec.name!r} carries {reduced}. "
+                        "Disable create_fiber_sections or remove the "
+                        "reduced-stiffness step before a fiber analysis."
+                    )
                 mat = self.mesh_model.materials.get(sec.material)
                 if mat is None:
                     # Missing material reference — generic steel SI defaults

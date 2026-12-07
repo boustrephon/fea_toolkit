@@ -1227,11 +1227,12 @@ class ElementMixin:
 
         The elastic ``section Elastic`` the builder creates carries no shear
         term, so the element is emitted in its explicit-properties 3D form
-        ``(E, G, A, J, Iz, Iy, Avy, Avz, transfTag, '-geomNonlinear')`` with the
+        ``(E, G, A, J, Iy, Iz, Avy, Avz, transfTag, '-geomNonlinear')`` with the
         shear areas taken from :meth:`~fea_toolkit.model.sap_data.Section.shear_areas`.
         A shape with no closed-form shear area falls back to the section-tag
-        form (which reads the shear-free section → Euler-Bernoulli + P-δ) and
-        warns, so a flexure-only "Timoshenko" beam is never emitted silently.
+        form; OpenSees then substitutes the gross area for the missing shear
+        areas (``Avy = Avz = A``), so the fallback is a **gross-area shear**
+        approximation — not shear-free Euler–Bernoulli — and warns.
 
         The properties are read from the *base* section named ``sec_name`` (its
         material ``E``/``G`` and shear areas), not from a per-type
@@ -1277,12 +1278,10 @@ class ElementMixin:
         avy *= mods.get("A2Mod", 1.0)
         avz *= mods.get("A3Mod", 1.0)
         # NOTE — ElasticTimoshenkoBeam's explicit 3D order is
-        # (E, G, A, J, Iz, Iy, Avy, Avz, transfTag), but its local axes are
-        # rotated 90° vs the standard beam-column elements: its local-y (fy)
-        # bending reads the *second* inertia slot, where section Elastic /
-        # elasticBeamColumn read the first.  So to represent the same section
-        # (I33 = strong, I22 = weak) the two inertias are swapped here —
-        # verified against the installed wheel (test_second_order_elements).
+        # (E, G, A, J, Iy, Iz, Avy, Avz, transfTag): Iy *before* Iz, the
+        # reverse of section Elastic's (E, A, Iz, Iy, G, J).  So the two
+        # inertias are passed weak-then-strong (I22 then I33) — verified
+        # against the installed wheel (test_second_order_elements).
         ops.element(
             "ElasticTimoshenkoBeam",
             tag,
@@ -1308,9 +1307,10 @@ class ElementMixin:
         warnings.warn(
             f"element_type='ElasticTimoshenkoBeam' but section {sec_name!r} has no "
             "closed-form shear area (only solid rectangles, solid circles and "
-            "I-sections do).  Emitting the section-tag form — Euler-Bernoulli "
-            "(no shear deformation) with -geomNonlinear, so P-δ is retained but "
-            "shear deformation is omitted.",
+            "I-sections do).  Emitting the section-tag form, where OpenSees "
+            "substitutes the gross area for the missing shear areas "
+            "(Avy = Avz = A) — a gross-area shear approximation, not "
+            "Euler-Bernoulli; P-δ is retained via -geomNonlinear.",
             UserWarning,
             stacklevel=2,
         )

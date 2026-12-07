@@ -371,16 +371,16 @@ class LoadMixin:
         return result
 
     def _rejects_partial_span_eleload(self) -> bool:
-        """True when the current domain's beam-columns drop partial-span eleLoad.
+        """True when the current domain's beam-columns mishandle partial-span eleLoad.
 
-        ``dispBeamColumn`` and ``dispBeamColumnNL`` (the disp-based elements)
-        silently drop any ``-beamUniform`` load carrying partial-span ``a b``
-        arguments
-        (``DispBeamColumn3d::addLoad() -- load type unknown``) and applies
-        nothing, so partial-span and non-uniform distributed *force* loads must
-        fall back to statically-equivalent nodal loads.  Every other beam-column
-        element type the builder emits (``elasticBeamColumn``,
-        ``forceBeamColumn``, ``nonlinearBeamColumn``) accepts them.
+        ``dispBeamColumn`` / ``dispBeamColumnNL`` silently drop any
+        ``-beamUniform`` load carrying partial-span ``a b`` arguments
+        (``DispBeamColumn3d::addLoad() -- load type unknown``), while
+        ``mixedBeamColumn`` and ``ElasticTimoshenkoBeam`` ignore the partial-span
+        bounds and apply the load as if it were full-span.  All four therefore
+        need partial-span and non-uniform distributed *force* loads to fall back
+        to statically-equivalent nodal loads; ``elasticBeamColumn``,
+        ``forceBeamColumn`` and ``nonlinearBeamColumn`` apply them correctly.
 
         The element type is read from the most recent ``build_domain()``
         overrides (``_last_build_overrides``), because ``build_domain()``
@@ -390,7 +390,12 @@ class LoadMixin:
         elem_type = overrides.get("element_type") or self.config.get(
             "element_type", "elasticBeamColumn"
         )
-        return elem_type in ("dispBeamColumn", "dispBeamColumnNL")
+        return elem_type in (
+            "dispBeamColumn",
+            "dispBeamColumnNL",
+            "mixedBeamColumn",
+            "ElasticTimoshenkoBeam",
+        )
 
     def _uses_corotational_transform(self) -> bool:
         """True when the current domain's frames use a Corotational transformation.

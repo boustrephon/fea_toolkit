@@ -124,7 +124,12 @@ def test_elastic_timoshenko_carries_more_flexibility_than_euler_bernoulli():
 
 
 def test_elastic_timoshenko_no_shear_area_warns_and_falls_back():
-    """A pipe has no closed-form shear area: warn + Euler-Bernoulli + P-δ."""
+    """A pipe has no closed-form shear area: warn + gross-area shear + P-δ.
+
+    The section-tag fallback lets OpenSees substitute the gross area for the
+    missing shear areas (``Avy = Avz = A``), so the tip displacement is the
+    Timoshenko flexure plus shear ``P·L/(G·A)`` — not Euler-Bernoulli alone.
+    """
     pipe = PipeSection(
         name="SEC",
         shape="Pipe",
@@ -139,8 +144,35 @@ def test_elastic_timoshenko_no_shear_area_warns_and_falls_back():
     with pytest.warns(UserWarning, match="closed-form shear area"):
         res = _run(_cantilever(pipe), {"element_type": "ElasticTimoshenkoBeam"})
     disp = res["nodal_displacements"]["2"][1]
-    # No shear → reduces to Euler-Bernoulli PL³/(3EI).
-    assert disp == pytest.approx(_P * _L**3 / (3.0 * _E * 3.0e-5), rel=0.1)
+    flex = _P * _L**3 / (3.0 * _E * 3.0e-5)
+    shear = _P * _L / (_G * 6.0e-3)  # gross-area shear, Avy = Avz = A
+    assert disp == pytest.approx(flex + shear, rel=1e-6)
+    # The gross-area shear term is present — strictly more flexible than
+    # Euler-Bernoulli — so the fallback is *not* shear-free.
+    assert disp > flex
+
+
+def test_fiber_sections_reject_reduced_stiffness_modifiers():
+    """A reduced-stiffness section (AMod/I2Mod/I3Mod) is rejected, not silently
+    dropped, when fiber sections are requested."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    sec = _i_section()
+    sec.modifiers = {"AMod": 0.8, "I2Mod": 0.72, "I3Mod": 0.72}
+    md = _cantilever(sec)
+    ops.wipe()
+    try:
+        mm = preprocess_model(
+            md, {"element_type": "forceBeamColumn", "create_fiber_sections": True}
+        )
+        builder = AnalysisBuilder(mm, {"create_fiber_sections": True})
+        with pytest.raises(ValueError, match="cannot apply stiffness modifiers"):
+            builder.build_domain()
+    finally:
+        ops.wipe()
 
 
 def test_shear_areas_closed_forms():
@@ -168,10 +200,13 @@ def test_shear_areas_closed_forms():
 
 
 def test_span_load_subdivision_needed_dispbeamcolumnnl():
+    # Disp-based elements drop partial-span eleLoad; mixedBeamColumn and
+    # ElasticTimoshenkoBeam ignore the partial-span bounds — all four need
+    # load-boundary subdivision.  forceBeamColumnCBDI applies it correctly.
     assert span_load_subdivision_needed({"element_type": "dispBeamColumnNL"}) is True
     assert span_load_subdivision_needed({"element_type": "forceBeamColumnCBDI"}) is False
-    assert span_load_subdivision_needed({"element_type": "mixedBeamColumn"}) is False
-    assert span_load_subdivision_needed({"element_type": "ElasticTimoshenkoBeam"}) is False
+    assert span_load_subdivision_needed({"element_type": "mixedBeamColumn"}) is True
+    assert span_load_subdivision_needed({"element_type": "ElasticTimoshenkoBeam"}) is True
     assert span_load_subdivision_needed({"fiber_element_type": "dispBeamColumnNL"}) is True
 
 
