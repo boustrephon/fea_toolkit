@@ -595,15 +595,27 @@ def _case_demands(context: StepContext, case: str):
 
     Returns:
         ``(axial, moment_major, moment_minor, interior_loaded_ids)`` — the
-        three demand dicts keyed by element id plus the set of element ids that
-        carry a span load or an interior point load (whose governing moment may
-        be interior) — or ``None`` when the case is absent, recorded no element
-        forces, or recorded only **global** forces (no member-local values, so
-        the local Pr/Mr demands cannot be computed).
+        three demand dicts keyed by element id plus the set of element ids
+        whose governing moment may be interior: those carrying a span load or
+        an interior point load, and those under compression with equal
+        single-curvature (opposite-sign) end moments (whose interior P-δ moment
+        the end-forces-only envelope understates) — or ``None`` when the case
+        is absent, recorded no element forces, or recorded only **global**
+        forces (no member-local values, so the local Pr/Mr demands cannot be
+        computed).
     """
-    from ...capacity.aisc360 import member_demands_from_forces
+    from ...capacity.aisc360 import _end_component, member_demands_from_forces
     from ...io.npz_writer import results_arrays
     from ...io.results_repository import NpzResultsRepository
+
+    # A restored archive's end-force convention is retained by ``open_results``
+    # under ``context.results["forces_coordinate_system"]``.  ``results_arrays``
+    # only ever writes "local" archives, so rebuilding a *global* case through it
+    # would overwrite that convention and let the helper read a global ``fx`` as
+    # a local axial force — reject such a case **before** conversion.  A genuinely
+    # local solved case (no retained convention, or ``"local"``) proceeds.
+    if context.results.get("forces_coordinate_system") == "global":
+        return None
 
     arrays = results_arrays(
         context.model_data,
@@ -613,15 +625,6 @@ def _case_demands(context: StepContext, case: str):
     repo = NpzResultsRepository(arrays)
     forces = repo.element_forces(case)
     if not forces:
-        return None
-    if not repo.forces_are_local() and not any(
-        key.endswith("_local") for entry in forces.values() for key in entry
-    ):
-        # A global-only archive: the bare end-force arrays are in global
-        # coordinates and no member-local ``*_local`` alias exists, so the local
-        # Pr/Mr demands cannot be computed.  Reject rather than pass the global
-        # forces to the helper unchanged (which would read a global ``fx`` as a
-        # local axial force and fabricate a wrong compression demand).
         return None
     axial, moment_major, moment_minor = member_demands_from_forces(forces)
     # Members whose governing moment may be interior — any span (distributed)
@@ -633,6 +636,26 @@ def _case_demands(context: StepContext, case: str):
     for eid, loads in repo.point_loads(case).items():
         if any(0.0 < float(pl["a"]) < 1.0 for pl in loads):
             interior_loaded_ids.add(eid)
+    # A second class of interior-governing members: an element under
+    # compression with **equal single-curvature** (opposite-sign) end moments
+    # and no transverse load bows under the axial force, so its interior
+    # P-δ moment ``N·v`` exceeds the end moments — which the end-forces-only
+    # envelope misses.  Such members are rejected too, rather than checked
+    # against the understated end-moment demand (see dam_steel_frames.md §3 for
+    # why a single PDelta element carries no member-bow P-δ).  We **skip**
+    # rather than reconstruct that interior demand because a faithful estimate
+    # needs the B1 amplification (``Cm``, ``Pe1``) *and* knowledge of whether
+    # the case is second-order — neither of which this verb's ``case`` path
+    # currently carries — so the honest answer is to refuse the check.
+    for eid, entry in forces.items():
+        if max(0.0, _end_component(entry, "fx", "i"), -_end_component(entry, "fx", "j")) <= 0.0:
+            continue
+        for comp in ("mz", "my"):
+            mi = _end_component(entry, comp, "i")
+            mj = _end_component(entry, comp, "j")
+            if mi * mj < 0.0 and abs(abs(mi) - abs(mj)) <= 1e-6 * max(abs(mi), abs(mj)):
+                interior_loaded_ids.add(eid)
+                break
     return axial, moment_major, moment_minor, interior_loaded_ids
 
 
@@ -661,13 +684,14 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
     summed span.
 
     Members whose section, material or ``Fy`` is missing are skipped rather than
-    given fabricated capacities.  On the solved-case path, a member carrying a
-    span (distributed) load or an interior point load is also skipped and
-    logged — its governing moment may be interior, which the end-forces-only
-    envelope understates.  A ``member_groups`` entry that names such a skipped
-    root is dropped wholesale — and **none** of its roots is checked
-    individually, since a surviving sibling alone would fabricate a shortened
-    member.
+    given fabricated capacities.  On the solved-case path, a member whose
+    governing moment may be interior — one carrying a span (distributed) load,
+    an interior point load, or (under compression) equal single-curvature end
+    moments whose interior P-δ moment the envelope understates — is also
+    skipped and logged, because the end-forces-only envelope understates that
+    interior moment.  A ``member_groups`` entry that names such a skipped root
+    is dropped wholesale — and **none** of its roots is checked individually,
+    since a surviving sibling alone would fabricate a shortened member.
 
     Args:
         context: The run's working state.  ``model_data`` supplies the members,
@@ -726,7 +750,7 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         )
         if skipped:
             context.log(
-                f"Member design check: skipping {len(skipped)} interior-loaded member(s) "
+                f"Member design check: skipping {len(skipped)} interior-governing member(s) "
                 f"(interior moment understated by the end-forces envelope): "
                 f"{', '.join(skipped)}"
             )
@@ -752,12 +776,12 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
             if dropped:
                 context.log(
                     f"Member design check: dropping {len(dropped)} member group(s) that "
-                    f"include an interior-loaded root: {', '.join(dropped)}"
+                    f"include an interior-governing root: {', '.join(dropped)}"
                 )
             member_groups = filtered_groups or None
             # A root that belongs to a dropped group must not be checked on its
             # own either: the group was meant to be checked as one member, so a
-            # surviving (non-interior-loaded) root alone would fabricate a
+            # surviving (non-interior-governing) root alone would fabricate a
             # shortened member.  Remove every dropped-group root from the
             # selection so only intact groups and unrelated members remain.
             frame_ids = [
