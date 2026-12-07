@@ -11,10 +11,13 @@ the nodes at each storey level in proportion to each node's gravity
 contribution, in the requested direction.
 
 The **base** (lowest) level is skipped — a notional load is applied at the
-floor/roof levels, not at the restrained ground.  One step emits one direction's
-loads under its own pattern (``"Notional +X"``, …); a full DAM case authors one
-step per lateral direction and runs them alongside the gravity + second-order
-analysis.
+floor/roof levels, not at the restrained ground.  The base is always the
+**whole model's** lowest node elevation, independent of the selection, so a
+selection that omits the base still places loads at the selected floor/roof
+rather than skipping that level as if it were the base.  One step emits one
+direction's loads under its own pattern (``"Notional +X"``, …); a full DAM case
+authors one step per lateral direction and runs them alongside the gravity +
+second-order analysis.
 
 The step is **scoped by ``selection``**: both the gravity tally and the lateral
 load placement are restricted to the nodes/frames the selection names (a
@@ -113,30 +116,46 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
         node_ids = None
     else:
         frame_ids = set(step.selection.get_frame_ids(b.model))
-        node_ids = set(step.selection.get_node_ids(b.model))
         # A selected frame contributes its self-weight to its end nodes, so
         # those nodes are in scope for placement even when not named directly.
+        node_ids = set()
         for eid in frame_ids:
             elem = b.model.frame_elements.get(eid)
             if elem is not None:
                 node_ids.add(elem.node_i)
                 node_ids.add(elem.node_j)
+        # Independently selected nodes join the scope only when the selection
+        # names nodes in their own right (``element_types`` includes ``Node``
+        # etc.) — a section- or type-only selection must not drag every joint
+        # into scope.
+        if step.selection.selects_nodes_explicitly():
+            node_ids.update(step.selection.get_node_ids(b.model))
     gravity = storey_gravity_loads(b.model, z_tolerance, frame_ids=frame_ids, node_ids=node_ids)
 
+    # The model base is the lowest node elevation over the *whole* model — not
+    # the lowest selected level — so a selection that excludes the base still
+    # places notional loads at the selected floor/roof instead of skipping that
+    # level as if it were the base.
+    base_z = min((nd.z for nd in b.model.nodes.values()), default=0.0)
+
     applied = 0
-    # gravity[1:] drops the lowest (base) level — notional loads act at the
-    # floor/roof levels, not at the restrained ground.
-    for _elev, yi, node_ids, node_gravity in gravity[1:]:
-        ni = notional_load(alpha, yi)
-        if ni <= 0.0 or not node_ids:
+    storeys = 0
+    # Exclude only the base level: notional loads act at the floor/roof levels,
+    # not at the restrained ground.
+    for elev, yi, level_node_ids, node_gravity in gravity:
+        if abs(elev - base_z) <= z_tolerance:
             continue
+        ni = notional_load(alpha, yi)
+        if ni <= 0.0 or not level_node_ids:
+            continue
+        storeys += 1
         # Distribute the notional load proportionally to each node's gravity
         # contribution, so a more heavily-loaded node carries more of it; equal
         # (or all-zero) contributions reduce to the even split.
-        weights = [node_gravity.get(nid, 0.0) for nid in node_ids]
+        weights = [node_gravity.get(nid, 0.0) for nid in level_node_ids]
         total = sum(weights)
-        for nid, w in zip(node_ids, weights):
-            share = ni * (w / total) if total > 0.0 else ni / len(node_ids)
+        for nid, w in zip(level_node_ids, weights):
+            share = ni * (w / total) if total > 0.0 else ni / len(level_node_ids)
             b.add_joint_load(
                 pattern,
                 nid,
@@ -147,7 +166,7 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
 
     context.model_data = b.model
     context.log(
-        f"notional_loads: {direction} (α={alpha}) on {len(gravity) - 1} storey(s) — "
+        f"notional_loads: {direction} (α={alpha}) on {storeys} storey(s) — "
         f"{applied} joint load(s) as {pattern!r}"
     )
     return [StepResult(kind=MODEL, label="Notional loads added", payload=b.model)]

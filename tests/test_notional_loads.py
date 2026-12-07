@@ -175,3 +175,91 @@ def test_the_callers_model_is_never_mutated():
     model = _two_storey_model()
     run_recipe(Recipe(steps=[Step("notional_loads", None, {})]), model)
     assert [jl.pattern for jl in model.joint_loads] == ["DEAD"]
+
+
+def _two_column_model() -> SAPModelData:
+    """Two parallel columns A (nodes 1→2) and B (nodes 3→4), base→top z=3.
+
+    Each column weighs ``A·unit_weight·L = 0.01·1000·3 = 30``, split half to
+    each end node (15 each).
+    """
+    return SAPModelData(
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 0.0, 0.0, 3.0),
+            "3": Node("3", 3, 4.0, 0.0, 0.0),
+            "4": Node("4", 4, 4.0, 0.0, 3.0),
+        },
+        restraints={},
+        materials={"STEEL": Material(name="STEEL", type="Steel", E_mod=2.0e11, unit_weight=1000.0)},
+        sections={
+            "COL": Section(
+                name="COL",
+                shape="I/Wide Flange",
+                material="STEEL",
+                A=0.01,
+                I33=2.0,
+                I22=1.0,
+                J=0.5,
+            )
+        },
+        frame_elements={
+            "A": FrameElement("A", 1, "1", "2"),
+            "B": FrameElement("B", 2, "3", "4"),
+        },
+        area_elements={},
+        frame_assignments={"A": "COL", "B": "COL"},
+        area_assignments={},
+        joint_loads=[],
+        groups={},
+        frame_auto_mesh={},
+    )
+
+
+def test_notional_loads_floor_only_selection_keeps_the_floor():
+    """Selecting only node "2" still places the floor notional load (0.12 +X).
+
+    The base is excluded by elevation, not by position in the gravity list, so a
+    selection that omits the base must not also skip the selected floor.
+    """
+    from fea_toolkit.model.selection import Selection
+
+    run = run_recipe(
+        Recipe(
+            steps=[
+                Step(
+                    "notional_loads",
+                    Selection(element_types=["Node"], node_ids=["2"]),
+                    {"direction": "+X"},
+                )
+            ]
+        ),
+        _two_storey_model(),
+    )
+    loads = [jl for jl in run.results[0].payload.joint_loads if jl.pattern.startswith("Notional")]
+    by_node = {jl.node_id: jl.fx for jl in loads}
+    # Only the floor (node "2"), whose gravity is the 60 downward joint load.
+    assert by_node == {"2": pytest.approx(0.002 * 60.0)}
+    assert all(jl.fy == 0.0 for jl in loads)
+
+
+def test_notional_loads_column_selection_does_not_touch_other_columns():
+    """A frame-only selection of column A assigns loads to A's nodes, never B's."""
+    from fea_toolkit.model.selection import Selection
+
+    run = run_recipe(
+        Recipe(
+            steps=[
+                Step(
+                    "notional_loads",
+                    Selection(element_types=["Frame"], element_ids=["A"]),
+                    {"direction": "+X"},
+                )
+            ]
+        ),
+        _two_column_model(),
+    )
+    loads = [jl for jl in run.results[0].payload.joint_loads if jl.pattern.startswith("Notional")]
+    node_ids = {jl.node_id for jl in loads}
+    # Column A's top node (gravity 15) only — B's nodes (3/4) are untouched.
+    assert node_ids == {"2"}
