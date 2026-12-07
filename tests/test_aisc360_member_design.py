@@ -312,6 +312,13 @@ def test_member_demands_from_forces_reduces_local_end_forces():
     assert moment_minor == {"1": 20.0, "2": 0.0}
 
 
+def test_member_demands_from_forces_recovers_j_end_compression():
+    # When the I-end records no compression but the J-end carries it (recorded
+    # compression-negative), the negated J-end force recovers the compression.
+    axial, _, _ = member_demands_from_forces({"1": {"fx_i": 0.0, "fx_j": -1200.0}})
+    assert axial == {"1": 1200.0}
+
+
 def test_member_demands_from_forces_prefers_the_local_alias():
     # A global archive can carry only the explicit *_local aliases; those are
     # the member-local values the design check needs, not the bare (global) ones.

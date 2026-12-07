@@ -49,7 +49,8 @@ def test_notional_load_lrfd_and_asd():
 # ── Cm (Eq. A-8-4) ──
 
 
-def test_cm_factor_single_and_reverse_curvature():
+def test_cm_factor_reverse_and_single_curvature():
+    # Positive M1/M2 = reverse (double) curvature; negative = single curvature.
     assert cm_factor(0.5, 1.0) == pytest.approx(0.6 - 0.4 * 0.5)
     assert cm_factor(-0.5, 1.0) == pytest.approx(0.6 - 0.4 * -0.5)
 

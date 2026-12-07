@@ -68,9 +68,9 @@ def notional_load(alpha: float, Y_i: float) -> float:
 def cm_factor(m1: float, m2: float) -> float:
     """Equivalent-uniform-moment factor ``Cm = 0.6 − 0.4(M1/M2)`` (Eq. A-8-4).
 
-    ``M1`` / ``M2`` are the **smaller / larger** end moments, positive for
-    **single curvature** (same-sign end moments) and negative for reverse
-    curvature.
+    ``M1`` / ``M2`` are the **smaller / larger** end moments.  The ratio is
+    **positive for reverse (double) curvature** and **negative for single
+    curvature** (AISC 360-16 Eq. A-8-4 user note).
 
     Returns:
         ``Cm`` (``1.0`` when *m2* vanishes — the no-bending limit).
@@ -324,10 +324,14 @@ def _i_section_flexure(sec) -> Optional[tuple[float, float]]:
 
     ``Sx`` is the section's elastic strong-axis modulus, derived from
     ``2·I33/depth`` when ``S33`` is absent; ``h0 = depth − tf``.  Returns ``None``
-    when the section has no usable ``depth``/``tf`` (a plain :class:`Section`
-    rather than an :class:`ISection`), so :func:`member_design_check` can fall
-    back to the plastic moment rather than fabricate an LTB check.
+    when the section is **not** an I-section (a box, pipe, channel, … — the
+    I-section LTB formula does not apply) or has no usable ``depth``/``tf``
+    (a plain :class:`Section` rather than an :class:`ISection`), so
+    :func:`member_design_check` falls back to the plastic moment rather than
+    fabricating an LTB check for a non-I shape.
     """
+    if getattr(sec, "shape_id", None) != "I":
+        return None
     depth = getattr(sec, "depth", None)
     tf = getattr(sec, "tf", None)
     if not depth or not tf or depth <= 0.0 or tf <= 0.0 or tf >= depth:
@@ -499,6 +503,12 @@ def member_design_check(
     (e.g. a column broken at every floor, or a beam split at an intermediate
     load point) — into a single member: its demands are enveloped over all the
     listed elements and its length is their summed span.
+
+    The demand dicts are taken **as supplied**.  They typically come from
+    :func:`member_demands_from_forces`, which reduces each element's two **end**
+    forces (not interior stations) — so a member whose governing moment is
+    interior must be subdivided (so that station becomes an element boundary) or
+    have its demand supplied explicitly; see that helper's note.
 
     Args:
         md: Parsed :class:`~fea_toolkit.model.sap_data.SAPModelData`.
@@ -680,15 +690,25 @@ def member_demands_from_forces(
     ``eleResponse(tag, "localForces")`` 12-component order
     ``(N, Vy, Vz, T, My, Mz)`` per end, see :func:`member_force_at_t`):
 
-    * **axial** — ``max(0, fx_i)``, the compressive force.  The local ``fx`` is
-      **compression-positive** at the I-end (verified: a compressed column
-      yields ``fx_i = +P``); the J-end is the equal-and-opposite reaction, so it
-      is *not* a second compression sample.  A member in tension clamps to
+    * **axial** — ``max(0, fx_i, −fx_j)``, the compressive force.  The local
+      ``fx`` is **compression-positive** at the I-end (verified: a compressed
+      column yields ``fx_i = +P``), but the J-end can carry the compression in
+      an archive whose I-end value is absent or not the compression sample, so
+      the negated J-end force is also admitted.  A member in tension clamps to
       ``0.0`` (``§H1`` is the compression + bending check).
     * **moment_major** — ``max(|mz_i|, |mz_j|)``, the strong-axis (local 3-3)
       moment.
     * **moment_minor** — ``max(|my_i|, |my_j|)``, the weak-axis (local 2-2)
       moment.
+
+    The envelope is over each element's two **end** forces only.  A member whose
+    governing bending moment is *interior* (e.g. a beam under a distributed
+    load) is therefore captured only when the member is subdivided so that the
+    interior station becomes an element boundary — the span-load subdivision
+    does this for disp-based elements; a single un-subdivided force/elastic
+    element under a distributed load reports only its end moments.  Feed
+    interior stations via :func:`member_force_at_t` (with the recorded span
+    loads) when the governing section is interior.
 
     Args:
         forces: ``{elem_id: {component_end: value}}`` as
@@ -706,7 +726,15 @@ def member_demands_from_forces(
     moment_minor: dict[str, float] = {}
 
     for elem_id, entry in forces.items():
-        axial[elem_id] = max(0.0, _end_component(entry, "fx", "i"))
+        # Compression is carried by whichever end reports it: the I-end is
+        # compression-positive (``fx_i = +P``), but the J-end may carry the
+        # compression in an archive where the I-end value is absent or not the
+        # compression sample — so also admit the negated J-end force.
+        axial[elem_id] = max(
+            0.0,
+            _end_component(entry, "fx", "i"),
+            -_end_component(entry, "fx", "j"),
+        )
         moment_major[elem_id] = max(
             abs(_end_component(entry, "mz", "i")), abs(_end_component(entry, "mz", "j"))
         )
