@@ -946,6 +946,7 @@ def run_linear_cases(
     linear_cfg: Optional[dict] = None,
     raw_out: Optional[dict] = None,
     log: Optional[PipelineLog] = None,
+    config: Optional[dict] = None,
 ) -> pd.DataFrame:
     """Run linear analysis cases and return a summary table.
 
@@ -973,12 +974,14 @@ def run_linear_cases(
             geometry arrays).
         log: Optional :class:`~fea_toolkit.io.log.PipelineLog` (or a ``bool``)
             forwarded to :func:`run_static_cases` for the static pass.
+        config: Optional ``AnalysisBuilder`` config merged over the defaults and
+            used by the solve (and to flag ``second_order`` in the caller).
 
     Returns:
         Summary table (DataFrame) — one row per analysis case.
     """
     rows = []
-    config = {"element_type": "elasticBeamColumn", "verbose": False}
+    config = {"element_type": "elasticBeamColumn", "verbose": False, **(config or {})}
 
     from ..io.log import coerce_log
 

@@ -14,7 +14,7 @@ from fea_toolkit.model.geometry_frames import member_force_at_t, sample_member_f
 
 
 def test_nv_correction_adds_moment_and_shear():
-    """The compressive axial force adds N·v to moments and N·dv/dx to shears."""
+    """The compressive axial force adds N·v to moments (My − N·v_z, Mz + N·v_y) and N·dv/dx to shears."""
     P = 500.0
     end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
 
@@ -23,7 +23,7 @@ def test_nv_correction_adds_moment_and_shear():
 
     N, Vy, Vz, T, My, Mz = member_force_at_t(end_i, [], 0.5, 4.0, displaced_shape=bow)
     assert Mz == pytest.approx(P * 0.01)  # N·v_y
-    assert My == pytest.approx(P * 0.02)  # N·v_z
+    assert My == pytest.approx(-P * 0.02)  # −N·v_z (sagging +ve My)
     assert Vy == pytest.approx(P * 0.03)  # N·dv_y/dx
     assert Vz == pytest.approx(P * 0.04)  # N·dv_z/dx
     assert pytest.approx(P) == N  # axial unchanged
@@ -110,6 +110,11 @@ def test_bow_shape_from_displacements():
     assert shape(0.5)[0] == pytest.approx(0.1)  # the mid-node bow
     assert shape(1.0)[0] == pytest.approx(0.0)
     assert shape(0.5)[1] == pytest.approx(0.0)  # no z-component
+    # The callable promises derivatives w.r.t. the physical x (dv/dx = dv/dt ÷ L),
+    # not the normalized t — a four-unit member with a 0.1 mid-bow has a
+    # piecewise slope of 0.2/L = 0.05 on [0, 0.5].
+    assert shape(0.25)[2] == pytest.approx(0.2 / 4.0)  # dv_y/dx
+    assert shape(0.25)[3] == pytest.approx(0.0)  # dv_z/dx (no z-component)
 
 
 def test_pdelta_subdivided_cantilever_amplifies_base_moment():

@@ -960,9 +960,11 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
             returning the member's **second-order bow** — the local transverse
             displacement *relative to the straight chord*, and its derivative
             w.r.t. the axial coordinate ``x``, at parametric *t*.  When supplied,
-            the compressive axial force ``N`` acting through the bow adds
-            ``N·v`` to ``My``/``Mz`` and ``N·dv/dx`` to ``Vy``/``Vz`` (the P-δ
-            term).  ``None`` (default) is the first-order reconstruction.
+            the compressive axial force ``N`` acting through the bow adds the
+            P-δ term: ``Mz += N·v_y`` and ``My −= N·v_z`` (the two moments follow
+            opposite positive senses — ``My`` sagging +ve, ``Mz`` the opposite),
+            plus ``N·dv/dx`` to ``Vy``/``Vz``.  ``None`` (default) is the
+            first-order reconstruction.
 
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
@@ -1032,9 +1034,12 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
         v_y, v_z, dv_y, dv_z = displaced_shape(ts)
         # Second-order P-δ: the compressive axial force N acting through the
         # bow (displacement relative to the straight chord) adds N·v to the
-        # bending moments and N·dv/dx to the shears.
+        # bending moments and N·dv/dx to the shears.  My and Mz follow the
+        # opposite positive senses of the first-order terms (My sagging +ve,
+        # Mz the opposite), so the z-bow contributes −N·v_z to My while the
+        # y-bow contributes +N·v_y to Mz.
         Mz += N * v_y
-        My += N * v_z
+        My -= N * v_z
         Vy += N * dv_y
         Vz += N * dv_z
 
@@ -1165,11 +1170,13 @@ def bow_shape_from_displacements(node_tags, node_xyz, node_disp, vx, vy, vz, len
     bow_y = bow_y - chord_y
     bow_z = bow_z - chord_z
 
-    # Piecewise-constant slopes of the bow.
+    # Piecewise-constant slopes of the bow.  ``t_nodes`` is parametric (t = x/L),
+    # so the derivative w.r.t. the physical axial coordinate ``x`` is the
+    # t-derivative divided by the member length (dv/dx = dv/dt · dt/dx = dv/dt / L).
     dt = np.diff(t_nodes)
     dt[dt <= 0.0] = np.inf
-    slope_y = np.diff(bow_y) / dt
-    slope_z = np.diff(bow_z) / dt
+    slope_y = np.diff(bow_y) / dt / length
+    slope_z = np.diff(bow_z) / dt / length
     if slope_y.size == 0:
         slope_y = np.zeros(1)
         slope_z = np.zeros(1)

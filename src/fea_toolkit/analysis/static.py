@@ -46,7 +46,8 @@ def run_static_analysis(
             for response-spectrum-related static verification.
         linear_cfg: Linear analysis config (e.g. ``{"cases": [...]}``).
         name: Result label (default ``"StaticAnalysis"``).
-        config: Optional config dict, recorded in the result metadata.
+        config: Optional config dict, passed through to ``run_linear_cases()``
+            for the solve (and to derive the ``second_order`` metadata flag).
         collect_raw: When ``True``, also retain the raw per-case results
             (nodal displacements, local element forces, and — for a shell
             model — the per-area resultants and corner forces) under
@@ -76,6 +77,7 @@ def run_static_analysis(
         linear_cfg=linear_cfg,
         raw_out=raw_out,
         log=log,
+        config=config,
     )
     data: dict = {
         "df_linear": df_linear,
