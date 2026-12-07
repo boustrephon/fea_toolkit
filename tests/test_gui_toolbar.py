@@ -95,6 +95,48 @@ def test_closing_every_panel_individually_still_restores(window):
     assert all(not d.isHidden() for d in docks)
 
 
+def test_restore_uses_fallback_after_a_consumed_snapshot(window):
+    """A consumed pre-maximise snapshot must not steer a later restore.
+
+    Sequence: only the Model panels open, maximise + restore (consuming the
+    snapshot), open the Recipe panel, close every panel individually, then
+    restore.  The final restore must fall back to showing *every* panel — the
+    snapshot was consumed on the first restore — not resurrect the pre-maximise
+    subset (which would leave the Recipe panel hidden).  A subsequent explicit
+    maximise still captures the then-visible panels.
+    """
+    action = window._actions["view.maximise_view"]
+    docks = window._panel_docks()
+    recipe = window._recipe_controller._dock
+
+    # Only the Model panels are open — the Recipe panel is not yet shown.
+    recipe.setVisible(False)
+
+    # Maximise, then restore: the snapshot is consumed on restore.
+    action.setChecked(True)
+    assert all(d.isHidden() for d in docks)
+    action.setChecked(False)
+    assert recipe.isHidden()  # it was hidden before maximising
+    assert all(not d.isHidden() for d in docks if d is not recipe)
+
+    # Open the Recipe panel, then close every panel individually.
+    recipe.setVisible(True)
+    assert all(not d.isHidden() for d in docks)
+    for dock in docks:
+        dock.setVisible(False)
+    assert action.isChecked()  # every panel hidden reads as "maximised"
+
+    # Restore: the consumed snapshot means the fallback shows every panel.
+    action.setChecked(False)
+    assert all(not d.isHidden() for d in docks)
+
+    # A subsequent explicit maximise still captures the currently visible panels.
+    action.setChecked(True)
+    assert all(d.isHidden() for d in docks)
+    action.setChecked(False)
+    assert all(not d.isHidden() for d in docks)
+
+
 def test_view_panels_menu_lists_every_panel(window):
     """View ▸ Panels holds one toggle per panel dock."""
     menus = [

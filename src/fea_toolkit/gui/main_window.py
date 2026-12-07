@@ -2277,6 +2277,10 @@ class MainWindow(QMainWindow):
             for dock in docks:
                 if dock.objectName() in restore:
                     dock.setVisible(True)
+            # Consume the snapshot: a later restore must not resurrect panels the
+            # user has since closed (it falls back to showing every panel), and a
+            # subsequent explicit maximise re-captures the then-visible panels.
+            self._panels_visible_before = set()
 
     def _sync_maximise_checked(self) -> None:
         """Set ``view.maximise_view`` to reflect whether every panel is hidden."""
