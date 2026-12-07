@@ -963,8 +963,9 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
             the compressive axial force ``N`` acting through the bow adds the
             P-δ term: ``Mz += N·v_y`` and ``My −= N·v_z`` (the two moments follow
             opposite positive senses — ``My`` sagging +ve, ``Mz`` the opposite),
-            plus ``N·dv/dx`` to ``Vy``/``Vz``.  ``None`` (default) is the
-            first-order reconstruction.
+            and the matching shear ``dM/dx`` — ``Vy −= N·dv_y/dx`` and
+            ``Vz −= N·dv_z/dx`` (``Vz = dMy/dx``, ``Vy = −dMz/dx``).  ``None``
+            (default) is the first-order reconstruction.
 
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
@@ -1037,11 +1038,12 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
         # bending moments and N·dv/dx to the shears.  My and Mz follow the
         # opposite positive senses of the first-order terms (My sagging +ve,
         # Mz the opposite), so the z-bow contributes −N·v_z to My while the
-        # y-bow contributes +N·v_y to Mz.
+        # y-bow contributes +N·v_y to Mz.  The matching shear is dM/dx:
+        # Vz = dMy/dx → −N·dv_z/dx, and Vy = −dMz/dx → −N·dv_y/dx.
         Mz += N * v_y
         My -= N * v_z
-        Vy += N * dv_y
-        Vz += N * dv_z
+        Vy -= N * dv_y
+        Vz -= N * dv_z
 
     return (N, Vy, Vz, T, My, Mz)
 

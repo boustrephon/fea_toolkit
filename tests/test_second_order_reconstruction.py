@@ -24,8 +24,9 @@ def test_nv_correction_adds_moment_and_shear():
     N, Vy, Vz, T, My, Mz = member_force_at_t(end_i, [], 0.5, 4.0, displaced_shape=bow)
     assert Mz == pytest.approx(P * 0.01)  # N·v_y
     assert My == pytest.approx(-P * 0.02)  # −N·v_z (sagging +ve My)
-    assert Vy == pytest.approx(P * 0.03)  # N·dv_y/dx
-    assert Vz == pytest.approx(P * 0.04)  # N·dv_z/dx
+    # Shear follows dM/dx: Vz = dMy/dx → −N·dv_z/dx, Vy = −dMz/dx → −N·dv_y/dx.
+    assert Vy == pytest.approx(-P * 0.03)
+    assert Vz == pytest.approx(-P * 0.04)
     assert pytest.approx(P) == N  # axial unchanged
     assert pytest.approx(0.0) == T  # torsion unchanged
 
@@ -181,21 +182,27 @@ def test_member_force_at_t_reconstructs_amplified_moment_under_pdelta():
         node_tags = [i + 1 for i in range(N + 1)]
         node_xyz = {t: (0.0, 0.0, (t - 1) * L / N) for t in node_tags}
         node_disp = {t: tuple(ops.nodeDisp(t)) for t in node_tags}
-        # Parent local frame: x=+Z, y=+X, z=+Y.
+        # Parent local frame (geomTransf vecxz=(1,0,0), member axis +Z):
+        # x = +Z, y = (0,-1,0), z = (1,0,0).
         bow = bow_shape_from_displacements(
-            node_tags, node_xyz, node_disp, (0, 0, 1), (1, 0, 0), (0, 1, 0), L
+            node_tags, node_xyz, node_disp, (0, 0, 1), (0, -1, 0), (1, 0, 0), L
         )
         # Parent I-end local force = the bottom element's base force.
         f_i = ops.eleResponse(1, "localForces")[:6]
+        n_axial = f_i[0]  # compression-positive axial force
 
         _, _, _, _, my1, mz1 = member_force_at_t(f_i, [], 0.5, L)
         _, _, _, _, my2, mz2 = member_force_at_t(f_i, [], 0.5, L, displaced_shape=bow)
-        M_straight = math.hypot(my1, mz1)
-        M_bowed = math.hypot(my2, mz2)
-        # The subdivided member has a real bow, and the N·v term amplifies the
-        # interior moment above the straight-chord transport.
-        assert bow(0.5)[0] != 0.0
-        assert M_bowed > M_straight
+        # The lateral +X deflection bows in the local-z direction only (v_y ≈ 0),
+        # so the signed N·v correction lands on My (about local y) — My −= N·v_z —
+        # and leaves Mz (about local z) unchanged.
+        v_y_mid, v_z_mid, _dv_y, _dv_z = bow(0.5)
+        assert v_z_mid != 0.0
+        assert abs(v_y_mid) < abs(v_z_mid) * 1e-6
+        assert my2 == pytest.approx(my1 - n_axial * v_z_mid)
+        assert mz2 == pytest.approx(mz1)
+        # The signed second-order moment exceeds the straight-chord transport.
+        assert abs(my2) > abs(my1)
     finally:
         ops.wipe()
 
