@@ -594,10 +594,11 @@ def _case_demands(context: StepContext, case: str):
         case: A solved case or combination label.
 
     Returns:
-        ``(axial, moment_major, moment_minor, span_loaded_ids)`` — the three
-        demand dicts keyed by element id plus the set of element ids that carry
-        a span load — or ``None`` when the case is absent or recorded no element
-        forces.
+        ``(axial, moment_major, moment_minor, interior_loaded_ids)`` — the
+        three demand dicts keyed by element id plus the set of element ids that
+        carry a span load or an interior point load (whose governing moment may
+        be interior) — or ``None`` when the case is absent or recorded no
+        element forces.
     """
     from ...capacity.aisc360 import member_demands_from_forces
     from ...io.npz_writer import results_arrays
@@ -613,8 +614,16 @@ def _case_demands(context: StepContext, case: str):
     if not forces:
         return None
     axial, moment_major, moment_minor = member_demands_from_forces(forces)
-    span_loaded_ids = set(repo.span_loads(case))
-    return axial, moment_major, moment_minor, span_loaded_ids
+    # Members whose governing moment may be interior — any span (distributed)
+    # load, or a concentrated point load away from the member ends — are
+    # rejected later because the end-forces-only envelope understates their
+    # interior moment.  A point load at an end (a == 0 or a == 1) is already
+    # captured by the end forces, so it does not trigger the rejection.
+    interior_loaded_ids = set(repo.span_loads(case))
+    for eid, loads in repo.point_loads(case).items():
+        if any(0.0 < float(pl["a"]) < 1.0 for pl in loads):
+            interior_loaded_ids.add(eid)
+    return axial, moment_major, moment_minor, interior_loaded_ids
 
 
 def run_member_design_check(context: StepContext, step: Step) -> list[StepResult]:
@@ -643,8 +652,10 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
 
     Members whose section, material or ``Fy`` is missing are skipped rather than
     given fabricated capacities.  On the solved-case path, a member carrying a
-    span (distributed) load is also skipped and logged — its governing moment
-    may be interior, which the end-forces-only envelope understates.
+    span (distributed) load or an interior point load is also skipped and
+    logged — its governing moment may be interior, which the end-forces-only
+    envelope understates.  A ``member_groups`` entry that names such a skipped
+    root is dropped wholesale (never checked as a shortened chain).
 
     Args:
         context: The run's working state.  ``model_data`` supplies the members,
@@ -669,6 +680,7 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
     )
     md = context.model_data
     case = params["case"] or ""
+    member_groups = params["member_groups"] or None
 
     if case:
         # Drive the demands from a solved case.  The mesh the solve ran on
@@ -683,31 +695,54 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         if demands is None:
             context.log(f"Member design check: case {case!r} recorded no element forces — skipped")
             return []
-        axial, moment_major, moment_minor, span_loaded_ids = demands
+        axial, moment_major, moment_minor, interior_loaded_ids = demands
         model = mesh
         if step.selection is None:
             frame_ids = _root_frame_ids(mesh)
         else:
             frame_ids = sorted(step.selection.get_frame_ids(mesh))
-        # A span-loaded member's governing moment may be interior, which the
-        # end-forces-only envelope understates — reject such members rather than
-        # check them against an understated demand.
+        # A member whose governing moment may be interior (a span load or an
+        # interior point load) is understated by the end-forces-only envelope —
+        # reject such members rather than check them against an understated
+        # demand.
         from ...model.tree_utils import get_root_parent
 
-        span_roots = {get_root_parent(eid, mesh.frame_elements) for eid in span_loaded_ids}
-        span_roots.discard(None)
+        interior_roots = {get_root_parent(eid, mesh.frame_elements) for eid in interior_loaded_ids}
+        interior_roots.discard(None)
         skipped = sorted(
-            fid for fid in frame_ids if get_root_parent(fid, mesh.frame_elements) in span_roots
+            fid for fid in frame_ids if get_root_parent(fid, mesh.frame_elements) in interior_roots
         )
         if skipped:
             context.log(
-                f"Member design check: skipping {len(skipped)} span-loaded member(s) "
+                f"Member design check: skipping {len(skipped)} interior-loaded member(s) "
                 f"(interior moment understated by the end-forces envelope): "
                 f"{', '.join(skipped)}"
             )
         frame_ids = [
-            fid for fid in frame_ids if get_root_parent(fid, mesh.frame_elements) not in span_roots
+            fid
+            for fid in frame_ids
+            if get_root_parent(fid, mesh.frame_elements) not in interior_roots
         ]
+        # A root removed above must not be reintroduced through member_groups:
+        # drop the whole group (its members are meant to be checked together),
+        # never a shortened group or the original loaded chain.
+        if params["member_groups"]:
+            filtered_groups: dict = {}
+            dropped = []
+            for label, ids in params["member_groups"].items():
+                group_roots = {get_root_parent(eid, mesh.frame_elements) for eid in ids}
+                if group_roots & interior_roots:
+                    dropped.append(label)
+                else:
+                    filtered_groups[label] = ids
+            if dropped:
+                context.log(
+                    f"Member design check: dropping {len(dropped)} member group(s) that "
+                    f"include an interior-loaded root: {', '.join(dropped)}"
+                )
+            member_groups = filtered_groups or None
+        else:
+            member_groups = None
     else:
         axial = params["axial"]
         moment_major = params["moment_major"] or None
@@ -725,7 +760,7 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         moment_major=moment_major,
         moment_minor=moment_minor,
         Lb=params["Lb"] or None,
-        member_groups=params["member_groups"] or None,
+        member_groups=member_groups,
         k=params["k"],
         phi_c=params["phi_c"],
         phi_b=params["phi_b"],

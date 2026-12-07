@@ -16,6 +16,13 @@ loads under its own pattern (``"Notional +X"``, …); a full DAM case authors on
 step per lateral direction and runs them alongside the gravity + second-order
 analysis.
 
+The step is **scoped by ``selection``**: both the gravity tally and the lateral
+load placement are restricted to the nodes/frames the selection names (a
+selection of only node A leaves node B untouched); ``None`` uses the whole
+model.  The ``pattern`` parameter names the **output** pattern, not a
+source-pattern filter — the tally is unfactored and pattern-merged, so
+source-pattern filtering must be applied to the model before this step.
+
 Like the other authoring verbs, the model is **copied before it is edited** and
 the heavy imports stay inside the function, so the manifest loads OpenSees-free.
 """
@@ -40,7 +47,13 @@ NOTIONAL_LOADS_PARAMS: dict[str, ParamSpec] = {
     "pattern": ParamSpec(
         default="",
         type=str,
-        help="Load-pattern name; empty → 'Notional {direction}'.",
+        help=(
+            "Name of the *output* load pattern the emitted notional loads are "
+            "written under; empty → 'Notional {direction}'.  It is not a "
+            "source-pattern filter — the gravity tally is unfactored and "
+            "pattern-merged (see ``storey_gravity_loads``), so source-pattern "
+            "filtering must be applied to the model before this step."
+        ),
     ),
     "z_tolerance": ParamSpec(
         default=0.5,
@@ -57,7 +70,9 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
         context: The run's working state; ``model_data`` is replaced with the
             edited copy.
         step: The step to run.  ``params`` are ``alpha``, ``direction``,
-            ``pattern`` and ``z_tolerance``.
+            ``pattern`` and ``z_tolerance``.  ``selection`` (when set) scopes
+            both the gravity tally and the load placement to the nodes/frames it
+            names; ``None`` uses the whole model.
 
     Returns:
         One :data:`~fea_toolkit.workflow.steps.MODEL` result.
@@ -89,7 +104,24 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
     # registered pattern; an existing pattern (same name) is left untouched.
     if pattern not in b.model.load_patterns:
         b.add_load_pattern(pattern, "Other", self_weight_factor=0.0)
-    gravity = storey_gravity_loads(b.model, z_tolerance)
+    # Resolve the selection's scope — the frames and nodes it names (or the
+    # whole model when the selection is None) — and use it consistently for the
+    # gravity tally and the lateral-load placement, so a selection of only node
+    # A does not affect node B.
+    if step.selection is None:
+        frame_ids = None
+        node_ids = None
+    else:
+        frame_ids = set(step.selection.get_frame_ids(b.model))
+        node_ids = set(step.selection.get_node_ids(b.model))
+        # A selected frame contributes its self-weight to its end nodes, so
+        # those nodes are in scope for placement even when not named directly.
+        for eid in frame_ids:
+            elem = b.model.frame_elements.get(eid)
+            if elem is not None:
+                node_ids.add(elem.node_i)
+                node_ids.add(elem.node_j)
+    gravity = storey_gravity_loads(b.model, z_tolerance, frame_ids=frame_ids, node_ids=node_ids)
 
     applied = 0
     # gravity[1:] drops the lowest (base) level — notional loads act at the

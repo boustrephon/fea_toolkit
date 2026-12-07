@@ -99,6 +99,9 @@ def selection_weight(
 def storey_gravity_loads(
     model: Union["SAPModelData", "MeshModel"],
     z_tolerance: float = 0.5,
+    *,
+    frame_ids: Optional[set[str]] = None,
+    node_ids: Optional[set[str]] = None,
 ) -> list[tuple[float, float, list[str], dict[str, float]]]:
     """Per-storey gravity load ``Yᵢ`` — the Direct Analysis Method's notional-load base.
 
@@ -108,6 +111,12 @@ def storey_gravity_loads(
     * each active frame element contributes its self-weight
       ``A × unit_weight × L``, split **half to each end node**;
     * each downward joint load (``fz < 0``) contributes ``|fz|`` at its node.
+
+    The tally is **scopable**: ``frame_ids`` (when not ``None``) restricts the
+    frame self-weight to those frames, and ``node_ids`` (when not ``None``)
+    restricts the storey levels, the joint-load tally and the node set a
+    notional load is placed on.  ``None`` (the default) tallies the whole
+    model.
 
     Each node's contribution is attributed to the storey level its Z coordinate
     clusters into (via
@@ -126,10 +135,10 @@ def storey_gravity_loads(
       total, so a single notional-load pattern cannot reproduce a factored
       combination's per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  A caller
       that needs the gravity of a specific factored combination must apply
-      those factors itself — authoring one notional step per source pattern, or
-      factoring the merged total via the case definition (the ``notional_loads``
-      verb authors one step per lateral direction under its own pattern and
-      leaves combination factoring to the case definitions).
+      those factors itself — filtering the source patterns **before** the call
+      (the ``notional_loads`` verb's ``pattern`` names its *output* pattern,
+      not a source filter), or factoring the merged total via the case
+      definition.
     * **Span loads are not tallied.**  Only member self-weight and downward
       *joint* loads contribute; a frame carrying a downward **distributed**
       (span) load — e.g. a floor load on a beam — contributes nothing here
@@ -140,6 +149,11 @@ def storey_gravity_loads(
     Args:
         model: A ``SAPModelData`` or ``MeshModel``.
         z_tolerance: Storey-clustering band, in model length units.
+        frame_ids: Optional set of frame element ids restricting the self-weight
+            tally; ``None`` (default) tallies every active frame.
+        node_ids: Optional set of node ids restricting the storey levels, the
+            joint-load tally and the placement node set; ``None`` (default) uses
+            every node.
 
     Returns:
         ``[(elevation, gravity_force, node_ids, node_gravity), ...]`` ascending
@@ -151,7 +165,10 @@ def storey_gravity_loads(
 
     from .storey_response import storey_levels_from_z
 
-    node_keys = list(model.nodes)
+    if node_ids is None:
+        node_keys = list(model.nodes)
+    else:
+        node_keys = [nid for nid in model.nodes if nid in node_ids]
     levels = storey_levels_from_z([model.nodes[k].z for k in node_keys], z_tolerance)
 
     # node id → its clustered elevation
@@ -169,6 +186,8 @@ def storey_gravity_loads(
     # ── Frame self-weight, half to each end node ──
     for elem in model.frame_elements.values():
         if getattr(elem, "inactive", False):
+            continue
+        if frame_ids is not None and elem.elem_id not in frame_ids:
             continue
         sec_name = model.frame_assignments.get(elem.elem_id)
         sec = model.sections.get(sec_name) if sec_name else None
@@ -195,6 +214,8 @@ def storey_gravity_loads(
 
     # ── Downward joint loads ──
     for load in model.joint_loads:
+        if node_ids is not None and load.node_id not in node_ids:
+            continue
         if load.fz < 0.0:
             elev = node_elev.get(load.node_id)
             if elev is not None:

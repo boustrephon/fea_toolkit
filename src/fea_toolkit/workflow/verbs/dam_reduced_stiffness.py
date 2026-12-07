@@ -24,6 +24,12 @@ buckling-curve methods) and AISC ELM runs are unaffected.  It targets **frame**
 sections only (the members that contribute to stability); shell sections are not
 reduced, because the DAM is a steel-frame provision.
 
+The reduction stays **scoped to the selection**: when every member using a
+section is selected the shared section is reduced in place, but when only some
+of a section's users are selected the verb creates a ``<name>__dam_reduced``
+section variant and reassigns just the selected members — so an unselected
+member sharing the section keeps its unreduced stiffness.
+
 Like :mod:`fea_toolkit.workflow.verbs.scale_sections`, the parsed model is
 **copied before it is edited** (``_copy_for_preprocessing`` + ``dataclasses.replace``),
 so a recipe never mutates the caller's model, and the Preprocessor import is
@@ -50,27 +56,6 @@ DAM_REDUCED_STIFFNESS_PARAMS: dict[str, ParamSpec] = {
 }
 
 
-def _selected_frame_sections(model: Any, selection: Any) -> list[str]:
-    """The frame section names the selection's frame elements are assigned to.
-
-    Args:
-        model: The ``SAPModelData`` to resolve against.
-        selection: The step's selection, or ``None`` for every referenced frame
-            section.
-
-    Returns:
-        Sorted frame section names (shell sections are never included).
-    """
-    if selection is None:
-        return sorted({name for name in model.frame_assignments.values() if name})
-    names = set()
-    for eid in selection.get_frame_ids(model):
-        section = model.frame_assignments.get(eid)
-        if section:
-            names.add(section)
-    return sorted(names)
-
-
 def run_dam_reduced_stiffness(context: StepContext, step: Step) -> list[StepResult]:
     """Apply the AISC 360-16 §C2.3 reduced stiffness to the matched frame sections.
 
@@ -83,7 +68,11 @@ def run_dam_reduced_stiffness(context: StepContext, step: Step) -> list[StepResu
         context: The run's working state.  Its ``model_data`` is replaced with a
             reduced copy; the caller's own model is left untouched.
         step: The step to run.  ``selection`` picks the frame elements whose
-            sections are reduced (``None`` = every referenced frame section);
+            sections are reduced (``None`` = every referenced frame section).
+            When only some of a section's users are selected, a
+            ``<name>__dam_reduced`` variant is created and reassigned to just
+            the selected members (the shared section is left unreduced); when
+            all users are selected the shared section is reduced in place.
             ``params`` is ``tau_b``.
 
     Returns:
@@ -104,8 +93,26 @@ def run_dam_reduced_stiffness(context: StepContext, step: Step) -> list[StepResu
     model = _copy_for_preprocessing(context.model_data)
     amod = reduced_axial_stiffness(1.0)  # the §C2.3(a) base factor (0.8)
     imod = reduced_flexural_stiffness(1.0, tau_b)  # the §C2.3(b) factor (0.8·τ_b)
+
+    # Resolve the selection to the frame elements it names (None → every member).
+    if step.selection is None:
+        selected_ids = set(model.frame_elements)
+    else:
+        selected_ids = set(step.selection.get_frame_ids(model))
+
+    # Section name → the frame elements assigned to it, so a section shared by
+    # selected and unselected members is reduced only for the selected ones.
+    section_users: dict[str, set[str]] = {}
+    for eid, sec_name in model.frame_assignments.items():
+        if eid in model.frame_elements:
+            section_users.setdefault(sec_name, set()).add(eid)
+
     changed: dict[str, list[str]] = {}
-    for name in _selected_frame_sections(model, step.selection):
+    for name in sorted(section_users):
+        users = section_users[name]
+        selected_users = users & selected_ids
+        if not selected_users:
+            continue
         section = model.sections.get(name)
         if section is None:
             context.log(f"dam_reduced_stiffness: section {name!r} is not defined — skipped")
@@ -114,8 +121,22 @@ def run_dam_reduced_stiffness(context: StepContext, step: Step) -> list[StepResu
         mods["AMod"] = mods.get("AMod", 1.0) * amod
         mods["I3Mod"] = mods.get("I3Mod", 1.0) * imod
         mods["I2Mod"] = mods.get("I2Mod", 1.0) * imod
-        model.sections[name] = replace(section, modifiers=mods)
-        changed[name] = ["AMod", "I2Mod", "I3Mod"]
+        if selected_users == users:
+            # Every member using this section is selected — reduce the shared
+            # section in place (no other member is affected).
+            model.sections[name] = replace(section, modifiers=mods)
+            changed[name] = ["AMod", "I2Mod", "I3Mod"]
+        else:
+            # Only some members are selected — reduce a *variant* section and
+            # reassign just the selected members, leaving the shared section
+            # (and its unselected members) untouched.
+            variant_name = f"{name}__dam_reduced"
+            while variant_name in model.sections:
+                variant_name += "_"
+            model.sections[variant_name] = replace(section, name=variant_name, modifiers=mods)
+            for eid in sorted(selected_users):
+                model.frame_assignments[eid] = variant_name
+            changed[variant_name] = ["AMod", "I2Mod", "I3Mod"]
 
     context.model_data = model
     context.log(
