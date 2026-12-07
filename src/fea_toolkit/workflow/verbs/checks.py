@@ -594,8 +594,10 @@ def _case_demands(context: StepContext, case: str):
         case: A solved case or combination label.
 
     Returns:
-        ``(axial, moment_major, moment_minor)`` keyed by element id, or ``None``
-        when the case is absent or recorded no element forces.
+        ``(axial, moment_major, moment_minor, span_loaded_ids)`` — the three
+        demand dicts keyed by element id plus the set of element ids that carry
+        a span load — or ``None`` when the case is absent or recorded no element
+        forces.
     """
     from ...capacity.aisc360 import member_demands_from_forces
     from ...io.npz_writer import results_arrays
@@ -606,10 +608,13 @@ def _case_demands(context: StepContext, case: str):
         static_results=context.case_results,
         mesh_model=context.model,
     )
-    forces = NpzResultsRepository(arrays).element_forces(case)
+    repo = NpzResultsRepository(arrays)
+    forces = repo.element_forces(case)
     if not forces:
         return None
-    return member_demands_from_forces(forces)
+    axial, moment_major, moment_minor = member_demands_from_forces(forces)
+    span_loaded_ids = set(repo.span_loads(case))
+    return axial, moment_major, moment_minor, span_loaded_ids
 
 
 def run_member_design_check(context: StepContext, step: Step) -> list[StepResult]:
@@ -637,7 +642,9 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
     summed span.
 
     Members whose section, material or ``Fy`` is missing are skipped rather than
-    given fabricated capacities.
+    given fabricated capacities.  On the solved-case path, a member carrying a
+    span (distributed) load is also skipped and logged — its governing moment
+    may be interior, which the end-forces-only envelope understates.
 
     Args:
         context: The run's working state.  ``model_data`` supplies the members,
@@ -676,12 +683,31 @@ def run_member_design_check(context: StepContext, step: Step) -> list[StepResult
         if demands is None:
             context.log(f"Member design check: case {case!r} recorded no element forces — skipped")
             return []
-        axial, moment_major, moment_minor = demands
+        axial, moment_major, moment_minor, span_loaded_ids = demands
         model = mesh
         if step.selection is None:
             frame_ids = _root_frame_ids(mesh)
         else:
             frame_ids = sorted(step.selection.get_frame_ids(mesh))
+        # A span-loaded member's governing moment may be interior, which the
+        # end-forces-only envelope understates — reject such members rather than
+        # check them against an understated demand.
+        from ...model.tree_utils import get_root_parent
+
+        span_roots = {get_root_parent(eid, mesh.frame_elements) for eid in span_loaded_ids}
+        span_roots.discard(None)
+        skipped = sorted(
+            fid for fid in frame_ids if get_root_parent(fid, mesh.frame_elements) in span_roots
+        )
+        if skipped:
+            context.log(
+                f"Member design check: skipping {len(skipped)} span-loaded member(s) "
+                f"(interior moment understated by the end-forces envelope): "
+                f"{', '.join(skipped)}"
+            )
+        frame_ids = [
+            fid for fid in frame_ids if get_root_parent(fid, mesh.frame_elements) not in span_roots
+        ]
     else:
         axial = params["axial"]
         moment_major = params["moment_major"] or None

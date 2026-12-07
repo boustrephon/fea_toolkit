@@ -450,6 +450,15 @@ def _members_to_check(
     members: list[tuple[str, list[str]]] = []
     covered: set[str] = set()
     for label, ids in groups.items():
+        if label in elements:
+            # A group label that doubles as an element id would let the
+            # ``label in demand`` shortcut bypass the group's element envelope
+            # (a key that is both a group name and an element id is ambiguous),
+            # so reject the collision outright.
+            raise ValueError(
+                f"member_groups label {label!r} collides with a frame element id; "
+                "choose a label that is not an element id"
+            )
         roots: list[str] = []
         for mid in ids:
             root = get_root_parent(mid, elements) or mid
@@ -485,8 +494,9 @@ def member_design_check(
     Feeds the second-order (rigorous) or B1/B2-amplified (Appendix 8) demands
     into the member checks, in model units:
 
-    * **§E3 column strength** — ``Pn = Fcr·Ag`` from the weak-axis elastic
-      buckling stress ``Fe = P_e/Ag`` (``P_e`` from
+    * **§E3 column strength** — ``Pn = Fcr·Ag`` from the elastic buckling
+      stress about the **weaker** of the two local axes (the smaller
+      ``Fe = P_e/Ag``, with ``P_e`` from
       :func:`~fea_toolkit.capacity.stability.euler_buckling_load`, ``K = 1``);
     * **§F2 flexural strength** — ``Mny = Fy·Z22`` (plastic); ``Mnx`` is the
       :func:`flexural_strength` (incl. lateral-torsional buckling) when *Lb* is
@@ -598,12 +608,16 @@ def member_design_check(
         )
 
         A = (sec.A or 0.0) if (sec.A or 0.0) > 0 else 0.0
+        i33 = sec.I33 or 0.0
         i22 = sec.I22 or 0.0
 
-        # §E3 column strength — weak-axis (I22) buckling governs an unbraced
-        # column; Fe = Pe/Ag.
-        p_e = euler_buckling_load(E, i22, k, length)
-        fe = p_e / A if A > 0.0 else 0.0
+        # §E3 column strength — flexural buckling about **both** local axes;
+        # the weaker axis (the smaller elastic buckling stress ``Fe = Pe/Ag``)
+        # governs.  A missing (zero) inertia is skipped, never treated as an
+        # infinitely-strong axis.
+        p_e_candidates = [euler_buckling_load(E, inertia, k, length) for inertia in (i33, i22)]
+        p_e_governing = min((pe for pe in p_e_candidates if pe > 0.0), default=0.0)
+        fe = p_e_governing / A if A > 0.0 else 0.0
         pn = column_strength(Fy, fe, A)
         pc = phi_c * pn
 

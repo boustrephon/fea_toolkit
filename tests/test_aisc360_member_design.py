@@ -416,3 +416,29 @@ def test_member_groups_combine_a_chain_of_collinear_roots():
     # And its §E3 length is its own 1 m span.
     pe_1m = euler_buckling_load(E, 1.0e-5, 1.0, 1.0)
     assert solo.Pn == pytest.approx(column_strength(Fy, pe_1m / 0.01, 0.01))
+
+
+def test_column_strength_governs_by_the_weaker_axis():
+    """§E3 flexural buckling governs by the weaker of the two local axes.
+
+    A section with ``I33 < I22`` (an unusual minor-axis-strong shape) must
+    buckle about its 3-3 axis — the lower ``Fe`` — not the assumed I22 axis.
+    """
+    md = _column_model()
+    md.sections["COL"].I33 = 0.5e-5  # now I33 < I22 (1.0e-5): the 3-3 axis governs
+    (r,) = member_design_check(md, ["C1"], axial_demand={"C1": 1.0e6})
+    pe = euler_buckling_load(E, 0.5e-5, 1.0, 3.0)
+    assert r.Pn == pytest.approx(column_strength(Fy, pe / 0.01, 0.01))
+
+
+def test_member_groups_reject_a_label_colliding_with_an_element_id():
+    """A group label that doubles as an element id is rejected, not silently
+    allowed to bypass the element-demand envelope."""
+    md = _segmented_column_model()
+    with pytest.raises(ValueError, match="collides with a frame element id"):
+        member_design_check(
+            md,
+            ["C1", "C2", "C3"],
+            axial_demand={"C1": 1.0e6, "C2": 1.2e6, "C3": 1.1e6},
+            member_groups={"C1": ["C2", "C3"]},  # "C1" is also an element id
+        )
