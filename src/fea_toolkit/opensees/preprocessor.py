@@ -3439,13 +3439,21 @@ def span_load_subdivision_needed(config: dict) -> bool:
     ``fiber_element_type`` / ``element_type`` of a dropper, or a fiber rebuild
     (``create_fiber_sections``) that defaults to one.  ``forceBeamColumn`` and
     ``elasticBeamColumn`` apply partial-span eleLoad, so they do not need it.
+    When both an initial ``element_type`` and a ``fiber_element_type`` are
+    present, **either** domain may be built (a fiber rebuild re-runs the
+    builder with ``element_type = fiber_element_type``), so subdivision is
+    requested when *either* formulation drops the loads.
     """
+    element_type = str(config.get("element_type", "") or "")
     fiber = str(config.get("fiber_element_type", "") or "")
     if fiber:
-        return fiber in _PARTIAL_SPAN_ELELOAD_DROPPERS
+        return (
+            fiber in _PARTIAL_SPAN_ELELOAD_DROPPERS
+            or element_type in _PARTIAL_SPAN_ELELOAD_DROPPERS
+        )
     if config.get("create_fiber_sections"):
-        return str(config.get("element_type", "") or "") != "forceBeamColumn"
-    return str(config.get("element_type", "") or "") in _PARTIAL_SPAN_ELELOAD_DROPPERS
+        return element_type != "forceBeamColumn"
+    return element_type in _PARTIAL_SPAN_ELELOAD_DROPPERS
 
 
 def preprocess_model(md, config: dict = None, selection: Optional["Selection"] = None):

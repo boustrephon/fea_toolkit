@@ -912,12 +912,17 @@ class ElementMixin:
 
         sec_name = assignments.get(elem.elem_id, "")
 
-        # Determine section tag (check type-specific variant first)
+        # Determine section tag (check type-specific variant first).  The
+        # *effective* section name follows the same resolution, so the explicit
+        # Timoshenko form reads the variant's (reduced) material — not the base
+        # section's — when a per-type variant exists.
         etype = self._frame_element_types.get(elem.elem_id)
+        eff_sec_name = sec_name
         if etype:
             variant_key = f"{sec_name}__{etype}"
             if variant_key in self.section_tags:
                 sec_tag = self.section_tags[variant_key]
+                eff_sec_name = variant_key
             else:
                 sec_tag = self.section_tags.get(sec_name, -1)
         else:
@@ -1181,7 +1186,7 @@ class ElementMixin:
         if elem_type == "elasticBeamColumn":
             ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], sec_tag, transf_tag)
         elif elem_type == "ElasticTimoshenkoBeam":
-            self._add_elastic_timoshenko(tag, ni, nj, sec_name, sec_tag, transf_tag)
+            self._add_elastic_timoshenko(tag, ni, nj, eff_sec_name, sec_tag, transf_tag)
         else:
             integration = self.config.get("beam_integration", "Lobatto")
             if elem_type in _GEOM_NL_FIBER_ELEMENTS:
@@ -1234,10 +1239,18 @@ class ElementMixin:
         areas (``Avy = Avz = A``), so the fallback is a **gross-area shear**
         approximation — not shear-free Euler–Bernoulli — and warns.
 
-        The properties are read from the *base* section named ``sec_name`` (its
-        material ``E``/``G`` and shear areas), not from a per-type
-        ``stiffness_factors`` variant — those variants are concrete-only
-        cracked-section reductions, which do not apply to this elastic element.
+        The properties are read from the *effective* section named ``sec_name``
+        — the base section, or the per-type ``stiffness_factors`` variant when
+        one was selected for this element type by :meth:`_add_beam_column` — so
+        a reduced-material variant's ``E``/``G`` is honoured when it exists and
+        the base section is used otherwise.
+
+        ``transf_tag`` may carry a native ``-jntOffset`` rigid offset (the
+        default ``rigid_offset_method``): ``ElasticTimoshenkoBeam`` reads the
+        rigid offsets through its ``CrdTransf`` (its element length is taken
+        from the transformation, which accounts for the offsets), so the shared
+        ``-jntOffset`` geomTransf path is supported directly and needs no
+        separate ``"beam"``/``"mpc"`` representation here.
         """
         sec = self.mesh_model.sections.get(sec_name)
         if sec is None:

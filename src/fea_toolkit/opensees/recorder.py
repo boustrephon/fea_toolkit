@@ -548,6 +548,13 @@ def export_mesh_model_to_tcl(
       **not** carried into the exported model; the exported Timoshenko beam
       behaves as a gross-area-shear + P-δ member, not Euler–Bernoulli.
 
+    Fiber elements that use **inline** integration syntax (``dispBeamColumn``
+    and ``nonlinearBeamColumn``) are emitted with their
+    ``numIntgrPts secTag transfTag`` arguments inline rather than through a
+    ``beamIntegration`` tag; the other fiber formulations (``forceBeamColumn``,
+    ``forceBeamColumnCBDI``, ``mixedBeamColumn``) use an explicit
+    ``beamIntegration`` tag.
+
     Args:
         mesh_model: Pre-processed mesh model to export.
         path: Output ``.tcl`` file path.
@@ -991,6 +998,13 @@ def export_mesh_model_to_tcl(
                         f"element dispBeamColumn {el_tag} "
                         f"{ni.node_tag} {nj.node_tag} {transf_tag} "
                         f'"Lobatto {sec_tag} {n_int_pts}"'
+                    )
+                elif elem_type == "nonlinearBeamColumn":
+                    # nonlinearBeamColumn uses inline integration syntax —
+                    # numIntgrPts secTag transfTag (not a beamIntegration tag).
+                    lines.append(
+                        f"element nonlinearBeamColumn {el_tag} "
+                        f"{ni.node_tag} {nj.node_tag} {n_int_pts} {sec_tag} {transf_tag}"
                     )
                 else:
                     # Resolve the effective integration first so the in-basic-

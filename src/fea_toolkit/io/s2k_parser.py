@@ -2369,8 +2369,11 @@ class SAP2000Parser:
                 "S22": _read_section_modulus(sec, ("S22Left", "S22Right"), "S22"),
                 "Z33": sec.get("Z33", None),
                 "Z22": sec.get("Z22", None),
-                "AS2": sec.get("AS2", None),
-                "AS3": sec.get("AS3", None),
+                # AS2/AS3 go through ``_to_float`` so a quoted empty cell reads
+                # as unavailable (``None`` → the ``shear_areas()`` closed-form
+                # fallback), while an explicit zero is preserved verbatim.
+                "AS2": self._to_float(sec.get("AS2")),
+                "AS3": self._to_float(sec.get("AS3")),
             }
             for _mod in ("S33", "S22", "Z33", "Z22", "AS2", "AS3"):
                 if common[_mod] is not None:

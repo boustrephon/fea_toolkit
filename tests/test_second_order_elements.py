@@ -208,6 +208,26 @@ def test_span_load_subdivision_needed_dispbeamcolumnnl():
     assert span_load_subdivision_needed({"element_type": "mixedBeamColumn"}) is True
     assert span_load_subdivision_needed({"element_type": "ElasticTimoshenkoBeam"}) is True
     assert span_load_subdivision_needed({"fiber_element_type": "dispBeamColumnNL"}) is True
+    # Both domains are considered: an initial dropper + a non-dropper fiber
+    # type still needs subdivision (and vice versa); two non-droppers do not.
+    assert (
+        span_load_subdivision_needed(
+            {"element_type": "ElasticTimoshenkoBeam", "fiber_element_type": "forceBeamColumn"}
+        )
+        is True
+    )
+    assert (
+        span_load_subdivision_needed(
+            {"element_type": "forceBeamColumn", "fiber_element_type": "ElasticTimoshenkoBeam"}
+        )
+        is True
+    )
+    assert (
+        span_load_subdivision_needed(
+            {"element_type": "elasticBeamColumn", "fiber_element_type": "forceBeamColumn"}
+        )
+        is False
+    )
 
 
 def test_shear_areas_prefer_parsed_values():
