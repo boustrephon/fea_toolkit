@@ -531,6 +531,22 @@ def export_mesh_model_to_tcl(
     ``beamIntegration Lobatto``.  Elastic sections are used for
     sections that do not support fiber conversion.
 
+    Two deliberate simplifications relative to the in-process
+    :class:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder`:
+
+    * **Fiber element types require fiber sections.**  The in-basic-system
+      geometric-nonlinear elements (``dispBeamColumnNL``,
+      ``forceBeamColumnCBDI``, ``mixedBeamColumn``) are fiber elements, so they
+      are emitted only when ``create_fiber_sections`` is true; with elastic
+      sections they fall back to ``elasticBeamColumn`` (their geometric
+      nonlinearity cannot be represented by a ``section Elastic``).
+    * **``ElasticTimoshenkoBeam`` is exported shear-free.**  The Tcl export emits
+      the section-tag form against the shear-free ``section Elastic`` (Euler–
+      Bernoulli), so the shear areas and ``A2Mod``/``A3Mod`` modifiers that the
+      in-process ``_add_elastic_timoshenko`` applies are **not** carried into the
+      exported model; the exported Timoshenko beam behaves as an Euler–Bernoulli
+      + P-δ member.
+
     Args:
         mesh_model: Pre-processed mesh model to export.
         path: Output ``.tcl`` file path.
@@ -961,37 +977,47 @@ def export_mesh_model_to_tcl(
                         f"{ni.node_tag} {nj.node_tag} {transf_tag} "
                         f'"Lobatto {sec_tag} {n_int_pts}"'
                     )
-                elif config.get("beam_integration", "Lobatto") == "HingeRadau":
-                    # HingeRadau: 2 Gauss-Radau at each hinge over 4*Lp, 2 interior
-                    dx = nj.x - ni.x
-                    dy = nj.y - ni.y
-                    dz = nj.z - ni.z
-                    elem_len = math.sqrt(dx * dx + dy * dy + dz * dz)
-                    Lp = max(0.05 * elem_len, 0.1)
-                    lines.append(
-                        f"beamIntegration HingeRadau {int_tag} {sec_tag} {Lp:.4f} {sec_tag} {Lp:.4f} {sec_tag}"
-                    )
-                    lines.append(
-                        f"element forceBeamColumn {el_tag} "
-                        f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
-                    )
                 else:
-                    # General fiber element: beamIntegration + element.
+                    # Resolve the effective integration first so the in-basic-
+                    # system geometric-nonlinear elements override HingeRadau to
+                    # Legendre before the HingeRadau branch is reached.
                     integration = config.get("beam_integration", "Lobatto") if config else "Lobatto"
                     if elem_type in ("dispBeamColumnNL", "forceBeamColumnCBDI", "mixedBeamColumn"):
                         integration = "Legendre"
                         n_int_pts = max(n_int_pts, 5)
-                    lines.append(f"beamIntegration {integration} {int_tag} {sec_tag} {n_int_pts}")
-                    if elem_type == "mixedBeamColumn":
+                        if elem_type == "mixedBeamColumn" and n_int_pts > 10:
+                            raise ValueError(
+                                f"element_type='mixedBeamColumn' supports 5–10 integration "
+                                f"points; got num_int_pts={n_int_pts}."
+                            )
+                    if integration == "HingeRadau":
+                        # HingeRadau: 2 Gauss-Radau at each hinge over 4*Lp, 2 interior
+                        dx = nj.x - ni.x
+                        dy = nj.y - ni.y
+                        dz = nj.z - ni.z
+                        elem_len = math.sqrt(dx * dx + dy * dy + dz * dz)
+                        Lp = max(0.05 * elem_len, 0.1)
                         lines.append(
-                            f"element mixedBeamColumn {el_tag} "
-                            f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag} -geomNonlinear"
+                            f"beamIntegration HingeRadau {int_tag} {sec_tag} {Lp:.4f} {sec_tag} {Lp:.4f} {sec_tag}"
+                        )
+                        lines.append(
+                            f"element forceBeamColumn {el_tag} "
+                            f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
                         )
                     else:
                         lines.append(
-                            f"element {elem_type} {el_tag} "
-                            f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
+                            f"beamIntegration {integration} {int_tag} {sec_tag} {n_int_pts}"
                         )
+                        if elem_type == "mixedBeamColumn":
+                            lines.append(
+                                f"element mixedBeamColumn {el_tag} "
+                                f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag} -geomNonlinear"
+                            )
+                        else:
+                            lines.append(
+                                f"element {elem_type} {el_tag} "
+                                f"{ni.node_tag} {nj.node_tag} {transf_tag} {int_tag}"
+                            )
             else:
                 # Elastic frame element (no fiber section).
                 elem_type = (

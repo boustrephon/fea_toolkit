@@ -17,7 +17,6 @@ from ..utils import (
     g_from_units,
     length_scale_factor,
     mass_density_scale_factor,
-    stress_scale_factor,
 )
 from .preprocessor import _resolve_rigid_offset_method
 from .releases import end_released_dofs, plan_releases
@@ -1190,6 +1189,11 @@ class ElementMixin:
                 # with several points to resolve the P-δ bow (the P52 note).
                 n_ip = max(n_ip, _GEOM_NL_NUM_INT_PTS)
                 integration = "Legendre"
+                if elem_type == "mixedBeamColumn" and n_ip > 10:
+                    raise ValueError(
+                        f"element_type='mixedBeamColumn' supports 5–10 integration "
+                        f"points; got num_int_pts={n_ip}.  Reduce num_int_pts to at most 10."
+                    )
             int_tag = tag + 10000
             if integration == "Lobatto":
                 ops.beamIntegration("Lobatto", int_tag, sec_tag, n_ip)
@@ -1228,6 +1232,11 @@ class ElementMixin:
         A shape with no closed-form shear area falls back to the section-tag
         form (which reads the shear-free section → Euler-Bernoulli + P-δ) and
         warns, so a flexure-only "Timoshenko" beam is never emitted silently.
+
+        The properties are read from the *base* section named ``sec_name`` (its
+        material ``E``/``G`` and shear areas), not from a per-type
+        ``stiffness_factors`` variant — those variants are concrete-only
+        cracked-section reductions, which do not apply to this elastic element.
         """
         sec = self.mesh_model.sections.get(sec_name)
         if sec is None:
@@ -1248,12 +1257,13 @@ class ElementMixin:
 
         mat = self.mesh_model.materials.get(sec.material)
         if mat is None:
-            _ssf = stress_scale_factor(self.units)
-            E_mod = 200e9 * _ssf
-            G_mod = 80e9 * _ssf
-        else:
-            E_mod = mat.E_mod
-            G_mod = mat.shear_modulus()
+            raise ValueError(
+                f"element_type='ElasticTimoshenkoBeam' but section {sec_name!r} "
+                f"references missing material {sec.material!r}; cannot resolve "
+                "E/G for the explicit Timoshenko form."
+            )
+        E_mod = mat.E_mod
+        G_mod = mat.shear_modulus()
 
         mods = getattr(sec, "modifiers", {}) or {}
         A = (getattr(sec, "A", 0.0) or 0.0) * mods.get("AMod", 1.0)
