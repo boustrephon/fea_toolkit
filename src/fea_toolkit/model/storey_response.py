@@ -1322,6 +1322,12 @@ def sum_storey_forces(
         span-load trapezoids, point loads and/or a ``displaced_shape`` bow when
         supplied — and rotated to global; otherwise ``None`` is returned so the
         caller falls back to the force-constant transport.
+
+        The reconstruction is the **fixed-frame** force resultant
+        (``pdelta_shear=False``): the P-δ bow **moment** ``N·v`` is applied, but
+        the tangent-section bow **shear** ``d(N·v)/dx`` is dropped, so the cut's
+        shear sums to the solved *global* element forces rather than varying
+        with the bow slope.
         """
         local_f_i = member.get("local_f_i")
         span_loads = member.get("span_loads")
@@ -1351,7 +1357,13 @@ def sum_storey_forces(
         downward = p_i[2] > p_j[2]
         t_i = t if not downward else 1.0 - t
         n, vy, vz, tor, my, mz = member_force_at_t(
-            local_f_i, span_loads, t_i, L, point_loads, displaced_shape
+            local_f_i,
+            span_loads or (),
+            t_i,
+            L,
+            point_loads,
+            displaced_shape,
+            pdelta_shear=False,
         )
         vx, vy_ax, vz_ax = get_local_axes(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle

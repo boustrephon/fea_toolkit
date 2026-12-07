@@ -929,7 +929,9 @@ def _trapezoid_integrals(
     return i1, i2
 
 
-def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, displaced_shape=None):
+def member_force_at_t(
+    end_force_i, span_loads, t, length, point_loads=None, displaced_shape=None, pdelta_shear=True
+):
     """Local interior force/moment at parametric position *t* (0..1).
 
     Reconstructs the section force from the I-end force and the span loads by
@@ -968,6 +970,15 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
             expands to ``N·dv/dx + dN/dx·v`` when the member carries a
             distributed axial load.  ``None`` (default) is the first-order
             reconstruction.
+        pdelta_shear: Whether the P-δ bow also contributes the tangent-section
+            shear terms (``Vy``/``Vz``).  The bow **moment** terms (``N·v``)
+            are always applied when a ``displaced_shape`` is supplied; the
+            matching shear terms ``d(N·v)/dx`` are the *tangent-section* shear
+            — the internal force in the deformed member's local frame — and a
+            caller that needs the **fixed-frame** force resultant (e.g. a storey
+            cut, which must sum to the solved *global* element forces) passes
+            ``False`` so the bow-derivative terms do not make the reported
+            global shear vary.
 
     Returns:
         ``(N, Vy, Vz, T, My, Mz)`` at the section.
@@ -1056,8 +1067,9 @@ def member_force_at_t(end_force_i, span_loads, t, length, point_loads=None, disp
         # this reduces to the N·dv/dx terms alone.
         Mz += N * v_y
         My -= N * v_z
-        Vy -= N * dv_y + dN_dx * v_y
-        Vz -= N * dv_z + dN_dx * v_z
+        if pdelta_shear:
+            Vy -= N * dv_y + dN_dx * v_y
+            Vz -= N * dv_z + dN_dx * v_z
 
     return (N, Vy, Vz, T, My, Mz)
 

@@ -31,6 +31,34 @@ def test_nv_correction_adds_moment_and_shear():
     assert pytest.approx(0.0) == T  # torsion unchanged
 
 
+def test_fixed_frame_omits_bow_shear_but_keeps_bow_moment():
+    """``pdelta_shear=False`` drops the bow shear terms, keeps the ``N·v`` moments.
+
+    A storey cut needs the **fixed-frame** force resultant, which must not let
+    the tangent-section bow-derivative shear (``N·dv/dx``) vary the reported
+    global shear — while the P-δ moment ``N·v`` still applies.
+    """
+    P = 500.0
+    end_i = (P, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    def bow(t):
+        return (0.01, 0.02, 0.03, 0.04)  # v_y, v_z, dv_y/dx, dv_z/dx
+
+    _, vy_full, vz_full, *_ = member_force_at_t(end_i, [], 0.5, 4.0, displaced_shape=bow)
+    _, vy_fixed, vz_fixed, _, my_fixed, mz_fixed = member_force_at_t(
+        end_i, [], 0.5, 4.0, displaced_shape=bow, pdelta_shear=False
+    )
+    # The bow moments still apply (N·v_y, −N·v_z)…
+    assert mz_fixed == pytest.approx(P * 0.01)
+    assert my_fixed == pytest.approx(-P * 0.02)
+    # …but the fixed-frame shears carry no bow-derivative term.
+    assert vy_fixed == pytest.approx(0.0)
+    assert vz_fixed == pytest.approx(0.0)
+    # The full (tangent-section) path differs by exactly the bow shear.
+    assert vy_full == pytest.approx(-P * 0.03)
+    assert vz_full == pytest.approx(-P * 0.04)
+
+
 def test_nv_shear_includes_axial_load_gradient():
     """A distributed axial load adds dN/dx·v to the shear correction.
 
