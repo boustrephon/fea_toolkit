@@ -808,7 +808,7 @@ def save_window_state(
     if target.is_file():
         try:
             loaded = json.loads(target.read_text())
-        except (OSError, json.JSONDecodeError) as exc:
+        except (OSError, json.JSONDecodeError, UnicodeError) as exc:
             return [f"could not read {target}: {exc}; window state not saved"]
         if not isinstance(loaded, dict):
             return [f"{target} must contain a JSON object; window state not saved"]

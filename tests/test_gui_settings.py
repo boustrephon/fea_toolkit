@@ -213,6 +213,17 @@ def test_window_state_is_empty_when_absent(tmp_path):
     assert TOOLBAR_STYLES == ("icons", "text")
 
 
+def test_save_window_state_with_invalid_utf8_reports_failure(tmp_path):
+    """Invalid UTF-8 returns a failure note and leaves the unreadable file intact."""
+    target = tmp_path / "gui.json"
+    target.write_bytes(b"\xff\xfe\x00invalid")
+    before = target.read_bytes()
+    notes = save_window_state(target, "0102", "a0b1c2")
+    assert notes  # a failure note, not a silent overwrite
+    assert any("could not read" in note for note in notes)
+    assert target.read_bytes() == before  # the unreadable file is preserved
+
+
 def test_show_extruded_defaults_to_false():
     assert DISPLAY_DEFAULTS.show_extruded is False
     assert DISPLAY_DEFAULTS.extruded_detail == "plates"

@@ -1817,7 +1817,12 @@ class MainWindow(QMainWindow):
     # ── Menus + toolbars ────────────────────────────────────────────
 
     def _add_menu(self, parent, msgid: str):
-        """Add a menu titled ``tr(msgid)``, recorded for live retranslation."""
+        """Add a menu titled ``tr(msgid)``, recorded for live retranslation.
+
+        The title is ``tr(msgid)`` **verbatim**, so an ``&`` mnemonic marker
+        carried by a (translated or English) title is passed straight through to
+        Qt — keyboard access is preserved per locale, and nothing strips it.
+        """
         menu = parent.addMenu(tr(msgid))
         self._menu_titles.append((menu, msgid))
         return menu
@@ -2480,6 +2485,10 @@ class MainWindow(QMainWindow):
         its stored English msgid.  The ``_menu_header`` section headings
         ("Linear" / "Nonlinear") are not held in :attr:`_actions`, so they
         translate at start-up only and do not live-switch — a known minor gap.
+
+        ``tr(msgid)`` is applied **verbatim**, so a translated title carrying a
+        Qt ``&`` mnemonic marker keeps its per-locale keyboard accelerator — the
+        re-set never strips the ampersand.
         """
         for act in self._actions.values():
             msgid = act.property("_msgid")
@@ -2607,6 +2616,11 @@ class MainWindow(QMainWindow):
         self._log_dock.setWidget(self._message_log)
         self.addDockWidget(Qt.DockWidgetArea.BottomDockWidgetArea, self._log_dock)
         self._recipe_controller.build_dock()
+        # A panel reopened via View ▸ Panels must refresh the maximise toggle —
+        # connect each dock's visibility change to the synchroniser (which blocks
+        # its own signals so it never overwrites _panels_visible_before).
+        for dock in self._panel_docks():
+            dock.visibilityChanged.connect(self._sync_maximise_checked)
         self._build_panels_menu()
         self._build_example_dialog()
 
