@@ -97,9 +97,13 @@ route.
    `storey_levels_from_z`), placed in proportion to each node's gravity
    contribution.  The tally is **unfactored and pattern-merged** — the verb
    sums gravity as-authored and leaves per-pattern combination factoring to the
-   case definitions, so a factored combination's `1.2·DEAD + 1.6·LIVE` split
-   must be authored as separate notional steps (one per source pattern) or
-   factored at the case level; see ``storey_gravity_loads``'s note.
+   case definitions.  Its ``pattern`` parameter names the **output** pattern the
+   emitted loads are written under (one step per lateral direction), **not** a
+   source-pattern filter, so a factored combination's `1.2·DEAD + 1.6·LIVE`
+   split cannot be reproduced by authoring separate notional steps.  To keep
+   the DEAD and LIVE contributions distinct, filter the source patterns
+   **before** this step (or factor the merged total at the case level); see
+   ``storey_gravity_loads``'s note.
    `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
    `dam_reduced_stiffness` workflow verb applies the two reductions **separately**
@@ -394,9 +398,11 @@ def member_bow(elem, node_xyz, node_disp, geometry) -> Optional[Callable]:
 The current `AnalysisBuilder.extract_section_force_stations` is the **statics**
 reconstruction (`member_force_at_t`) — exact for elastic and post-yield members,
 but **first-order** (it omits the `N·v` term).  **Option B** is the element's *own*
-**section-force response** — `eleResponse(tag, "section", secTag, "force")` at the
+**section-force response** — `eleResponse(tag, "section", secNum, "force")` at the
 integration points — which is the raw section force field the element computed
-internally, *including* the geometric-stiffness term:
+internally, *including* the geometric-stiffness term.  ``secNum`` is the
+**integration-point number** (1-based, in the range ``1 … numSections``), not a
+section tag:
 
 | Element family | Section response (`eleResponse("section")`) |
 |---|---|
