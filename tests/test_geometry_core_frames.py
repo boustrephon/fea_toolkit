@@ -117,6 +117,22 @@ def test_section_library_builtin_fallback_converts_m_to_mm(tmp_path):
     assert sec.bf == pytest.approx(406.4)
 
 
+def test_section_library_convert_value_mm_to_m(tmp_path):
+    """Catalogue mm² shear areas (AS2/AS3) convert to m² when targeting metres."""
+    from fea_toolkit.model.sections import SectionLibrary
+
+    lib = SectionLibrary(tmp_path / "missing.pkl", target_units="m")
+    # Shear areas are exponent-2 (length²) properties: mm² → m² is ÷(1000)².
+    assert lib._convert_value(0.01036247, "mm", 2) == pytest.approx(0.01036247e-6)
+    assert lib._convert_value(0.02020286, "mm", 2) == pytest.approx(0.02020286e-6)
+    # A length (exponent 1) scales by ÷1000.
+    assert lib._convert_value(337.9, "mm", 1) == pytest.approx(0.3379)
+    # Same-unit conversions pass through unchanged.
+    assert lib._convert_value(0.01036247, "m", 2) == pytest.approx(0.01036247)
+    lib_mm = SectionLibrary(tmp_path / "missing.pkl", target_units="mm")
+    assert lib_mm._convert_value(0.01036247, "mm", 2) == pytest.approx(0.01036247)
+
+
 # ============================================================================
 # Integration test: parser -> model data -> geometry
 # ============================================================================

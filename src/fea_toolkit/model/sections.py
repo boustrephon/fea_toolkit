@@ -148,6 +148,8 @@ class SectionLibrary:
             factor = (1.0 / self.INCH_TO_M) ** exponent
         elif from_units == "m" and self.target_units == "mm":
             factor = self.M_TO_MM**exponent
+        elif from_units == "mm" and self.target_units == "m":
+            factor = (1.0 / self.M_TO_MM) ** exponent
         else:
             factor = 1.0  # unknown units, no conversion
         return val * factor
