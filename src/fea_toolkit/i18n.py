@@ -91,6 +91,9 @@ CATALOGS: dict[str, dict[str, str]] = {
         "Inspector": "Inspector",
         "Messages": "Mensajes",
         "Recipe": "Receta",
+        # Menu-bar titles carry a Qt ``&`` mnemonic marker (Alt+letter).
+        "&Model": "&Modelo",
+        "&Recipe": "&Receta",
         # ── Config dialog ──
         "Deform %": "Deformación %",
         "Flags %": "Banderas %",
@@ -240,6 +243,9 @@ CATALOGS: dict[str, dict[str, str]] = {
         "Inspector": "檢視器",
         "Messages": "訊息",
         "Recipe": "配方",
+        # Menu-bar titles carry a Qt ``&`` mnemonic marker (Alt+letter).
+        "&Model": "&模型",
+        "&Recipe": "&配方",
         # ── Config dialog ──
         "Deform %": "變形 %",
         "Flags %": "旗標 %",
@@ -371,6 +377,9 @@ CATALOGS: dict[str, dict[str, str]] = {
         "Inspector": "检查器",
         "Messages": "消息",
         "Recipe": "配方",
+        # Menu-bar titles carry a Qt ``&`` mnemonic marker (Alt+letter).
+        "&Model": "&模型",
+        "&Recipe": "&配方",
         # ── Config dialog ──
         "Deform %": "变形 %",
         "Flags %": "旗标 %",

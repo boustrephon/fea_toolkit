@@ -1831,7 +1831,7 @@ class MainWindow(QMainWindow):
         a = self._actions
         bar = self.menuBar()
 
-        m = self._add_menu(bar, "File")
+        m = self._add_menu(bar, "&File")
         m.addAction(a["file.open"])
         m.addAction(a["file.open_example"])
         m.addAction(a["file.open_results"])
@@ -1851,14 +1851,14 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["file.quit"])
 
-        m = self._add_menu(bar, "Edit")
+        m = self._add_menu(bar, "&Edit")
         m.addAction(a["edit.copy"])
         m.addAction(a["edit.duplicate_view"])
         m.addAction(a["edit.edit_selection"])
         m.addSeparator()
         m.addAction(a["edit.preferences"])
 
-        m = self._add_menu(bar, "View")
+        m = self._add_menu(bar, "&View")
         self._view_menu = m
         m.addAction(a["view.fit"])
         m.addAction(a["view.reset_view"])
@@ -1893,7 +1893,7 @@ class MainWindow(QMainWindow):
         m.addAction(a["view.toolbar_text"])
         m.addAction(a["view.reset_layout"])
 
-        m = self._add_menu(bar, "Model")
+        m = self._add_menu(bar, "&Model")
         for key in ("model.mesh", "model.selections", "model.units"):
             m.addAction(a[key])
         combos = self._add_menu(m, "Combinations")
@@ -1904,7 +1904,7 @@ class MainWindow(QMainWindow):
         ):
             combos.addAction(a[key])
 
-        m = self._add_menu(bar, "Analysis")
+        m = self._add_menu(bar, "&Analysis")
         m.addAction(_menu_header("Linear"))
         m.addAction(a["analysis.run"])
         m.addAction(a["analysis.modal"])
@@ -1920,7 +1920,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["analysis.stop"])
 
-        m = self._add_menu(bar, "Recipe")
+        m = self._add_menu(bar, "&Recipe")
         m.addAction(a["recipe.run"])
         m.addSeparator()
         m.addAction(a["recipe.open"])
@@ -1932,7 +1932,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["recipe.clear"])
 
-        m = self._add_menu(bar, "Results")
+        m = self._add_menu(bar, "&Results")
         for key in (
             "results.deformed",
             "results.forces",
@@ -1945,7 +1945,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["results.clear"])
 
-        m = self._add_menu(bar, "Help")
+        m = self._add_menu(bar, "&Help")
         m.addAction(a["help.docs"])
         m.addAction(a["help.modeling"])
         m.addAction(a["help.benchmarks"])
@@ -2249,9 +2249,12 @@ class MainWindow(QMainWindow):
         """Hide the dock panels (checked) or restore the previously shown ones.
 
         ``isHidden()`` (not ``isVisible()``) records the before-state, so a panel
-        the user had already closed stays closed on restore.  Qt keeps each
-        dock's ``toggleViewAction()`` in step with ``setVisible``, so the
-        View ▸ Panels menu follows automatically.
+        the user had already closed stays closed on restore.  When no before-state
+        snapshot exists — the toggle became checked because every panel was closed
+        by hand rather than through an explicit maximise — the restore falls back
+        to showing every panel, so it can never leave the window fully hidden.
+        Qt keeps each dock's ``toggleViewAction()`` in step with ``setVisible``,
+        so the View ▸ Panels menu follows automatically.
 
         This is the simple *hide/show* form of "maximise the view".  The
         auto-hide / collapse-to-edge-tab style (Visual Studio / Blender, where a
@@ -2265,8 +2268,14 @@ class MainWindow(QMainWindow):
             for dock in docks:
                 dock.setVisible(False)
         else:
+            # Restore the panels that were visible before maximising.  When no
+            # snapshot exists — the action became checked because every panel was
+            # closed individually (via _sync_maximise_checked), not through an
+            # explicit maximise — fall back to showing every panel, so a restore
+            # never leaves the window with all panels hidden.
+            restore = self._panels_visible_before or {d.objectName() for d in docks}
             for dock in docks:
-                if dock.objectName() in self._panels_visible_before:
+                if dock.objectName() in restore:
                     dock.setVisible(True)
 
     def _sync_maximise_checked(self) -> None:
@@ -2480,9 +2489,10 @@ class MainWindow(QMainWindow):
         """Re-apply the current language to every already-built label.
 
         Actions are built once with :func:`fea_toolkit.i18n.tr`, so a live
-        language switch re-walks them (and the widget buttons, dock titles,
-        menu-bar titles and config-dialog labels) and re-sets each string from
-        its stored English msgid.  The ``_menu_header`` section headings
+        language switch re-walks them (and the widget buttons — labels *and*
+        tooltips — dock titles, menu-bar titles and config-dialog labels) and
+        re-sets each string from its stored English msgid.  The ``_menu_header``
+        section headings
         ("Linear" / "Nonlinear") are not held in :attr:`_actions`, so they
         translate at start-up only and do not live-switch — a known minor gap.
 
@@ -2501,7 +2511,13 @@ class MainWindow(QMainWindow):
             act.setToolTip(hover)
         # Widget buttons and the config dialog's own labels.
         self._visibility_button.setText(tr("Visibility"))
+        self._visibility_button.setToolTip(
+            tr("Show or hide node markers, frames, shells and restraints")
+        )
         self._config_button.setText(tr("Settings"))
+        self._config_button.setToolTip(
+            tr("Display settings: scales, quantities, load source, styles")
+        )
         self._language_label.setText(tr("Language"))
         self._reset_button.setText(tr("Reset to defaults"))
         for label, msgid in self._config_labels:

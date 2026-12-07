@@ -56,6 +56,13 @@ def test_menubar_has_the_full_menu_set(window):
     assert titles == _MENUS
 
 
+def test_menubar_titles_carry_mnemonics(window):
+    """The top-level menus carry a Qt ``&`` mnemonic marker (Alt+letter)."""
+    titles = [a.text() for a in window.menuBar().actions()]
+    assert "&File" in titles
+    assert "&Help" in titles
+
+
 def test_docks_are_present(window):
     """The left trees/inspector and the bottom message log + recipe docks exist."""
     from qtpy.QtWidgets import QDockWidget

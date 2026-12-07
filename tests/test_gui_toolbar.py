@@ -78,6 +78,23 @@ def test_maximise_view_hides_and_restores_the_panels(window):
     assert all(not d.isHidden() for d in docks)
 
 
+def test_closing_every_panel_individually_still_restores(window):
+    """Closing each panel by hand (not via maximise) still restores on un-toggle.
+
+    With no pre-maximise snapshot (``_panels_visible_before`` empty), a restore
+    must fall back to showing every panel rather than leaving them all hidden.
+    """
+    action = window._actions["view.maximise_view"]
+    docks = window._panel_docks()
+    for dock in docks:
+        dock.setVisible(False)
+    # Every panel hidden by hand makes the toggle read "maximised"…
+    assert action.isChecked()
+    # …but toggling it off restores the panels (fallback: show all).
+    action.setChecked(False)
+    assert all(not d.isHidden() for d in docks)
+
+
 def test_view_panels_menu_lists_every_panel(window):
     """View ▸ Panels holds one toggle per panel dock."""
     menus = [
@@ -103,6 +120,23 @@ def test_language_selector_switches_live(window):
 
     combo.setCurrentIndex(combo.findData("en"))
     assert window._actions["file.open"].text() == "Open"
+
+
+def test_standalone_button_tooltips_retranslate(window):
+    """The Visibility and Settings buttons re-translate their tooltips, not just labels."""
+    combo = window._language
+    combo.setCurrentIndex(combo.findData("zh-Hans-CN"))
+    assert window._config_button.toolTip() == "显示设置：比例、量、荷载来源、样式"
+    assert window._visibility_button.toolTip() == "显示或隐藏节点标记、框架、壳与支承"
+    combo.setCurrentIndex(combo.findData("en"))
+    assert (
+        window._config_button.toolTip()
+        == "Display settings: scales, quantities, load source, styles"
+    )
+    assert (
+        window._visibility_button.toolTip()
+        == "Show or hide node markers, frames, shells and restraints"
+    )
 
 
 def test_language_switch_flips_layout_direction(window):
