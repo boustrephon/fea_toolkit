@@ -759,10 +759,15 @@ def test_cut_mode_reconstructs_the_interior_force_from_span_loads():
             "wz_b": -1.0,
         }
     ]
+    # The solved global I-end force, consistent with the local force (rotated) —
+    # the force path derives the cut force from it, so it must not be a placeholder.
+    vx_ax, vy_ax, vz_ax = get_local_axes(np.array([0.0, 0.0, 4.0]), angle)
+    rot = np.vstack([vx_ax, vy_ax, vz_ax]).T
+    f_i = [*(rot @ np.array(local_f_i[:3])).tolist(), *(rot @ np.array(local_f_i[3:])).tolist()]
     member = {
         "node_i": 1,
         "node_j": 2,
-        "f_i": [0.0] * 6,
+        "f_i": f_i,
         "f_j": [0.0] * 6,
         "span_loads": span_loads,
         "local_f_i": local_f_i,
@@ -775,8 +780,6 @@ def test_cut_mode_reconstructs_the_interior_force_from_span_loads():
     # level reference point at (0, 0, 2) so the lever-arm term vanishes.
     length = 4.0
     n, vy, vz, tor, my, mz = member_force_at_t(local_f_i, span_loads, 0.5, length)
-    vx, vy_ax, vz_ax = get_local_axes(np.array([0.0, 0.0, length]), angle)
-    rot = np.vstack([vx, vy_ax, vz_ax]).T
     f_g = rot @ np.array([n, vy, vz])
     m_g = rot @ np.array([tor, my, mz])
 
@@ -801,6 +804,36 @@ def test_cut_mode_falls_back_to_transport_without_span_loads():
     mid = sum_storey_forces(nodes, [member], levels=[2.0], mode="cut")[0]
     # Force constant along the member; the moment gains r x F about (0,0,2).
     assert mid["Fz"] == pytest.approx(-5.0)
+
+
+def test_cut_mode_retains_chord_correction_for_leaning_column():
+    """A PDelta leaning column's interior-cut shear keeps the P-Δ chord shear.
+
+    The solved *global* end force carries the P-Δ chord shear (the axial load
+    acting through the leaned chord); the *local* I-end force is pure axial.
+    Reconstructing the cut force from the local frame alone drops that chord
+    shear, so the force components must be derived from the solved global end
+    force (plus load resultants) while the bow moment stays on the
+    reconstruction.
+    """
+    nodes = {1: (0.0, 0.0, 0.0), 2: (0.0, 0.0, 4.0)}
+    member = {
+        "node_i": 1,
+        "node_j": 2,
+        "f_i": (1.0, 0.0, 100.0, 0.0, 0.0, 0.0),  # global: +1.0 P-Δ chord shear in X
+        "f_j": (0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        "span_loads": [],
+        "point_loads": [],
+        "local_f_i": (100.0, 0.0, 0.0, 0.0, 0.0, 0.0),  # pure axial in the local frame
+        "angle": 0.0,
+        "displaced_shape": lambda t: (0.0, 0.0, 0.0, 0.0),  # valid zero bow
+    }
+
+    cut = sum_storey_forces(nodes, [member], levels=[2.0], mode="cut")[0]
+    # The interior-cut shear retains the +1.0 chord shear from the global end force.
+    assert cut["Fx"] == pytest.approx(1.0)
+    assert cut["Fz"] == pytest.approx(100.0)
+    assert cut["n_crossing"] == 1
 
 
 class TestStoreyStability:

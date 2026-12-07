@@ -1207,11 +1207,14 @@ def sum_storey_forces(
             trapezoids ``member_force_at_t`` consumes), ``local_f_i`` (the
             local I-end 6-tuple ``(N, Vy, Vz, T, My, Mz)``), ``angle`` (the
             section rotation in degrees) — when these are present,
-            ``mode="cut"`` reconstructs the interior force from them instead of
-            the force-constant / moment-linear transport — and ``displaced_shape``
+            ``mode="cut"`` reconstructs the interior **force** from the global
+            I-end force ``f_i`` (which carries the P-Δ chord correction a
+            leaning column needs) plus the global load resultant, and the
+            interior **moment** from ``member_force_at_t`` instead of the
+            force-constant / moment-linear transport — and ``displaced_shape``
             (the second-order bow callable, see
             :func:`~fea_toolkit.model.geometry_frames.bow_shape_from_displacements`),
-            which adds the ``N·v`` P-δ term to the reconstruction.
+            which adds the ``N·v`` P-δ term to the reconstructed moment.
         z_tolerance: Elevations within this distance are treated as one level.
             The default (a numerical coincidence tolerance) makes **every**
             distinct node elevation its own level, so no member is lost; pass
@@ -1325,11 +1328,16 @@ def sum_storey_forces(
 
         The reconstruction is the **fixed-frame** force resultant
         (``pdelta_shear=False``): the P-δ bow **moment** ``N·v`` is applied, but
-        the tangent-section bow **shear** ``d(N·v)/dx`` is dropped, so the cut's
-        shear sums to the solved *global* element forces rather than varying
-        with the bow slope.
+        the tangent-section bow **shear** ``d(N·v)/dx`` is dropped.  The force
+        components are taken from the solved **global** I-end force (``f_i``)
+        plus the global load resultant between the I-end and the cut, so a
+        P-Δ leaning column — whose axial load acts through the rotated chord —
+        keeps its chord shear even when its ``displaced_shape`` bow is zero; the
+        bow **moment** stays on the local reconstruction.  When ``f_i`` is
+        absent the force falls back to the rotated local reconstruction.
         """
         local_f_i = member.get("local_f_i")
+        f_i = member.get("f_i")
         span_loads = member.get("span_loads")
         point_loads = member.get("point_loads")
         angle = member.get("angle")
@@ -1369,7 +1377,17 @@ def sum_storey_forces(
             np.array([p_j[0] - p_i[0], p_j[1] - p_i[1], p_j[2] - p_i[2]]), angle
         )
         rot = np.vstack([vx, vy_ax, vz_ax]).T  # local -> global
-        f_g = rot @ np.array([n, vy, vz])
+        # Force components are derived from the solved **global** I-end force
+        # plus the global resultant of the loads between the I-end and the cut,
+        # not from the local reconstruction alone: the global end force carries
+        # the P-Δ chord correction a leaning column needs (its axial load acting
+        # through the rotated chord), which the local frame drops.  The moment
+        # stays on the reconstruction (transport + load + bow ``N·v``).
+        if f_i is not None:
+            load_res = np.array([n, vy, vz], dtype=float) - np.array(local_f_i[:3], dtype=float)
+            f_g = np.array(f_i[:3], dtype=float) + rot @ load_res
+        else:
+            f_g = rot @ np.array([n, vy, vz])
         m_g = rot @ np.array([tor, my, mz])
         if downward:
             f_g = -f_g
