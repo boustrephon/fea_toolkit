@@ -94,7 +94,13 @@ route.
    storey (the direction set is one step per direction), with the storey gravity
    `Yᵢ` tallied by `model.self_weight.storey_gravity_loads` (frame self-weight +
    downward joint loads, attributed to storey levels via
-   `storey_levels_from_z`).  `tests/test_notional_loads.py`.
+   `storey_levels_from_z`), placed in proportion to each node's gravity
+   contribution.  The tally is **unfactored and pattern-merged** — the verb
+   sums gravity as-authored and leaves per-pattern combination factoring to the
+   case definitions, so a factored combination's `1.2·DEAD + 1.6·LIVE` split
+   must be authored as separate notional steps (one per source pattern) or
+   factored at the case level; see ``storey_gravity_loads``'s note.
+   `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the
    `dam_reduced_stiffness` workflow verb applies the two reductions **separately**
    as the section's stiffness **modifiers** (`AMod → 0.8·AMod`,
@@ -399,15 +405,20 @@ internally, *including* the geometric-stiffness term:
 | **Displacement-based** — `dispBeamColumn`, `elasticBeamColumn` | **Discretisation-approximate**: interpolated from the nodal displacements through the shape functions, so it is *not* a reliable second-order interior force. |
 
 **What it affects** — only the *reported interior force of a **single-element
-member** run second-order without subdivision*.  For a subdivided member the
-intermediate node displacements give an exact bow (Option C) with no extra
-OpenSees calls, so Option B is unnecessary.  For a single displacement-based
-element, Option B is approximate and adds nothing.  So Option B is the narrow,
-opt-in fallback for a **single force-based element** — e.g. `fiber_element_type =
-"forceBeamColumnCBDI"` (M1a) with no subdivision — where the archive has no
-interior nodes and the statics reconstruction would understate the mid-span
-moment by the `N·v` term.  It is a documented path, **not** the default; the
-rigorous DAM route remains `PDelta` + subdivision + Option C.
+member** run second-order without subdivision*.  For a subdivided member whose
+children are **straight-chord** elements (`elasticBeamColumn`, `dispBeamColumn`)
+the intermediate node displacements give an exact bow (Option C) with no extra
+OpenSees calls, so Option B is unnecessary there.  That shortcut does **not**
+apply to internally geometrically nonlinear children (`forceBeamColumnCBDI`,
+etc.), which carry P-δ *within* a single element that the node-displacement bow
+cannot recover — such children still need the section-response handling.  For a
+single displacement-based element, Option B is approximate and adds nothing.
+So Option B is the narrow, opt-in fallback for a **single force-based element**
+— e.g. `fiber_element_type = "forceBeamColumnCBDI"` (M1a) with no subdivision —
+where the archive has no interior nodes and the statics reconstruction would
+understate the mid-span moment by the `N·v` term.  It is a documented path,
+**not** the default; the rigorous DAM route remains `PDelta` + subdivision +
+Option C.
 
 ## 8. OpenSees second-order / warping element options
 
