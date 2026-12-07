@@ -769,11 +769,14 @@ def load_window_state(path: Optional[Union[str, Path]] = None) -> dict:
     section = data.get("window")
     if not isinstance(section, dict):
         return {}
-    result: dict[str, str] = {}
+    result: dict[str, Any] = {}
     for key in ("geometry", "state"):
         value = section.get(key)
         if isinstance(value, str) and value:
             result[key] = value
+    panels = section.get("panels_visible_before")
+    if isinstance(panels, list):
+        result["panels_visible_before"] = [str(p) for p in panels]
     return result
 
 
@@ -781,6 +784,7 @@ def save_window_state(
     path: Union[str, Path],
     geometry_hex: str,
     state_hex: str,
+    panels_visible_before: Optional[list[str]] = None,
 ) -> list[str]:
     """Persist the ``window`` section (``saveGeometry`` / ``saveState`` hex).
 
@@ -792,6 +796,9 @@ def save_window_state(
         path: Settings file to write; typically :func:`default_config_path`.
         geometry_hex: ``bytes(window.saveGeometry().toHex())`` as ASCII.
         state_hex: ``bytes(window.saveState().toHex())`` as ASCII.
+        panels_visible_before: Optional list of panel ``objectName`` values that
+            were visible before the last "maximise view", persisted so a
+            maximised window can restore its pre-maximise layout on reopen.
 
     Returns:
         Notes to log, or ``[]`` when the write succeeded silently.
@@ -807,7 +814,10 @@ def save_window_state(
             return [f"{target} must contain a JSON object; window state not saved"]
         data = loaded
 
-    data["window"] = {"geometry": geometry_hex, "state": state_hex}
+    window: dict = {"geometry": geometry_hex, "state": state_hex}
+    if panels_visible_before:
+        window["panels_visible_before"] = list(panels_visible_before)
+    data["window"] = window
     payload = json.dumps(data, indent=2, sort_keys=True) + "\n"
     try:
         atomic_write_text(target, payload)

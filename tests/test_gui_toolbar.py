@@ -139,3 +139,29 @@ def test_window_state_round_trips_dock_visibility(qapp, monkeypatch, tmp_path):
         assert win2._actions["view.maximise_view"].isChecked()
     finally:
         win2.close()
+
+
+def test_maximised_reopen_restores_the_pre_maximise_layout(qapp, monkeypatch, tmp_path):
+    """Reopening a maximised window keeps its pre-maximise panels for unmaximise."""
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.gui.controllers.interaction import CONFIG_ENV_VAR
+    from fea_toolkit.gui.main_window import MainWindow
+
+    monkeypatch.setenv(CONFIG_ENV_VAR, str(tmp_path / "gui.json"))
+
+    win1 = MainWindow(model=make_sample_model())
+    docks = win1._panel_docks()
+    assert all(not d.isHidden() for d in docks)
+    win1._actions["view.maximise_view"].setChecked(True)  # maximise
+    assert all(d.isHidden() for d in docks)
+    win1.close()
+
+    win2 = MainWindow(model=make_sample_model())
+    try:
+        assert all(d.isHidden() for d in win2._panel_docks())
+        assert win2._actions["view.maximise_view"].isChecked()
+        # Unmaximise restores the panels that were visible before maximising.
+        win2._actions["view.maximise_view"].setChecked(False)
+        assert all(not d.isHidden() for d in win2._panel_docks())
+    finally:
+        win2.close()

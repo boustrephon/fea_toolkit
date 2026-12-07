@@ -413,8 +413,12 @@ class MainWindow(QMainWindow):
         self._panels_visible_before: set = set()
         #: ``(label_widget, msgid)`` pairs from the config dialog, for live retranslate.
         self._config_labels: list = []
+        #: ``(menu, msgid)`` pairs for the menu-bar titles, for live retranslate.
+        self._menu_titles: list = []
         #: Whether a saved window geometry was restored (read by ``app.main``).
         self.restored_geometry = False
+        #: Whether a saved dock layout was restored (drives ``showEvent`` sizing).
+        self._restored_layout = False
         self._policy, self._display, self._policy_notes = load_gui_settings()
         set_language(self._display.language)
         self._apply_layout_direction(self._display.language)
@@ -1812,16 +1816,22 @@ class MainWindow(QMainWindow):
 
     # ── Menus + toolbars ────────────────────────────────────────────
 
+    def _add_menu(self, parent, msgid: str):
+        """Add a menu titled ``tr(msgid)``, recorded for live retranslation."""
+        menu = parent.addMenu(tr(msgid))
+        self._menu_titles.append((menu, msgid))
+        return menu
+
     def _build_menus(self) -> None:
         a = self._actions
         bar = self.menuBar()
 
-        m = bar.addMenu("&File")
+        m = self._add_menu(bar, "File")
         m.addAction(a["file.open"])
         m.addAction(a["file.open_example"])
         m.addAction(a["file.open_results"])
         m.addAction(a["file.open_project"])
-        self._recent_menu = m.addMenu("Open &Recent")
+        self._recent_menu = self._add_menu(m, "Open Recent")
         self._rebuild_recent_menu()
         m.addSeparator()
         for key in (
@@ -1836,24 +1846,24 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["file.quit"])
 
-        m = bar.addMenu("&Edit")
+        m = self._add_menu(bar, "Edit")
         m.addAction(a["edit.copy"])
         m.addAction(a["edit.duplicate_view"])
         m.addAction(a["edit.edit_selection"])
         m.addSeparator()
         m.addAction(a["edit.preferences"])
 
-        m = bar.addMenu("&View")
+        m = self._add_menu(bar, "View")
         self._view_menu = m
         m.addAction(a["view.fit"])
         m.addAction(a["view.reset_view"])
         m.addAction(a["view.single_view"])
         m.addAction(a["view.maximise_view"])
         m.addSeparator()
-        camera = m.addMenu("Camera")
+        camera = self._add_menu(m, "Camera")
         for key in ("view.iso", "view.xy", "view.xz", "view.yz", "view.cycle_orientation"):
             camera.addAction(a[key])
-        display = m.addMenu("Display")
+        display = self._add_menu(m, "Display")
         for key in (
             "view.show_nodes",
             "view.show_shells",
@@ -1878,10 +1888,10 @@ class MainWindow(QMainWindow):
         m.addAction(a["view.toolbar_text"])
         m.addAction(a["view.reset_layout"])
 
-        m = bar.addMenu("&Model")
+        m = self._add_menu(bar, "Model")
         for key in ("model.mesh", "model.selections", "model.units"):
             m.addAction(a[key])
-        combos = m.addMenu("Combinations")
+        combos = self._add_menu(m, "Combinations")
         for key in (
             "model.combinations_edit",
             "model.combinations_open",
@@ -1889,7 +1899,7 @@ class MainWindow(QMainWindow):
         ):
             combos.addAction(a[key])
 
-        m = bar.addMenu("&Analysis")
+        m = self._add_menu(bar, "Analysis")
         m.addAction(_menu_header("Linear"))
         m.addAction(a["analysis.run"])
         m.addAction(a["analysis.modal"])
@@ -1905,7 +1915,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["analysis.stop"])
 
-        m = bar.addMenu("&Recipe")
+        m = self._add_menu(bar, "Recipe")
         m.addAction(a["recipe.run"])
         m.addSeparator()
         m.addAction(a["recipe.open"])
@@ -1917,7 +1927,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["recipe.clear"])
 
-        m = bar.addMenu("&Results")
+        m = self._add_menu(bar, "Results")
         for key in (
             "results.deformed",
             "results.forces",
@@ -1930,7 +1940,7 @@ class MainWindow(QMainWindow):
         m.addSeparator()
         m.addAction(a["results.clear"])
 
-        m = bar.addMenu("&Help")
+        m = self._add_menu(bar, "Help")
         m.addAction(a["help.docs"])
         m.addAction(a["help.modeling"])
         m.addAction(a["help.benchmarks"])
@@ -2274,21 +2284,46 @@ class MainWindow(QMainWindow):
         saved = load_window_state()
         restored_geometry = False
         if saved.get("geometry"):
-            restored_geometry = bool(
-                self.restoreGeometry(QByteArray.fromHex(saved["geometry"].encode("ascii")))
-            )
+            try:
+                restored_geometry = bool(
+                    self.restoreGeometry(QByteArray.fromHex(saved["geometry"].encode("ascii")))
+                )
+            except (UnicodeEncodeError, ValueError):
+                # A corrupted / non-ASCII geometry hex cannot be restored — leave
+                # the window at its default size rather than raising.
+                restored_geometry = False
+        restored_layout = False
         if saved.get("state"):
-            with contextlib.suppress(Exception):
-                self.restoreState(QByteArray.fromHex(saved["state"].encode("ascii")))
+            try:
+                restored_layout = bool(
+                    self.restoreState(QByteArray.fromHex(saved["state"].encode("ascii")))
+                )
+            except (UnicodeEncodeError, ValueError):
+                restored_layout = False
             # The maximised toggle follows the restored panel visibility.
             self._sync_maximise_checked()
+        self._restored_layout = restored_layout
+        # A maximised window persists the panels it had shown before maximising,
+        # so a reopen can restore that pre-maximise layout on unmaximise.
+        panels_before = saved.get("panels_visible_before")
+        if isinstance(panels_before, list):
+            self._panels_visible_before = set(panels_before)
         return restored_geometry
 
     def _save_window_state(self) -> None:
         """Persist the window geometry and dock/toolbar state, best effort."""
         geometry_hex = bytes(self.saveGeometry().toHex()).decode("ascii")
         state_hex = bytes(self.saveState().toHex()).decode("ascii")
-        for note in save_window_state(default_config_path(), geometry_hex, state_hex):
+        # Persist the pre-maximise panel set only while the window is actually
+        # maximised (every panel hidden), so a reopen can unmaximise faithfully.
+        maximised = all(dock.isHidden() for dock in self._panel_docks())
+        panels_before = sorted(self._panels_visible_before) if maximised else []
+        for note in save_window_state(
+            default_config_path(),
+            geometry_hex,
+            state_hex,
+            panels_visible_before=panels_before,
+        ):
             self.log(note, "warn")
 
     def _config_label(self, msgid: str) -> QLabel:
@@ -2440,11 +2475,11 @@ class MainWindow(QMainWindow):
         """Re-apply the current language to every already-built label.
 
         Actions are built once with :func:`fea_toolkit.i18n.tr`, so a live
-        language switch re-walks them (and the widget buttons, dock titles and
-        config-dialog labels) and re-sets each string from its stored English
-        msgid.  The ``_menu_header`` section headings ("Linear" / "Nonlinear")
-        are not held in :attr:`_actions`, so they translate at start-up only and
-        do not live-switch — a known minor gap.
+        language switch re-walks them (and the widget buttons, dock titles,
+        menu-bar titles and config-dialog labels) and re-sets each string from
+        its stored English msgid.  The ``_menu_header`` section headings
+        ("Linear" / "Nonlinear") are not held in :attr:`_actions`, so they
+        translate at start-up only and do not live-switch — a known minor gap.
         """
         for act in self._actions.values():
             msgid = act.property("_msgid")
@@ -2469,6 +2504,9 @@ class MainWindow(QMainWindow):
             if msgid:
                 dock.setWindowTitle(tr(msgid))
                 dock.toggleViewAction().setText(tr(msgid))
+        # Menu titles (top-level and submenus), including View ▸ Panels.
+        for menu, msgid in self._menu_titles:
+            menu.setTitle(tr(msgid))
 
     def _on_reset_display(self) -> None:
         """Restore every display knob to its default, live in the dialog."""
@@ -2574,7 +2612,7 @@ class MainWindow(QMainWindow):
 
     def _build_panels_menu(self) -> None:
         """Append a View ▸ Panels submenu with one show/hide toggle per panel."""
-        panels = self._view_menu.addMenu(tr("Panels"))
+        panels = self._add_menu(self._view_menu, "Panels")
         for dock in self._panel_docks():
             panels.addAction(dock.toggleViewAction())
 
@@ -2682,7 +2720,10 @@ class MainWindow(QMainWindow):
         the window still opens (off-screen rendering is a legitimate use).
         """
         super().showEvent(event)
-        self._size_bottom_docks()
+        # Size the bottom docks only when no saved layout was restored — a
+        # restored ``restoreState()`` layout already carries its dock sizes.
+        if not self._restored_layout:
+            self._size_bottom_docks()
         if self._interaction_enabled:
             return
         self._interaction_enabled = True

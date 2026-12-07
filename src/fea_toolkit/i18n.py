@@ -18,10 +18,11 @@ Right-to-left scripts are flagged in :data:`RTL_LANGUAGES` and tested with
 :func:`is_rtl`; the GUI flips its layout direction accordingly.
 
 Localisation *coverage* is progressive: the GUI routes toolbar/menu action
-labels, their hover tooltips, the dock titles and the Config dialog through
-``tr()``.  Menu-only items and the ``Linear`` / ``Nonlinear`` section headers
-render English until a catalog entry exists — an untranslated string falls back
-to English, never an error.
+labels, their hover tooltips, the menu-bar titles (top-level menus and the
+``View ▸ Panels`` submenu), the dock titles and the Config dialog through
+``tr()``.  The ``Linear`` / ``Nonlinear`` analysis-section headers translate at
+start-up only.  Any string without a catalog entry falls back to English,
+never an error.
 """
 
 from typing import Optional
