@@ -80,6 +80,12 @@ _STEEL02_CR2 = 0.15
 #: Tag block for friction models (distinct from the link material block).
 _LINK_FRICTION_BASE = 710000
 
+#: Penalty-stiffness multiplier applied to a ``Fixed`` link DOF.  The fallback
+#: path (no effective stiffness anywhere in the model to scale off) uses a
+#: dimensionless ``1.0`` scale, so the emitted fixed-DOF stiffness is exactly
+#: this value.
+_FIXED_DOF_PENALTY = 1.0e6
+
 
 def _link_emission_family(prop) -> str:
     """Emission family: ``"linear"`` / ``"per-dof"`` / ``"bearing"`` / ``"unsupported"``.
@@ -761,9 +767,9 @@ class LinkMixin:
         without an absolute magic number (which would be ill-conditioned in the
         wrong unit system).  A fully-rigid link (all-zero effective stiffness)
         scales the penalty off the stiffest effective stiffness across *all*
-        link properties; only when the model has none does it fall back to a
-        dimensionless ``1.0`` with a warning (the fixed-DOF stiffness is then
-        only approximate in the model's units).
+        link properties; only when the model has none does it fall back to the
+        bare :data:`_FIXED_DOF_PENALTY` multiplier with a warning (the
+        fixed-DOF stiffness is then only approximate in the model's units).
         """
         scale = max((k for k in prop.ke if k > 0.0), default=0.0)
         if scale <= 0.0:
@@ -771,13 +777,14 @@ class LinkMixin:
             if scale <= 0.0:
                 logger.warning(
                     "link property %r has fixed DOFs but no effective stiffness "
-                    "anywhere in the model to scale the penalty off; using a "
-                    "dimensionless 1.0 (the fixed-DOF stiffness is then only "
-                    "approximate in the model's units)",
+                    "anywhere in the model to scale the penalty off; using a bare "
+                    "%g per fixed DOF in the model's units (dimensionless, so the "
+                    "fixed-DOF stiffness is only approximate)",
                     prop.name,
+                    _FIXED_DOF_PENALTY,
                 )
                 scale = 1.0
-        return scale * 1.0e6
+        return scale * _FIXED_DOF_PENALTY
 
     def _max_link_stiffness(self) -> float:
         """Largest effective stiffness across all link properties (0 if none)."""
