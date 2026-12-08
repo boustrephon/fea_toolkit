@@ -111,6 +111,10 @@ class StepDialog(QDialog):
         #: Param names that must be emitted even when their value equals the
         #: declared default (the SAP2000 story-detection default-on).
         self._force_emit: set[str] = set()
+        #: True once the user has *typed* into the editable source-pattern
+        #: combo, so typed text matching a row's display label is returned
+        #: verbatim rather than mistaken for that row's data.
+        self._source_pattern_typed = False
         self.setWindowTitle(f"Step — {self._verb}")
 
         layout = QVBoxLayout(self)
@@ -324,6 +328,11 @@ class StepDialog(QDialog):
             load_pattern = self._model_data.load_patterns.get(name)
             swf = float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0)
             widget.addItem(f"{name} (self-weight)" if swf != 0.0 else name, name)
+        # ``textEdited`` fires only on user keystrokes (not on ``setCurrentIndex``
+        # or ``setCurrentText``), so it cleanly distinguishes a typed name from an
+        # explicit row selection; the two handlers maintain ``_source_pattern_typed``.
+        widget.lineEdit().textEdited.connect(self._on_source_pattern_typed)
+        widget.currentIndexChanged.connect(self._on_source_pattern_selected)
         if value:
             index = widget.findData(value)
             if index >= 0:
@@ -335,16 +344,27 @@ class StepDialog(QDialog):
         widget.setToolTip(self._spec.params["source_pattern"].help)
         return widget
 
+    def _on_source_pattern_typed(self, _text: str) -> None:
+        """Mark the editable combo's text as typed, not a row selection."""
+        self._source_pattern_typed = True
+
+    def _on_source_pattern_selected(self, _index: int) -> None:
+        """Clear the typed flag when a dropdown row is (re)selected."""
+        self._source_pattern_typed = False
+
     def _source_pattern_value(self, widget: QComboBox) -> str:
         """The raw pattern name behind a (possibly annotated) dropdown entry.
 
         Reads the *selected* row's ``itemData`` rather than searching by label,
-        so duplicated labels resolve to the row the user actually picked.  A
-        typed name — the line-edit text not matching the selected item's label —
-        is returned verbatim, so a name authored against another model is never
-        silently dropped.  The merged default's empty ``itemData`` is preserved
-        as ``""`` rather than falling back to its label.
+        so duplicated labels resolve to the row the user actually picked.  Text
+        the user *typed* into the editable field is returned verbatim — even
+        when it happens to equal a row's display label — so a name authored
+        against another model is never silently dropped.  The merged default's
+        empty ``itemData`` is preserved as ``""`` rather than falling back to
+        its label.
         """
+        if self._source_pattern_typed:
+            return widget.currentText()
         index = widget.currentIndex()
         if index >= 0 and widget.itemText(index) == widget.currentText():
             data = widget.itemData(index)

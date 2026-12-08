@@ -1241,6 +1241,22 @@ class TestStepDialog:
         widget.setCurrentIndex(second)
         assert dialog._param_value("source_pattern") == "LIVE (self-weight)"
 
+    def test_notional_loads_source_pattern_typed_label_is_returned_verbatim(self, qapp):
+        """Typed text equal to a row's display label is not mistaken for that row's data."""
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(1)  # "DEAD (self-weight)", data "DEAD"
+        # Type the very display label of the selected row; the typed text must
+        # win over the row's itemData.
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "DEAD (self-weight)")
+        assert dialog._param_value("source_pattern") == "DEAD (self-weight)"
+
     def test_notional_loads_source_pattern_combo_never_inserts_typed_entries(self, qapp):
         """The editable combo is NoInsert, so Return cannot add a data-less item."""
         from qtpy.QtWidgets import QComboBox
