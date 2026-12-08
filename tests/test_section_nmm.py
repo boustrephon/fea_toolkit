@@ -153,6 +153,37 @@ def test_perimeter_rebar_rejects_no_bars_and_single_face():
         perimeter_rebar_from_rect_section(one_face)
 
 
+def test_perimeter_rebar_rejects_invalid_geometry():
+    """Nonpositive dims, negative cover, or cover >= half a dim fail clearly."""
+
+    def make(**overrides):
+        defaults = {
+            "name": "C400x600",
+            "shape": "Concrete Rectangular",
+            "material": "C40",
+            "depth": 600.0,
+            "bf": 400.0,
+            "cover": 40.0,
+            "top_bars": 2,
+            "bot_bars": 2,
+            "top_bar_dia": 25.0,
+            "bot_bar_dia": 25.0,
+        }
+        defaults.update(overrides)
+        return ConcreteRectangularSection(**defaults)
+
+    with pytest.raises(ValueError, match="positive width"):
+        perimeter_rebar_from_rect_section(make(bf=0.0))
+    with pytest.raises(ValueError, match="positive depth"):
+        perimeter_rebar_from_rect_section(make(depth=0.0))
+    with pytest.raises(ValueError, match="non-negative cover"):
+        perimeter_rebar_from_rect_section(make(cover=-1.0))
+    with pytest.raises(ValueError, match="cover < width"):
+        perimeter_rebar_from_rect_section(make(bf=80.0, cover=40.0))
+    with pytest.raises(ValueError, match="cover < depth"):
+        perimeter_rebar_from_rect_section(make(depth=80.0, cover=40.0))
+
+
 def test_nmm_surface_from_section():
     section = ConcreteRectangularSection(
         name="C400x600",
@@ -171,3 +202,24 @@ def test_nmm_surface_from_section():
 
     n_min, n_max = _extrema(res.surface)
     assert n_min < 0.0 < n_max
+
+
+def test_xyz_util_uses_a_nonzero_boundary_when_the_surface_crosses_zero():
+    """A zero z-bound must not divide by zero; use the same-sign bound instead."""
+    from fea_toolkit.capacity._nmm import section_analysis
+
+    tri_zero = [(-1.0, -1.0, 0.0), (1.0, -1.0, 0.0), (0.0, 1.0, 0.0)]
+    tri_five = [(-1.0, -1.0, 5.0), (1.0, -1.0, 5.0), (0.0, 1.0, 5.0)]
+    pf, u, _, zs = section_analysis.xyz_util((0.0, 0.0, 3.0), [tri_zero, tri_five], ax=2)
+    assert pf is True
+    assert u == pytest.approx(0.6)
+    assert zs == pytest.approx([0.0, 5.0])
+
+
+def test_xyz_util_falls_back_when_both_boundaries_are_zero():
+    """Two coincident zero bounds return the 9999.9 sentinel, not a crash."""
+    from fea_toolkit.capacity._nmm import section_analysis
+
+    tri = [(-1.0, -1.0, 0.0), (1.0, -1.0, 0.0), (0.0, 1.0, 0.0)]
+    _, u, _, _ = section_analysis.xyz_util((0.0, 0.0, 0.0), [tri, tri], ax=2)
+    assert u == 9999.9

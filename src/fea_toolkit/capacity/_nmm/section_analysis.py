@@ -522,6 +522,25 @@ def regularise(slicelst, veclst, i=1, extrap=False, ascending=True):
     return out[::-1]
 
 
+def _util_ratio(pt_k, zmin, zmax):
+    """Return ``pt_k / bound`` for the boundary sharing ``pt_k``'s sign.
+
+    When the surface crosses zero (``zmin <= 0 <= zmax``) the utilisation is
+    the ratio of the point to the boundary on the same side of the origin, so
+    the result stays positive.  If that boundary is exactly zero the opposite
+    boundary is used instead (only when it is itself nonzero); when neither
+    boundary is usable the "no intersection" sentinel ``9999.9`` is returned
+    rather than dividing by zero.
+    """
+    same = zmax if pt_k >= 0.0 else zmin
+    other = zmin if pt_k >= 0.0 else zmax
+    if same != 0.0:
+        return pt_k / same
+    if other != 0.0:
+        return pt_k / other
+    return 9999.9
+
+
 # @njit
 def xyz_util(NMM_pt, triangles, ax=2, verbose=False):
     """Returns single axis pass/fail, NMM utilisation, and z-value associated with intersection
@@ -561,7 +580,7 @@ def xyz_util(NMM_pt, triangles, ax=2, verbose=False):
         zmin = min(zs)  # this seems to cause numba to fail
         pf = NMM_pt[k] <= zmax and NMM_pt[k] >= zmin if len(zs) == 2 else False
         u = (
-            max(NMM_pt[k] / zmax, NMM_pt[k] / zmin)
+            _util_ratio(NMM_pt[k], zmin, zmax)
             if zmin <= 0 <= zmax
             else min(NMM_pt[k] / zmax, NMM_pt[k] / zmin)
         )

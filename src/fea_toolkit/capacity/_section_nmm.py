@@ -95,13 +95,37 @@ def perimeter_rebar_from_rect_section(section):
         of ``(area, (x, y))`` point-areas, in model units.
 
     Raises:
-        ValueError: If the section defines no reinforcing bars, or every bar
-            lands on a single face (the same y-coordinate), which cannot form
-            an N-M-M surface.
+        ValueError: If the section geometry is invalid — a nonpositive width
+            (``bf``) or depth, a negative ``cover``, or a cover at least half
+            of either dimension — or if it defines no reinforcing bars, or
+            every bar lands on a single face (the same y-coordinate), which
+            cannot form an N-M-M surface.
     """
     b = safe_float(getattr(section, "bf", 0.0))
     d = safe_float(getattr(section, "depth", 0.0))
     cover = safe_float(getattr(section, "cover", 0.0))
+
+    # Validate the geometry before generating any bars, so an invalid section
+    # fails here with a geometry error rather than a confusing bar-count /
+    # single-face error further down.
+    if b <= 0.0:
+        raise ValueError(f"perimeter_rebar_from_rect_section needs a positive width, got b={b!r}")
+    if d <= 0.0:
+        raise ValueError(f"perimeter_rebar_from_rect_section needs a positive depth, got d={d!r}")
+    if cover < 0.0:
+        raise ValueError(
+            f"perimeter_rebar_from_rect_section needs a non-negative cover, got cover={cover!r}"
+        )
+    if 2.0 * cover >= b:
+        raise ValueError(
+            "perimeter_rebar_from_rect_section needs 2*cover < width; "
+            f"got 2*cover={2.0 * cover!r}, b={b!r}"
+        )
+    if 2.0 * cover >= d:
+        raise ValueError(
+            "perimeter_rebar_from_rect_section needs 2*cover < depth; "
+            f"got 2*cover={2.0 * cover!r}, d={d!r}"
+        )
 
     perimeter = [
         (-b / 2.0, -d / 2.0),
