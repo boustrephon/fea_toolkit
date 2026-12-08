@@ -146,7 +146,12 @@ def storey_gravity_loads(
 
     * **Unfactored, pattern-merged.**  Self-weight and downward joint loads are
       summed as-authored — no load-pattern or load-combination factor is
-      applied — so the result is the *unfactored* gravity.  Contributions from
+      applied — so the result is the *unfactored* gravity.  The one multiplier
+      the tally does apply is a pattern's *authored* ``self_weight_factor``,
+      and only to frame self-weight when a single ``pattern`` is isolated (see
+      the ``pattern`` argument): it is part of the source model's pattern
+      definition (SAP2000's ``SelfWtMult``), not a load-combination factor.
+      Contributions from
       different load patterns (e.g. ``DEAD`` and ``LIVE``) are merged into one
       total, so a single call cannot reproduce a factored combination's
       per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  To keep the DEAD and LIVE
@@ -178,9 +183,11 @@ def storey_gravity_loads(
             every node.
         pattern: Optional source load pattern.  When set, the tally is
             restricted to that pattern: only joint loads tagged *pattern*
-            contribute, and frame self-weight is included only when the pattern
-            carries self-weight (its ``self_weight_factor`` is non-zero).
-            ``None`` (default) tallies every pattern merged.
+            contribute, and frame self-weight is scaled by the pattern's
+            *authored* ``self_weight_factor`` (a zero factor omits it — a LIVE
+            pattern; a one factor keeps it full — a DEAD pattern; a partial
+            factor such as 0.5 scales it).  Joint loads are never scaled by
+            this factor.  ``None`` (default) tallies every pattern merged.
 
     Returns:
         ``[(elevation, gravity_force, node_ids, node_gravity), ...]`` ascending
@@ -210,6 +217,14 @@ def storey_gravity_loads(
     gravity: dict[float, float] = {float(elev): 0.0 for elev, _ in levels}
     node_gravity: dict[str, float] = {}
     include_self_weight = pattern is None or _pattern_carries_self_weight(model, pattern)
+    # The source pattern's *authored* self-weight multiplier scales the frame
+    # self-weight (a DEAD pattern with ``self_weight_factor = 0.5`` halves it);
+    # joint loads are tallied as-authored below and never scaled by it.
+    swf = 1.0
+    if pattern is not None:
+        load_pattern = model.load_patterns.get(pattern)
+        if load_pattern is not None:
+            swf = float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0)
 
     # ── Frame self-weight, half to each end node ──
     for elem in model.frame_elements.values():
@@ -235,7 +250,7 @@ def storey_gravity_loads(
         if ni is None or nj is None:
             continue
         length = math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z)
-        weight = area * unit_weight * length
+        weight = area * unit_weight * length * swf
         for nid in (elem.node_i, elem.node_j):
             elev = node_elev.get(nid)
             if elev is not None:

@@ -330,6 +330,16 @@ def test_storey_gravity_unknown_pattern_carries_no_self_weight():
     assert [(e, g) for e, g, *_ in rows] == [(0.0, 0.0), (3.0, 0.0), (6.0, 0.0)]
 
 
+def test_storey_gravity_applies_authored_self_weight_multiplier():
+    """A partial ``self_weight_factor`` scales frame self-weight, not joint loads."""
+    model = _dead_live_model()
+    model.load_patterns["DEAD"].self_weight_factor = 0.5
+    dead = {e: g for e, g, *_ in storey_gravity_loads(model, pattern="DEAD")}
+    # Frame self-weight halves (30 → 15 per column, 7.5 to each end); the −60
+    # DEAD joint load at the floor is unaffected by the multiplier.
+    assert dead == {0.0: 7.5, 3.0: 75.0, 6.0: 7.5}
+
+
 def test_notional_loads_source_pattern_filters_the_tally():
     """``source_pattern="LIVE"`` emits notional loads from LIVE gravity only."""
     run = run_recipe(
