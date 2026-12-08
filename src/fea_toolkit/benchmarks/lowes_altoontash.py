@@ -87,6 +87,11 @@ PR1_JOINT_HEIGHT = 457.0  # beam depth (bmY)
 PR1_JOINT_DEPTH = 305.0  # column width (colZ)
 PR1_JOINT_VOLUME = PR1_JOINT_WIDTH * PR1_JOINT_HEIGHT * PR1_JOINT_DEPTH
 
+# Interface-shear springs are deliberately near-rigid (PR1.tcl
+# ``uniaxialMaterial Elastic 1 10000000000.0``): a force-vs-displacement
+# stiffness in N/mm that pins shear transfer at the beam/column interfaces.
+PR1_INTERFACE_SHEAR_E = 1.0e10
+
 # Shear-panel envelope (MCFT, PR1.tcl): shear-equivalent moment (N.mm) vs shear
 # distortion (dimensionless).  Damage parameters transcribed *exactly* from
 # PR1.tcl (the Pinching4 "energy" damage rule, PEER 2003/10 §3.3): reloading
