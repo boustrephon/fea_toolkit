@@ -98,6 +98,59 @@ def test_varying_n_shear_omits_the_axial_gradient_term():
     assert Mz == pytest.approx(100.0 * 0.01)
 
 
+def test_knotted_bow_lever_integration_is_exact():
+    """A knotted bow's lever integral is only exact when split at the knots.
+
+    A subdivided member's bow is piecewise-linear (it kinks at each interior
+    node), so the displaced lever-arm moment ``∫ w_x·v dt`` must be integrated
+    segment-by-segment rather than with one rule across the whole load span.  A
+    uniform axial span load ``w_x = 10`` through a bow of mid-height 0.1 (a
+    triangle of area 0.05 over ``t ∈ [0, 1]``) gives ``lever_y = L·w_x·0.05 =
+    4·10·0.05 = 2.0``; at the far end ``v_y(1) = 0``, so ``Mz = −lever_y =
+    −2.0``.
+    """
+    from fea_toolkit.model.geometry_frames import (
+        _gauss_legendre,
+        _segmented_gauss_legendre,
+        bow_shape_from_displacements,
+    )
+
+    node_tags = ["1", "2", "3"]
+    node_xyz = {"1": (0.0, 0.0, 0.0), "2": (0.0, 0.0, 2.0), "3": (0.0, 0.0, 4.0)}
+    node_disp = {"1": (0.0, 0.0, 0.0), "2": (0.1, 0.0, 0.0), "3": (0.0, 0.0, 0.0)}
+    bow = bow_shape_from_displacements(
+        node_tags, node_xyz, node_disp, (0, 0, 1), (1, 0, 0), (0, 1, 0), 4.0
+    )
+
+    # A uniform axial span load (force/length 10) over the full member.
+    loads = [
+        {
+            "a": 0.0,
+            "b": 1.0,
+            "wx_a": 10.0,
+            "wx_b": 10.0,
+            "wy_a": 0.0,
+            "wy_b": 0.0,
+            "wz_a": 0.0,
+            "wz_b": 0.0,
+        }
+    ]
+    end_i = (100.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+
+    # End-to-end: the reconstructed far-end moment equals the closed form
+    # (v_y(1)=0, so Mz = -lever_y = -4·10·0.05 = -2.0).
+    _N, _Vy, _Vz, _T, _My, Mz = member_force_at_t(end_i, loads, 1.0, 4.0, displaced_shape=bow)
+    assert Mz == pytest.approx(-2.0)
+
+    # The integral itself, split at the bow's knots, is exact …
+    def integrand(t: float) -> float:
+        return 10.0 * bow(t)[0]
+
+    assert _segmented_gauss_legendre(integrand, 0.0, 1.0, bow.knots) == pytest.approx(0.5)
+    # … whereas one rule spanning the kink (the pre-fix behaviour) is not.
+    assert _gauss_legendre(integrand, 0.0, 1.0) != pytest.approx(0.5)
+
+
 def test_member_force_at_t_amplifies_moment_by_b1():
     """AC3 — a bow in the buckling mode amplifies the moment by 1/(1−P/P_e)."""
     P, P_e, L = 800.0, 1600.0, 4.0  # P/P_e = 0.5 -> B1 = 2.0
