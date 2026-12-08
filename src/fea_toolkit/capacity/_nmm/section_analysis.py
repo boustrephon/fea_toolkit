@@ -42,7 +42,7 @@ def nmm_curves(
     mbal_strain_func,
     n_ang=36,
     n_slices=15,
-    dev_tol=0.0005,
+    dev_tol=0.005,
     max_l=0.4,
     debug=False,
 ):
@@ -58,14 +58,13 @@ def nmm_curves(
         mbal_strain_func (_type_): returns a function of one variable (x)
         n_ang (int, optional): the number of angles that are analysed. Defaults to 36.
         n_slices (int, optional): the number of slices that the section is cut into each time. Defaults to 15.
-        dev_tol (float, optional): (not currently used here) Deviation tolerance for NMM lines. Defaults to 0.0005.
-        max_l (float, optional): (not currently used here). Defaults to 0.4.
+        dev_tol (float, optional): Deviation tolerance for the adaptive surface sampler. Defaults to 0.005.
+        max_l (float, optional): Maximum segment length for the adaptive surface sampler. Defaults to 0.4.
         debug (bool, optional): Debugging flag. Defaults to False.
 
     Returns:
         _type_: Tuple containing mu_data_list & NMM_data_list
     """
-    print()
 
     mu_data_list = []
     NMM_data_list = []
@@ -106,7 +105,12 @@ def nmm_curves(
         sec_rsc = [geom.perim_area_centroid(list(a)) for a in sec_rs]
 
         mu_NMM_data = nmm_slice(
-            (sec_rsc, concrete_stress_func), (bar_rs, bar_stress_func), e_func, bal_func
+            (sec_rsc, concrete_stress_func),
+            (bar_rs, bar_stress_func),
+            e_func,
+            bal_func,
+            dev_tol=dev_tol,
+            max_l=max_l,
         )
         mu_data, NMM_data = zip(*mu_NMM_data)
         NMM_data_list.append([vec3d.rot_x(pt, -ang) for pt in NMM_data])
@@ -115,7 +119,7 @@ def nmm_curves(
     return mu_data_list, NMM_data_list
 
 
-def nmm_slice(sec_geom_mat, bar_geom_mat, strain_func, bal_func):
+def nmm_slice(sec_geom_mat, bar_geom_mat, strain_func, bal_func, dev_tol=0.005, max_l=0.4):
     """Returns the NMM results for a section using a
 
     Notes:
@@ -132,6 +136,8 @@ def nmm_slice(sec_geom_mat, bar_geom_mat, strain_func, bal_func):
         bar_geom_mat (_type_): tuple of bar geometry (a, (x, y)) and stress function - returns stress when given strain
         strain_func (_type_): e.g. HKconc.nmm_strain_func - returns strain when given `x` and `mu`
         bal_func (_type_): e.g. HKconc.nmm_strain_func - returns strain when given `x` and unnecessary `mu`
+        dev_tol (float, optional): deviation tolerance for the adaptive surface sampler. Defaults to 0.005.
+        max_l (float, optional): maximum segment length for the adaptive surface sampler. Defaults to 0.4.
 
     Returns:
         _type_: _description_
@@ -174,7 +180,7 @@ def nmm_slice(sec_geom_mat, bar_geom_mat, strain_func, bal_func):
     Mfac = 0.9 * (Mbal[1][2]) ** -1.0
 
     # print('N,M,M scales:', Nfac, Mfac, Mfac)
-    NMM_data = geom.XYZgen(nmm_func, max_l=0.4, dev_tol=0.005, scale=(Nfac, Mfac, Mfac))
+    NMM_data = geom.XYZgen(nmm_func, max_l=max_l, dev_tol=dev_tol, scale=(Nfac, Mfac, Mfac))
 
     # return results
     # print('\n=== NMM data=========\n')
@@ -217,7 +223,7 @@ def util(pts, ref_pts, verbose=False):
     by finding the closest match in the reference set to each point using cosine similarity
     and then calculating the utilisation as the ratio of the magnitudes.
     If 'verbose' is False, then it simply returns a list of utilisations
-    If all is True, it returns a list of tuplets of:
+    If 'verbose' is True, it returns a list of tuplets of:
     (utilisation, maximum cosine similarity, index of matching reference points)
     It requires vector geometry functions. The lists of points must be flat lists,
     not lists of lists
@@ -228,6 +234,9 @@ def util(pts, ref_pts, verbose=False):
     - import numpy as np
     - from scipy.spatial.distance import cdist
 
+    Both branches return the same container: a list of utilisations when
+    ``verbose`` is False, or a list of ``(utilisation, cosine, index)`` tuples
+    when ``verbose`` is True.
 
     """
     try:
@@ -239,7 +248,8 @@ def util(pts, ref_pts, verbose=False):
             # cos_sim3D or cos_sim from vec3d
             # mag3D or mag from vec3d
             max_idx, max_val = max(
-                enumerate([vec3d.cos_sim(pt, spt) for spt in ref_pts]), key=operator.itemgetter(1)
+                enumerate([vec3d.cos_sim(pt, spt, -1.0) for spt in ref_pts]),
+                key=operator.itemgetter(1),
             )
             util = vec3d.mag(pt) / vec3d.mag(ref_pts[max_idx])
             if verbose == False:
@@ -248,10 +258,20 @@ def util(pts, ref_pts, verbose=False):
                 utils.append((util, max_val, max_idx))
         return utils
     else:
-        return np.linalg.norm(np.array(pts), axis=1) / np.linalg.norm(
-            np.array(ref_pts)[np.argmin(cdist(np.array(ref_pts), np.array(pts), "cosine"), axis=0)],
-            axis=1,
-        )
+        pts_arr = np.array(pts)
+        ref_arr = np.array(ref_pts)
+        # ``cdist(..., "cosine")`` is ``1 - cosine similarity``; argmax over the
+        # similarity picks the closest reference per point (matching the
+        # pure-Python branch's ``max`` over ``cos_sim``).
+        similarity = 1.0 - cdist(ref_arr, pts_arr, "cosine")
+        idx = np.argmax(similarity, axis=0)
+        utils = np.linalg.norm(pts_arr, axis=1) / np.linalg.norm(ref_arr[idx], axis=1)
+        if verbose:
+            return [
+                (float(u), float(c), int(i))
+                for u, c, i in zip(utils, similarity[idx, np.arange(len(pts_arr))], idx)
+            ]
+        return [float(u) for u in utils]
 
 
 # --------------------------------------------------
@@ -363,8 +383,8 @@ def util_deskew(pts, surface_pts, verbose=False):
     It requires vector geometry functions.
     It starts by deskewing and normalising to make the surface roughly spherical.
 
-    Pure Python:  If 'verbose' is False, then it simply returns a list of utilisations
-    If all is True, it returns a list of tuplets of:
+    If 'verbose' is False, then it simply returns a list of utilisations.
+    If 'verbose' is True, it returns a list of tuplets of:
     (utilisation, maximum cosine similarity, index of matching reference points)
     """
     deskews, _ = deskewscale_reskewscale(surface_pts)
@@ -542,7 +562,7 @@ def xyz_util(NMM_pt, triangles, ax=2, verbose=False):
         pf = NMM_pt[k] <= zmax and NMM_pt[k] >= zmin if len(zs) == 2 else False
         u = (
             max(NMM_pt[k] / zmax, NMM_pt[k] / zmin)
-            if (zmax >= 0 and 0) >= zmin
+            if zmin <= 0 <= zmax
             else min(NMM_pt[k] / zmax, NMM_pt[k] / zmin)
         )
         if pf and verbose:
@@ -553,8 +573,6 @@ def xyz_util(NMM_pt, triangles, ax=2, verbose=False):
             print(
                 f"{axes[ax]}: Fails : Util = {100.0 * u:5.1f}%       {NMM_pt[k]:6.2g} is not between {zmin:8.4g} & {zmax:8.4g}"
             )
-        else:
-            u = 9998.8
     else:
         u = 9999.9
         if verbose:

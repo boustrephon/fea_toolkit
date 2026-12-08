@@ -44,7 +44,9 @@ def test_ec2_axial_capacities():
     sec, bar = _unit_square()
     res = ec2_nmm_surface(sec, bar, 40e6, 500e6, {"F": "N", "L": "mm"}, n_ang=4, n_slices=8)
     n_min, n_max = _extrema(res.surface)
-    assert n_min == pytest.approx(-19.1304, rel=1e-4)
+    # The elasto-plastic (no-hardening) plateau uses f_yk/γ_s, so pure tension is
+    # f_yk/γ_s × ΣA_bar = 500/1.15 × 0.04 ≈ 17.3913 (no 1.1 k-multiplier).
+    assert n_min == pytest.approx(-17.3913, rel=1e-4)
     assert n_max == pytest.approx(41.6000, rel=1e-4)
     assert res.code == "EC2"
 
@@ -116,6 +118,39 @@ def test_perimeter_rebar_from_rect_section():
     assert sorted(x for _, (x, _) in rebar) == pytest.approx([-160.0, -160.0, 160.0, 160.0])
     for a, _ in rebar:
         assert a == pytest.approx(area)
+
+
+def test_perimeter_rebar_rejects_no_bars_and_single_face():
+    """No bars, or bars on only one face, cannot form an N-M-M surface."""
+    no_bars = ConcreteRectangularSection(
+        name="C400x600",
+        shape="Concrete Rectangular",
+        material="C40",
+        depth=600.0,
+        bf=400.0,
+        cover=40.0,
+        top_bars=0,
+        bot_bars=0,
+        top_bar_dia=25.0,
+        bot_bar_dia=25.0,
+    )
+    with pytest.raises(ValueError, match="at least one reinforcing bar"):
+        perimeter_rebar_from_rect_section(no_bars)
+
+    one_face = ConcreteRectangularSection(
+        name="C400x600",
+        shape="Concrete Rectangular",
+        material="C40",
+        depth=600.0,
+        bf=400.0,
+        cover=40.0,
+        top_bars=2,
+        bot_bars=0,
+        top_bar_dia=25.0,
+        bot_bar_dia=25.0,
+    )
+    with pytest.raises(ValueError, match="at least two faces"):
+        perimeter_rebar_from_rect_section(one_face)
 
 
 def test_nmm_surface_from_section():

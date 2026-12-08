@@ -54,7 +54,7 @@ def nmm_surface(
     es_pa=200.0e9,
     n_ang=36,
     n_slices=15,
-    dev_tol=0.0005,
+    dev_tol=0.005,
     max_l=0.4,
 ):
     """Return the Hong Kong concrete code N-M-M surface.

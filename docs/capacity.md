@@ -111,7 +111,7 @@ res.surface[angle]  # list of (N, My, Mz) triples in model force / force·length
   results come back in an `NMMSurfaceResult` (with `force_units` /
   `moment_units` and a stable `clause_key`).
 * The slice/strip engine is vendored from the independently-tested `rc_section`
-  package under `capacity/_nmm/` (kept verbatim, excluded from `ruff`).
+  package under `capacity/_nmm/` (adapted, excluded from `ruff`).
 
 ## 6. Adding a new code
 

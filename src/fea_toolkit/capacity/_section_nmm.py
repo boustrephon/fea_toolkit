@@ -93,6 +93,11 @@ def perimeter_rebar_from_rect_section(section):
     Returns:
         ``(perimeter, rebar)`` — a closed, centroid-centred polygon and a list
         of ``(area, (x, y))`` point-areas, in model units.
+
+    Raises:
+        ValueError: If the section defines no reinforcing bars, or every bar
+            lands on a single face (the same y-coordinate), which cannot form
+            an N-M-M surface.
     """
     b = safe_float(getattr(section, "bf", 0.0))
     d = safe_float(getattr(section, "depth", 0.0))
@@ -116,5 +121,18 @@ def perimeter_rebar_from_rect_section(section):
         area = math.pi * dia**2 / 4.0
         for x in _even_spacing(x_start, x_stop, count):
             rebar.append((area, (x, y_sign * (d / 2.0 - cover))))
+
+    if not rebar:
+        raise ValueError(
+            "perimeter_rebar_from_rect_section needs at least one reinforcing bar; "
+            "the section's top/bottom bar counts are all zero."
+        )
+    y_values = [y for _, (_, y) in rebar]
+    if min(y_values) == max(y_values):
+        raise ValueError(
+            "perimeter_rebar_from_rect_section needs bars on at least two faces "
+            "(top and bottom); all bars share one y-coordinate, which cannot form "
+            "an N-M-M surface."
+        )
 
     return perimeter, rebar

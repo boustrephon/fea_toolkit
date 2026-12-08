@@ -20,7 +20,6 @@ from ._section_nmm import NMMSurfaceResult, make_strain_func
 _ALPHA_CC = 1.0  # long-term / unfavourable-effects coefficient
 _GAMMA_C = 1.5  # concrete material factor (persistent/transient)
 _GAMMA_S = 1.15  # reinforcement material factor
-_K = 1.1  # f_yd multiplier (rebar)
 _EUD_EUK = 0.9  # e_ud / e_uk ratio (class A)
 _EUK = 0.025  # characteristic ultimate strain (class A)
 _TOL = 1.0e-6
@@ -60,7 +59,7 @@ def nmm_surface(
     es_pa=200.0e9,
     n_ang=36,
     n_slices=15,
-    dev_tol=0.0005,
+    dev_tol=0.005,
     max_l=0.4,
 ):
     """Return the Eurocode 2 N-M-M surface.
@@ -88,7 +87,7 @@ def nmm_surface(
 
     # ── Material parameters (model stress units) ──────────────────────
     f_cd = _ALPHA_CC * f_ck / _GAMMA_C
-    f_yd = _K * f_yk / _GAMMA_S
+    f_yd = f_yk / _GAMMA_S  # horizontal (elasto-plastic) plateau, no hardening
     f_ck_mpa = f_ck_pa / 1e6  # Table 3.1 expressions are MPa-based
 
     ec2 = 0.002 if f_ck_mpa < 50.0 else (2.0 + 0.085 * (f_ck_mpa - 50.0) ** 0.53) / 1000.0
