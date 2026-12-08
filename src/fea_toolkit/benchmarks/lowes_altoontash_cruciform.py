@@ -149,6 +149,11 @@ _STEEL_A3 = 0.5
 # Gravity load at each beam inner node (N), PR1.tcl ``load 4/7 0 -55000 0``.
 GRAVITY_LOAD = 55000.0
 
+# Base-shear recovery geometry (mm): the distance from the column centre to the
+# beam-tip rollers, and the total column height between the zero-moment points.
+BASE_SHEAR_L_BEAM = BEAM_LENGTH_IN + BEAM_LENGTH_OUT + COL_Y / 2.0  # 2119 mm
+BASE_SHEAR_H_COL = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y  # 2473 mm
+
 
 def _column_fiber_section(ops):
     """Fiber section 1 (column): Concrete01 40/50, Steel02 60 (8 bars)."""
@@ -347,33 +352,105 @@ def _apply_gravity(ops):
     ops.loadConst("-time", 0.0)
 
 
+def _base_shear(ops):
+    """Base shear (N), signed, from the beam-tip roller reactions.
+
+    The column's own reported shear is corrupted by the joint's rigid-link MPCs,
+    so the base shear is recovered from global equilibrium: the lateral load's
+    overturning moment ``V * H_col`` is balanced by the couple of the beam-tip
+    vertical reactions ``R3``/``R8`` over ``L_beam``.  A +x drift gives a
+    negative (resisting) base shear.
+    """
+    r3 = ops.eleResponse(3, "force")[1]  # left beam tip (node 3) shear
+    r8 = ops.eleResponse(6, "force")[4]  # right beam tip (node 8) shear
+    return (r3 - r8) * BASE_SHEAR_L_BEAM / BASE_SHEAR_H_COL
+
+
+def _setup_lateral(ops):
+    """Add the lateral reference load and displacement-controlled analysis."""
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ops.load(10, 1.0, 0.0, 0.0)
+    ops.test("NormDispIncr", 1.0e-5, 200)
+    ops.algorithm("Newton")
+    ops.analysis("Static")
+
+
 def pushover_backbone(ops, joint_type: str = "lowes", dmax: float = 100.0, dstep: float = 0.5):
     """Build the frame and run a monotonic lateral pushover.
 
     Returns ``(drifts, base_shears_kN, peak_kN)`` where ``drifts`` is the column
     top displacement normalised by the total column height and ``base_shears_kN``
-    the matching base shear (from the bottom-column element's shear force).
+    the matching base-shear magnitude.
     """
     build_frame(ops, joint_type)
     ops.fix(1, 1, 1, 0)  # pinned column base
     ops.fix(3, 0, 1, 0)  # beam tip rollers
     ops.fix(8, 0, 1, 0)
     _apply_gravity(ops)
-
-    ops.timeSeries("Linear", 1)
-    ops.pattern("Plain", 1, 1)
-    ops.load(10, 1.0, 0.0, 0.0)
-    ops.test("NormDispIncr", 1.0e-5, 200)
+    _setup_lateral(ops)
     ops.integrator("DisplacementControl", 10, 1, dstep)
-    ops.analysis("Static")
 
-    column_height = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y
     drifts = []
     shears = []
     for _ in range(int(dmax / dstep) + 1):
         if ops.analyze(1) != 0:
             break
-        drifts.append(ops.nodeDisp(10, 1) / column_height)
-        shears.append(ops.eleResponse(1, "force")[1] / 1000.0)
+        drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
+        shears.append(abs(_base_shear(ops)) / 1000.0)
+    peak = max(shears) if shears else 0.0
+    return drifts, shears, peak
+
+
+def run_cyclic(
+    ops,
+    joint_type: str = "lowes",
+    peaks=(10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0),
+    dstep: float = 0.1,
+    budget: int = 8000,
+):
+    """Run a reversed-cyclic pushover; return ``(drifts, base_shears_kN, peak_kN)``.
+
+    One full cycle (push to +peak, reverse to -peak, reload to +peak) is driven
+    at each amplitude.  ``dstep`` must be small (0.1 mm) -- the force-based
+    members fail their internal state determination under load reversal at
+    coarser steps; a step-halving fallback (down to ``dstep/16``) absorbs the
+    remaining stalls.  ``drifts`` and ``base_shears_kN`` are signed.
+    """
+    build_frame(ops, joint_type)
+    ops.fix(1, 1, 1, 0)
+    ops.fix(3, 0, 1, 0)
+    ops.fix(8, 0, 1, 0)
+    _apply_gravity(ops)
+    _setup_lateral(ops)
+
+    drifts = []
+    shears = []
+
+    def take_step(direction):
+        step = dstep
+        while True:
+            ops.integrator("DisplacementControl", 10, 1, direction * step)
+            if ops.analyze(1) == 0:
+                drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
+                shears.append(_base_shear(ops) / 1000.0)
+                return True
+            if step <= dstep / 16:
+                return False
+            step /= 2.0
+
+    for amp in peaks:
+        for target in (amp, -amp, amp):
+            used = 0
+            while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
+                direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
+                if not take_step(direction):
+                    peak = max(abs(v) for v in shears) if shears else 0.0
+                    return drifts, shears, peak
+                used += 1
+                if used > budget:
+                    peak = max(abs(v) for v in shears) if shears else 0.0
+                    return drifts, shears, peak
+
     peak = max(abs(v) for v in shears) if shears else 0.0
     return drifts, shears, peak

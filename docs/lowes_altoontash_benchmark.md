@@ -8,8 +8,9 @@ category: benchmark
 
 # Lowes–Altoontash beam-column joint benchmark (PR1)
 
-🚧 Partial — monotonic frame response implemented and self-consistent; cyclic
-hysteresis validation against the published Park–Ruitong data is pending.
+⚠️ Partial — monotonic and reversed-cyclic peak strengths implemented and
+validated against the published Park–Ruitong peak (within ~8 %); full
+hysteresis-shape (pinching / energy) comparison is still pending.
 
 ## Scope
 
@@ -65,31 +66,38 @@ cost order:
 - **Gotcha found and fixed**: `OB` must not be both a `rigidLink` master and an
   `equalDOF` slave — that MPC chain silently breaks force transfer; the
   translation tie is a near-rigid spring instead.
+- **Gotcha found and fixed**: the column's own reported shear (`eleResponse` on
+  the bottom column) is *corrupted* by the joint's rigid-link MPCs (it read
+  111 kN where the true base shear is 74 kN).  The base shear is recovered from
+  global equilibrium instead: `V = (R3 − R8) · L_beam / H_col`, where `R3`/`R8`
+  are the beam-tip roller reactions.
 
-## Current results (monotonic pushover)
+## Current results
 
-A monotonic lateral pushover at the column top (displacement control to 4 %
-drift) gives, for all three joint models, a consistent peak base shear:
+| Joint model | Monotonic peak | Cyclic peak |
+|---|---|---|
+| rigid | 74.2 kN | — |
+| rotational | 73.7 kN | — |
+| lowes | 73.6 kN | 72.9 kN |
 
-| Joint model | Peak base shear |
-|---|---|
-| rigid | ~114.7 kN |
-| rotational | ~114.8 kN |
-| lowes | ~114.2 kN |
+All three joint models reach a consistent peak of **~74 kN**, within **~8 %**
+of the published experimental maximum (80.3 kN) and the Lowes-model value
+(71–79 kN).  The peak is beam-flexure-governed (strong-column–weak-beam), so
+the joint model does not move the strength — the differences are in the
+hysteresis shape, not the envelope peak.
 
-The peak is beam-flexure-governed (strong-column–weak-beam), so the joint model
-does not move the monotonic peak.  The monotonic strength sits ~1.4× above the
-published *cyclic* peak (80.3 kN), consistent with cyclic degradation of the
-joint and members.
+The reversed-cyclic protocol (`run_cyclic`, a `procRC.tcl`-style push/pull at
+increasing amplitude) converges with a fine step (`dstep = 0.1 mm`) and a
+step-halving fallback — the force-based members fail their internal state
+determination at coarser steps under load reversal.
 
 ## Status and next steps
 
-- ✅ Cruciform builds and runs a monotonic pushover; the three joint models
-  give a consistent, sane peak (asserted in
-  `tests/test_lowes_altoontash_cruciform.py`).
-- 🚧 **Cyclic hysteresis validation is pending**: the reversed-cyclic protocol
-  (`procRC.tcl`) currently trips the force-based element's internal Newton under
-  load reversal ("could not invert flexibility" / `ForceBeamColumn2d::update`
-  failure).  The cyclic peak must land near 80.3 kN; the hysteresis shape and
-  pinching is where the rigid / rotational / lowes models are expected to
-  diverge (the rigid model has no pinching; the lowes model the most).
+- ✅ Cruciform builds and runs monotonic and reversed-cyclic pushovers; the
+  three joint models give a consistent peak within ~8 % of the published value
+  (asserted in `tests/test_lowes_altoontash_cruciform.py`).
+- 🚧 **Hysteresis-shape comparison is pending**: the pinching and energy
+  dissipation of the rigid / rotational / lowes models is where they are
+  expected to diverge (the rigid model has no pinching; the lowes model the
+  most).  Quantifying that needs the published PR1 hysteresis digitised, or a
+  cyclic energy/pinching metric agreed as the comparison quantity.

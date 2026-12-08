@@ -2,11 +2,10 @@
 
 Verifies the PR1 frame builds for the Lowes--Altoontash joint and its two
 low-cost alternatives (rigid panel zone, shear-panel-only rotational spring),
-and that their monotonic pushover strengths are consistent and sane.  The
-published Park--Ruitong Unit 1 targets are: experimental maximum strength
-80.3 kN, initial stiffness 2.33 kN/mm (cyclic response); the monotonic backbone
-sits above the cyclic peak (cyclic degradation), so the assertion bounds
-reflect that.
+and that their pushover strengths are consistent and close to the published
+Park--Ruitong Unit 1 maximum strength of 80.3 kN.  The base shear is recovered
+from the beam-tip roller reactions (global equilibrium) -- the column's own
+reported shear is corrupted by the joint's rigid-link MPCs.
 """
 
 import openseespy.opensees as ops
@@ -24,6 +23,7 @@ from fea_toolkit.benchmarks.lowes_altoontash_cruciform import (
     COL_Z,
     kent_park_confined,
     pushover_backbone,
+    run_cyclic,
 )
 
 
@@ -50,16 +50,14 @@ def test_kent_park_confined_valid():
 
 
 @pytest.mark.parametrize("joint_type", ["rigid", "rotational", "lowes"])
-def test_pushover_peak_consistent(joint_type):
-    """Each joint model runs and reaches a sane, consistent monotonic peak."""
+def test_pushover_peak_close_to_published(joint_type):
+    """Each joint model runs and lands within ~15% of the published 80.3 kN."""
     ops.wipe()
     try:
-        _, _, peak = pushover_backbone(ops, joint_type, dmax=40.0, dstep=0.5)
+        _, _, peak = pushover_backbone(ops, joint_type, dmax=60.0, dstep=0.5)
     finally:
         ops.wipe()
-    # Monotonic backbone sits above the published cyclic peak (80.3 kN) but the
-    # beam-governed strength is bounded well below any unphysical value.
-    assert 80.0 < peak < 130.0
+    assert 65.0 < peak < 92.0
 
 
 def test_low_cost_alternatives_match_lowes():
@@ -68,10 +66,21 @@ def test_low_cost_alternatives_match_lowes():
     for jt in ("rigid", "rotational", "lowes"):
         ops.wipe()
         try:
-            _, _, peak = pushover_backbone(ops, jt, dmax=40.0, dstep=0.5)
+            _, _, peak = pushover_backbone(ops, jt, dmax=60.0, dstep=0.5)
         finally:
             ops.wipe()
         peaks[jt] = peak
     lowes = peaks["lowes"]
     for jt in ("rigid", "rotational"):
         assert peaks[jt] == pytest.approx(lowes, rel=0.05)
+
+
+def test_cyclic_converges_and_peaks_near_published():
+    """The reversed-cyclic protocol converges and peaks near 80.3 kN."""
+    ops.wipe()
+    try:
+        drifts, _, peak = run_cyclic(ops, "lowes", peaks=(30.0,), dstep=0.1)
+    finally:
+        ops.wipe()
+    assert len(drifts) > 100  # a full push-pull cycle was driven
+    assert 65.0 < peak < 92.0
