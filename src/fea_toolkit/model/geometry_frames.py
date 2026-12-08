@@ -1051,8 +1051,8 @@ def member_force_at_t(
     # Materialise the load iterables once — the function walks each twice
     # (first the first-order resultants, then the displaced lever-arm
     # correction), so a generator must not be exhausted by the first pass.
-    span_loads = list(span_loads or ())
-    point_loads = list(point_loads or ())
+    span_loads = list(() if span_loads is None else span_loads)
+    point_loads = list(() if point_loads is None else point_loads)
 
     # Transport the I-end force to the section: force constant, moment linear.
     My += x * Vz
@@ -1225,8 +1225,8 @@ def sample_member_forces(
     index = _LOCAL_FORCE_COMPONENT_INDEX[str(component).lower()]
     # Materialise the load iterables once so a generator is not consumed by the
     # first station and left empty for every subsequent one.
-    span_loads = list(span_loads or ())
-    point_loads = list(point_loads or ())
+    span_loads = list(() if span_loads is None else span_loads)
+    point_loads = list(() if point_loads is None else point_loads)
     ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
     values = np.array(
         [

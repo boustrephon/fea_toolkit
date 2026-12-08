@@ -61,6 +61,53 @@ def test_column_self_weight_is_a_linear_axial():
     assert pytest.approx(20.0 + L * wx) == N
 
 
+def test_span_loads_none_falls_back_to_empty():
+    """``span_loads=None`` is treated as an unloaded member, not an error."""
+    L, w = 5.0, 10.0
+    end_i = (0.0, 0.0, w * L / 2.0, 0.0, 0.0, 0.0)
+    assert member_force_at_t(end_i, None, 0.5, L) == member_force_at_t(end_i, [], 0.5, L)
+
+
+def test_span_loads_accepts_a_multi_element_numpy_array():
+    """A multi-element numpy array is materialised, never truth-tested (no ValueError)."""
+    import numpy as np
+
+    L, w = 5.0, 10.0
+    end_i = (0.0, 0.0, w * L / 2.0, 0.0, 0.0, 0.0)
+    load = _load(0.0, 1.0, wz_a=-w)
+    from_list = member_force_at_t(end_i, [load, load], 0.5, L)
+    from_array = member_force_at_t(end_i, np.array([load, load], dtype=object), 0.5, L)
+    assert from_array == pytest.approx(from_list)
+
+
+def test_span_loads_materialises_a_generator_once():
+    """A generator of span loads is materialised, so both passes see the same loads."""
+    L, w = 5.0, 10.0
+    end_i = (0.0, 0.0, w * L / 2.0, 0.0, 0.0, 0.0)
+    gen = (_load(0.0, 1.0, wz_a=-w) for _ in range(1))
+    _N, _Vy, _Vz, _T, My, _Mz = member_force_at_t(end_i, gen, 0.5, L)
+    assert My == pytest.approx(w * L * L / 8.0)
+
+
+def test_point_loads_none_falls_back_to_empty():
+    """``point_loads=None`` is treated as no point load, not an error."""
+    P, L = 20.0, 4.0
+    end_i = (0.0, 0.0, P / 2.0, 0.0, 0.0, 0.0)
+    assert member_force_at_t(end_i, [], 0.75, L, None) == member_force_at_t(end_i, [], 0.75, L, [])
+
+
+def test_point_loads_accepts_a_multi_element_numpy_array():
+    """A multi-element numpy array of point loads is materialised, not truth-tested."""
+    import numpy as np
+
+    P, L = 20.0, 4.0
+    end_i = (0.0, 0.0, P / 2.0, 0.0, 0.0, 0.0)
+    point = {"a": 0.5, "px": 0.0, "py": 0.0, "pz": -P}
+    from_list = member_force_at_t(end_i, [], 0.75, L, [point, point])
+    from_array = member_force_at_t(end_i, [], 0.75, L, np.array([point, point], dtype=object))
+    assert from_array == pytest.approx(from_list)
+
+
 def test_partial_span_uniform_load_ignored_before_it_starts():
     # A load over [0.5, 1.0] contributes nothing at t = 0.25.
     L, w = 4.0, 7.0
