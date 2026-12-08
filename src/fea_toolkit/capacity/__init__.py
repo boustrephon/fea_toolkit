@@ -17,6 +17,12 @@ Available codes
 ``asce41``
     ASCE 41-17 member capacity functions (plastic hinge length, §10.8).
 
+``hk_concrete``
+    Hong Kong concrete code (CoP 2013) N-M-M interaction surface.
+
+``eurocode2``
+    Eurocode 2 (EN 1992-1-1) N-M-M interaction surface.
+
 Unit convention
 ---------------
 Material strengths are authored in SI (Pa) and converted to the model's unit
@@ -31,6 +37,7 @@ from ._common import (
     force_length_unit_label,
     force_unit_label,
 )
+from ._section_nmm import NMMSurfaceResult
 from .aisc360 import (
     MemberDesignResult,
     b1_moment_amplification,
@@ -63,6 +70,7 @@ from .elwood_limit_state import (
     elwood_spring_slopes,
     three_point_axial_surface,
 )
+from .eurocode2 import nmm_surface as ec2_nmm_surface
 from .gb50010 import (
     WallShearCheckResult,
     axial_capacity,
@@ -70,6 +78,7 @@ from .gb50010 import (
     shear_capacity,
     wall_shear_check,
 )
+from .hk_concrete import nmm_surface as hk_nmm_surface
 from .shear_capacity import (
     ShearCapacityResult,
     ShearFailureEntry,
@@ -92,6 +101,7 @@ __all__ = [
     "ElwoodColumnParameters",
     "MemberDesignResult",
     "MemberStabilityResult",
+    "NMMSurfaceResult",
     "ShearCapacityResult",
     "ShearFailureEntry",
     "ShearFailureReport",
@@ -103,6 +113,7 @@ __all__ = [
     "capacity_dcr",
     "cm_factor",
     "column_strength",
+    "ec2_nmm_surface",
     "elwood_axial_deg_slope",
     "elwood_axial_drift_at_failure",
     "elwood_column_geometry",
@@ -118,6 +129,7 @@ __all__ = [
     "force_unit_label",
     "h1_interaction",
     "hinge_length",
+    "hk_nmm_surface",
     "member_demands_from_forces",
     "member_design_check",
     "member_shear_capacity",
