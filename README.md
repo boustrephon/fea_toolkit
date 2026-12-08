@@ -889,8 +889,8 @@ that section.
    - ~~Brace detection~~ ✅ `Selection.from_brace_sections()`.  
    - ~~Buckling eigenvalue benchmark~~ ✅ SciPy-based independent validation — subdivided column buckling matches Euler within 0.01 %.  
    - ~~Capacity Spectrum Method~~ ✅ `pushover_to_adrs()` + `compute_performance_point()` + `plot_capacity_spectrum()` — see [`docs/pushover_analysis.md`](docs/pushover_analysis.md).  
-   - ~~Nonlinear Time History (Tcl/Xara ground-motion path)~~ ✅ `run_nonlinear_dynamic_analysis()` implemented — ground-motion input + transient analysis via Tcl export and Xara/OpenSeesRT, with Rayleigh damping from a preceding modal analysis (see [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)).  
-   - **Nonlinear Time History (additional integration schemes)** – Python-native integration schemes (e.g. direct OpenSeesPy transient analysis) remain planned.
+   - ~~Nonlinear Time History~~ ✅ `run_nonlinear_dynamic_analysis()` implemented — ground-motion input + transient analysis via the **native Newmark runner** (`opensees/_runner_dynamic.py`), with Rayleigh damping from a preceding modal analysis; the Tcl/Xara export remains available for standalone Tcl (see [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)).  
+   - ~~Python-native transient integration~~ ✅ landed — native Newmark runner (gravity hand-off, Rayleigh damping, `UniformExcitation`, per-step base shear) with a `converged_steps = 0` → `metadata["error"]` failure path.
 
 5. **Joint Modeling** (for concrete frames)  
    - Level 1 (rigid joint end zones) ✅ — `rigid_end_zones` auto-generates offsets (0.5 x intersecting depth) with `rigid_link_mpc` MPC links.  
@@ -1008,13 +1008,13 @@ Run `Developer: Reload Window` in VS Code so Pylance picks up the changes.
 
 ### Nonlinear Dynamic (Time‑History) Analysis
 
-> **Status note (2026-08-23):** `run_nonlinear_dynamic_analysis()` is now
-> implemented via the **Tcl export + Xara/OpenSeesRT** path (see
-> [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)).
-> The outstanding item is a **Python-native** transient integration (no
-> Tcl/Xara dependency); the building blocks below describe that native path.
+> **Status note (2026-12-08):** `run_nonlinear_dynamic_analysis()` is
+> implemented via the **native Newmark runner** (no Tcl/Xara dependency) — see
+> [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)
+> and `docs/milestones.md` M2.  The building blocks below were the plan for
+> that native path and are retained as reference guidance.
 
-A `run_time_history_analysis()` method is needed.  Below are the building blocks required, along with recommendations based on published OpenSees practice.
+The building blocks and solver recommendations below are based on published OpenSees practice.
 
 | Item | Detail | Priority |
 | :--- | :--- | :--- |
@@ -1157,10 +1157,12 @@ plan.  In summary:
   (`ConcreteFilledTubeSection` / `ConcreteFilledPipeSection`) are implemented
   via the role-based fiber contract; the CFT concrete-fill confinement model
   is deferred (see `docs/cft_confinement_plan.md`).
-- **Python-native nonlinear dynamic integration** 🚧 **P7 pending** — the
-  Tcl/Xara ground-motion path is complete; a native OpenSeesPy transient
-  runner remains planned.  See the Tier-3 items in
-  `docs/_pending_work.md`.
+- **Python-native nonlinear dynamic integration** ✅ **P7 landed 2026-12-08** —
+  `run_nonlinear_dynamic_analysis()` runs through the native Newmark runner
+  (`opensees/_runner_dynamic.py`), with a `converged_steps = 0` →
+  `metadata["error"]` failure path.  The Tcl/Xara ground-motion export remains
+  available for standalone Tcl but is not the analysis path (it never applied
+  seismic mass).  See `docs/milestones.md` M2.
 
 ### Completed
 

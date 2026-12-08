@@ -63,7 +63,7 @@ stations — Option A's reporting reconstruction + storey-cut wiring + Option B'
 sparse archive block + point loads, all landed 2026-11-28), **P52** (the story
 stability coefficient θ — a first-order P-Δ screening flag, landed 2026-11-28;
 and the member P-δ / buckling check **L3**, landed 2026-11-28), **P6b / P39**
-(SD-section fidelity), **P7** (Python-native NLD), then **P23** (GUI polish; the
+(SD-section fidelity), then **P23** (GUI polish; the
 classic support symbols — **P25** — landed 2026-11-28).  **P43** (the
 schema-v4 transient block) and **P42b** (the IK-2005 collapse investigation)
 are now closed out — P42b leaves *collapse-capacity calibration* as the open
@@ -672,30 +672,33 @@ hand-computable SD sections, at `ANGLE 0` and a known rotation).
 OpenSees); wire `st_venant_j` into `polygon_props()` once item 1 lands.
 
 #### P7 — Python-native nonlinear dynamic (time-history) integration
-Source: `docs/nonlinear_dynamic_analysis.md` (frontmatter + Notes);
-repo-root `README.md` "TODO / Future Work" section.
+Source: `docs/nonlinear_dynamic_analysis.md`; repo-root `README.md`.
 
-**What.** `run_nonlinear_dynamic_analysis()` is complete **via the Tcl
-export + Xara/OpenSeesRT path**.  A **Python-native** transient integration
-(no Tcl/Xara dependency) remains planned: `Newmark` (γ=0.5, β=0.25) or
-`HHT` (α=−0.1) integrator, Rayleigh damping from the preceding modal result,
-`Path` time-series + `UniformExcitation` for base excitation,
-`loadConst('-time', 0.0)` gravity hand-off, Node/Element recorders.
+**Status: ✅ Landed (2026-12-08).**  `run_nonlinear_dynamic_analysis()` runs
+in-process through the **native Newmark runner**
+(`opensees/_runner_dynamic.py` → `AnalysisBuilder.run_transient_analysis`), so
+nonlinear time-history no longer depends on Tcl/Xara.  The native path itself
+landed 2026-11-23 (recorded under P43 in `history/_done_log.md`); the two
+remaining close-out items landed 2026-12-08:
 
-**Outline steps.**
-1. Add a native transient runner alongside the Tcl path with the same public
-   API and result keys (`times`, `displacements`, `envelope`,
-   `peak_displacement`, `converged_steps`).
-2. Brace materials per README recommendation: `Hysteretic` + `Fatigue`
-   (`brace_fatigue=True`) for the truss approach; `Steel02` + `Fatigue` if
-   the Approach A subdivision ever resolves.
-3. Solver fallbacks for dynamics: `KrylovNewton`/`NewtonLineSearch`,
-   test tolerance 1e-4–1e-5.
+1. **Failure path.**  `run_nonlinear_dynamic_analysis` now sets
+   `metadata["error"]` when `converged_steps == 0` (partial non-convergence
+   stays unmarked — a legitimate dynamic-instability / collapse, not an error);
+   `tests/test_nonlinear_dynamic.py`.
+2. **Tcl/Xara comparison re-scoped.**  The original "native matches the
+   Tcl/Xara path" check is dropped (`milestones.md` M2 AC2): the Tcl export
+   never applied seismic mass (a `UniformExcitation` with no mass produces
+   zero response), and a native-vs-Tcl match would only compare two OpenSees
+   front-ends, not independent physics.  The native runner is instead anchored
+   to the SDOF resonance closed form, the published SAC El Centro / LA21
+   response and the base-shear equilibrium identity
+   (`tests/test_runner_dynamic.py`, `tests/test_benchmark_sac3_nltha.py`).
 
-**Validation.** Ground-motion smoke test on `make_rc_frame_3d()` /
-`make_sample_model()`; compare `peak_displacement` + envelope against the
-Tcl/Xara path on the same record; cover the runner-failure metadata path
-(`converged_steps=0` + `metadata["error"]`).
+**Deferred.**  `HHT` (α=−0.1) as an alternative integrator — Newmark β=¼ γ=½
+is the working default; HHT remains a future option, not an AC item.
+
+**Where.** `opensees/_runner_dynamic.py`, `analysis/nonlinear_dynamic.py`;
+`tests/test_runner_dynamic.py`, `tests/test_nonlinear_dynamic.py`.
 
 #### P19 — Member-interior force stations (storey profiles are end-force only)
 

@@ -120,12 +120,31 @@ the portability and LLM-assistance aims.
 
 **Owner.** Core engine (`opensees/`) + Benchmarks.
 
+**Recommended execution order.**  Engine work first, then the one new element,
+then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
+
+1. **P7 (native NLD)** — pure engine work (no new physics); removes the
+   Tcl/Xara dependency and unblocks every RC NLTHA/IDA benchmark.  Closes AC2
+   on its own (native-vs-Tcl on one record).
+2. **P13 (joint Level 3)** — the one new element; closes AC1 by validating the
+   Lowes–Altoontash subassemblage in isolation before it touches a frame.
+3. **DesignSafe bare frame** — the first real RC NLTHA anchor (AC3 first half),
+   built on 1 + 2.
+4. **Diagonal-strut infill** — the new physics (AC3 second half), gated on a
+   working RC frame path so any residual is attributable to the strut alone.
+5. **E-Defense 10-storey** (frame, then wall direction) + SP3/Haselton–Deierlein
+   / SPEAR — the cross-code follow-ons that tick the matrix cells (AC4).
+
 **Acceptance criteria.**
 1. A Lowes & Altoontash (2003) joint subassemblage benchmark reproduces the
    published hysteretic response within the T3 band (±10–15 %).
-2. The native NLD runner matches the Tcl/Xara path on the same record — peak
-   displacement and envelope within tolerance, and the `converged_steps = 0` +
-   `metadata["error"]` failure path covered.
+2. The native NLD runner is validated against independent anchors — the SDOF
+   resonance closed form `a/(ωₙ²·2ζ)`, the published SAC El Centro / LA21
+   response, and the base-shear equilibrium identity `Σ m·(a_rel + ag)` — and
+   the `converged_steps = 0` + `metadata["error"]` failure path is covered. —
+   ✅ landed 2026-12-08 (the Tcl/Xara export is *not* a correctness gate: it
+   never applied seismic mass, and matching it would only compare two OpenSees
+   front-ends, not independent physics).
 3. The DesignSafe bare-frame modal+pushover+NLTHA anchors land (T4 cross-code);
    the diagonal strut is validated against Bhat, Singh & Agarwal (2024).
 4. `beam-column joint` and `RC moment frame → NLTHA/IDA` matrix cells are ticked

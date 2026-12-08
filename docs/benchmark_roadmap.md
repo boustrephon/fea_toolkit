@@ -457,9 +457,26 @@ SAC modal + NLTHA).  Two cross-code (T4) benchmarks, bare first:
   models (1–20 stories) with pushover / NLTHA / IDA.
 - **SPEAR project RC frame** (Eurocode 8) — alternative RC NLTHA benchmark.
 
-**Phasing.** bare-frame anchors → strut infill (equivalent-strut element, new) →
-E-Defense frame direction → wall direction.  The strut is the one new piece of
-physics.
+**Phasing (A0–A4).**  Component anchors before frame anchors; bare frame before
+strut, so any residual is attributable to the strut alone.
+
+- **A0 — data provenance + component anchors.**  Transcribe the Lowes &
+  Altoontash (2003) subassemblage properties and the PEER SPD column
+  geometries/materials/rebar; resolve the DesignSafe model inputs.
+- **A1 — joint element (P13).**  Land `beamColumnJoint` and validate against the
+  Lowes–Altoontash subassemblage (T3, ±10–15 %); the PEER SPD cyclic columns are
+  the component-level companion anchor.
+- **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
+  **bare** frame modal + pushover + NLTHA (T4 — no new physics).
+- **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new
+  piece of physics); validate against Bhat, Singh & Agarwal (2024).
+- **A4 — cross-code follow-ons.**  E-Defense 10-storey frame+wall (frame then
+  wall direction), E-Defense 2010 4-storey RC, SP3/Haselton–Deierlein, SPEAR.
+
+**Must-have vs nice-to-have.**  Must-have (acceptance-blocking, `milestones.md`
+M2): Lowes–Altoontash subassemblage, DesignSafe bare frame + strut, the native
+NLD runner.  Nice-to-have (cross-code confidence): E-Defense 10-storey,
+E-Defense 2010, SP3/Haselton–Deierlein, SPEAR.
 
 ## 5. RC shear walls — additional sources — priority 3
 
@@ -492,6 +509,26 @@ existing-element tasks (MVLEM_3D / SFI_MVLEM_3D and fiber walls are landed).
 - **UoA-UW RC Wall Database** — Shegay et al. (2021), DesignSafe DOI
   10.17603/ds2-r12q-t415 (142 walls).
 - **UCLA-RCWalls** (Abdullah 2019) — 1100+ walls.
+
+**Phasing (A0–A4).**  Component anchor first, then system, then the shear-spring
+stress test.
+
+- **A0 — data provenance.**  Resolve the Thomsen & Wallace RW2 parameters and
+  the UCSD 7-storey slice inputs (DesignSafe `NEES-2006-0203` / PURR
+  `10.4231/d35t3g04t`).
+- **A1 — component anchor.**  Thomsen & Wallace RW2 pushover (T3) — the cheap
+  MVLEM/fiber wall anchor.
+- **A2 — system modal + NLTHA + IDA.**  UCSD 7-storey slice modal + NLTHA (T4);
+  Marafi `SRCSWArchetypes` (69 archetypes) for the IDA cell.
+- **A3 — squat-wall shear.**  SAFE/CASH squat walls (aspect < 2) — stresses the
+  MVLEM shear spring; the Hidalgo 50-building table is the building-level anchor
+  (its own A0–A4 is §1).
+- **A4 (optional).**  UoA-UW / UCLA-RCWalls database backfill for statistical
+  confidence.
+
+**Must-have vs nice-to-have.**  Must-have (`milestones.md` M3): Thomsen & Wallace
+RW2 (component), UCSD 7-storey (modal + NLTHA), a squat-wall shear envelope.
+Nice-to-have: Marafi IDA, the Hidalgo building-level matrix, the wall databases.
 
 ## 6. Masonry / URM — priority 4
 

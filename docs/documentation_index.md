@@ -103,7 +103,7 @@ for automated cross-referencing.
   Related: [Shell Element Support](shell_support.md) · [Element Properties Configuration](element_properties_config.md) · [Pushover (Non-linear Static) Analysis](pushover_analysis.md) · [Custom OpenSeesPy local build — swap recipe](openseespy_local_build.md)
 
 - [Nonlinear Dynamic (Time-History) Analysis](nonlinear_dynamic_analysis.md) — ✅ Complete
-  > Ground-motion-driven transient analysis via the complete Tcl export + Xara/OpenSeesRT path (with Rayleigh damping from a preceding modal analysis). Additional Python-native integration schemes remain planned.
+  > Ground-motion-driven transient analysis through the native Newmark runner (opensees/_runner_dynamic.py), with Rayleigh damping from a preceding modal analysis; the Tcl/Xara export remains available for standalone Tcl execution.
   Tags: `analysis-type`, `nonlinear`, `dynamic`, `time-history`, `ground-motion`, `tcl`, `xara`
   Related: [Modal Analysis Options](modal_analysis.md) · [Tcl Export for Nonlinear Analysis](tcl_export.md) · [Xara/OpenSeesRT Tcl Runtime Guide](xara_tcl_runtime_guide.md) · [Analysis Helpers](analysis.md)
 
