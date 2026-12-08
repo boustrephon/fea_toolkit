@@ -125,7 +125,8 @@ then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
 
 1. **P7 (native NLD)** — pure engine work (no new physics); removes the
    Tcl/Xara dependency and unblocks every RC NLTHA/IDA benchmark.  Closes AC2
-   on its own (native-vs-Tcl on one record).
+   on its own (the SDOF closed form, SAC El Centro / LA21, and base-shear
+   equilibrium anchors).
 2. **P13 (joint Level 3)** — the one new element; closes AC1 by validating the
    Lowes–Altoontash subassemblage in isolation before it touches a frame.
 3. **DesignSafe bare frame** — the first real RC NLTHA anchor (AC3 first half),
