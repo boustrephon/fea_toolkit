@@ -329,10 +329,15 @@ class StepDialog(QDialog):
             swf = float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0)
             widget.addItem(f"{name} (self-weight)" if swf != 0.0 else name, name)
         # ``textEdited`` fires only on user keystrokes (not on ``setCurrentIndex``
-        # or ``setCurrentText``), so it cleanly distinguishes a typed name from an
-        # explicit row selection; the two handlers maintain ``_source_pattern_typed``.
+        # or ``setCurrentText``); the popup view's ``pressed`` fires only on an
+        # explicit dropdown selection.  Together they maintain
+        # ``_source_pattern_typed`` — a typed name is never mistaken for a row,
+        # and a re-picked row (even the already-selected one) is never mistaken
+        # for typed text.  ``currentIndexChanged`` is deliberately not used here:
+        # the editable combo re-syncs its index to a matching row as its line
+        # edit finishes editing, which would clear a freshly typed name.
         widget.lineEdit().textEdited.connect(self._on_source_pattern_typed)
-        widget.currentIndexChanged.connect(self._on_source_pattern_selected)
+        widget.view().pressed.connect(self._on_source_pattern_selected)
         if value:
             index = widget.findData(value)
             if index >= 0:
@@ -348,8 +353,17 @@ class StepDialog(QDialog):
         """Mark the editable combo's text as typed, not a row selection."""
         self._source_pattern_typed = True
 
-    def _on_source_pattern_selected(self, _index: int) -> None:
-        """Clear the typed flag when a dropdown row is (re)selected."""
+    def _on_source_pattern_selected(self, index: Any = None) -> None:
+        """Clear the typed flag when the user explicitly picks a popup row.
+
+        Connected to the popup view's ``pressed`` signal, which fires only on an
+        explicit dropdown selection — even when the row's index is unchanged —
+        and never on the automatic index sync the editable combo performs when
+        its line edit finishes editing.  A press on empty popup space (an
+        invalid model index) selects nothing and leaves the flag alone.
+        """
+        if index is not None and not index.isValid():
+            return
         self._source_pattern_typed = False
 
     def _source_pattern_value(self, widget: QComboBox) -> str:

@@ -1257,6 +1257,46 @@ class TestStepDialog:
         QTest.keyClicks(widget.lineEdit(), "DEAD (self-weight)")
         assert dialog._param_value("source_pattern") == "DEAD (self-weight)"
 
+    def test_notional_loads_source_pattern_reselecting_a_row_uses_its_itemdata(self, qapp):
+        """Re-picking the already-selected row after typing uses its itemData."""
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(1)  # "DEAD (self-weight)", data "DEAD"
+        # Type a name the dropdown does not list, so the typed flag is set.
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "WINDX")
+        assert dialog._param_value("source_pattern") == "WINDX"
+        # Re-select DEAD from the popup.  The index is unchanged, so
+        # ``currentIndexChanged`` does not fire — the popup view's ``pressed``
+        # signal is what clears the typed flag and restores the row's label.
+        widget.view().pressed.emit(widget.model().index(1, 0))
+        widget.setEditText(widget.itemText(1))
+        assert dialog.edited_step().params["source_pattern"] == "DEAD"
+
+    def test_notional_loads_source_pattern_typed_text_survives_focus_loss(self, qapp):
+        """An automatic index sync on focus loss keeps the typed literal text."""
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(0)  # merged default
+        # Type the DEAD row's display label; when the field loses focus the
+        # editable combo re-syncs its index to that row, which must not discard
+        # the literal text the user typed.
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "DEAD (self-weight)")
+        widget.lineEdit().editingFinished.emit()  # focus loss → auto index sync
+        assert dialog._param_value("source_pattern") == "DEAD (self-weight)"
+        assert dialog.edited_step().params["source_pattern"] == "DEAD (self-weight)"
+
     def test_notional_loads_source_pattern_combo_never_inserts_typed_entries(self, qapp):
         """The editable combo is NoInsert, so Return cannot add a data-less item."""
         from qtpy.QtWidgets import QComboBox
