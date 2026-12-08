@@ -1207,6 +1207,51 @@ class TestStepDialog:
         widget.setCurrentIndex(0)
         assert dialog._param_value("source_pattern") == ""
 
+    def test_notional_loads_source_pattern_typed_name_is_returned_verbatim(self, qapp):
+        """A typed name not in the dropdown reads back as the typed text, not a row's data."""
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(1)  # DEAD
+        widget.setEditText("WINDX")  # a name the dropdown does not list
+        assert dialog._param_value("source_pattern") == "WINDX"
+
+    def test_notional_loads_source_pattern_duplicate_labels_resolve_to_the_selected_row(self, qapp):
+        """Two patterns sharing a label resolve to the picked row, not the first match."""
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.model.sap_data import LoadPattern
+        from fea_toolkit.workflow import Step
+
+        model = _model()
+        model.load_patterns["LIVE"] = LoadPattern(
+            name="LIVE", pattern_type="Live", self_weight_factor=1.0
+        )
+        model.load_patterns["LIVE (self-weight)"] = LoadPattern(
+            name="LIVE (self-weight)", pattern_type="Other", self_weight_factor=0.0
+        )
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=model)
+        widget = dialog._widgets["source_pattern"]
+        labels = [widget.itemText(i) for i in range(widget.count())]
+        first = labels.index("LIVE (self-weight)")
+        second = labels.index("LIVE (self-weight)", first + 1)
+        assert widget.itemData(first) == "LIVE"
+        assert widget.itemData(second) == "LIVE (self-weight)"
+        widget.setCurrentIndex(second)
+        assert dialog._param_value("source_pattern") == "LIVE (self-weight)"
+
+    def test_notional_loads_source_pattern_combo_never_inserts_typed_entries(self, qapp):
+        """The editable combo is NoInsert, so Return cannot add a data-less item."""
+        from qtpy.QtWidgets import QComboBox
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        assert widget.insertPolicy() == QComboBox.InsertPolicy.NoInsert
+
     def test_notional_loads_source_pattern_falls_back_to_text_without_a_model(self, qapp):
         """Without a model, ``source_pattern`` is a plain text field (no drift)."""
         from qtpy.QtWidgets import QLineEdit

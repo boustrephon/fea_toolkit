@@ -315,6 +315,10 @@ class StepDialog(QDialog):
 
         widget = QComboBox(self)
         widget.setEditable(True)
+        # Never insert a data-less entry: a typed pattern name must stay a
+        # *name* (read back via the line edit), not become a dropdown item
+        # without an ``itemData`` the value lookup could then misread.
+        widget.setInsertPolicy(QComboBox.InsertPolicy.NoInsert)
         widget.addItem("(merged — all patterns)", "")
         for name in list_patterns(self._model_data):
             load_pattern = self._model_data.load_patterns.get(name)
@@ -332,9 +336,21 @@ class StepDialog(QDialog):
         return widget
 
     def _source_pattern_value(self, widget: QComboBox) -> str:
-        """The raw pattern name behind a (possibly annotated) dropdown entry."""
-        index = widget.findText(widget.currentText())
-        return widget.itemData(index) if index >= 0 else widget.currentText()
+        """The raw pattern name behind a (possibly annotated) dropdown entry.
+
+        Reads the *selected* row's ``itemData`` rather than searching by label,
+        so duplicated labels resolve to the row the user actually picked.  A
+        typed name — the line-edit text not matching the selected item's label —
+        is returned verbatim, so a name authored against another model is never
+        silently dropped.  The merged default's empty ``itemData`` is preserved
+        as ``""`` rather than falling back to its label.
+        """
+        index = widget.currentIndex()
+        if index >= 0 and widget.itemText(index) == widget.currentText():
+            data = widget.itemData(index)
+            if data is not None:
+                return data
+        return widget.currentText()
 
     def _set_param_visible(self, name: str, visible: bool) -> None:
         """Show or hide a parameter row (its label and field together)."""
