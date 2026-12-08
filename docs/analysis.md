@@ -27,7 +27,7 @@ explicit, readable order (see `generate_report()` for the reference pipeline).
 | `run_static_analysis(mesh_model, md, spec_cfg, linear_cfg, ...)` | `static.py` | — | `df_linear` (displacements, reactions, element forces) |
 | `run_response_spectrum_analysis(mesh_model, modal_result, direction, T_spec, Sa_spec, ...)` | `rs.py` | `run_modal_analysis` | CQC-combined RS results + per-mode `modal_base_shear` |
 | `run_pushover_analysis(mesh_model, modal_result, material_type, ...)` | `pushover.py` | `run_modal_analysis` | Capacity curve, ADRS, performance point |
-| `run_nonlinear_dynamic_analysis(mesh_model, modal_result, ground_motion_file, ...)` | `nonlinear_dynamic.py` | `run_modal_analysis` | Time histories, base shear, peak displacement/drift |
+| `run_nonlinear_dynamic_analysis(mesh_model, modal_result, ground_motion_file, ...)` | `nonlinear_dynamic.py` | `run_modal_analysis` | Time histories, base shear, peak displacement |
 
 Only the response-spectrum, pushover, and nonlinear-dynamic functions depend
 on a preceding modal result — that dependency is expressed as a
