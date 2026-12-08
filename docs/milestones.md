@@ -52,7 +52,7 @@ be split if other hands appear without ambiguity.
 | **M3** | RC shear-wall workstream | wall row modal/RS/NLTHA/IDA | roadmap §5 + §1 (Cluster 3) |
 | **M4** | Masonry/infill + timber | the material-coverage aim (P53) | P53, roadmap §6 (Cluster 4) |
 | **M5** | Collapse-capacity calibration | the benchmark *foundation* | P42b |
-| **M6** | RC design round-out + SD-section fidelity | complete the RC design path | P53 item 3, P6b, P39 |
+| **M6** | RC design round-out + SD-section fidelity | complete the RC design path | N-M-M capacity (✅), P53 item 3, P6b, P39 |
 | **M7** | Reporting capstone + internationalization foundation | the three-jobs capstone; keeps the language path open | `report_generation.md`, §5 below |
 
 M5 runs largely in parallel with M2–M4 (it is research, not new physics).
@@ -219,7 +219,19 @@ with a stated uncertainty band.  Runs in parallel with M2–M4.
 **Why.** Moves RC from "partial" to "complete design path", and closes the
 real-file fidelity gaps for arbitrary/composite sections.
 
+**Status.** 🚧 Partially started — the N-M-M capacity surface (the first
+increment) landed 2026-12-08; the design round-out and SD-section items below
+remain open.
+
 **Scope.**
+- **N-M-M capacity surfaces** — ✅ landed 2026-12-08 (engine polygon-general;
+  rect adapter only).  The vendored `rc_section` slice/strip engine
+  (`capacity/_nmm/`) plus the `hk_concrete` / `eurocode2` adapters build the
+  (N, My, Mz) capacity surface and DCR from a `(perimeter, rebar)` polygon,
+  but the only section-dataclass adapter today is
+  `perimeter_rebar_from_rect_section` (rectangular).  Follow-on: circular /
+  SD-polygon / CFT adapters, GB 50010 / ACI 318 wiring, and a PEER SPD column
+  validation.
 - P53 item 3: RC slenderness `λ_lim` screening, moment magnification, and
   cracked-stiffness *defaults* (ACI 318 6.6.3.1.1(a)) as a documented path.
 - P39: `st_venant_j()` (thin-wall Σb·t³/3 / Bredt, and a Prandtl/BDM solve for

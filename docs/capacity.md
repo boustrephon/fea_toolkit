@@ -106,12 +106,15 @@ res.surface[angle]  # list of (N, My, Mz) triples in model force / force·length
 
 * Geometry is a **closed, centroid-centred polygon** plus **`(area, (x, y))`
   point-areas**; `perimeter_rebar_from_rect_section` builds these from a
-  `ConcreteRectangularSection` (duck-typed).
+  `ConcreteRectangularSection` (duck-typed).  This is the **only section
+  adapter today** — circular, SD-polygon and CFT adapters are the M6 follow-on
+  (see `docs/milestones.md` M6).
 * Strengths are authored in SI (Pa) and scaled with `stress_scale_factor`;
   results come back in an `NMMSurfaceResult` (with `force_units` /
   `moment_units` and a stable `clause_key`).
 * The slice/strip engine is vendored from the independently-tested `rc_section`
-  package under `capacity/_nmm/` (adapted, excluded from `ruff`).
+  package under `capacity/_nmm/` (GPL-3.0-or-later — compatible with the
+  project licence; adapted, excluded from `ruff`).
 
 ## 6. Adding a new code
 
