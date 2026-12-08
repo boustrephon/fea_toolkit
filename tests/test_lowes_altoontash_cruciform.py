@@ -21,6 +21,7 @@ from fea_toolkit.benchmarks.lowes_altoontash_cruciform import (
     COL_UNCONF_FC,
     COL_Y,
     COL_Z,
+    hysteresis_metrics,
     kent_park_confined,
     pushover_backbone,
     run_cyclic,
@@ -84,3 +85,30 @@ def test_cyclic_converges_and_peaks_near_published():
         ops.wipe()
     assert len(drifts) > 100  # a full push-pull cycle was driven
     assert 65.0 < peak < 92.0
+
+
+def _cyclic_metrics(joint_type):
+    ops.wipe()
+    try:
+        drifts, shears, _ = run_cyclic(ops, joint_type, peaks=(10.0, 45.0), dstep=0.1)
+    finally:
+        ops.wipe()
+    return hysteresis_metrics(drifts, shears)
+
+
+def test_hysteresis_shape_ordering():
+    """The full Lowes joint is the most pinched; rigid the least.
+
+    Pinching ratio (strength at zero drift / peak, PEER 2003/10) falls and
+    energy dissipation rises from the full Lowes model to the rigid joint.
+    """
+    m = {jt: _cyclic_metrics(jt) for jt in ("rigid", "rotational", "lowes")}
+    # Most pinched (lowest pinching ratio) for the full 13-spring Lowes model.
+    assert m["lowes"]["pinching_ratio"] < m["rigid"]["pinching_ratio"]
+    assert m["lowes"]["pinching_ratio"] < m["rotational"]["pinching_ratio"]
+    # Least energy dissipation for the most pinched model.
+    assert m["lowes"]["energy_per_cycle"] < m["rigid"]["energy_per_cycle"]
+    assert m["lowes"]["energy_per_cycle"] < m["rotational"]["energy_per_cycle"]
+    # All ratios are sane (0 < pinching <= 1).
+    for jt in m:
+        assert 0.0 < m[jt]["pinching_ratio"] <= 1.0

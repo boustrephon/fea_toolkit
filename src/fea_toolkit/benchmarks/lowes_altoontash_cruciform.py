@@ -454,3 +454,68 @@ def run_cyclic(
 
     peak = max(abs(v) for v in shears) if shears else 0.0
     return drifts, shears, peak
+
+
+def hysteresis_metrics(drifts, shears):
+    """Hysteresis-shape metrics from a reversed-cyclic ``(drifts, shears)``.
+
+    ``drifts`` is signed column-top drift (disp / H_col) and ``shears`` signed
+    base shear in kN.  The metrics follow the PEER 2003/10 definitions: the
+    *pinching ratio* is the strength at zero drift during reloading of the
+    maximum-load cycle, normalised by the peak strength; the *unloading
+    stiffness* is the slope from the peak to zero force on that cycle.
+
+    Returns a dict with keys ``peak`` (kN), ``initial_stiffness`` (kN/mm),
+    ``unloading_stiffness`` (kN/mm), ``pinching_ratio`` (dimensionless),
+    ``energy_per_cycle`` (kN.mm) and ``equivalent_damping`` (dimensionless).
+    """
+    disp = [d * BASE_SHEAR_H_COL for d in drifts]
+    v = list(shears)
+    n = len(v)
+    if n < 3:
+        return {}
+
+    peak = max(abs(x) for x in v)
+
+    # Initial (elastic) stiffness: tangent over the first two recorded steps.
+    k_init = abs((v[1] - v[0]) / (disp[1] - disp[0]))
+
+    # ── Maximum-load cycle: the last time the response sweeps +A -> -A -> +A ──
+    max_amp = max(abs(d) for d in drifts)
+    last_pos = max(i for i in range(n) if drifts[i] > 0.98 * max_amp)
+    neg = max(i for i in range(last_pos) if drifts[i] < -0.98 * max_amp)
+    prev_pos = max(i for i in range(neg) if drifts[i] > 0.98 * max_amp)
+
+    # Unloading stiffness: +peak -> zero-force crossing.
+    i = prev_pos
+    while i + 1 < n and v[i] * v[i + 1] > 0:
+        i += 1
+    k_unload = abs((v[prev_pos] - v[i]) / (disp[prev_pos] - disp[i])) if i > prev_pos else 0.0
+
+    # Pinching ratio: strength at the reloading zero-drift crossing.
+    pinch_force = 0.0
+    for i in range(neg, last_pos):
+        if drifts[i - 1] < 0 < drifts[i]:
+            t = -drifts[i - 1] / (drifts[i] - drifts[i - 1])
+            pinch_force = abs(v[i - 1] + t * (v[i] - v[i - 1]))
+            break
+    pinching = pinch_force / peak if peak else float("nan")
+
+    # Energy dissipated in the maximum-load cycle (shoelace area).
+    area = 0.0
+    for i in range(prev_pos + 1, last_pos + 1):
+        area += disp[i - 1] * v[i] - disp[i] * v[i - 1]
+    energy = abs(area) / 2.0
+
+    # Equivalent viscous damping: E_D / (4 pi E_So), E_So = 1/2 peak * amp.
+    amp = max_amp * BASE_SHEAR_H_COL
+    damping = energy / (4.0 * 3.141592653589793 * 0.5 * peak * amp) if peak * amp else 0.0
+
+    return {
+        "peak": peak,
+        "initial_stiffness": k_init,
+        "unloading_stiffness": k_unload,
+        "pinching_ratio": pinching,
+        "energy_per_cycle": energy,
+        "equivalent_damping": damping,
+    }

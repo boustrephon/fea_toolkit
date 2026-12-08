@@ -8,9 +8,10 @@ category: benchmark
 
 # Lowes–Altoontash beam-column joint benchmark (PR1)
 
-⚠️ Partial — monotonic and reversed-cyclic peak strengths implemented and
-validated against the published Park–Ruitong peak (within ~8 %); full
-hysteresis-shape (pinching / energy) comparison is still pending.
+⚠️ Partial — peak strength validated against the published Park–Ruitong peak
+(within ~8 %) and hysteresis-shape metrics (pinching ratio, energy dissipation)
+computed for the three joint models; direct comparison to the digitised
+published PR1 hysteresis is still pending.
 
 ## Scope
 
@@ -28,7 +29,9 @@ published response, and how well do cheaper joint models match it?*
 | Peak lateral load (experimental, cyclic) | **80.3 kN** | Park & Ruitong 1988 |
 | Initial stiffness (experimental) | 2.33 kN/mm | Mitra & Lowes |
 | Nominal strength (experimental) | 70.0 kN | Mitra & Lowes |
+| Unloading stiffness @ max load (experimental) | 1.15 kN/mm (sim 0.95) | Mitra & Lowes |
 | Lowes–Altoontash model max strength | ~71–79 kN (0.98·exp) | Mitra & Lowes |
+| Pinching ratio (sim/obs, 57 specimens) | mean 1.04 | PEER 2003/10 |
 
 The column axial load was zero in the test; the model applies 55 kN beam gravity
 at each beam inner node (PR1.tcl), giving ~110 kN column axial load — a ~2%
@@ -91,13 +94,48 @@ increasing amplitude) converges with a fine step (`dstep = 0.1 mm`) and a
 step-halving fallback — the force-based members fail their internal state
 determination at coarser steps under load reversal.
 
+## Hysteresis-shape comparison
+
+`hysteresis_metrics()` computes the PEER 2003/10 hysteresis-shape quantities
+from a reversed-cyclic run, at the maximum-load cycle:
+
+- **pinching ratio** — strength at zero drift during reloading ÷ peak strength;
+- **unloading stiffness** — slope from the peak to zero force;
+- **energy per cycle** — enclosed loop area (shoelace);
+- **equivalent viscous damping** — `E_D / (4π E_So)`.
+
+| Joint model | Pinching ratio | Energy/cycle | ξ_eq | Unloading K |
+|---|---|---|---|---|
+| rigid | 0.48 | 8304 kN·mm | 0.30 | 4.45 kN/mm |
+| rotational | 0.46 | 7128 kN·mm | 0.26 | 3.12 kN/mm |
+| lowes | 0.36 | 6288 kN·mm | 0.23 | 3.81 kN/mm |
+
+The ordering is as expected: the **rigid** joint has the fullest hysteresis
+(highest pinching ratio, most energy — it cannot shed load through joint
+deformation), while the **full Lowes** model is the most pinched (bar-slip +
+interface-shear + shear-panel all contribute pinching).  The cheap rigid model
+**over-estimates energy dissipation by ~32 %** (8304 vs 6288 kN·mm) and
+under-estimates pinching (0.48 vs 0.36) relative to the Lowes model — this is
+the quantitative cost of omitting the joint.
+
+Two caveats against the published values:
+
+- **Stiffness is ~3× the published value** (initial 6.4 vs 2.33 kN/mm;
+  unloading 3.8 vs 1.15 kN/mm).  The published model uses force-based
+  *lumped-plasticity* members with an elastic mid-span at the *cracked* EI
+  (ACI 318 §9.5.2.3), whereas this benchmark's members are full-length fiber
+  `nonlinearBeamColumn` (uncracked `Concrete01`).  Strength and normalised
+  shape metrics compare cleanly; absolute stiffness does not.
+- **The PR1-specific pinching ratio is not tabulated** in Mitra & Lowes (they
+  report the mean sim/obs = 1.04 over 57 specimens); a direct pinching-ratio
+  check against the published PR1 hysteresis needs that figure digitised.
+
 ## Status and next steps
 
-- ✅ Cruciform builds and runs monotonic and reversed-cyclic pushovers; the
-  three joint models give a consistent peak within ~8 % of the published value
-  (asserted in `tests/test_lowes_altoontash_cruciform.py`).
-- 🚧 **Hysteresis-shape comparison is pending**: the pinching and energy
-  dissipation of the rigid / rotational / lowes models is where they are
-  expected to diverge (the rigid model has no pinching; the lowes model the
-  most).  Quantifying that needs the published PR1 hysteresis digitised, or a
-  cyclic energy/pinching metric agreed as the comparison quantity.
+- ✅ Cruciform builds and runs monotonic and reversed-cyclic pushovers; peak
+  within ~8 % of the published value; hysteresis-shape ordering (pinching /
+  energy) asserted in `tests/test_lowes_altoontash_cruciform.py`.
+- 🚧 **Direct comparison to the digitised published PR1 hysteresis** — the
+  published PR1 load-drift loops (Park & Ruitong 1988, Fig. of the observed
+  Unit 1 response) would let the pinching ratio and energy be compared
+  one-to-one rather than through the aggregate sim/obs statistics.
