@@ -12,6 +12,7 @@ from fea_toolkit.model.openings import (
 from fea_toolkit.model.sap_data import (
     AreaElement,
     AreaMesh,
+    FrameElement,
     Material,
     Node,
     SAPModelData,
@@ -91,6 +92,60 @@ def test_opening_dropped_from_shell_creation():
     assert "O1" not in mm.area_element_types
     assert "O1" not in mm.area_element_properties
     assert mm.area_element_types.get("S1") == "slab"
+
+
+def _null_patch_with_frame_on_edge() -> SAPModelData:
+    """A null (load-patch) area with a frame node on its edge.
+
+    ``split_areas_at_frame_edges`` must skip the patch — subdividing it would
+    turn a load patch into shell sub-elements whose non-frame corner nodes
+    float in the OpenSees domain (singular matrix).
+    """
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=4.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=4.0, y=4.0, z=0.0),
+        "4": Node(node_id="4", node_tag=4, x=0.0, y=4.0, z=0.0),
+        "5": Node(node_id="5", node_tag=5, x=2.0, y=0.0, z=0.0),
+    }
+    areas = {
+        "P1": AreaElement(area_id="P1", area_tag=1, node_ids=["1", "2", "3", "4"], null=True),
+    }
+    # A frame along the patch's bottom edge, broken at the mid-edge node 5 —
+    # the edge-splitter sees node 5 as an intermediate edge node.
+    frames = {
+        "F1": FrameElement(elem_id="F1", elem_tag=1, node_i="1", node_j="5"),
+        "F2": FrameElement(elem_id="F2", elem_tag=2, node_i="5", node_j="2"),
+    }
+    return SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={},
+        sections={},
+        frame_elements=frames,
+        area_elements=areas,
+        frame_assignments={"F1": "SEC", "F2": "SEC"},
+        area_assignments={"P1": "NONE"},
+        groups={},
+        frame_auto_mesh={},
+    )
+
+
+def test_null_patch_is_not_subdivided_at_frame_edges():
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(
+        _null_patch_with_frame_on_edge(), {"create_shells": True, "verbose": False}
+    )
+
+    # The null load patch stays one whole area — never split into shell
+    # sub-elements, which would leave floating non-frame nodes behind.
+    assert list(mm.area_elements) == ["P1"]
+    assert mm.area_elements["P1"].node_ids == ["1", "2", "3", "4"]
+    assert not getattr(mm.area_elements["P1"], "inactive", False)
+    # And it is never classified as a shell candidate.
+    assert mm.area_element_types == {}
+    assert mm.area_element_properties == {}
 
 
 # ── Stage 3a — hole cutting in the structured meshers ──────────────

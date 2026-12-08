@@ -1160,6 +1160,10 @@ def split_areas_at_frame_edges(
     intermediate edge nodes, creating sub-elements whose corner nodes
     include the frame connection points.
 
+    Opening (void) and null (load-patch) areas are skipped — they never
+    become shells, so subdividing them would only create orphan shell
+    candidates and floating nodes.
+
     This mirrors the ``AtFrames`` splitting applied to frame elements \u2014
     it ensures that frame elements terminating on an area edge are
     connected to the shell mesh.
@@ -1233,6 +1237,8 @@ def split_areas_at_frame_edges(
     for aid, elem in list(area_elements.items()):
         if getattr(elem, "inactive", False):
             continue
+        if getattr(elem, "opening", False) or getattr(elem, "null", False):
+            continue  # voids / load patches are never subdivided into shells
         if elem is None or len(elem.node_ids) != 4:
             continue
 

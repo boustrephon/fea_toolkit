@@ -973,8 +973,8 @@ class Preprocessor:
             for aid, area in md.area_elements.items():
                 if getattr(area, "inactive", False):
                     continue
-                if getattr(area, "opening", False):
-                    continue
+                if getattr(area, "opening", False) or getattr(area, "null", False):
+                    continue  # voids / load patches never become shells
                 area_element_types[aid] = self._classify_element_type(
                     area, is_area=True, nodes=md.nodes
                 )
@@ -3364,8 +3364,8 @@ class Preprocessor:
         for aid, area in mesh_model.area_elements.items():
             if getattr(area, "inactive", False):
                 continue
-            if getattr(area, "opening", False):
-                continue  # openings are voids — never resolved to a shell element
+            if getattr(area, "opening", False) or getattr(area, "null", False):
+                continue  # voids / load patches — never resolved to a shell element
 
             # Level 1: per-ID override
             if aid in area_overrides:
