@@ -259,3 +259,115 @@ def build_joint(
         half_width=a,
         half_height=b,
     )
+
+
+def _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam):
+    """Return ``(cx, cy, a, b)``: centre, half beam-extent, half column-extent."""
+    c_b = ops.nodeCoord(bottom_column)
+    c_r = ops.nodeCoord(right_beam)
+    c_t = ops.nodeCoord(top_column)
+    c_l = ops.nodeCoord(left_beam)
+    cx = (c_b[0] + c_t[0]) / 2.0
+    cy = (c_l[1] + c_r[1]) / 2.0
+    a = abs(c_r[0] - c_l[0]) / 2.0  # half beam-axis extent (half width)
+    b = abs(c_t[1] - c_b[1]) / 2.0  # half column-axis extent (half height)
+    return cx, cy, a, b
+
+
+def build_rigid_joint(
+    ops, bottom_column, right_beam, top_column, left_beam, *, tag_base: int = 100000
+) -> JointModel:
+    """Rigid panel zone -- the cheapest possible joint: zero joint flexibility.
+
+    The four member ends keep their panel-zone offsets through ``rigidLink``
+    constraints to a single common centre node; no springs are created.  This is
+    the baseline against which the flexible joint models are compared.
+    """
+    cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
+    center = tag_base
+    ops.node(center, cx, cy)
+    for face in (bottom_column, right_beam, top_column, left_beam):
+        ops.rigidLink("beam", center, face)
+    return JointModel(
+        column_core=center,
+        beam_core=center,
+        shear_panel=-1,
+        bar_slip=[],
+        interface_shear=[],
+        center=(cx, cy),
+        half_width=a,
+        half_height=b,
+    )
+
+
+def build_rotational_joint(
+    ops,
+    bottom_column,
+    right_beam,
+    top_column,
+    left_beam,
+    *,
+    shear_panel_args=None,
+    interface_shear_e: float = PR1_INTERFACE_SHEAR_E,
+    tag_base: int = 100000,
+) -> JointModel:
+    """Shear-panel-only joint: two cores + one rotational spring, rigid members.
+
+    The low-cost alternative that keeps the joint's shear-panel (the dominant
+    inelastic mechanism) but drops the 8 bar-slip and 4 interface-shear springs:
+    members connect *rigidly* to their core, and the two cores are coupled only
+    through the shear-panel rotational spring.  One spring instead of 13.
+    """
+    if shear_panel_args is None:
+        shear_panel_args = shear_panel_pinching4_args()
+    cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
+
+    n = tag_base - 1
+
+    def nxt():
+        nonlocal n
+        n += 1
+        return n
+
+    oc = nxt()
+    ops.node(oc, cx, cy)  # column core
+    ob = nxt()
+    ops.node(ob, cx, cy)  # beam core
+
+    # Rigid member -> core links (no bar-slip / interface-shear springs).
+    ops.rigidLink("beam", oc, bottom_column)
+    ops.rigidLink("beam", oc, top_column)
+    ops.rigidLink("beam", ob, right_beam)
+    ops.rigidLink("beam", ob, left_beam)
+
+    mat_tie = nxt()
+    ops.uniaxialMaterial("Elastic", mat_tie, interface_shear_e)
+    mat_sp = nxt()
+    ops.uniaxialMaterial("Pinching4", mat_sp, *shear_panel_args)
+
+    shear_panel = nxt()
+    ops.element(
+        "zeroLength",
+        shear_panel,
+        oc,
+        ob,
+        "-mat",
+        mat_tie,
+        mat_tie,
+        mat_sp,
+        "-dir",
+        1,
+        2,
+        3,
+    )
+
+    return JointModel(
+        column_core=oc,
+        beam_core=ob,
+        shear_panel=shear_panel,
+        bar_slip=[],
+        interface_shear=[],
+        center=(cx, cy),
+        half_width=a,
+        half_height=b,
+    )

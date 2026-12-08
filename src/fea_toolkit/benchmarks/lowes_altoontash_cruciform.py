@@ -1,0 +1,379 @@
+"""Park--Ruitong Unit 1 cruciform sub-assemblage (PR1) benchmark frame.
+
+Builds the OpenSees ``beamColumnJoint`` example (``PR1.tcl``, N. Mitra, 2003;
+PEER Report 2003/10) as an OpenSeesPy model: two ``nonlinearBeamColumn``
+columns, four ``nonlinearBeamColumn`` beams, and a beam-column joint at the
+crossing.  The joint is supplied by one of the builders in
+:mod:`fea_toolkit.benchmarks.lowes_altoontash_joint` (the full 13-spring
+Lowes--Altoontash composition, or a low-cost rigid / rotational-spring
+alternative).
+
+Units: N, mm, MPa (the PR1 specimen is authored in mm / MPa; a benchmark
+generator under direct construction -- the ``.clinerules`` §4.6 exception).
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .lowes_altoontash_joint import (
+    JointModel,
+    build_joint,
+    build_rigid_joint,
+    build_rotational_joint,
+)
+
+
+@dataclass
+class FrameModel:
+    """The built PR1 cruciform and the joint model used at its centre."""
+
+    joint_type: str
+    joint: JointModel
+    # node tags: bottom/top column faces, left/right beam faces, column ends
+    column_bottom: int  # node 1
+    column_top: int  # node 10
+    beam_outer_left: int  # node 3
+    beam_outer_right: int  # node 8
+    # joint face nodes (element order: bottom column, right beam, top column, left beam)
+    face_bottom_column: int  # node 2
+    face_right_beam: int  # node 6
+    face_top_column: int  # node 9
+    face_left_beam: int  # node 5
+
+
+# ── Modified Kent--Park confined concrete (procMKPC.tcl) ──
+def kent_park_confined(
+    fc_unconf: float,
+    ec_unconf: float,
+    y: float,
+    z: float,
+    cov: float,
+    ts_space: float,
+    ts_length: float,
+    ts_fy: float,
+    ts_area: float,
+) -> dict[str, float]:
+    """Reproduce ``procMKPC.tcl`` (modified Kent--Park) confined-concrete points.
+
+    Inputs are in mm / MPa (the empirical Kent--Park formulae run in psi/inch
+    internally via ``Strfactor=145`` / ``Lenfactor=1/25.4``, exactly as the
+    reference).  Returns the Concrete01 envelope values keyed by
+    ``unconf_fcu``, ``unconf_ecu``, ``conf_fc``, ``conf_ec``, ``conf_fcu``,
+    ``conf_ecu``.
+    """
+    strfactor = 145.0
+    lenfactor = 1.0 / 25.4
+    ec_unconf_ult = -0.004
+
+    sec_wid = lenfactor * z
+    sec_dep = lenfactor * y
+    cover = lenfactor * cov
+    u_fc = -strfactor * fc_unconf  # psi, positive
+    u_e0 = -ec_unconf
+    u_ecu = -ec_unconf_ult
+
+    hoop_spc = lenfactor * ts_space
+    hoop_lngth = lenfactor * ts_length
+    hoop_fy = strfactor * ts_fy
+    hoop_area = ts_area * lenfactor * lenfactor
+
+    rho_s = (hoop_lngth * hoop_area) / ((sec_wid - 2 * cover) * (sec_dep - 2 * cover) * hoop_spc)
+    b = sec_wid - 2 * cover
+    temp = b / hoop_spc
+    e50u = (3 + 0.002 * u_fc) / (u_fc - 1000)
+    e50h = 3 * rho_s * temp**0.5 / 4
+    zm = 0.5 * (u_fc - 1000) / (3 + 0.002 * u_fc)
+    z_kp = 0.5 / (e50u + e50h - u_e0)
+    k = 1 + rho_s * hoop_fy / u_fc
+
+    unconf_fcu = -u_fc * (1 - zm * (u_ecu - u_e0)) / strfactor
+    conf_ec = -k * u_e0
+    conf_fc = -k * u_fc / strfactor
+    conf_fcu = 0.2 * conf_fc
+    conf_ecu = -(0.8 / z_kp - conf_ec)
+
+    return {
+        "unconf_fcu": unconf_fcu,
+        "unconf_ecu": ec_unconf_ult,
+        "conf_fc": conf_fc,
+        "conf_ec": conf_ec,
+        "conf_fcu": conf_fcu,
+        "conf_ecu": conf_ecu,
+    }
+
+
+# ── PR1 specimen geometry and material properties (mm / MPa, PR1.tcl) ──
+COL_Y = 406.0  # column in-plane depth
+COL_Z = 305.0  # column out-of-plane width
+BM_Y = 457.0  # beam in-plane depth
+BM_Z = 229.0  # beam out-of-plane width
+COL_COV = 43.0
+BM_COV1 = 42.0
+BM_COV2 = 33.0
+COLUMN_LENGTH_CLEAR = 1008.0
+BEAM_LENGTH_IN = 645.0
+BEAM_LENGTH_OUT = 1271.0
+
+COL_UNCONF_FC = -45.9
+COL_UNCONF_EC = -0.002
+COL_TS_SPACE = 60.0
+COL_TS_LENGTH = 1853.53
+COL_TS_FY = 282.0
+COL_TS_AREA = 28.3
+COL_FY = 498.0
+COL_ES = 196600.0
+COL_SH_RATIO = 0.004216
+COL_AS = 201.06
+
+BM_UNCONF_FC = -45.9
+BM_UNCONF_EC = -0.002
+BM_TS_SPACE = 80.0
+BM_TS_LENGTH = 1036.0
+BM_TS_FY = 282.0
+BM_TS_AREA = 28.3
+BM_FY = 294.0
+BM_ES = 210400.0
+BM_SH_RATIO = 0.002322
+BM_AS = 201.06
+
+# Steel02 hardening parameters (identical for beam and column, PR1.tcl).
+_STEEL_B = 18.5
+_STEEL_R0 = 0.925
+_STEEL_CR1 = 0.15
+_STEEL_CR2 = 0.0
+_STEEL_A1 = 0.4
+_STEEL_A2 = 0.0
+_STEEL_A3 = 0.5
+
+# Gravity load at each beam inner node (N), PR1.tcl ``load 4/7 0 -55000 0``.
+GRAVITY_LOAD = 55000.0
+
+
+def _column_fiber_section(ops):
+    """Fiber section 1 (column): Concrete01 40/50, Steel02 60 (8 bars)."""
+    y = COL_Y / 2.0
+    z = COL_Z / 2.0
+    ops.section("Fiber", 1)
+    # confined core (patch('rect') takes two opposite corners: lower-left, upper-right)
+    ops.patch("rect", 50, 8, 1, COL_COV - y, COL_COV - z, y - COL_COV, z - COL_COV)
+    # unconfined cover (four strips)
+    ops.patch("rect", 40, 2, 1, -y, COL_COV - z, COL_COV - y, z - COL_COV)
+    ops.patch("rect", 40, 2, 1, y - COL_COV, COL_COV - z, y, z - COL_COV)
+    ops.patch("rect", 40, 8, 1, -y, -z, y, COL_COV - z)
+    ops.patch("rect", 40, 8, 1, -y, z - COL_COV, y, z)
+    # longitudinal bars: 3 right, 2 middle, 3 left
+    ops.layer("straight", 60, 3, COL_AS, y - COL_COV, COL_COV - z, y - COL_COV, z - COL_COV)
+    ops.layer("straight", 60, 2, COL_AS, 0.0, COL_COV - z, 0.0, z - COL_COV)
+    ops.layer("straight", 60, 3, COL_AS, COL_COV - y, COL_COV - z, COL_COV - y, z - COL_COV)
+
+
+def _beam_fiber_section(ops):
+    """Fiber section 2 (beam): Concrete01 10/20, Steel02 30 (7 bars)."""
+    y = BM_Y / 2.0
+    z = BM_Z / 2.0
+    ops.section("Fiber", 2)
+    # confined core
+    ops.patch("rect", 20, 8, 1, BM_COV1 - y, BM_COV1 - z, y - BM_COV1, z - BM_COV1)
+    # unconfined cover (four strips)
+    ops.patch("rect", 10, 2, 1, -y, BM_COV1 - z, BM_COV1 - y, z - BM_COV1)
+    ops.patch("rect", 10, 2, 1, y - BM_COV1, BM_COV1 - z, y, z - BM_COV1)
+    ops.patch("rect", 10, 8, 1, -y, -z, y, BM_COV1 - z)
+    ops.patch("rect", 10, 8, 1, -y, z - BM_COV1, y, z)
+    # longitudinal bars: 3 top, 2 mid-top, 2 bottom
+    ops.layer("straight", 30, 3, BM_AS, y - BM_COV1, BM_COV1 - z, y - BM_COV1, z - BM_COV1)
+    ops.layer(
+        "straight",
+        30,
+        2,
+        BM_AS,
+        y - BM_COV1 - BM_COV2,
+        BM_COV1 - z,
+        y - BM_COV1 - BM_COV2,
+        z - BM_COV1,
+    )
+    ops.layer("straight", 30, 2, BM_AS, BM_COV1 - y, BM_COV1 - z, BM_COV1 - y, z - BM_COV1)
+
+
+def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
+    """Build the PR1 cruciform; returns a :class:`FrameModel`.
+
+    Args:
+        ops: the OpenSeesPy module.
+        joint_type: one of ``"lowes"`` (full 13-spring composition),
+            ``"rigid"`` (rigid panel zone), or ``"rotational"`` (shear-panel-only
+            rotational spring).
+
+    The model is a 2D frame (``ndm=2``, ``ndf=3``).  Node 1 is the pinned column
+    base, nodes 3 and 8 the roller-supported beam tips, and node 10 the column
+    top where lateral displacement is applied.  The joint connects nodes 2, 6,
+    9, 5 (bottom column, right beam, top column, left beam).
+    """
+    ops.model("basic", "-ndm", 2, "-ndf", 3)
+
+    col = kent_park_confined(
+        COL_UNCONF_FC,
+        COL_UNCONF_EC,
+        COL_Y,
+        COL_Z,
+        COL_COV,
+        COL_TS_SPACE,
+        COL_TS_LENGTH,
+        COL_TS_FY,
+        COL_TS_AREA,
+    )
+    bm = kent_park_confined(
+        BM_UNCONF_FC,
+        BM_UNCONF_EC,
+        BM_Y,
+        BM_Z,
+        BM_COV1,
+        BM_TS_SPACE,
+        BM_TS_LENGTH,
+        BM_TS_FY,
+        BM_TS_AREA,
+    )
+
+    # ── Materials ──
+    ops.uniaxialMaterial(
+        "Concrete01", 40, COL_UNCONF_FC, COL_UNCONF_EC, col["unconf_fcu"], col["unconf_ecu"]
+    )
+    ops.uniaxialMaterial(
+        "Concrete01", 50, col["conf_fc"], col["conf_ec"], col["conf_fcu"], col["conf_ecu"]
+    )
+    ops.uniaxialMaterial(
+        "Concrete01", 10, BM_UNCONF_FC, BM_UNCONF_EC, bm["unconf_fcu"], bm["unconf_ecu"]
+    )
+    ops.uniaxialMaterial(
+        "Concrete01", 20, bm["conf_fc"], bm["conf_ec"], bm["conf_fcu"], bm["conf_ecu"]
+    )
+    ops.uniaxialMaterial(
+        "Steel02",
+        60,
+        COL_FY,
+        COL_ES,
+        COL_SH_RATIO,
+        _STEEL_B,
+        _STEEL_R0,
+        _STEEL_CR1,
+        _STEEL_CR2,
+        _STEEL_A1,
+        _STEEL_A2,
+        _STEEL_A3,
+    )
+    ops.uniaxialMaterial(
+        "Steel02",
+        30,
+        BM_FY,
+        BM_ES,
+        BM_SH_RATIO,
+        _STEEL_B,
+        _STEEL_R0,
+        _STEEL_CR1,
+        _STEEL_CR2,
+        _STEEL_A1,
+        _STEEL_A2,
+        _STEEL_A3,
+    )
+
+    # ── Sections and transformations ──
+    _column_fiber_section(ops)
+    _beam_fiber_section(ops)
+    ops.geomTransf("Linear", 1)
+    ops.geomTransf("Linear", 2)
+
+    # ── Nodes ──
+    jw2 = COL_Y / 2.0  # joint half-width (column depth / 2)
+    jh2 = BM_Y / 2.0  # joint half-height (beam depth / 2)
+    beam_y = COLUMN_LENGTH_CLEAR + jh2
+    ops.node(1, 0.0, 0.0)
+    ops.node(2, 0.0, COLUMN_LENGTH_CLEAR)
+    ops.node(3, -BEAM_LENGTH_OUT - BEAM_LENGTH_IN - jw2, beam_y)
+    ops.node(4, -BEAM_LENGTH_IN - jw2, beam_y)
+    ops.node(5, -jw2, beam_y)
+    ops.node(6, jw2, beam_y)
+    ops.node(7, BEAM_LENGTH_IN + jw2, beam_y)
+    ops.node(8, BEAM_LENGTH_OUT + BEAM_LENGTH_IN + jw2, beam_y)
+    ops.node(9, 0.0, COLUMN_LENGTH_CLEAR + BM_Y)
+    ops.node(10, 0.0, 2.0 * COLUMN_LENGTH_CLEAR + BM_Y)
+
+    # ── Members ──
+    ops.element("nonlinearBeamColumn", 1, 1, 2, 5, 1, 2)  # bottom column
+    ops.element("nonlinearBeamColumn", 2, 9, 10, 5, 1, 2)  # top column
+    ops.element("nonlinearBeamColumn", 3, 3, 4, 3, 2, 1)  # left beam outer
+    ops.element("nonlinearBeamColumn", 4, 4, 5, 2, 2, 1)  # left beam inner
+    ops.element("nonlinearBeamColumn", 5, 6, 7, 2, 2, 1)  # right beam inner
+    ops.element("nonlinearBeamColumn", 6, 7, 8, 3, 2, 1)  # right beam outer
+
+    # ── Joint (element order: bottom column, right beam, top column, left beam) ──
+    if joint_type == "lowes":
+        joint = build_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "rigid":
+        joint = build_rigid_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "rotational":
+        joint = build_rotational_joint(ops, 2, 6, 9, 5)
+    else:
+        raise ValueError(f"unknown joint_type {joint_type!r}")
+
+    return FrameModel(
+        joint_type=joint_type,
+        joint=joint,
+        column_bottom=1,
+        column_top=10,
+        beam_outer_left=3,
+        beam_outer_right=8,
+        face_bottom_column=2,
+        face_right_beam=6,
+        face_top_column=9,
+        face_left_beam=5,
+    )
+
+
+def _apply_gravity(ops):
+    """Apply and hold the beam gravity load (PR1.tcl pattern 2)."""
+    ops.timeSeries("Linear", 2)
+    ops.pattern("Plain", 2, 2)
+    ops.load(4, 0.0, -GRAVITY_LOAD, 0.0)
+    ops.load(7, 0.0, -GRAVITY_LOAD, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("Plain")
+    ops.system("BandGeneral")
+    ops.test("NormUnbalance", 1.0e-5, 100)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 1.0)
+    ops.analysis("Static")
+    if ops.analyze(1) != 0:
+        raise RuntimeError("gravity analysis failed to converge")
+    ops.loadConst("-time", 0.0)
+
+
+def pushover_backbone(ops, joint_type: str = "lowes", dmax: float = 100.0, dstep: float = 0.5):
+    """Build the frame and run a monotonic lateral pushover.
+
+    Returns ``(drifts, base_shears_kN, peak_kN)`` where ``drifts`` is the column
+    top displacement normalised by the total column height and ``base_shears_kN``
+    the matching base shear (from the bottom-column element's shear force).
+    """
+    build_frame(ops, joint_type)
+    ops.fix(1, 1, 1, 0)  # pinned column base
+    ops.fix(3, 0, 1, 0)  # beam tip rollers
+    ops.fix(8, 0, 1, 0)
+    _apply_gravity(ops)
+
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ops.load(10, 1.0, 0.0, 0.0)
+    ops.test("NormDispIncr", 1.0e-5, 200)
+    ops.integrator("DisplacementControl", 10, 1, dstep)
+    ops.analysis("Static")
+
+    column_height = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y
+    drifts = []
+    shears = []
+    for _ in range(int(dmax / dstep) + 1):
+        if ops.analyze(1) != 0:
+            break
+        drifts.append(ops.nodeDisp(10, 1) / column_height)
+        shears.append(ops.eleResponse(1, "force")[1] / 1000.0)
+    peak = max(abs(v) for v in shears) if shears else 0.0
+    return drifts, shears, peak
