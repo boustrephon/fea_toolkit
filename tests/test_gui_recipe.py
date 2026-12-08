@@ -1183,6 +1183,40 @@ class TestStepDialog:
         dialog = StepDialog(Step(verb="run_static"), model_data=_model())
         assert isinstance(dialog._widgets["cases"], CasesEditor)
 
+    def test_notional_loads_source_pattern_is_an_annotated_dropdown_with_a_model(self, qapp):
+        """With a model, ``source_pattern`` is an annotated dropdown of its patterns."""
+        from qtpy.QtWidgets import QComboBox
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        assert isinstance(widget, QComboBox)
+        # Merged default first, then DEAD (self-weight) and WIND (no self-weight).
+        assert [(widget.itemText(i), widget.itemData(i)) for i in range(widget.count())] == [
+            ("(merged — all patterns)", ""),
+            ("DEAD (self-weight)", "DEAD"),
+            ("WIND", "WIND"),
+        ]
+        # Read-back returns the raw name, never the annotated label.
+        widget.setCurrentIndex(1)
+        assert dialog._param_value("source_pattern") == "DEAD"
+        assert dialog.edited_step().params["source_pattern"] == "DEAD"
+        # Merged reads back as the empty default, so it is not emitted.
+        widget.setCurrentIndex(0)
+        assert dialog._param_value("source_pattern") == ""
+
+    def test_notional_loads_source_pattern_falls_back_to_text_without_a_model(self, qapp):
+        """Without a model, ``source_pattern`` is a plain text field (no drift)."""
+        from qtpy.QtWidgets import QLineEdit
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"))
+        assert isinstance(dialog._widgets["source_pattern"], QLineEdit)
+
 
 class TestCasesEditor:
     """The ``run_static`` cases picker — check cases, edit per-pattern factors."""

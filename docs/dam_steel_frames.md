@@ -99,14 +99,18 @@ route.
    sums gravity as-authored and leaves per-pattern combination factoring to the
    case definitions.  Its ``pattern`` parameter names the **output** pattern the
    emitted loads are written under (one step per lateral direction), **not** a
-   source-pattern filter, so a factored combination's `1.2·DEAD + 1.6·LIVE`
-   split cannot be reproduced by authoring separate notional steps.  To keep
-   the DEAD and LIVE contributions distinct, author **separate** notional steps
-   — one per source pattern, filtering the source patterns before each step so
-   each pattern's gravity is tallied before it is merged.  Factoring the merged
+   source-pattern filter.  Authoring **unfiltered** notional steps — separate
+   steps that differ only in their output ``pattern``, each still tallying the
+   *merged* gravity — cannot reproduce a factored combination's
+   `1.2·DEAD + 1.6·LIVE` split.  To keep the DEAD and LIVE contributions
+   distinct, author **source-filtered** notional steps — one per source
+   pattern, passing it as ``source_pattern`` so each pattern's gravity is
+   tallied before it is merged.  Factoring the merged
    total at the case level is correct **only** when the combination's effective
-   gravity factor is identical at every storey (the DEAD and LIVE storey
-   distributions are proportional) — a merged total cannot recover differing
+   gravity factor is identical at every storey — the DEAD and LIVE storey
+   distributions being proportional, or the DEAD and LIVE factors being equal
+   (equal factors give the identical effective factor at every storey despite
+   differing distributions) — a merged total cannot recover differing
    per-pattern contributions; see ``storey_gravity_loads``'s note.
    `tests/test_notional_loads.py`.
 3. ~~**Reduced-stiffness application**~~ ✅ **Landed 2026-12-07** — the

@@ -96,12 +96,28 @@ def selection_weight(
     )
 
 
+def _pattern_carries_self_weight(model: Union["SAPModelData", "MeshModel"], pattern: str) -> bool:
+    """Whether *pattern* carries frame self-weight.
+
+    Mirrors the solver's gate in ``opensees/_loads.py``: a pattern applies
+    self-weight only when its ``LoadPattern.self_weight_factor`` is non-zero.
+    A pattern with no ``LoadPattern`` entry (or a model with none) carries
+    none.
+    """
+    load_pattern = getattr(model, "load_patterns", {}).get(pattern)
+    return (
+        load_pattern is not None
+        and float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0) != 0.0
+    )
+
+
 def storey_gravity_loads(
     model: Union["SAPModelData", "MeshModel"],
     z_tolerance: float = 0.5,
     *,
     frame_ids: Optional[set[str]] = None,
     node_ids: Optional[set[str]] = None,
+    pattern: Optional[str] = None,
 ) -> list[tuple[float, float, list[str], dict[str, float]]]:
     """Per-storey gravity load ``Yᵢ`` — the Direct Analysis Method's notional-load base.
 
@@ -134,14 +150,17 @@ def storey_gravity_loads(
       different load patterns (e.g. ``DEAD`` and ``LIVE``) are merged into one
       total, so a single call cannot reproduce a factored combination's
       per-pattern weights (``1.2·DEAD + 1.6·LIVE``).  To keep the DEAD and LIVE
-      contributions distinct, tally them **separately** — filter the source
-      patterns before each call (the ``notional_loads`` verb's ``pattern`` names
-      its *output* pattern, not a source filter) and merge the per-pattern
-      results under the case factors.  Factoring the **merged** total via the
-      case definition is correct **only** when the combination's effective
-      gravity factor is identical at every storey (the DEAD and LIVE storey
-      distributions are proportional) — a merged total cannot recover differing
-      per-pattern contributions otherwise.
+      contributions distinct, tally them **separately** by passing ``pattern`` —
+      ``pattern="DEAD"`` keeps the frame self-weight and the DEAD joint loads,
+      while ``pattern="LIVE"`` excludes the frame self-weight (a live pattern's
+      ``self_weight_factor`` is zero) and keeps only the LIVE joint loads — then
+      merge the per-pattern results under the case factors.  Factoring the
+      **merged** total via the case definition is correct **only** when the
+      combination's effective gravity factor is identical at every storey — the
+      DEAD and LIVE storey distributions being proportional, or the DEAD and
+      LIVE factors being equal (equal factors give the identical effective
+      factor at every storey despite differing distributions) — a merged total
+      cannot recover differing per-pattern contributions otherwise.
     * **Span loads are not tallied.**  Only member self-weight and downward
       *joint* loads contribute; a frame carrying a downward **distributed**
       (span) load — e.g. a floor load on a beam — contributes nothing here
@@ -157,6 +176,11 @@ def storey_gravity_loads(
         node_ids: Optional set of node ids restricting the storey levels, the
             joint-load tally and the placement node set; ``None`` (default) uses
             every node.
+        pattern: Optional source load pattern.  When set, the tally is
+            restricted to that pattern: only joint loads tagged *pattern*
+            contribute, and frame self-weight is included only when the pattern
+            carries self-weight (its ``self_weight_factor`` is non-zero).
+            ``None`` (default) tallies every pattern merged.
 
     Returns:
         ``[(elevation, gravity_force, node_ids, node_gravity), ...]`` ascending
@@ -185,9 +209,12 @@ def storey_gravity_loads(
 
     gravity: dict[float, float] = {float(elev): 0.0 for elev, _ in levels}
     node_gravity: dict[str, float] = {}
+    include_self_weight = pattern is None or _pattern_carries_self_weight(model, pattern)
 
     # ── Frame self-weight, half to each end node ──
     for elem in model.frame_elements.values():
+        if not include_self_weight:
+            continue
         if getattr(elem, "inactive", False):
             continue
         if frame_ids is not None and elem.elem_id not in frame_ids:
@@ -217,6 +244,8 @@ def storey_gravity_loads(
 
     # ── Downward joint loads ──
     for load in model.joint_loads:
+        if pattern is not None and load.pattern != pattern:
+            continue
         if node_ids is not None and load.node_id not in node_ids:
             continue
         if load.fz < 0.0:

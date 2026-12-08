@@ -201,6 +201,12 @@ class StepDialog(QDialog):
                 and self._seismic_inputs is not None
             ):
                 editor = self._spectrum_editor(value)
+            elif (
+                name == "source_pattern"
+                and self._verb == "notional_loads"
+                and self._model_data is not None
+            ):
+                editor = self._source_pattern_editor(value)
             else:
                 editor = self._param_editor(spec, value)
             self._widgets[name] = editor
@@ -296,6 +302,40 @@ class StepDialog(QDialog):
         widget.setToolTip(self._spec.params["spectrum"].help)
         return widget
 
+    def _source_pattern_editor(self, value: Any) -> QWidget:
+        """An editable dropdown of the model's load patterns, annotated with self-weight.
+
+        Index 0 is the merged default (empty ``source_pattern``); each pattern is
+        listed with a ``(self-weight)`` suffix when its ``self_weight_factor`` is
+        non-zero, so the DEAD/LIVE distinction a notional load cares about is
+        visible.  The combo stays editable so a value authored against another
+        model (or a typed name) is never silently dropped.
+        """
+        from ...analysis.case_listing import list_patterns
+
+        widget = QComboBox(self)
+        widget.setEditable(True)
+        widget.addItem("(merged — all patterns)", "")
+        for name in list_patterns(self._model_data):
+            load_pattern = self._model_data.load_patterns.get(name)
+            swf = float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0)
+            widget.addItem(f"{name} (self-weight)" if swf != 0.0 else name, name)
+        if value:
+            index = widget.findData(value)
+            if index >= 0:
+                widget.setCurrentIndex(index)
+            else:
+                widget.setCurrentText(str(value))
+        else:
+            widget.setCurrentIndex(0)
+        widget.setToolTip(self._spec.params["source_pattern"].help)
+        return widget
+
+    def _source_pattern_value(self, widget: QComboBox) -> str:
+        """The raw pattern name behind a (possibly annotated) dropdown entry."""
+        index = widget.findText(widget.currentText())
+        return widget.itemData(index) if index >= 0 else widget.currentText()
+
     def _set_param_visible(self, name: str, visible: bool) -> None:
         """Show or hide a parameter row (its label and field together)."""
         widget = self._widgets.get(name)
@@ -369,6 +409,12 @@ class StepDialog(QDialog):
             and isinstance(widget, QComboBox)
         ):
             return widget.currentText()
+        if (
+            name == "source_pattern"
+            and self._verb == "notional_loads"
+            and isinstance(widget, QComboBox)
+        ):
+            return self._source_pattern_value(widget)
         if spec.type is bool:
             return bool(widget.isChecked())
         if spec.choices:

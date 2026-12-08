@@ -22,9 +22,11 @@ second-order analysis.
 The step is **scoped by ``selection``**: both the gravity tally and the lateral
 load placement are restricted to the nodes/frames the selection names (a
 selection of only node A leaves node B untouched); ``None`` uses the whole
-model.  The ``pattern`` parameter names the **output** pattern, not a
-source-pattern filter — the tally is unfactored and pattern-merged, so
-source-pattern filtering must be applied to the model before this step.
+model.  The ``pattern`` parameter names the **output** pattern.  The optional
+``source_pattern`` parameter narrows the gravity tally to one source load
+pattern (frame self-weight included only when that pattern carries
+self-weight); leaving it empty keeps the tally unfactored and
+pattern-merged.
 
 Like the other authoring verbs, the model is **copied before it is edited** and
 the heavy imports stay inside the function, so the manifest loads OpenSees-free.
@@ -53,9 +55,19 @@ NOTIONAL_LOADS_PARAMS: dict[str, ParamSpec] = {
         help=(
             "Name of the *output* load pattern the emitted notional loads are "
             "written under; empty → 'Notional {direction}'.  It is not a "
-            "source-pattern filter — the gravity tally is unfactored and "
-            "pattern-merged (see ``storey_gravity_loads``), so source-pattern "
-            "filtering must be applied to the model before this step."
+            "source-pattern filter — use ``source_pattern`` to narrow the "
+            "gravity tally to one source pattern."
+        ),
+    ),
+    "source_pattern": ParamSpec(
+        default="",
+        type=str,
+        help=(
+            "Optional *source* load pattern the gravity tally is restricted to; "
+            "empty → tally every pattern merged.  Must name an existing load "
+            "pattern (unknown names raise).  Frame self-weight is included only "
+            "when this pattern carries self-weight (its self_weight_factor is "
+            "non-zero)."
         ),
     ),
     "z_tolerance": ParamSpec(
@@ -73,9 +85,9 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
         context: The run's working state; ``model_data`` is replaced with the
             edited copy.
         step: The step to run.  ``params`` are ``alpha``, ``direction``,
-            ``pattern`` and ``z_tolerance``.  ``selection`` (when set) scopes
-            both the gravity tally and the load placement to the nodes/frames it
-            names; ``None`` uses the whole model.
+            ``pattern``, ``source_pattern`` and ``z_tolerance``.  ``selection``
+            (when set) scopes both the gravity tally and the load placement to
+            the nodes/frames it names; ``None`` uses the whole model.
 
     Returns:
         One :data:`~fea_toolkit.workflow.steps.MODEL` result.
@@ -87,6 +99,7 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
     alpha = params["alpha"]
     direction = str(params["direction"]).strip()
     pattern = params["pattern"] or f"Notional {direction}"
+    source_pattern = params["source_pattern"] or None
     z_tolerance = params["z_tolerance"]
 
     sign = -1.0 if direction.startswith("-") else 1.0
@@ -102,6 +115,15 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
     from ...opensees.preprocessor import _copy_for_preprocessing
 
     b = ModelBuilder(model=_copy_for_preprocessing(context.model_data))
+    if source_pattern is not None:
+        from ...analysis.case_listing import list_patterns
+
+        known = list_patterns(b.model)
+        if source_pattern not in known:
+            raise ValueError(
+                f"notional_loads: unknown source_pattern {source_pattern!r}; "
+                f"known load patterns: {known}"
+            )
     # Register the notional-load pattern before adding its loads, so the emitted
     # joint loads reference a defined pattern.  Use zero self-weight for a newly
     # registered pattern; an existing pattern (same name) is left untouched.
@@ -130,7 +152,9 @@ def run_notional_loads(context: StepContext, step: Step) -> list[StepResult]:
         # into scope.
         if step.selection.selects_nodes_explicitly():
             node_ids.update(step.selection.get_node_ids(b.model))
-    gravity = storey_gravity_loads(b.model, z_tolerance, frame_ids=frame_ids, node_ids=node_ids)
+    gravity = storey_gravity_loads(
+        b.model, z_tolerance, frame_ids=frame_ids, node_ids=node_ids, pattern=source_pattern
+    )
 
     # The model base is the lowest node elevation over the *whole* model — not
     # the lowest selected level — so a selection that excludes the base still
