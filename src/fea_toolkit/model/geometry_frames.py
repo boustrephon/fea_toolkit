@@ -933,11 +933,13 @@ def _gauss_legendre(f, a: float, b: float, n: int = 6) -> float:
     """Gauss-Legendre quadrature of a scalar callable *f* over ``[a, b]``.
 
     Integrates ``f(t)`` — a scalar function of the parametric coordinate — over
-    the normalised interval ``[a, b]``.  Used for the displaced lever-arm moment
-    ``∫ w_x(t)·v(t) dt`` of an axial span load through the bow: the integrand is
-    a linear ``w_x`` times a piecewise-linear bow ``v`` (at most quadratic), so a
-    6-point rule is exact apart from the rare bow-knot misalignment, whose error
-    is negligible.  The callable is evaluated one node at a time because the bow
+    the normalised interval ``[a, b]``.  Used by
+    :func:`_segmented_gauss_legendre` for the displaced lever-arm moment
+    ``∫ w_x(t)·v(t) dt`` of an axial span load through the bow: on a single
+    knot-free segment the integrand is a linear ``w_x`` times a linear bow ``v``
+    (at most quadratic), so a 6-point rule is exact.  The segmentation at the
+    bow's interpolation knots (rather than one rule spanning them) keeps that
+    exactness.  The callable is evaluated one node at a time because the bow
     callables take a scalar ``t``.
     """
     nodes, weights = np.polynomial.legendre.leggauss(n)
@@ -946,6 +948,29 @@ def _gauss_legendre(f, a: float, b: float, n: int = 6) -> float:
         t = 0.5 * (b - a) * (node + 1.0) + a
         total += weight * f(t)
     return 0.5 * (b - a) * total
+
+
+def _segmented_gauss_legendre(f, a: float, b: float, knots, n: int = 6) -> float:
+    """Gauss-Legendre quadrature of *f* over ``[a, b]``, split at *knots*.
+
+    A linear span load carried through a piecewise-linear bow is not a single
+    polynomial across an interior bow knot, so a fixed Gauss rule spanning the
+    knot loses accuracy.  Splitting the interval at the bow's interpolation
+    knots restores exactness: on each segment the integrand is at most
+    quadratic.  *knots* is ``None`` or empty for a smooth (knot-less)
+    integrand, in which case the full interval is integrated as-is.
+    """
+    if knots is None:
+        return _gauss_legendre(f, a, b, n)
+    interior = [float(k) for k in knots if a < float(k) < b]
+    if not interior:
+        return _gauss_legendre(f, a, b, n)
+    pts = [a, *interior, b]
+    total = 0.0
+    for lo, hi in zip(pts[:-1], pts[1:]):
+        if hi > lo:
+            total += _gauss_legendre(f, lo, hi, n)
+    return total
 
 
 def member_force_at_t(
@@ -1023,6 +1048,12 @@ def member_force_at_t(
     ts = min(max(float(t), 0.0), 1.0)
     x = ts * L
 
+    # Materialise the load iterables once — the function walks each twice
+    # (first the first-order resultants, then the displaced lever-arm
+    # correction), so a generator must not be exhausted by the first pass.
+    span_loads = list(span_loads or ())
+    point_loads = list(point_loads or ())
+
     # Transport the I-end force to the section: force constant, moment linear.
     My += x * Vz
     Mz += -x * Vy
@@ -1066,6 +1097,7 @@ def member_force_at_t(
         Mz += -py * (x - x_p)
 
     if displaced_shape is not None:
+        knots = getattr(displaced_shape, "knots", None)
         v_y, v_z, dv_y, dv_z = displaced_shape(ts)
         # Second-order P-δ: the compressive axial force N acting through the
         # bow (displacement relative to the straight chord) adds a bending
@@ -1108,19 +1140,21 @@ def member_force_at_t(
             if abs(wa) < 1e-15 and abs(wb) < 1e-15:
                 continue
             span = b - a
-            lever_y += L * _gauss_legendre(
+            lever_y += L * _segmented_gauss_legendre(
                 lambda tt, wa=wa, wb=wb, span=span, a=a: (
                     (wa + (wb - wa) * (tt - a) / span) * displaced_shape(tt)[0]
                 ),
                 a_eff,
                 b_eff,
+                knots,
             )
-            lever_z += L * _gauss_legendre(
+            lever_z += L * _segmented_gauss_legendre(
                 lambda tt, wa=wa, wb=wb, span=span, a=a: (
                     (wa + (wb - wa) * (tt - a) / span) * displaced_shape(tt)[1]
                 ),
                 a_eff,
                 b_eff,
+                knots,
             )
         Mz += N * v_y - lever_y
         My -= N * v_z - lever_z
@@ -1273,6 +1307,10 @@ def bow_shape_from_displacements(node_tags, node_xyz, node_disp, vx, vy, vz, len
         idx = min(max(int(np.searchsorted(t_nodes, tt, side="right")) - 1, 0), slope_y.size - 1)
         return (v_y, v_z, float(slope_y[idx]), float(slope_z[idx]))
 
+    # Expose the interpolation knots so ``member_force_at_t`` can segment its
+    # lever-arm quadrature at the bow's kinks — the bow is piecewise-linear,
+    # not a single smooth polynomial across the whole member.
+    shape.knots = t_nodes.tolist()
     return shape
 
 
