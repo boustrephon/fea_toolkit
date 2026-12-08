@@ -88,18 +88,20 @@ PR1_JOINT_DEPTH = 305.0  # column width (colZ)
 PR1_JOINT_VOLUME = PR1_JOINT_WIDTH * PR1_JOINT_HEIGHT * PR1_JOINT_DEPTH
 
 # Shear-panel envelope (MCFT, PR1.tcl): shear-equivalent moment (N.mm) vs shear
-# distortion (dimensionless).  The rDisp/rForce/uForce and gammaK/gammaD sets are
-# the generic pinching defaults (the exact PR1 damage parameters are a follow-on
-# transcription); the strength-degradation set is PR1's.
-PR1_SHEAR_PANEL_STRESS = (2.1932, 4.0872, 4.4862, 4.4862e-3)  # MPa
+# distortion (dimensionless).  Damage parameters transcribed *exactly* from
+# PR1.tcl (the Pinching4 "energy" damage rule, PEER 2003/10 §3.3): reloading
+# ratio rDisp, reloading-force ratio rForce, unloading-strength ratio uForce,
+# unloading/reloading stiffness-degradation coefficients gammaK/gammaD, the
+# strength-degradation set gammaF and the maximum-energy exponent gammaE.
+PR1_SHEAR_PANEL_STRESS = (2.1932, 4.0872, 4.4862, 4.4862e-3)  # MPa (p4 = p3 * 1e-3)
 PR1_SHEAR_PANEL_DISTORTION = (0.0002, 0.004465, 0.0131, 0.0269)
-PR1_GAMMA_K = (1.0, 0.2, 0.3, 0.2, 0.9)
-PR1_GAMMA_D = (0.5, 0.5, 2.0, 2.0, 0.5)
+PR1_GAMMA_K = (1.13364492409642, 0.0, 0.10111033064469, 0.0, 0.91652498468618)
+PR1_GAMMA_D = (0.12, 0.0, 0.23, 0.0, 0.95)
 PR1_GAMMA_F = (1.11, 0.0, 0.319, 0.0, 0.125)
 PR1_GAMMA_E = 10.0
-PR1_R_DISP = (0.5, 0.5)
-PR1_R_FORCE = (0.25, 0.25)
-PR1_U_FORCE = (0.05, 0.05)
+PR1_R_DISP = (0.25, 0.25)
+PR1_R_FORCE = (0.15, 0.15)
+PR1_U_FORCE = (0.0, 0.0)
 
 
 def bar_slip_material_args(spec: BarSlipSpec) -> tuple:

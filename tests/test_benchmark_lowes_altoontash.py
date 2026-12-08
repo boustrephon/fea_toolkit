@@ -10,6 +10,15 @@ import math
 
 from fea_toolkit.benchmarks.lowes_altoontash import (
     PR1_BEAM_BOTTOM,
+    PR1_GAMMA_D,
+    PR1_GAMMA_E,
+    PR1_GAMMA_F,
+    PR1_GAMMA_K,
+    PR1_R_DISP,
+    PR1_R_FORCE,
+    PR1_SHEAR_PANEL_DISTORTION,
+    PR1_SHEAR_PANEL_STRESS,
+    PR1_U_FORCE,
     bar_slip_material_args,
     shear_panel_pinching4_args,
 )
@@ -74,3 +83,23 @@ def test_shear_panel_pinching4_builds_and_responds():
     assert len(mags) > 0, "no converged steps"
     assert all(math.isfinite(m) for m in mags)
     assert max(mags) > 0.0
+
+
+def test_shear_panel_damage_params_transcribed_exactly():
+    """Pin the shear-panel damage parameters to the PR1.tcl transcription.
+
+    These are the exact values from the ``beamColumnJoint`` example's
+    ``Pinching4`` material (PEER 2003/10 §3.3), transcribed 2026-12-08.  The
+    test guards against a silent drift back to generic pinching defaults.
+    """
+    assert PR1_SHEAR_PANEL_STRESS == (2.1932, 4.0872, 4.4862, 4.4862e-3)
+    assert PR1_SHEAR_PANEL_DISTORTION == (0.0002, 0.004465, 0.0131, 0.0269)
+    assert PR1_R_DISP == (0.25, 0.25)
+    assert PR1_R_FORCE == (0.15, 0.15)
+    assert PR1_U_FORCE == (0.0, 0.0)
+    assert PR1_GAMMA_K == (1.13364492409642, 0.0, 0.10111033064469, 0.0, 0.91652498468618)
+    assert PR1_GAMMA_D == (0.12, 0.0, 0.23, 0.0, 0.95)
+    assert PR1_GAMMA_F == (1.11, 0.0, 0.319, 0.0, 0.125)
+    assert PR1_GAMMA_E == 10.0
+    # The damage rule is "energy", not "cycle" or "ductility".
+    assert shear_panel_pinching4_args()[-1] == "energy"
