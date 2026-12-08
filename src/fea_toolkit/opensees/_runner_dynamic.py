@@ -91,11 +91,13 @@ def _free_dof_node_tags(mesh_model: Any, dof: int, ground_exclusion: bool = Fals
 class TransientRunnerMixin:
     """Native Newmark transient analysis (ground-motion time history).
 
-    Runs a time-history analysis in-process (no Tcl/Xara export), mirroring the
-    Tcl path in :func:`fea_toolkit.opensees.builder.dynamic_time_history_tcl`:
-    a gravity hand-off via ``loadConst``, Rayleigh damping from two modal
-    periods, a uniform ground excitation, and a Newmark average-acceleration
-    integrator (gamma=0.5, beta=0.25).
+    Runs a time-history analysis in-process (no Tcl/Xara export): a gravity
+    hand-off via ``loadConst``, Rayleigh damping from two modal periods, a
+    uniform ground excitation, and a Newmark average-acceleration integrator
+    (gamma=0.5, beta=0.25).  Unlike the (now-deprecated) Tcl export
+    :func:`fea_toolkit.opensees.builder.dynamic_time_history_tcl`, it applies
+    seismic mass — the Tcl path never did, which is why it is not a correctness
+    reference (see ``docs/milestones.md`` M2 AC2).
     """
 
     def run_transient_analysis(

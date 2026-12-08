@@ -72,6 +72,11 @@ def run_nonlinear_dynamic_analysis(
         ``period_2``, ``converged_steps``, ``dt``, ``gm_file`` and
         ``direction`` — so it can be handed straight to
         :func:`fea_toolkit.io.npz_writer.collect_transient_arrays`.
+
+        On a first-step non-convergence (``converged_steps == 0``) the result
+        carries a non-``None`` ``metadata["error"]`` and ``peak_displacement``
+        is the runner-failure sentinel (0.0) — consumers must check
+        ``metadata["error"]`` before interpreting the peaks.
     """
     from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 
@@ -131,6 +136,23 @@ def run_nonlinear_dynamic_analysis(
         num_steps=num_steps,
     )
 
+    # ── Failure path: converged_steps == 0 is a hard failure ──
+    # A transient that cannot take even its first step (a singular tangent, a
+    # broken model, or a bad ground-motion input) is a *failure*, not a
+    # collapse: there is no history to interpret and ``peak_displacement`` is
+    # the runner-failure sentinel (0.0).  Record it in ``metadata["error"]``
+    # so consumers check it before trusting the peaks (the contract in
+    # ``docs/nonlinear_dynamic_analysis.md``).  Partial non-convergence
+    # (0 < converged_steps < num_steps) is left unmarked — that is a
+    # legitimate dynamic-instability / collapse outcome (the IMK collapse
+    # tests assert exactly this), not an error.
+    error = None
+    if res["converged_steps"] == 0:
+        error = (
+            "transient analysis did not converge on the first step "
+            f"(converged_steps=0 of {num_steps})"
+        )
+
     return AnalysisResult(
         name=name,
         analysis_type="NonlinearDynamicAnalysis",
@@ -162,6 +184,6 @@ def run_nonlinear_dynamic_analysis(
             "period_1": period_1,
             "period_2": period_2,
             "config": config,
-            "error": None,
+            "error": error,
         },
     )
