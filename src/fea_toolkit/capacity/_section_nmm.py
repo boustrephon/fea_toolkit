@@ -7,8 +7,11 @@ code-specific modules (:mod:`fea_toolkit.capacity.hk_concrete`,
 :mod:`fea_toolkit.capacity.eurocode2`).
 """
 
+import math
 from dataclasses import dataclass
 from itertools import accumulate
+
+from ._common import safe_float
 
 
 @dataclass
@@ -66,3 +69,52 @@ def make_strain_func(e_lims, x_left, x_right):
         )
 
     return strain
+
+
+def _even_spacing(start, stop, n):
+    """Return ``n`` points evenly spaced between ``start`` and ``stop`` (inclusive)."""
+    if n <= 1:
+        return [(start + stop) / 2.0]
+    return [start + (stop - start) * i / (n - 1) for i in range(n)]
+
+
+def perimeter_rebar_from_rect_section(section):
+    """Build ``(perimeter, rebar)`` inputs for a rectangular RC section.
+
+    The section object is duck-typed: it needs ``bf`` (width), ``depth``,
+    ``cover``, ``top_bars`` / ``bot_bars`` and ``top_bar_dia`` / ``bot_bar_dia``
+    attributes in model length units — matching
+    :class:`fea_toolkit.model.sap_data.ConcreteRectangularSection`.  Bars are
+    distributed evenly across the width at the top and bottom faces.
+
+    Args:
+        section: Rectangular RC section object.
+
+    Returns:
+        ``(perimeter, rebar)`` — a closed, centroid-centred polygon and a list
+        of ``(area, (x, y))`` point-areas, in model units.
+    """
+    b = safe_float(getattr(section, "bf", 0.0))
+    d = safe_float(getattr(section, "depth", 0.0))
+    cover = safe_float(getattr(section, "cover", 0.0))
+
+    perimeter = [
+        (-b / 2.0, -d / 2.0),
+        (b / 2.0, -d / 2.0),
+        (b / 2.0, d / 2.0),
+        (-b / 2.0, d / 2.0),
+        (-b / 2.0, -d / 2.0),
+    ]
+
+    rebar = []
+    x_start, x_stop = -b / 2.0 + cover, b / 2.0 - cover
+    for attr, y_sign in (("top", 1.0), ("bot", -1.0)):
+        count = int(safe_float(getattr(section, f"{attr}_bars", 0)))
+        dia = safe_float(getattr(section, f"{attr}_bar_dia", 0.0))
+        if count <= 0 or dia <= 0.0:
+            continue
+        area = math.pi * dia**2 / 4.0
+        for x in _even_spacing(x_start, x_stop, count):
+            rebar.append((area, (x, y_sign * (d / 2.0 - cover))))
+
+    return perimeter, rebar

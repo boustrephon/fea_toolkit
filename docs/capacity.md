@@ -85,7 +85,35 @@ converts model strengths → Pa.  The formula converts section dimensions
 in model length units, capped at `0.33·L`; material strengths are authored
 in SI (Pa) per the capacity convention.
 
-## 5. Adding a new code
+## 5. N-M-M interaction surfaces (`hk_concrete` / `eurocode2`)
+
+For arbitrary polygon reinforced-concrete sections, `capacity` can compute the
+full **N-M-M** (axial / biaxial-bending) capacity surface by slice/strip
+discretisation, complementing the closed-form expressions above:
+
+| Module | Code | Entry point |
+|---|---|---|
+| `hk_concrete` | Hong Kong CoP 2013 | `nmm_surface(perimeter, rebar, f_cu_pa, f_y_pa, units, ...)` |
+| `eurocode2` | EN 1992-1-1 | `nmm_surface(perimeter, rebar, f_ck_pa, f_yk_pa, units, ...)` |
+
+```python
+from fea_toolkit.capacity import hk_nmm_surface, perimeter_rebar_from_rect_section
+
+perimeter, rebar = perimeter_rebar_from_rect_section(section)  # model units
+res = hk_nmm_surface(perimeter, rebar, 40e6, 500e6, md.units, n_ang=36, n_slices=15)
+res.surface[angle]  # list of (N, My, Mz) triples in model force / force·length
+```
+
+* Geometry is a **closed, centroid-centred polygon** plus **`(area, (x, y))`
+  point-areas**; `perimeter_rebar_from_rect_section` builds these from a
+  `ConcreteRectangularSection` (duck-typed).
+* Strengths are authored in SI (Pa) and scaled with `stress_scale_factor`;
+  results come back in an `NMMSurfaceResult` (with `force_units` /
+  `moment_units` and a stable `clause_key`).
+* The slice/strip engine is vendored from the independently-tested `rc_section`
+  package under `capacity/_nmm/` (kept verbatim, excluded from `ruff`).
+
+## 6. Adding a new code
 
 1. Create `src/fea_toolkit/capacity/<code>.py` (e.g. `asce41.py`).
 2. Import `CapacityResult` / `capacity_dcr` / `safe_float` from `._common`.
@@ -100,7 +128,7 @@ in SI (Pa) per the capacity convention.
    add `docs/capacity.md` + `docs/api/capacity.md` and a nav entry in
    `mkdocs.yml`.
 
-## 6. Relationship to other modules
+## 7. Relationship to other modules
 
 * `capacity/shear_capacity.py` — simplified-**MCFT** shear model (CSA/ACI,
   not code-specific); complementary to the code-specified formulas here.
@@ -113,8 +141,11 @@ in SI (Pa) per the capacity convention.
 
 ## Status
 
-✅ Complete — `gb50010` module (flexure/axial/shear/wall) and `asce41`
-`hinge_length` (migrated from `model.checks`); `CapacityResult`, `capacity_dcr`,
-unit-matrix tests (`tests/test_capacity_gb50010.py`, `tests/test_capacity_asce41.py`).
+✅ Complete — `gb50010` module (flexure/axial/shear/wall), `asce41`
+`hinge_length`, and the `hk_concrete` / `eurocode2` N-M-M surfaces;
+`CapacityResult`, `capacity_dcr`, unit-matrix tests
+(`tests/test_capacity_gb50010.py`, `tests/test_capacity_asce41.py`,
+`tests/test_section_nmm.py`).
 🚧 Future — `asce41` `acceptance_criteria` (deformation-controlled rotation
-limits), `en1992`, ... follow the same module-per-code layout.
+limits), `en1992` *closed-form* design formulas, ... follow the same
+module-per-code layout.

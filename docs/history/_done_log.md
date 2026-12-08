@@ -10,6 +10,30 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-08 — capacity: HK + EC2 N-M-M interaction surfaces)
+
+Added slice/strip N-M-M capacity to `fea_toolkit.capacity`, porting the
+independently-tested `rc_section` engine (GPL-3 → GPL-3) into the toolkit's
+unit-aware, module-per-code conventions.
+
+#### capacity — Hong Kong CoP 2013 + Eurocode 2 N-M-M surfaces
+
+- `capacity/_nmm/` — vendored slice/strip engine (`vec2d`/`vec3d`/`geom`/
+  `section_analysis`), copied verbatim from `rc_section` and excluded from
+  `ruff` to preserve the validated algorithm.
+- `capacity/_section_nmm.py` — `NMMSurfaceResult` dataclass, the shared
+  `make_strain_func` (μ-parameterised strain profile), and the duck-typed
+  `perimeter_rebar_from_rect_section` adapter.
+- `capacity/hk_concrete.py` / `capacity/eurocode2.py` — unit-agnostic
+  `nmm_surface(...)` entry points (SI-Pa strengths → model stress), with the
+  four EC2 stress-strain fixes folded in (`conc_stress` parabola, `n_coeff`
+  branch inversion, `e_c2`/`e_cu2` per-mille units, `alpha_cc` consistency).
+- `capacity/__init__.py` — `hk_nmm_surface` / `ec2_nmm_surface` /
+  `NMMSurfaceResult` / `perimeter_rebar_from_rect_section` registered.
+- `tests/test_section_nmm.py` (7 tests) — axial capacities cross-checked
+  against `rc_section`, surface structure/symmetry, unit consistency
+  (N-mm ≡ N-m), and the section adapter.
+
 ## DONE (2026-12-07 — M1c: the DAM code module `capacity/aisc360.py`)
 
 M1 (steel design close-out) tranche 1c landed: the AISC 360-16 Direct Analysis

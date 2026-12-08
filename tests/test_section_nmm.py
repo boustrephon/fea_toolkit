@@ -5,9 +5,12 @@ cross-checked against the independently-tested ``rc_section`` package, from
 which the engine (:mod:`fea_toolkit.capacity._nmm`) is vendored.
 """
 
+import math
+
 import pytest
 
-from fea_toolkit.capacity import ec2_nmm_surface, hk_nmm_surface
+from fea_toolkit.capacity import ec2_nmm_surface, hk_nmm_surface, perimeter_rebar_from_rect_section
+from fea_toolkit.model.sap_data import ConcreteRectangularSection
 
 
 def _unit_square():
@@ -86,3 +89,50 @@ def test_unit_consistency():
     res_m = hk_nmm_surface(sec_m, bar_m, 40e6, 500e6, {"F": "N", "L": "m"}, n_ang=4, n_slices=8)
 
     assert _extrema(res_mm.surface) == pytest.approx(_extrema(res_m.surface), rel=1e-6)
+
+
+def test_perimeter_rebar_from_rect_section():
+    section = ConcreteRectangularSection(
+        name="C400x600",
+        shape="Concrete Rectangular",
+        material="C40",
+        depth=600.0,
+        bf=400.0,
+        cover=40.0,
+        top_bars=2,
+        bot_bars=2,
+        top_bar_dia=25.0,
+        bot_bar_dia=25.0,
+    )
+    perimeter, rebar = perimeter_rebar_from_rect_section(section)
+
+    assert perimeter[0] == (-200.0, -300.0)
+    assert perimeter[2] == (200.0, 300.0)
+    assert perimeter[-1] == (-200.0, -300.0)  # closed
+
+    area = math.pi * 25.0**2 / 4.0
+    assert len(rebar) == 4
+    assert sorted(y for _, (_, y) in rebar) == pytest.approx([-260.0, -260.0, 260.0, 260.0])
+    assert sorted(x for _, (x, _) in rebar) == pytest.approx([-160.0, -160.0, 160.0, 160.0])
+    for a, _ in rebar:
+        assert a == pytest.approx(area)
+
+
+def test_nmm_surface_from_section():
+    section = ConcreteRectangularSection(
+        name="C400x600",
+        shape="Concrete Rectangular",
+        material="C40",
+        depth=600.0,
+        bf=400.0,
+        cover=40.0,
+        top_bars=2,
+        bot_bars=2,
+        top_bar_dia=25.0,
+        bot_bar_dia=25.0,
+    )
+    perimeter, rebar = perimeter_rebar_from_rect_section(section)
+    res = hk_nmm_surface(perimeter, rebar, 40e6, 500e6, {"F": "N", "L": "mm"}, n_ang=4, n_slices=8)
+
+    n_min, n_max = _extrema(res.surface)
+    assert n_min < 0.0 < n_max

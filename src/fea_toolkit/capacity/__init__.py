@@ -37,7 +37,7 @@ from ._common import (
     force_length_unit_label,
     force_unit_label,
 )
-from ._section_nmm import NMMSurfaceResult
+from ._section_nmm import NMMSurfaceResult, perimeter_rebar_from_rect_section
 from .aisc360 import (
     MemberDesignResult,
     b1_moment_amplification,
@@ -137,6 +137,7 @@ __all__ = [
     "moment_amplification_factor",
     "moment_capacity",
     "notional_load",
+    "perimeter_rebar_from_rect_section",
     "plastic_moment",
     "reduced_axial_stiffness",
     "reduced_flexural_stiffness",
