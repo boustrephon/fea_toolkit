@@ -143,9 +143,12 @@ then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
    0.47 vs the digitised 0.48 (0.4 % off) are both inside the band, so the band
    is closed.  Initial stiffness is scoped out — a member-modelling choice
    (gross `E_c I_g` vs the published cracked EI, ~3× = the ACI 0.35 beam factor),
-   not a joint discrepancy.  Not covered here: the 3D `BeamColumnJoint3d` path and
-   the bidirectional `Joint3D` + multi-specimen (Kim–LaFave–Song) validation —
-   those belong to P13's production step and Phase 3, not AC1.
+   not a joint discrepancy.  Not covered here: the bidirectional `Joint3D` +
+   multi-specimen (Kim–LaFave–Song) validation — that remains Phase 3.  The 3D
+   `BeamColumnJoint3d` path has since landed (2026-12-09 — the planar-3D smoke
+   test reproduces the 2D peak exactly, and `_create_rc_joints` dispatches to
+   it), but it too sits outside AC1's acceptance, which is the single 2D
+   specimen.
 2. The native NLD runner is validated against independent anchors — the SDOF
    resonance closed form `a/(ωₙ²·2ζ)`, the published SAC El Centro / LA21
    response, and the base-shear equilibrium identity `Σ m·(a_rel + ag)` — and
