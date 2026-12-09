@@ -95,6 +95,45 @@ def write_manifest() -> dict:
     return manifest
 
 
+# ── Full-amplitude cyclic (Fig 16a overlay) ──
+# The Park--Ruitong Unit 1 test was driven to ~5.5 % drift (~135 mm column-top
+# displacement); the metric cycles in the manifest stop at 60 mm for speed.
+# This separate run extends the reversed-cyclic protocol out to the experiment's
+# amplitude for the two joint models overlaid on the published figure.
+FULL_CYCLIC_PEAKS = (10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0, 105.0, 120.0, 135.0)
+_FULL_CYCLIC_JSON = _ASSETS / "pr1_full_cyclic.json"
+
+
+def full_cyclic_path() -> Path:
+    """Return the committed full-amplitude cyclic response path."""
+    return _FULL_CYCLIC_JSON
+
+
+def write_full_cyclic(
+    joint_types: tuple[str, ...] = ("lowes", "native"),
+    peaks: tuple[float, ...] = FULL_CYCLIC_PEAKS,
+) -> dict:
+    """Run the reversed-cyclic protocol out to the experiment's amplitude.
+
+    Computes the signed hysteresis (drift % and reaction base shear, kN) for the
+    given joint models and writes a JSON asset consumed by ``fig-digitised`` in
+    the report.  Kept separate from :func:`write_manifest` so the metric cycles
+    stay fast.
+    """
+    out = {}
+    for joint_type in joint_types:
+        ops.wipe()
+        drifts, shears, _peak = run_cyclic(ops, joint_type, peaks=peaks, dstep=0.1)
+        ops.wipe()
+        md, ms = _downsample([d * 100.0 for d in drifts], list(shears), 5)
+        out[joint_type] = {"drift_pct": md, "base_shear_kN": ms}
+    _ASSETS.mkdir(parents=True, exist_ok=True)
+    _FULL_CYCLIC_JSON.write_text(json.dumps(out, indent=2))
+    return out
+
+
 if __name__ == "__main__":
     write_manifest()
     print(f"wrote {manifest_path()}")
+    write_full_cyclic()
+    print(f"wrote {full_cyclic_path()}")

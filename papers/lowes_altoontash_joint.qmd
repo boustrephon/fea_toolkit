@@ -241,24 +241,26 @@ import numpy as np
 
 H_COL = 2473.0  # mm — column height between zero-moment points (drift → displacement)
 
+FULL = json.loads(Path("../docs/assets/lowes_altoontash/pr1_full_cyclic.json").read_text())
+
 fig, ax = plt.subplots(figsize=(6.8, 5.6))
 img = mpimg.imread("../docs/assets/lowes_altoontash/Unit_1_(-172,194),(-150,152).png")
-ax.imshow(img, extent=[-172, 194, -150, 152], aspect="auto", zorder=0, alpha=0.9)
+ax.imshow(img, extent=[-172, 194, -150, 152], aspect="auto", zorder=0, alpha=0.35)
 
-h_n = MANIFEST["models"]["native"]["hysteresis"]
-h_l = MANIFEST["models"]["lowes"]["hysteresis"]
+h_n = FULL["native"]
+h_l = FULL["lowes"]
 # Model displacement (mm).  The modelled base shear is a *reaction*, so negate it
 # to plot the applied load in the same direction as the displacement.
 x_l = np.asarray(h_l["drift_pct"]) * H_COL / 100.0
 x_n = np.asarray(h_n["drift_pct"]) * H_COL / 100.0
-ax.plot(x_l, -np.asarray(h_l["base_shear_kN"]), "b-", lw=0.7, label="lowes (composed)")
-ax.plot(x_n, -np.asarray(h_n["base_shear_kN"]), "r-", lw=0.7, label="native")
+ax.plot(x_l, -np.asarray(h_l["base_shear_kN"]), "b-", lw=1.6, label="lowes (composed)")
+ax.plot(x_n, -np.asarray(h_n["base_shear_kN"]), "r-", lw=1.6, label="native")
 
 ax.set_xlim(-172, 194)
 ax.set_ylim(-150, 152)
 ax.set_xlabel("column-top displacement (mm)")
 ax.set_ylabel("applied load (kN)")
-ax.legend()
+ax.legend(loc="lower right")
 ```
 
 # Discussion
