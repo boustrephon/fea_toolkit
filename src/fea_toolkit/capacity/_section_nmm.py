@@ -107,7 +107,17 @@ def perimeter_rebar_from_rect_section(section):
 
     # Validate the geometry before generating any bars, so an invalid section
     # fails here with a geometry error rather than a confusing bar-count /
-    # single-face error further down.
+    # single-face error further down.  Non-finite values are rejected first:
+    # NaN/Inf compare false against every bound below, so without this they
+    # would silently propagate into the perimeter and bar coordinates.
+    if not math.isfinite(b):
+        raise ValueError(f"perimeter_rebar_from_rect_section needs a finite width, got b={b!r}")
+    if not math.isfinite(d):
+        raise ValueError(f"perimeter_rebar_from_rect_section needs a finite depth, got d={d!r}")
+    if not math.isfinite(cover):
+        raise ValueError(
+            f"perimeter_rebar_from_rect_section needs a finite cover, got cover={cover!r}"
+        )
     if b <= 0.0:
         raise ValueError(f"perimeter_rebar_from_rect_section needs a positive width, got b={b!r}")
     if d <= 0.0:

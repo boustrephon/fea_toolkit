@@ -1259,6 +1259,7 @@ class TestStepDialog:
 
     def test_notional_loads_source_pattern_reselecting_a_row_uses_its_itemdata(self, qapp):
         """Re-picking the already-selected row after typing uses its itemData."""
+        from qtpy.QtCore import Qt
         from qtpy.QtTest import QTest
 
         from fea_toolkit.gui.views.step_dialog import StepDialog
@@ -1271,12 +1272,58 @@ class TestStepDialog:
         widget.lineEdit().clear()
         QTest.keyClicks(widget.lineEdit(), "WINDX")
         assert dialog._param_value("source_pattern") == "WINDX"
-        # Re-select DEAD from the popup.  The index is unchanged, so
-        # ``currentIndexChanged`` does not fire — the popup view's ``pressed``
-        # signal is what clears the typed flag and restores the row's label.
-        widget.view().pressed.emit(widget.model().index(1, 0))
-        widget.setEditText(widget.itemText(1))
+        # Re-select DEAD from the popup with a real mouse click.  The index is
+        # unchanged, so ``currentIndexChanged`` does not fire — the commit
+        # (``activated``, preceded by the popup view's ``pressed``) is what
+        # clears the typed flag and restores the row's canonical data.
+        widget.showPopup()
+        center = widget.view().visualRect(widget.model().index(1, 0)).center()
+        QTest.mouseClick(widget.view().viewport(), Qt.MouseButton.LeftButton, pos=center)
         assert dialog.edited_step().params["source_pattern"] == "DEAD"
+
+    def test_notional_loads_source_pattern_keyboard_commit_uses_itemdata(self, qapp):
+        """Return after typing a matching row commits it and emits its itemData."""
+        from qtpy.QtCore import Qt
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(0)  # merged default
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "DEAD (self-weight)")  # row 1's label
+        QTest.keyClick(widget.lineEdit(), Qt.Key.Key_Return)
+        assert dialog._source_pattern_typed is False
+        assert dialog.edited_step().params["source_pattern"] == "DEAD"
+
+    def test_notional_loads_source_pattern_cancel_keeps_typed_flag(self, qapp):
+        """A popup press dragged outside and released selects nothing: typed stays."""
+        from qtpy.QtCore import QPoint, Qt
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(0)  # merged default
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "WINDX")  # a name the dropdown lacks
+        assert dialog._source_pattern_typed is True
+
+        widget.showPopup()
+        viewport = widget.view().viewport()
+        center = widget.view().visualRect(widget.model().index(1, 0)).center()
+        # Press a row, drag outside the popup, release — no selection commits.
+        QTest.mousePress(viewport, Qt.MouseButton.LeftButton, pos=center)
+        outside = viewport.rect().topLeft() - QPoint(0, 60)
+        QTest.mouseMove(viewport, pos=outside)
+        QTest.mouseRelease(viewport, Qt.MouseButton.LeftButton, pos=outside)
+
+        assert dialog._source_pattern_typed is True
+        assert dialog._param_value("source_pattern") == "WINDX"
 
     def test_notional_loads_source_pattern_typed_text_survives_focus_loss(self, qapp):
         """An automatic index sync on focus loss keeps the typed literal text."""

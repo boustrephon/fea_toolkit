@@ -115,6 +115,12 @@ class StepDialog(QDialog):
         #: combo, so typed text matching a row's display label is returned
         #: verbatim rather than mistaken for that row's data.
         self._source_pattern_typed = False
+        #: True while a genuine source-pattern commit is in flight — a popup
+        #: row has been pressed, or Return pressed in the line edit — so the
+        #: ``activated`` signal a real commit emits can be told apart from the
+        #: automatic index re-sync the editable combo performs on focus loss
+        #: (which also emits ``activated``).
+        self._source_pattern_commit_pending = False
         self.setWindowTitle(f"Step — {self._verb}")
 
         layout = QVBoxLayout(self)
@@ -329,15 +335,20 @@ class StepDialog(QDialog):
             swf = float(getattr(load_pattern, "self_weight_factor", 0.0) or 0.0)
             widget.addItem(f"{name} (self-weight)" if swf != 0.0 else name, name)
         # ``textEdited`` fires only on user keystrokes (not on ``setCurrentIndex``
-        # or ``setCurrentText``); the popup view's ``pressed`` fires only on an
-        # explicit dropdown selection.  Together they maintain
-        # ``_source_pattern_typed`` — a typed name is never mistaken for a row,
-        # and a re-picked row (even the already-selected one) is never mistaken
-        # for typed text.  ``currentIndexChanged`` is deliberately not used here:
-        # the editable combo re-syncs its index to a matching row as its line
-        # edit finishes editing, which would clear a freshly typed name.
+        # or ``setCurrentText``), so it marks the text as typed.  A genuine
+        # commit — a popup row pick, or Return after typing — clears that flag
+        # through ``activated``.  The automatic index re-sync the editable combo
+        # performs when its line edit finishes editing *also* emits
+        # ``activated``, but with neither a preceding row press nor a Return, so
+        # ``_on_source_pattern_activated`` ignores it and a typed name survives.
+        # ``currentIndexChanged`` is deliberately not used here: the editable
+        # combo re-syncs its index to a matching row as its line edit finishes
+        # editing, which would clear a freshly typed name.
         widget.lineEdit().textEdited.connect(self._on_source_pattern_typed)
-        widget.view().pressed.connect(self._on_source_pattern_selected)
+        widget.lineEdit().returnPressed.connect(self._on_source_pattern_return_pressed)
+        widget.lineEdit().editingFinished.connect(self._on_source_pattern_editing_finished)
+        widget.view().pressed.connect(self._on_source_pattern_pressed)
+        widget.activated.connect(self._on_source_pattern_activated)
         if value:
             index = widget.findData(value)
             if index >= 0:
@@ -352,19 +363,48 @@ class StepDialog(QDialog):
     def _on_source_pattern_typed(self, _text: str) -> None:
         """Mark the editable combo's text as typed, not a row selection."""
         self._source_pattern_typed = True
+        # A fresh keystroke supersedes any earlier press/Return that never
+        # actually committed (e.g. a popup row press that was cancelled).
+        self._source_pattern_commit_pending = False
 
-    def _on_source_pattern_selected(self, index: Any = None) -> None:
-        """Clear the typed flag when the user explicitly picks a popup row.
+    def _on_source_pattern_return_pressed(self) -> None:
+        """Flag a keyboard commit attempt before ``activated`` fires."""
+        self._source_pattern_commit_pending = True
 
-        Connected to the popup view's ``pressed`` signal, which fires only on an
-        explicit dropdown selection — even when the row's index is unchanged —
-        and never on the automatic index sync the editable combo performs when
-        its line edit finishes editing.  A press on empty popup space (an
-        invalid model index) selects nothing and leaves the flag alone.
+    def _on_source_pattern_pressed(self, index: Any = None) -> None:
+        """Flag a popup row press before ``activated`` fires.
+
+        Connected to the popup view's ``pressed`` signal, which fires only on a
+        real mouse press over a row — and also when the user then drags outside
+        the popup and releases without selecting anything.  The flag is not
+        consumed until ``activated`` fires, so a cancelled press leaves
+        ``_source_pattern_typed`` intact.
         """
-        if index is not None and not index.isValid():
-            return
-        self._source_pattern_typed = False
+        if index is not None and index.isValid():
+            self._source_pattern_commit_pending = True
+
+    def _on_source_pattern_activated(self, _index: int) -> None:
+        """Clear the typed flag when a genuine commit lands.
+
+        ``activated`` is emitted both by a real commit (a picked popup row, or
+        Return after typing) and by the automatic index re-sync the editable
+        combo performs when its line edit finishes editing.  Only the former is
+        preceded by a row press or a Return — recorded in
+        ``_source_pattern_commit_pending`` — so the re-sync leaves a typed name
+        alone.
+        """
+        if self._source_pattern_commit_pending:
+            self._source_pattern_commit_pending = False
+            self._source_pattern_typed = False
+
+    def _on_source_pattern_editing_finished(self) -> None:
+        """Drop a pending commit once the line edit finishes editing.
+
+        Runs after the combo's own ``editingFinished`` handling (and therefore
+        after ``activated``), so it only clears a flag that no commit consumed —
+        e.g. a Return that did not land on a matching row.
+        """
+        self._source_pattern_commit_pending = False
 
     def _source_pattern_value(self, widget: QComboBox) -> str:
         """The raw pattern name behind a (possibly annotated) dropdown entry.

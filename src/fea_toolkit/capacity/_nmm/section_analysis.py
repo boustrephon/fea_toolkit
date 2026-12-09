@@ -528,16 +528,17 @@ def _util_ratio(pt_k, zmin, zmax):
     When the surface crosses zero (``zmin <= 0 <= zmax``) the utilisation is
     the ratio of the point to the boundary on the same side of the origin, so
     the result stays positive.  If that boundary is exactly zero the opposite
-    boundary is used instead (only when it is itself nonzero); when neither
-    boundary is usable the "no intersection" sentinel ``9999.9`` is returned
-    rather than dividing by zero.
+    boundary is used instead (only when it is itself nonzero), taken by
+    magnitude so the ratio stays nonnegative; when neither boundary is usable
+    the "no intersection" sentinel ``9999.9`` is returned rather than dividing
+    by zero.
     """
     same = zmax if pt_k >= 0.0 else zmin
     other = zmin if pt_k >= 0.0 else zmax
     if same != 0.0:
         return pt_k / same
     if other != 0.0:
-        return pt_k / other
+        return abs(pt_k) / abs(other)
     return 9999.9
 
 

@@ -182,6 +182,14 @@ def test_perimeter_rebar_rejects_invalid_geometry():
         perimeter_rebar_from_rect_section(make(bf=80.0, cover=40.0))
     with pytest.raises(ValueError, match="cover < depth"):
         perimeter_rebar_from_rect_section(make(depth=80.0, cover=40.0))
+    # Non-finite geometry must be rejected rather than propagated: NaN/Inf
+    # compare false against every bound, so they would otherwise slip through.
+    with pytest.raises(ValueError, match="finite width"):
+        perimeter_rebar_from_rect_section(make(bf=float("nan")))
+    with pytest.raises(ValueError, match="finite depth"):
+        perimeter_rebar_from_rect_section(make(depth=float("inf")))
+    with pytest.raises(ValueError, match="finite cover"):
+        perimeter_rebar_from_rect_section(make(cover=float("nan")))
 
 
 def test_nmm_surface_from_section():
@@ -223,3 +231,13 @@ def test_xyz_util_falls_back_when_both_boundaries_are_zero():
     tri = [(-1.0, -1.0, 0.0), (1.0, -1.0, 0.0), (0.0, 1.0, 0.0)]
     _, u, _, _ = section_analysis.xyz_util((0.0, 0.0, 0.0), [tri, tri], ax=2)
     assert u == 9999.9
+
+
+def test_util_ratio_uses_magnitude_for_the_opposite_boundary():
+    """The opposite-boundary fallback stays nonnegative by taking magnitudes."""
+    from fea_toolkit.capacity._nmm import section_analysis
+
+    # pt_k negative, same-side (zmin) boundary zero → fall back to zmax=5.
+    assert section_analysis._util_ratio(-3, 0, 5) == pytest.approx(0.6)
+    # pt_k positive, same-side (zmax) boundary zero → fall back to zmin=-5.
+    assert section_analysis._util_ratio(3, -5, 0) == pytest.approx(0.6)
