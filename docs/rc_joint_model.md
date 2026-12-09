@@ -102,7 +102,19 @@ script *presets the step* and runs the recipe, never a second path):
 - `Selection` — the joints to model (by node, storey, or a frame-connectivity
   predicate).
 - `params` — the tier: `"rigid"` (Level 1), `"rotational"` (Level 2),
-  `"lowes_altoontash"` (Level 3), plus any calibration overrides.
+  `"lowes_altoontash"` (Level 3), plus any calibration overrides — in
+  particular a per-group **`bars` override** (``{"column": {"nbars": …, "dbar":
+  …}, "beam_top": {…}, "beam_bottom": {…}}``) naming the bars that actually
+  pass through / anchor in the joint.
+
+The bar groups are a **default inference, not a fact of the model** — SAP2000
+carries no joint-reinforcement table, and a section's `top_bars`/`bot_bars` are
+its full mid-span complement, not necessarily the bars anchored in the joint
+(bar cut-offs, hooks and added support bars change the count).  The inference
+(all section bars assumed to pass through) is the zero-config default; the
+`bars` override is how a user states the actual detailing.  `BeamColumnJointSpec`
+stores only the *resolved* groups, so the builder cannot tell which came from
+inference and which from override.
 
 The verb presets the `joint_model` config; the Preprocessor resolves the
 selection against the frame connectivity and emits the per-joint
