@@ -138,7 +138,10 @@ then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
 
 **Acceptance criteria.**
 1. A Lowes & Altoontash (2003) joint subassemblage benchmark reproduces the
-   published hysteretic response within the T3 band (±10–15 %).
+   published hysteretic response within the T3 band (±10–15 %). — ⚠️ partial:
+   the benchmark track landed 2026-12-09 (peak within ~8 % of the published
+   80.3 kN), but the pinching ratio is ~25 % off and the direct hysteresis
+   comparison is pending, so the band is not yet closed.
 2. The native NLD runner is validated against independent anchors — the SDOF
    resonance closed form `a/(ωₙ²·2ζ)`, the published SAC El Centro / LA21
    response, and the base-shear equilibrium identity `Σ m·(a_rel + ag)` — and

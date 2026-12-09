@@ -463,9 +463,13 @@ strut, so any residual is attributable to the strut alone.
 - **A0 — data provenance + component anchors.**  Transcribe the Lowes &
   Altoontash (2003) subassemblage properties and the PEER SPD column
   geometries/materials/rebar; resolve the DesignSafe model inputs.
-- **A1 — joint element (P13).**  Land `beamColumnJoint` and validate against the
-  Lowes–Altoontash subassemblage (T3, ±10–15 %); the PEER SPD cyclic columns are
-  the component-level companion anchor.
+- **A1 — joint element (P13).**  ⚠️ partial — the Lowes–Altoontash *benchmark
+  track* landed 2026-12-09 (13-spring composition + cruciform + manifest +
+  report; peak within ~8 %, pinching ~25 % off — see
+  `lowes_altoontash_benchmark.md`).  Still open: the production
+  `beamColumnJoint` / `Joint2D` builder element and the pinching-ratio
+  reconciliation to close the T3 band (±10–15 %).  The PEER SPD cyclic columns
+  are the component-level companion anchor.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

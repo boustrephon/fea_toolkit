@@ -1207,19 +1207,32 @@ Consequences — all now handled:
 
 #### P13 — Joint Level 3 elements (Joint2D / beamColumnJoint)
 Source: repo-root `README.md` §5 "Joint Modeling";
-`docs/vecchio_emara_benchmark.md` §6.6.
+`docs/vecchio_emara_benchmark.md` §6.6; `docs/lowes_altoontash_benchmark.md`.
 
-**What.** Level 1 rigid end zones are implemented (`rigid_end_zones` /
-`rigid_link_mpc`); **Level 3** joint elements (`Joint2D`,
-`beamColumnJoint`) remain unimplemented.  `joint_extents` already composes
-with Level 1, so the two features will not double-count regions once Level
-3 lands.  Level 2 (zero-length springs restoring a fraction of the rigid
-connection) also remains open.
+**Status: ⚠️ Partial — benchmark track landed (2026-12-09); production element
+emission open.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+`rigid_link_mpc`); Level 2 (zero-length springs restoring a fraction of the
+rigid connection) remains open.  The Lowes–Altoontash **benchmark track** is
+built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
+shear-panel) reproduced from primitives in `benchmarks/lowes_altoontash_joint.py`,
+on the three-model cruciform (`lowes_altoontash_cruciform.py`: rigid / rotational
+/ lowes), with the manifest generator (`lowes_altoontash_run.py` →
+`docs/assets/lowes_altoontash/lowes_altoontash_metrics.json`), the digitised
+Park–Ruitong Unit 1 hysteresis, three test files and the
+`papers/lowes_altoontash_joint.qmd` report.  Peak strength lands within ~8 % of
+the published 80.3 kN, but the **pinching ratio is ~25 % off** (0.36 vs 0.48) and
+the direct hysteresis comparison is pending — so M2 AC1 (±10–15 %) is **not yet
+met**.  The *production* path remains open: `Joint2D` / `beamColumnJoint`
+emission in `AnalysisBuilder` (the benchmark composes the joint from primitives
+with raw `ops` calls, not a builder element); `joint_extents` already composes
+with Level 1, so the two will not double-count once Level 3 lands.
 
-**Outline steps.** 1) Extend the parser to recognise joint elements if
-present in SAP2000; 2) implement `Joint2D` / `beamColumnJoint` emission in
-the builder; 3) verify interaction with `joint_extents` and Level-1
-offsets.
+**Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
+manifest + report (peak ~8 %, pinching ~25 % off); 2) reconcile the pinching
+ratio (BarSlip / shear-panel damage parameters) to close AC1; 3) implement
+`Joint2D` / `beamColumnJoint` emission in the builder and verify interaction
+with `joint_extents` and Level-1 offsets; 4) extend the parser to recognise
+joint elements if present in SAP2000.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".
