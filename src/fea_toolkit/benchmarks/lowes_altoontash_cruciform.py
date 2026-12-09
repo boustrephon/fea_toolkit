@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from .lowes_altoontash_joint import (
     JointModel,
     build_joint,
+    build_native_joint,
     build_rigid_joint,
     build_rotational_joint,
 )
@@ -206,8 +207,9 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
     Args:
         ops: the OpenSeesPy module.
         joint_type: one of ``"lowes"`` (full 13-spring composition),
-            ``"rigid"`` (rigid panel zone), or ``"rotational"`` (shear-panel-only
-            rotational spring).
+            ``"rigid"`` (rigid panel zone), ``"rotational"`` (shear-panel-only
+            rotational spring), or ``"native"`` (the native ``beamColumnJoint``
+            element with the same 13-spring calibration).
 
     The model is a 2D frame (``ndm=2``, ``ndf=3``).  Node 1 is the pinned column
     base, nodes 3 and 8 the roller-supported beam tips, and node 10 the column
@@ -317,6 +319,8 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
         joint = build_rigid_joint(ops, 2, 6, 9, 5)
     elif joint_type == "rotational":
         joint = build_rotational_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "native":
+        joint = build_native_joint(ops, 2, 6, 9, 5)
     else:
         raise ValueError(f"unknown joint_type {joint_type!r}")
 

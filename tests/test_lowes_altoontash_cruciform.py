@@ -50,7 +50,7 @@ def test_kent_park_confined_valid():
     assert abs(col["conf_fc"]) > abs(COL_UNCONF_FC)
 
 
-@pytest.mark.parametrize("joint_type", ["rigid", "rotational", "lowes"])
+@pytest.mark.parametrize("joint_type", ["rigid", "rotational", "lowes", "native"])
 def test_pushover_peak_close_to_published(joint_type):
     """Each joint model runs and lands within ~15% of the published 80.3 kN."""
     ops.wipe()
@@ -85,6 +85,24 @@ def test_cyclic_converges_and_peaks_near_published():
         ops.wipe()
     assert len(drifts) > 100  # a full push-pull cycle was driven
     assert 65.0 < peak < 92.0
+
+
+def test_native_element_matches_composition():
+    """The native ``beamColumnJoint`` element reproduces the 13-spring composition.
+
+    The native element and the explicit composition are the *same* Lowes--Altoontash
+    model built two ways, so their pushover peaks must agree (within 5%) and both
+    land within ~15% of the published 80.3 kN.
+    """
+    ops.wipe()
+    try:
+        _, _, comp = pushover_backbone(ops, "lowes", dmax=60.0, dstep=0.5)
+        ops.wipe()
+        _, _, native = pushover_backbone(ops, "native", dmax=60.0, dstep=0.5)
+    finally:
+        ops.wipe()
+    assert native == pytest.approx(comp, rel=0.05)
+    assert 65.0 < native < 92.0
 
 
 def _cyclic_metrics(joint_type):

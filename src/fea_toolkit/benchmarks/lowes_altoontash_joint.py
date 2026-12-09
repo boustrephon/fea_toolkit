@@ -373,3 +373,95 @@ def build_rotational_joint(
         half_width=a,
         half_height=b,
     )
+
+
+def build_native_joint(
+    ops,
+    bottom_column,
+    right_beam,
+    top_column,
+    left_beam,
+    *,
+    shear_panel_args=None,
+    interface_shear_e: float = PR1_INTERFACE_SHEAR_E,
+    column_spec: BarSlipSpec = PR1_COLUMN,
+    beam_bottom_spec: BarSlipSpec = PR1_BEAM_BOTTOM,
+    beam_top_spec: BarSlipSpec = PR1_BEAM_TOP,
+    tag_base: int = 100000,
+) -> JointModel:
+    """Build the *native* ``beamColumnJoint`` element (Lowes--Altoontash).
+
+    The OpenSees ``beamColumnJoint`` element is the native 13-spring LMA
+    super-element (4 external nodes + 13 uniaxial materials).  It *is* wrapped in
+    the shipped OpenSeesPy wheel (verified 2026-12-09: in a 2D domain it
+    dispatches to ``BeamColumnJoint2d`` and in a 3D domain to
+    ``BeamColumnJoint3d``).  This builder emits it directly with the *same* PR1
+    calibration the explicit composition uses, so the two paths cross-check each
+    other and the published response.
+
+    Material order (matching the native element's per-node springs): for each of
+    the four external nodes in anticlockwise order (bottom column, right beam,
+    top column, left beam) two bar-slip springs then one interface-shear spring,
+    and finally the shear-panel spring:
+
+    * Mat1..3   bottom column: left bar-slip, right bar-slip, interface-shear
+    * Mat4..6   right beam:    lower bar-slip, upper bar-slip, interface-shear
+    * Mat7..9   top column:    left bar-slip, right bar-slip, interface-shear
+    * Mat10..12 left beam:     lower bar-slip, upper bar-slip, interface-shear
+    * Mat13     shear panel (``Pinching4``)
+
+    Returns a :class:`JointModel` whose ``shear_panel`` holds the native element
+    tag; ``column_core``/``beam_core`` are ``-1`` and the spring lists are empty
+    because the native element encapsulates its internals (no explicit core or
+    ``zeroLength`` springs exist in the domain).
+    """
+    if shear_panel_args is None:
+        shear_panel_args = shear_panel_pinching4_args()
+
+    cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
+
+    n = tag_base - 1
+
+    def nxt():
+        nonlocal n
+        n += 1
+        return n
+
+    col_args = bar_slip_material_args(column_spec)
+    beam_bot_args = bar_slip_material_args(beam_bottom_spec)
+    beam_top_args = bar_slip_material_args(beam_top_spec)
+
+    # The 13 materials in the native element's order.  Each group is the three
+    # per-node springs; ``None`` marks an interface-shear (Elastic) slot.
+    groups = [
+        (col_args, col_args, None),  # bottom column
+        (beam_bot_args, beam_top_args, None),  # right beam
+        (col_args, col_args, None),  # top column
+        (beam_bot_args, beam_top_args, None),  # left beam
+    ]
+    mats: list[int] = []
+    for group in groups:
+        for slot in group:
+            t = nxt()
+            if slot is None:
+                ops.uniaxialMaterial("Elastic", t, interface_shear_e)
+            else:
+                ops.uniaxialMaterial("BarSlip", t, *slot)
+            mats.append(t)
+    mat_sp = nxt()
+    ops.uniaxialMaterial("Pinching4", mat_sp, *shear_panel_args)
+    mats.append(mat_sp)
+
+    tag = nxt()
+    ops.element("beamColumnJoint", tag, bottom_column, right_beam, top_column, left_beam, *mats)
+
+    return JointModel(
+        column_core=-1,
+        beam_core=-1,
+        shear_panel=tag,
+        bar_slip=[],
+        interface_shear=[],
+        center=(cx, cy),
+        half_width=a,
+        half_height=b,
+    )

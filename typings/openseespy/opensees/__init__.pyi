@@ -627,6 +627,17 @@ def element(elem_type: str, tag: int, *args: Any) -> None:
         # Zero-length with section (for lumped plasticity)
         element('zeroLengthSection', tag, iNode, jNode, secTag)
 
+        # Beam-column joint (Lowes--Altoontash 13-spring super-element: 4 external
+        # nodes + 13 uniaxial materials).  Dispatches to BeamColumnJoint2d in a 2D
+        # domain and BeamColumnJoint3d in a 3D domain.
+        element('beamColumnJoint', tag, n1, n2, n3, n4, m1, m2, ..., m13)
+
+        # 3D joint (Altoontash--Deierlein: 6 external nodes + central node)
+        element('Joint3D', tag, n1, n2, n3, n4, n5, n6, nC, mX, mY, mZ, lrgDsp[, '-damage', dX, dY, dZ])
+
+        # 2D joint (Altoontash--Deierlein: 4 external nodes + central node)
+        element('Joint2D', tag, n1, n2, n3, n4, nC, mC, lrgDsp[, '-damage', dTag])
+
         # Two-node link (isolator / connection / damper; uncoupled per-DOF springs)
         element('twoNodeLink', tag, iNode, jNode, '-mat', m1, m2, ..., '-dir', 1, 2, ...)
 
