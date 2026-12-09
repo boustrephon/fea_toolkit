@@ -84,8 +84,14 @@ def test_horizontal_force_path_reaches_columns(joint):
     assert col_force == pytest.approx(2.0, rel=1.0e-6)
 
 
-def test_shear_panel_develops_moment_under_moment_load(joint):
-    """A beam-end moment (opposite horizontal forces) loads the shear panel."""
+def test_shear_panel_not_loaded_by_collinear_beam_forces(joint):
+    """Collinear horizontal beam loads apply no net moment about the joint.
+
+    The two unit loads share the line ``y = 0`` (both beam faces sit at the
+    joint's mid-height), so they form no couple about the out-of-plane axis.
+    The shear panel's rotational spring therefore responds only with a
+    numerical residual, not a meaningful moment.
+    """
     jm, _, _ = joint
     ops.fix(1, 1, 1, 1)
     ops.fix(3, 1, 1, 1)
@@ -95,7 +101,7 @@ def test_shear_panel_develops_moment_under_moment_load(joint):
     ops.timeSeries("Linear", 1)
     ops.pattern("Plain", 1, 1)
     ops.load(2, 1.0, 0.0, 0.0)  # +x at right beam
-    ops.load(4, -1.0, 0.0, 0.0)  # -x at left beam -> a couple
+    ops.load(4, -1.0, 0.0, 0.0)  # -x at left beam (collinear — no couple)
     ops.constraints("Transformation")
     ops.numberer("Plain")
     ops.system("BandGeneral")
@@ -105,8 +111,8 @@ def test_shear_panel_develops_moment_under_moment_load(joint):
     ops.analysis("Static")
     assert ops.analyze(1) == 0
 
-    # The shear panel (dir 3 = rotation) carries a finite moment; the applied
-    # couple is 2 N * a (lever arm) in magnitude.
+    # No net moment about the joint, so the shear panel's moment is a numerical
+    # residual — nowhere near the applied unit loads.
     m = abs(ops.eleResponse(jm.shear_panel, "force")[2])
     assert math.isfinite(m)
-    assert m > 0.0
+    assert m < 1.0e-6

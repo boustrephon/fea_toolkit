@@ -32,30 +32,32 @@ def _monotonic_pull(material_name, args, disp_max, n_steps=200):
     """
     import openseespy.opensees as ops
 
-    ops.wipe()
-    ops.model("basic", "-ndm", 2, "-ndf", 3)
-    ops.node(1, 0.0, 0.0)
-    ops.node(2, 0.0, 0.0)
-    ops.fix(1, 1, 1, 1)
-    ops.fix(2, 0, 1, 1)
-    ops.uniaxialMaterial(material_name, 1, *args)
-    ops.element("zeroLength", 1, 1, 2, "-mat", 1, "-dir", 1)
-    ops.timeSeries("Linear", 1)
-    ops.pattern("Plain", 1, 1)
-    ops.load(2, 1.0, 0.0, 0.0)
-    ops.constraints("Plain")
-    ops.numberer("Plain")
-    ops.system("BandGeneral")
-    ops.test("NormUnbalance", 1.0e-6, 20)
-    ops.algorithm("Newton")
-    ops.integrator("DisplacementControl", 2, 1, disp_max / n_steps)
-    ops.analysis("Static")
     magnitudes = []
-    for _ in range(n_steps):
-        if ops.analyze(1) != 0:
-            break
-        magnitudes.append(abs(ops.eleResponse(1, "force")[0]))
     ops.wipe()
+    try:
+        ops.model("basic", "-ndm", 2, "-ndf", 3)
+        ops.node(1, 0.0, 0.0)
+        ops.node(2, 0.0, 0.0)
+        ops.fix(1, 1, 1, 1)
+        ops.fix(2, 0, 1, 1)
+        ops.uniaxialMaterial(material_name, 1, *args)
+        ops.element("zeroLength", 1, 1, 2, "-mat", 1, "-dir", 1)
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(2, 1.0, 0.0, 0.0)
+        ops.constraints("Plain")
+        ops.numberer("Plain")
+        ops.system("BandGeneral")
+        ops.test("NormUnbalance", 1.0e-6, 20)
+        ops.algorithm("Newton")
+        ops.integrator("DisplacementControl", 2, 1, disp_max / n_steps)
+        ops.analysis("Static")
+        for _ in range(n_steps):
+            if ops.analyze(1) != 0:
+                break
+            magnitudes.append(abs(ops.eleResponse(1, "force")[0]))
+    finally:
+        ops.wipe()
     return magnitudes
 
 
