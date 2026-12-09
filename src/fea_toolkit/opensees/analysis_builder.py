@@ -398,6 +398,13 @@ class AnalysisBuilder(
             "rebar_Fy_override": None,
             "rebar_Es_override": None,
             "rebar_b": 0.01,
+            # ── RC beam-column joint (native beamColumnJoint) ──
+            # The shear-panel Pinching4 envelope is user-supplied (SI Pa) — the
+            # MCFT procedure that would compute it is a separate, deferred
+            # library (see docs/rc_joint_model.md).  ``joint_model`` (set at
+            # preprocess time) gates the joint split; this builder key supplies
+            # the envelope the native element's shear panel needs.
+            "joint_shear_panel": None,  # {"stress": [Pa, ...], "distortion": [...]}
             "rebar_R0": 18.0,
             "rebar_cR1": 0.925,
             "rebar_cR2": 0.15,
@@ -678,6 +685,7 @@ class AnalysisBuilder(
             self._create_sections()
             self._create_shell_elements()
             self._create_panel_zones()
+            self._create_rc_joints()
             self._reset_hinge_recorders()
             self._create_lumped_hinges()
             self._create_bond_slip_springs()

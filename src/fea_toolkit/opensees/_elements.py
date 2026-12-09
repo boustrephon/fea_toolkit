@@ -9,6 +9,7 @@ from typing import Optional
 import numpy as np
 import openseespy.opensees as ops
 
+from ..capacity.lowes_altoontash import interface_shear_stiffness, shear_panel_pinching4_args
 from ..model.frame_segments import segment_members
 from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_area_3d
 from ..model.sap_data import FrameElement, Node, ShellSection
@@ -363,6 +364,24 @@ def _imk_end_params(elem: "FrameElement", sec, k: int, n: int) -> Optional[dict[
     if params is None:
         params = _imk_member_params(elem, sec)
     return params
+
+
+def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str) -> tuple:
+    """The 12-argument ``BarSlip`` tuple for one bar group (model units)."""
+    return (
+        fc,
+        group.fy,
+        group.es,
+        group.fu,
+        group.esh,
+        group.dbar,
+        group.ljoint,
+        group.nbars,
+        wid,
+        dep,
+        bond,
+        group.location,
+    )
 
 
 class ElementMixin:
@@ -2231,6 +2250,108 @@ class ElementMixin:
             )
             next_tag += 1
             mat_tag += 1
+
+    def _create_rc_joints(self) -> None:
+        """Emit the native ``beamColumnJoint`` elements from ``MeshModel.rc_joints``.
+
+        The Preprocessor has already detected each RC joint, inferred its bar
+        groups, split the joint node into four panel-face nodes (bottom column,
+        right beam, top column, left beam) and re-pointed the members.  This
+        method is read-only with respect to the ``MeshModel``: it only writes
+        OpenSees objects — 8 ``BarSlip`` springs (column group ×4, each beam's
+        bottom/top), 4 near-rigid interface-shear springs, and the ``Pinching4``
+        shear panel from the user-supplied ``joint_shear_panel`` envelope.
+        """
+        rc_joints = self.mesh_model.rc_joints
+        if not rc_joints:
+            return
+
+        units = self.mesh_model.units
+        nodes = self.mesh_model.nodes
+        elements = self.mesh_model.frame_elements
+
+        try:
+            max_ops_tag = max(ops.getEleTags(), default=0)
+        except Exception:
+            max_ops_tag = 0
+        max_rigid_tag = max(
+            (r[3] for r in getattr(self, "_offset_rigid_links", None) or []), default=0
+        )
+        next_tag = (
+            max(
+                max(
+                    (e.elem_tag for e in elements.values() if not getattr(e, "inactive", False)),
+                    default=0,
+                ),
+                max_ops_tag,
+                max_rigid_tag,
+                max(self.frame_tag_map.values(), default=0),
+            )
+            + 1
+        )
+        mat_tag = 910001  # dedicated band, cf. panel-zone springs at 900001
+        iface_e = interface_shear_stiffness(units)
+
+        for spec in rc_joints.values():
+            env = self.config.get("joint_shear_panel") or {}
+            stress_pa = env.get("stress")
+            distortion = env.get("distortion")
+            if not stress_pa or not distortion:
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{spec.node_id}': no joint_shear_panel envelope "
+                    "— skipping the native joint element.",
+                )
+                continue
+
+            i_tag = nodes[spec.bottom_column_node].node_tag
+            j_tag = nodes[spec.right_beam_node].node_tag
+            k_tag = nodes[spec.top_column_node].node_tag
+            l_tag = nodes[spec.left_beam_node].node_tag
+
+            right = next(b for b in spec.beams if b.side == "right")
+            left = next(b for b in spec.beams if b.side == "left")
+
+            # BarSlip ``wid``/``dep``: the joint dimension transverse to the bar
+            # (``depth``) and the member-depth dimension each group sees.
+            col_wid, col_dep = spec.depth, spec.width
+            bm_wid, bm_dep = spec.depth, spec.height
+
+            col_args = _bar_slip_args(spec.column, spec.fc, col_wid, col_dep, spec.bond)
+            rb_args = _bar_slip_args(right.bottom, spec.fc, bm_wid, bm_dep, spec.bond)
+            rt_args = _bar_slip_args(right.top, spec.fc, bm_wid, bm_dep, spec.bond)
+            lb_args = _bar_slip_args(left.bottom, spec.fc, bm_wid, bm_dep, spec.bond)
+            lt_args = _bar_slip_args(left.top, spec.fc, bm_wid, bm_dep, spec.bond)
+
+            volume = spec.width * spec.height * spec.depth
+            materials = [
+                # Mat1..3 bottom column: L/R bar-slip + interface-shear
+                ("BarSlip", col_args),
+                ("BarSlip", col_args),
+                ("Elastic", (iface_e,)),
+                # Mat4..6 right beam: bottom/top bar-slip + interface-shear
+                ("BarSlip", rb_args),
+                ("BarSlip", rt_args),
+                ("Elastic", (iface_e,)),
+                # Mat7..9 top column
+                ("BarSlip", col_args),
+                ("BarSlip", col_args),
+                ("Elastic", (iface_e,)),
+                # Mat10..12 left beam: bottom/top bar-slip + interface-shear
+                ("BarSlip", lb_args),
+                ("BarSlip", lt_args),
+                ("Elastic", (iface_e,)),
+                # Mat13 shear panel
+                ("Pinching4", shear_panel_pinching4_args(stress_pa, distortion, volume, units)),
+            ]
+            mats = []
+            for name, args in materials:
+                ops.uniaxialMaterial(name, mat_tag, *args)
+                mats.append(mat_tag)
+                mat_tag += 1
+
+            ops.element("beamColumnJoint", next_tag, i_tag, j_tag, k_tag, l_tag, *mats)
+            next_tag += 1
 
     def _create_bond_slip_springs(self) -> None:
         """Insert zero-length ``Bond_SP01`` slip-rotation springs at member ends.

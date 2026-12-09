@@ -268,3 +268,61 @@ def test_missing_rebar_skips_joint():
     sec.bot_bar_dia = 0.0
     mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
     assert mm.rc_joints == {}
+
+
+def test_builder_emits_native_joint():
+    """The builder emits the native ``beamColumnJoint`` from the spec (8+4+1 springs)."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    md = _rc_frame()
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    spec = mm.rc_joints["2"]
+
+    env = {
+        "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+        "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+    }
+
+    tag_to_name = {}
+    joint_calls = []
+    _orig_mat = ops.uniaxialMaterial
+    _orig_elem = ops.element
+
+    def _rec_mat(*args):
+        if args and isinstance(args[1], int):
+            tag_to_name[args[1]] = args[0]
+        _orig_mat(*args)
+
+    def _rec_elem(*args):
+        if args and args[0] == "beamColumnJoint":
+            joint_calls.append(args)
+        _orig_elem(*args)
+
+    ops.uniaxialMaterial = _rec_mat
+    ops.element = _rec_elem
+    try:
+        AnalysisBuilder(
+            mm,
+            {"create_fiber_sections": True, "joint_shear_panel": env, "verbose": False},
+        ).build_domain()
+    finally:
+        ops.uniaxialMaterial = _orig_mat
+        ops.element = _orig_elem
+        ops.wipe()
+
+    assert len(joint_calls) == 1
+    i, j, k, lnode = joint_calls[0][2:6]
+    mats = list(joint_calls[0][6:])
+    assert len(mats) == 13
+    assert (i, j, k, lnode) == (
+        mm.nodes[spec.bottom_column_node].node_tag,
+        mm.nodes[spec.right_beam_node].node_tag,
+        mm.nodes[spec.top_column_node].node_tag,
+        mm.nodes[spec.left_beam_node].node_tag,
+    )
+    names = [tag_to_name[t] for t in mats]
+    assert names.count("BarSlip") == 8
+    assert names.count("Elastic") == 4
+    assert names.count("Pinching4") == 1
