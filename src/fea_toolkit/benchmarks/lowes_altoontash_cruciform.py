@@ -155,12 +155,31 @@ GRAVITY_LOAD = 55000.0
 BASE_SHEAR_L_BEAM = BEAM_LENGTH_IN + BEAM_LENGTH_OUT + COL_Y / 2.0  # 2119 mm
 BASE_SHEAR_H_COL = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y  # 2473 mm
 
+# Nominal torsional rigidity (N.mm²) for the 3D fiber sections.  Torsion is
+# fully restrained in the planar 3D model, so this value never participates in
+# the in-plane response; it only satisfies the FiberSection3d requirement that a
+# torsional stiffness be present.
+_NOMINAL_GJ = 1.0e13
 
-def _column_fiber_section(ops):
+
+def _begin_fiber_section(ops, tag, ndm):
+    """Open a fiber section, adding a torsional rigidity in 3D.
+
+    ``FiberSection3d`` requires a torsional stiffness, but the planar 3D model
+    restrains torsion entirely, so a nominal ``-GJ`` is supplied and never
+    participates in the in-plane response.
+    """
+    if ndm == 3:
+        ops.section("Fiber", tag, "-GJ", _NOMINAL_GJ)
+    else:
+        ops.section("Fiber", tag)
+
+
+def _column_fiber_section(ops, ndm: int = 2):
     """Fiber section 1 (column): Concrete01 40/50, Steel02 60 (8 bars)."""
     y = COL_Y / 2.0
     z = COL_Z / 2.0
-    ops.section("Fiber", 1)
+    _begin_fiber_section(ops, 1, ndm)
     # confined core (patch('rect') takes two opposite corners: lower-left, upper-right)
     ops.patch("rect", 50, 8, 1, COL_COV - y, COL_COV - z, y - COL_COV, z - COL_COV)
     # unconfined cover (four strips)
@@ -174,11 +193,11 @@ def _column_fiber_section(ops):
     ops.layer("straight", 60, 3, COL_AS, COL_COV - y, COL_COV - z, COL_COV - y, z - COL_COV)
 
 
-def _beam_fiber_section(ops):
+def _beam_fiber_section(ops, ndm: int = 2):
     """Fiber section 2 (beam): Concrete01 10/20, Steel02 30 (7 bars)."""
     y = BM_Y / 2.0
     z = BM_Z / 2.0
-    ops.section("Fiber", 2)
+    _begin_fiber_section(ops, 2, ndm)
     # confined core
     ops.patch("rect", 20, 8, 1, BM_COV1 - y, BM_COV1 - z, y - BM_COV1, z - BM_COV1)
     # unconfined cover (four strips)
@@ -201,23 +220,8 @@ def _beam_fiber_section(ops):
     ops.layer("straight", 30, 2, BM_AS, BM_COV1 - y, BM_COV1 - z, BM_COV1 - y, z - BM_COV1)
 
 
-def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
-    """Build the PR1 cruciform; returns a :class:`FrameModel`.
-
-    Args:
-        ops: the OpenSeesPy module.
-        joint_type: one of ``"lowes"`` (full 13-spring composition),
-            ``"rigid"`` (rigid panel zone), ``"rotational"`` (shear-panel-only
-            rotational spring), or ``"native"`` (the native ``beamColumnJoint``
-            element with the same 13-spring calibration).
-
-    The model is a 2D frame (``ndm=2``, ``ndf=3``).  Node 1 is the pinned column
-    base, nodes 3 and 8 the roller-supported beam tips, and node 10 the column
-    top where lateral displacement is applied.  The joint connects nodes 2, 6,
-    9, 5 (bottom column, right beam, top column, left beam).
-    """
-    ops.model("basic", "-ndm", 2, "-ndf", 3)
-
+def _create_materials(ops):
+    """Create the six PR1 member uniaxial materials (Concrete01 / Steel02)."""
     col = kent_park_confined(
         COL_UNCONF_FC,
         COL_UNCONF_EC,
@@ -240,8 +244,6 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
         BM_TS_FY,
         BM_TS_AREA,
     )
-
-    # ── Materials ──
     ops.uniaxialMaterial(
         "Concrete01", 40, COL_UNCONF_FC, COL_UNCONF_EC, col["unconf_fcu"], col["unconf_ecu"]
     )
@@ -283,7 +285,26 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
         _STEEL_A3,
     )
 
-    # ── Sections and transformations ──
+
+def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
+    """Build the PR1 cruciform; returns a :class:`FrameModel`.
+
+    Args:
+        ops: the OpenSeesPy module.
+        joint_type: one of ``"lowes"`` (full 13-spring composition),
+            ``"rigid"`` (rigid panel zone), ``"rotational"`` (shear-panel-only
+            rotational spring), or ``"native"`` (the native ``beamColumnJoint``
+            element with the same 13-spring calibration).
+
+    The model is a 2D frame (``ndm=2``, ``ndf=3``).  Node 1 is the pinned column
+    base, nodes 3 and 8 the roller-supported beam tips, and node 10 the column
+    top where lateral displacement is applied.  The joint connects nodes 2, 6,
+    9, 5 (bottom column, right beam, top column, left beam).
+    """
+    ops.model("basic", "-ndm", 2, "-ndf", 3)
+
+    # ── Materials, sections and transformations ──
+    _create_materials(ops)
     _column_fiber_section(ops)
     _beam_fiber_section(ops)
     ops.geomTransf("Linear", 1)
@@ -532,3 +553,135 @@ def hysteresis_metrics(drifts, shears):
         "energy_per_cycle": energy,
         "equivalent_damping": damping,
     }
+
+
+# ═══════════════════════════════════════════════════════════════
+# 3D planar smoke test — native beamColumnJoint → BeamColumnJoint3d
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_frame_3d(ops) -> FrameModel:
+    """Build the PR1 cruciform as a planar 3D model (``ndm=3``, ``ndf=6``).
+
+    Identical geometry to :func:`build_frame`, but every node carries ``z = 0``,
+    the geometric transforms use the out-of-plane ``vecxz = (0, 0, 1)``, and the
+    joint is the *native* ``beamColumnJoint`` element, which dispatches to
+    ``BeamColumnJoint3d`` in the 3D domain.  The out-of-plane DOFs (``uz``,
+    ``rx``, ``ry``) are restrained by :func:`_fix_planar_3d` before analysis —
+    this is the toolkit's "planar 3D model" pattern (`.clinerules` §3.11).
+    """
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
+
+    _create_materials(ops)
+    _column_fiber_section(ops, ndm=3)
+    _beam_fiber_section(ops, ndm=3)
+    ops.geomTransf("Linear", 1, 0.0, 0.0, 1.0)
+    ops.geomTransf("Linear", 2, 0.0, 0.0, 1.0)
+
+    jw2 = COL_Y / 2.0
+    jh2 = BM_Y / 2.0
+    beam_y = COLUMN_LENGTH_CLEAR + jh2
+    ops.node(1, 0.0, 0.0, 0.0)
+    ops.node(2, 0.0, COLUMN_LENGTH_CLEAR, 0.0)
+    ops.node(3, -BEAM_LENGTH_OUT - BEAM_LENGTH_IN - jw2, beam_y, 0.0)
+    ops.node(4, -BEAM_LENGTH_IN - jw2, beam_y, 0.0)
+    ops.node(5, -jw2, beam_y, 0.0)
+    ops.node(6, jw2, beam_y, 0.0)
+    ops.node(7, BEAM_LENGTH_IN + jw2, beam_y, 0.0)
+    ops.node(8, BEAM_LENGTH_OUT + BEAM_LENGTH_IN + jw2, beam_y, 0.0)
+    ops.node(9, 0.0, COLUMN_LENGTH_CLEAR + BM_Y, 0.0)
+    ops.node(10, 0.0, 2.0 * COLUMN_LENGTH_CLEAR + BM_Y, 0.0)
+
+    ops.element("nonlinearBeamColumn", 1, 1, 2, 5, 1, 2)
+    ops.element("nonlinearBeamColumn", 2, 9, 10, 5, 1, 2)
+    ops.element("nonlinearBeamColumn", 3, 3, 4, 3, 2, 1)
+    ops.element("nonlinearBeamColumn", 4, 4, 5, 2, 2, 1)
+    ops.element("nonlinearBeamColumn", 5, 6, 7, 2, 2, 1)
+    ops.element("nonlinearBeamColumn", 6, 7, 8, 3, 2, 1)
+
+    joint = build_native_joint(ops, 2, 6, 9, 5)
+
+    return FrameModel(
+        joint_type="native",
+        joint=joint,
+        column_bottom=1,
+        column_top=10,
+        beam_outer_left=3,
+        beam_outer_right=8,
+        face_bottom_column=2,
+        face_right_beam=6,
+        face_top_column=9,
+        face_left_beam=5,
+    )
+
+
+def _fix_planar_3d(ops):
+    """Restrain out-of-plane DOFs (``uz``, ``rx``, ``ry``) at every node.
+
+    The column base (node 1) is pinned and the beam tips (nodes 3, 8) rollered;
+    each node's full 6-DOF constraint is applied in a single ``fix`` call.
+    """
+    for tag in range(1, 11):
+        if tag == 1:
+            ops.fix(tag, 1, 1, 1, 1, 1, 0)  # pinned column base (rz free)
+        elif tag in (3, 8):
+            ops.fix(tag, 0, 1, 1, 1, 1, 0)  # beam-tip rollers
+        else:
+            ops.fix(tag, 0, 0, 1, 1, 1, 0)  # out-of-plane only
+
+
+def _base_shear_3d(ops):
+    """Base shear (N), signed, from the beam-tip roller reactions (3D).
+
+    The ``nonlinearBeamColumn`` end-force vector is 12 long (6 per node); the
+    beam-tip vertical (local ``uy``) reaction is index 1 for the i-node and
+    index 7 for the j-node.
+    """
+    r3 = ops.eleResponse(3, "force")[1]  # node 3 (i-node) vertical shear
+    r8 = ops.eleResponse(6, "force")[7]  # node 8 (j-node) vertical shear
+    return (r3 - r8) * BASE_SHEAR_L_BEAM / BASE_SHEAR_H_COL
+
+
+def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
+    """Build the planar 3D frame and run a monotonic lateral pushover.
+
+    Returns ``(drifts, base_shears_kN, peak_kN)`` exactly like
+    :func:`pushover_backbone`, for the native ``BeamColumnJoint3d`` joint.
+    """
+    build_frame_3d(ops)
+    _fix_planar_3d(ops)
+
+    # ── Gravity (held) ──
+    ops.timeSeries("Linear", 2)
+    ops.pattern("Plain", 2, 2)
+    ops.load(4, 0.0, -GRAVITY_LOAD, 0.0, 0.0, 0.0, 0.0)
+    ops.load(7, 0.0, -GRAVITY_LOAD, 0.0, 0.0, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("Plain")
+    ops.system("BandGeneral")
+    ops.test("NormUnbalance", 1.0e-5, 100)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 1.0)
+    ops.analysis("Static")
+    if ops.analyze(1) != 0:
+        raise RuntimeError("gravity analysis failed to converge")
+    ops.loadConst("-time", 0.0)
+
+    # ── Lateral displacement-controlled push ──
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ops.load(10, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    ops.test("NormDispIncr", 1.0e-5, 200)
+    ops.algorithm("Newton")
+    ops.analysis("Static")
+    ops.integrator("DisplacementControl", 10, 1, dstep)
+
+    drifts = []
+    shears = []
+    for _ in range(int(dmax / dstep) + 1):
+        if ops.analyze(1) != 0:
+            break
+        drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
+        shears.append(abs(_base_shear_3d(ops)) / 1000.0)
+    peak = max(shears) if shears else 0.0
+    return drifts, shears, peak

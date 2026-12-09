@@ -24,6 +24,7 @@ from fea_toolkit.benchmarks.lowes_altoontash_cruciform import (
     hysteresis_metrics,
     kent_park_confined,
     pushover_backbone,
+    pushover_backbone_3d,
     run_cyclic,
 )
 
@@ -103,6 +104,25 @@ def test_native_element_matches_composition():
         ops.wipe()
     assert native == pytest.approx(comp, rel=0.05)
     assert 65.0 < native < 92.0
+
+
+def test_native_element_builds_and_runs_in_3d():
+    """The native ``beamColumnJoint`` builds and runs in a 3D domain (Phase 2 smoke test).
+
+    In a ``ndm=3``/``ndf=6`` domain the ``beamColumnJoint`` command dispatches to
+    ``BeamColumnJoint3d``; the planar-3D cruciform builds, converges in a
+    monotonic pushover, and reproduces the 2D native peak within 1% — confirming
+    the 3D element is wired correctly and its in-plane physics is unchanged.
+    """
+    ops.wipe()
+    try:
+        _, _, peak_2d = pushover_backbone(ops, "native", dmax=60.0, dstep=0.5)
+        ops.wipe()
+        _, _, peak_3d = pushover_backbone_3d(ops, dmax=60.0, dstep=0.5)
+    finally:
+        ops.wipe()
+    assert 65.0 < peak_3d < 92.0
+    assert peak_3d == pytest.approx(peak_2d, rel=0.01)
 
 
 def _cyclic_metrics(joint_type):

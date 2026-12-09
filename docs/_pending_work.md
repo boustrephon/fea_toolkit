@@ -1236,9 +1236,11 @@ two will not double-count once Level 3 lands.
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
 `beamColumnJoint` element matches the digitised ratio (0.47 vs 0.48), closing
 AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
-not the calibration; 3) wire the native `beamColumnJoint` (2D/3D) / `Joint3D`
-element into the builder and verify interaction with `joint_extents` and Level-1
-offsets (validated against the 2D composition and the Kim–LaFave–Song database);
+not the calibration; 3) ✅ 3D build-and-run verified (`pushover_backbone_3d`
+smoke test: the planar-3D cruciform reproduces the 2D native peak exactly); wire
+the native `beamColumnJoint` (2D/3D) / `Joint3D` element into the builder and
+verify interaction with `joint_extents` and Level-1 offsets (validated against
+the 2D composition and the Kim–LaFave–Song database);
 4) extend the parser to recognise joint elements if present in SAP2000.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads

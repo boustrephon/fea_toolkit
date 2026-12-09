@@ -173,6 +173,10 @@ calibration.
   within ~1 % on the monotonic peak, and the native element's pinching ratio
   (0.47) matches the digitised value (0.48) — resolving the earlier ~25 %
   over-pinching of the composed model.
-- 🚧 **Remaining** — the native element's validation is 2D only; a 3D
-  (`BeamColumnJoint3d`) build-and-run check and the bidirectional `Joint3D`
-  (Kim–LaFave–Song database) are the follow-on.
+- ✅ The 3D `BeamColumnJoint3d` build-and-run smoke test landed
+  (`pushover_backbone_3d` in `lowes_altoontash_cruciform.py` +
+  `test_native_element_builds_and_runs_in_3d`): the planar-3D cruciform
+  (`ndm=3`/`ndf=6`) reproduces the 2D native peak exactly (74.05 kN),
+  confirming the 3D dispatch and unchanged in-plane physics.
+- 🚧 **Remaining** — the bidirectional `Joint3D` (Kim–LaFave–Song database) and
+  the production wiring of the native element into `AnalysisBuilder`.
