@@ -2,6 +2,11 @@
 
 Manuscript drafts produced from the toolkit's benchmark work.
 
+**Commit policy — sources + manifest, not rendered output.**  The `.qmd`
+sources, `references.bib` and the data manifests under `docs/assets/` are
+committed; the rendered `.html` / `.pdf` / `*_files/` build outputs are
+gitignored and regenerated on demand.
+
 ## `ohtori_modal_verification.qmd`
 
 A Quarto notebook documenting the independent OpenSees reproduction of the
@@ -71,5 +76,5 @@ kernelspec registration is required. All four RC reports
 `duong_shear_critical`) need no OpenSees at render time — they read a committed
 manifest or compute pure-Python capacity; the Ohtori notes import `fea_toolkit`
 and `openseespy`, so they need the same OpenSeesPy venv as the test suite.
-Citations are resolved from `references.bib`; the generated `.html` /
+Citations are resolved from `references.bib`; the generated `.html` / `.pdf` /
 `*_files/` build outputs are gitignored.
