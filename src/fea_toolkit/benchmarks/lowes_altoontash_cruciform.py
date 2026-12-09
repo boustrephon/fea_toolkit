@@ -18,7 +18,7 @@ from dataclasses import dataclass
 
 from .lowes_altoontash_joint import (
     JointModel,
-    build_joint,
+    build_composed_joint,
     build_native_joint,
     build_rigid_joint,
     build_rotational_joint,
@@ -335,7 +335,7 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
 
     # ── Joint (element order: bottom column, right beam, top column, left beam) ──
     if joint_type == "lowes":
-        joint = build_joint(ops, 2, 6, 9, 5)
+        joint = build_composed_joint(ops, 2, 6, 9, 5)
     elif joint_type == "rigid":
         joint = build_rigid_joint(ops, 2, 6, 9, 5)
     elif joint_type == "rotational":

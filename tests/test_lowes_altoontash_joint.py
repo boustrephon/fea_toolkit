@@ -1,7 +1,7 @@
 """Tests for the Lowes--Altoontash joint super-element composition (P13, M2 AC1).
 
 The ``beamColumnJoint`` super-element is reproduced from primitives by
-:func:`fea_toolkit.benchmarks.lowes_altoontash_joint.build_joint`.  These tests
+:func:`fea_toolkit.benchmarks.lowes_altoontash_joint.build_composed_joint`.  These tests
 verify the sub-assemblage (a) builds the 13-spring structure and (b) transfers
 load correctly from the beams, through the bar-slip springs and the rigid core,
 to the fixed columns via the interface-shear springs.
@@ -16,10 +16,10 @@ from fea_toolkit.benchmarks.lowes_altoontash import (
     PR1_JOINT_HEIGHT,
     PR1_JOINT_WIDTH,
 )
-from fea_toolkit.benchmarks.lowes_altoontash_joint import build_joint
+from fea_toolkit.benchmarks.lowes_altoontash_joint import build_composed_joint
 
 
-def _build_joint():
+def _build_composed_joint():
     """Build the four external nodes + joint; return (model, a, b)."""
     ops.wipe()
     ops.model("basic", "-ndm", 2, "-ndf", 3)
@@ -29,18 +29,18 @@ def _build_joint():
     ops.node(2, a, 0.0)  # right beam
     ops.node(3, 0.0, b)  # top column
     ops.node(4, -a, 0.0)  # left beam
-    jm = build_joint(ops, 1, 2, 3, 4)
+    jm = build_composed_joint(ops, 1, 2, 3, 4)
     return jm, a, b
 
 
 @pytest.fixture
 def joint():
-    jm, a, b = _build_joint()
+    jm, a, b = _build_composed_joint()
     yield jm, a, b
     ops.wipe()
 
 
-def test_build_joint_structure(joint):
+def test_build_composed_joint_structure(joint):
     """The sub-assemblage has 2 cores, 8+4+1 springs, and the right geometry."""
     jm, a, b = joint
     assert jm.half_width == pytest.approx(a)

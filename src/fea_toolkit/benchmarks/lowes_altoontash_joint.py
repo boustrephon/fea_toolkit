@@ -59,7 +59,7 @@ from .lowes_altoontash import (
 
 @dataclass
 class JointModel:
-    """Nodes and elements created by :func:`build_joint`.
+    """Nodes and elements created by :func:`build_composed_joint`.
 
     Attributes:
         column_core: tag of the column-side core node (``OC``).
@@ -85,7 +85,7 @@ class JointModel:
     half_height: float
 
 
-def build_joint(
+def build_composed_joint(
     ops,
     bottom_column: int,
     right_beam: int,
