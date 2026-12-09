@@ -37,8 +37,9 @@ interface shear transfer — and their response can govern a frame's earthquake
 performance. The Lowes–Altoontash model [@lowes2003; @lowes2004peer] is a
 13-spring super-element that represents these mechanisms explicitly: eight
 bar-slip springs (anchorage failure), one shear panel (core shear) and four
-interface-shear springs. Because the `beamColumnJoint` element is not wrapped
-in the shipped OpenSeesPy wheel, this note composes the joint from the same
+interface-shear springs. The native `beamColumnJoint` element is wrapped in the
+shipped OpenSeesPy wheel (verified 2026-12-09; in a 3D domain it dispatches to
+`BeamColumnJoint3d`), but this note composes the joint from the same
 one-dimensional primitives (`BarSlip`, `Pinching4`, stiff-elastic springs behind
 `zeroLength` and rigid links), and answers the question the benchmark exists to
 ask: *does the composed joint reproduce the published Park–Ruitong Unit 1

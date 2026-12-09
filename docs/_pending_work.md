@@ -1222,16 +1222,19 @@ Park–Ruitong Unit 1 hysteresis, three test files and the
 `papers/lowes_altoontash_joint.qmd` report.  Peak strength lands within ~8 % of
 the published 80.3 kN, but the **pinching ratio is ~25 % off** (0.36 vs 0.48) and
 the direct hysteresis comparison is pending — so M2 AC1 (±10–15 %) is **not yet
-met**.  The *production* path remains open: `Joint2D` / `beamColumnJoint`
-emission in `AnalysisBuilder` (the benchmark composes the joint from primitives
-with raw `ops` calls, not a builder element); `joint_extents` already composes
-with Level 1, so the two will not double-count once Level 3 lands.
+met**.  The *production* path remains open: wiring the native `beamColumnJoint` /
+`Joint3D` elements into `AnalysisBuilder` (both are callable in the shipped wheel
+— `beamColumnJoint` dispatches to `BeamColumnJoint3d` in a 3D domain, verified
+2026-12-09 — and the benchmark's explicit composition is retained as an
+independent cross-check); `joint_extents` already composes with Level 1, so the
+two will not double-count once Level 3 lands.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %, pinching ~25 % off); 2) reconcile the pinching
-ratio (BarSlip / shear-panel damage parameters) to close AC1; 3) implement
-`Joint2D` / `beamColumnJoint` emission in the builder and verify interaction
-with `joint_extents` and Level-1 offsets; 4) extend the parser to recognise
+ratio (BarSlip / shear-panel damage parameters) to close AC1; 3) wire the native
+`beamColumnJoint` (2D/3D) / `Joint3D` element into the builder and verify
+interaction with `joint_extents` and Level-1 offsets (validated against the 2D
+composition and the Kim–LaFave–Song database); 4) extend the parser to recognise
 joint elements if present in SAP2000.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads

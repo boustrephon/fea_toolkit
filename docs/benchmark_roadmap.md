@@ -466,10 +466,13 @@ strut, so any residual is attributable to the strut alone.
 - **A1 — joint element (P13).**  ⚠️ partial — the Lowes–Altoontash *benchmark
   track* landed 2026-12-09 (13-spring composition + cruciform + manifest +
   report; peak within ~8 %, pinching ~25 % off — see
-  `lowes_altoontash_benchmark.md`).  Still open: the production
-  `beamColumnJoint` / `Joint2D` builder element and the pinching-ratio
-  reconciliation to close the T3 band (±10–15 %).  The PEER SPD cyclic columns
-  are the component-level companion anchor.
+  `lowes_altoontash_benchmark.md`).  The native `beamColumnJoint` element *is*
+  wrapped in the shipped OpenSeesPy wheel (verified 2026-12-09: in a 3D domain
+  it dispatches to `BeamColumnJoint3d`, and `Joint3D` is available), so the
+  remaining work is to **wire it into `AnalysisBuilder`** and validate it against
+  the 2D composition + the Kim–LaFave–Song 341-joint database — not to implement
+  a new element.  The pinching-ratio reconciliation is unchanged.  The PEER SPD
+  cyclic columns are the component-level companion anchor.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

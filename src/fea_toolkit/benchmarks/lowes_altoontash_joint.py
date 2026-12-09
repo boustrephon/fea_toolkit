@@ -4,10 +4,12 @@ The OpenSees ``beamColumnJoint`` super-element (Lowes, Mitra & Altoontash 2004;
 PEER Report 2003/10; Mitra & Lowes, ASCE J. Struct. Eng. 133(1) 2007) is a
 four-external-node / four-internal-DOF element built from 13 one-dimensional
 components -- 8 bar-slip springs, 4 interface-shear springs and 1 shear-panel
-spring -- wired to a rigid joint core through rigid links.  Because
-``beamColumnJoint`` is not wrapped in the shipped OpenSeesPy wheel, this module
-reproduces it as an *explicit* sub-assemblage of nodes, ``rigidLink``
-constraints and ``zeroLength`` springs.
+spring -- wired to a rigid joint core through rigid links.  The native
+``beamColumnJoint`` element *is* wrapped in the shipped OpenSeesPy wheel
+(verified 2026-12-09), but this module reproduces it as an *explicit*
+sub-assemblage of nodes, ``rigidLink`` constraints and ``zeroLength`` springs --
+an independent implementation that cross-checks the native element and exposes
+the 13 springs directly for calibration inspection.
 
 The reference formulation's series decomposition (``BeamColumnJoint2d::
 getResponse``, case "deformation") is::

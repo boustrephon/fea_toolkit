@@ -7,10 +7,14 @@ Altoontash 2004).
 
 The joint super-element is 13 one-dimensional components -- 8 bar-slip springs,
 1 shear-panel spring and 4 interface-shear springs -- wired to 4 external nodes.
-Because ``beamColumnJoint`` is not wrapped in the shipped OpenSeesPy wheel, the
-joint is composed from primitives: ``BarSlip`` (bar-slip), ``Pinching4`` (shear
-panel) and a stiff-elastic material (interface shear) behind ``zeroLength``
-springs and rigid links.
+The native ``beamColumnJoint`` element *is* wrapped in the shipped OpenSeesPy
+wheel (verified 2026-12-09: it dispatches to ``BeamColumnJoint2d`` in a 2D
+domain and ``BeamColumnJoint3d`` in a 3D domain); this module nonetheless
+composes the joint from primitives -- ``BarSlip`` (bar-slip), ``Pinching4``
+(shear panel) and a stiff-elastic material (interface shear) behind
+``zeroLength`` springs and rigid links -- as an independent implementation that
+cross-checks the native element and exposes the 13 springs directly for
+calibration inspection.
 
 Units: N, mm (the PR1 specimen is authored in mm / MPa).  Strengths are authored
 here in the *specimen's* own unit system, not SI -- this is a benchmark
