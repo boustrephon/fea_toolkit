@@ -1646,12 +1646,26 @@ class Preprocessor:
         fc = self._concrete_fc(col_sec, materials, units)
         col_fy, col_es, col_fu, col_esh = self._rebar_strengths(col_sec, materials, units)
         col_n, col_d = self._section_bar_face(col_sec, "column")
+        if col_n <= 0 or col_d <= 0.0:
+            self._log.warning(
+                "elements",
+                f"  ⚠ RC joint '{nid}': column section has no longitudinal rebar "
+                "— skipping joint (assign rebar first).",
+            )
+            return None
 
         beams = []
         for eid, beam_sec in zip(beam_eids, beam_secs):
             bm_fy, bm_es, bm_fu, bm_esh = self._rebar_strengths(beam_sec, materials, units)
             top_n, top_d = self._section_bar_face(beam_sec, "beamTop")
             bot_n, bot_d = self._section_bar_face(beam_sec, "beamBot")
+            if (top_n <= 0 or top_d <= 0.0) and (bot_n <= 0 or bot_d <= 0.0):
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{nid}': beam '{eid}' has no longitudinal "
+                    "rebar — skipping joint (assign rebar first).",
+                )
+                return None
             beams.append(
                 BeamJointBars(
                     element_id=eid,

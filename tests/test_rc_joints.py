@@ -211,3 +211,21 @@ def test_non_rc_beam_skips_joint():
     )
     mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
     assert mm.rc_joints == {}
+
+
+def test_missing_rebar_skips_joint():
+    """A joint whose column carries no rebar is skipped, not silently zeroed.
+
+    An `.s2k`/`.e2k` without `CONCRETE COLUMN/BEAM` reinforcement leaves
+    `top_bars`/`bot_bars` at zero; there is no geometric default (only the
+    strength defaults), so the joint is skipped with a warning until rebar is
+    assigned (a rebar-assignment step).
+    """
+    md = _rc_frame()
+    sec = md.sections["RC_COL"]
+    sec.top_bars = 0
+    sec.bot_bars = 0
+    sec.top_bar_dia = 0.0
+    sec.bot_bar_dia = 0.0
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    assert mm.rc_joints == {}

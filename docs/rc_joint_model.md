@@ -119,6 +119,16 @@ its full mid-span complement, not necessarily the bars anchored in the joint
 stores only the *resolved* groups, so the builder cannot tell which came from
 inference and which from override.
 
+Member rebar itself may also be absent from the file — an `.s2k`/`.e2k` with no
+`CONCRETE COLUMN/BEAM` reinforcement leaves `top_bars`/`bot_bars` at zero, and
+there is no sensible geometric default (only the strength defaults
+`DEFAULT_FY_REBAR_PA`/`DEFAULT_E_S_PA`).  That rebar is supplied by a
+**rebar-assignment step** (`Selection` + per-face `{"top": {"nbars": …,
+"dbar": …}, "bottom": {…}}`), which presets the section fields and is consumed
+by the fibre sections, the capacity checks and this joint inference alike.  A
+joint whose members still carry no rebar is **skipped with a warning**, never
+silently zeroed.
+
 The verb presets the `joint_model` config; the Preprocessor resolves the
 selection against the frame connectivity and emits the per-joint
 `BeamColumnJointSpec`s on `mesh.rc_joints`; the builder only emits.  This is the
