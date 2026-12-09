@@ -145,10 +145,15 @@ Three components, reproduced from the benchmark's `lowes_altoontash.py`:
    `fu`, `fc`, joint development length, and `bond`.
 2. **Interface shear** (near-rigid `Elastic` × 4) — a pinned large stiffness;
    no calibration.
-3. **Shear panel** (`Pinching4` × 1) — the **MCFT** envelope
-   (`procUniaxialPinching.tcl`), which needs joint geometry, `fc`, and the
-   transverse-reinforcement ratio/yield.  This is the research-y part: it is
-   *not* derivable from "rebar/fc/fy" alone.
+3. **Shear panel** (`Pinching4` × 1) — the **MCFT** envelope: four shear-stress
+   points × four distortions.  The reference (`PR1.tcl`) hard-codes these — the
+   example's `procUniaxialPinching.tcl` is only the `Pinching4` *material
+   activation* (it takes pre-computed points); the MCFT analysis itself is done
+   offline (PEER 2003/10 §4.3).  So the production path first ships with a
+   **user-supplied envelope** (config `joint_shear_panel`, PR1-seeded for the
+   smoke test), and a general **MCFT library** is a later increment — it would
+   serve member shear too, alongside the existing `capacity/shear_capacity.py`
+   simplified MCFT.
 
 **Units** (`.clinerules` §4.6): the calibration module authors strengths/moduli
 in **SI (Pa)** and the framework scales them to model units **exactly once**
@@ -181,10 +186,12 @@ N/mm/MPa reference, plus a kN-m stress-scaling guard.
 1. ✅ **Calibration module + PR1-reproduction test** — the hard,
    self-validating part (`fea_toolkit.capacity.lowes_altoontash` +
    `tests/test_capacity_lowes_altoontash.py`).
-2. 🚧 **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints` and
+2. 🚧 **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
    `Preprocessor._prepare_rc_joints` (joint detection + bar-group inference)
-   are **done** (`tests/test_rc_joints.py`); `AnalysisBuilder._create_rc_joints`
-   (native-element emission) and the `set_joint_model` verb remain.
+   and the four-face joint split (panel-face nodes + member re-pointing) are
+   **done** (`tests/test_rc_joints.py`); `AnalysisBuilder._create_rc_joints`
+   (native-element emission, reading the four face nodes + a user-supplied
+   `joint_shear_panel` envelope) and the `set_joint_model` verb remain.
 3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
    same gate; the recommended default nonlinear option.
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.

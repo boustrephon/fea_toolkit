@@ -105,6 +105,43 @@ def test_rc_joint_inferred_when_enabled():
     assert spec.width == pytest.approx(0.4)  # column depth (beam-axis extent)
     assert spec.height == pytest.approx(0.5)  # beam depth (column-axis extent)
     assert spec.depth == pytest.approx(0.4)  # column width (out-of-plane)
+    # The joint split resolved the four panel-face nodes.
+    assert spec.bottom_column_node
+    assert spec.top_column_node
+    assert spec.left_beam_node
+    assert spec.right_beam_node
+
+
+def test_joint_split_creates_four_face_nodes():
+    """The joint node is split into four panel-face nodes and members re-pointed.
+
+    The native ``beamColumnJoint`` element needs four distinct external nodes
+    (bottom column, right beam, top column, left beam) at the panel faces, each
+    offset from the joint centre by half the panel dimension.
+    """
+    mm = preprocess_model(_rc_frame(), {"split_elements": False, "joint_model": "lowes_altoontash"})
+    spec = mm.rc_joints["2"]
+
+    # The four face nodes exist, at the expected panel-face coordinates.
+    bc = mm.nodes[spec.bottom_column_node]
+    tc = mm.nodes[spec.top_column_node]
+    lb = mm.nodes[spec.left_beam_node]
+    rb = mm.nodes[spec.right_beam_node]
+    assert (bc.x, bc.y, bc.z) == pytest.approx((0.0, 0.0, 2.75))  # -height/2
+    assert (tc.x, tc.y, tc.z) == pytest.approx((0.0, 0.0, 3.25))  # +height/2
+    assert (lb.x, lb.y, lb.z) == pytest.approx((-0.2, 0.0, 3.0))  # -width/2
+    assert (rb.x, rb.y, rb.z) == pytest.approx((0.2, 0.0, 3.0))  # +width/2
+
+    # Members are re-pointed onto their face nodes.
+    assert mm.frame_elements["c1"].node_j == spec.bottom_column_node
+    assert mm.frame_elements["c2"].node_i == spec.top_column_node
+    assert mm.frame_elements["b1"].node_j == spec.left_beam_node
+    assert mm.frame_elements["b2"].node_i == spec.right_beam_node
+
+    # Each beam records its side of the column.
+    by_id = {b.element_id: b for b in spec.beams}
+    assert by_id["b1"].side == "left"
+    assert by_id["b2"].side == "right"
 
 
 def test_bar_groups_inferred_from_sections():
@@ -160,6 +197,8 @@ def test_asymmetric_beams_use_their_own_bars():
     spec = mm.rc_joints["2"]
     by_id = {b.element_id: b for b in spec.beams}
     left, right = by_id["b1"], by_id["b2"]
+    assert left.side == "left"
+    assert right.side == "right"
     # b1 (left) keeps the original 3 top / 2 bottom @ 16 mm.
     assert left.top.nbars == 3
     assert left.top.dbar == pytest.approx(0.016)

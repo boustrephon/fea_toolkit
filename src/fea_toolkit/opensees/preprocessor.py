@@ -1588,17 +1588,41 @@ class Preprocessor:
         if not joints:
             return {}
 
+        next_node_tag = max((nd.node_tag for nd in nodes.values()), default=0) + 1
+
         rc_joints: dict[str, BeamColumnJointSpec] = {}
         for nid in joints:
-            col_eid = cols_at[nid][0]
-            col_sec = sections.get(assignments.get(col_eid))
+            col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
+            col_sec = sections.get(assignments.get(col_eids[0]))
             beam_secs = [sections.get(assignments.get(e)) for e in beam_eids]
             spec = self._build_rc_joint_spec(
-                nid, col_eid, beam_eids, beam_secs, col_sec, materials, units
+                nid, col_eids[0], beam_eids, beam_secs, col_sec, materials, units
             )
             if spec is None:
                 continue
+            members = self._resolve_rc_joint_members(nid, col_eids, beam_eids, nodes, elements)
+            if members is None:
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{nid}': not a two-column/two-beam interior "
+                    "joint — skipping the joint split.",
+                )
+                continue
+            bottom_eid, top_eid, left_eid, right_eid = members
+            for beam in spec.beams:
+                beam.side = "left" if beam.element_id == left_eid else "right"
+            next_node_tag = self._split_rc_joint(
+                nid,
+                spec,
+                bottom_eid,
+                top_eid,
+                left_eid,
+                right_eid,
+                nodes,
+                elements,
+                next_node_tag,
+            )
             rc_joints[nid] = spec
         return rc_joints
 
@@ -1669,6 +1693,7 @@ class Preprocessor:
             beams.append(
                 BeamJointBars(
                     element_id=eid,
+                    side="",  # resolved by the joint split (left/right)
                     bottom=BarSlipGroup(
                         "beamBot", bot_d, bot_n, bm_fy, bm_fu, bm_es, bm_esh, width
                     ),
@@ -1752,6 +1777,115 @@ class Preprocessor:
         n = max(sec.top_bars or 0, sec.bot_bars or 0)
         d = sec.top_bar_dia or sec.bot_bar_dia or 0.0
         return n, d
+
+    def _resolve_rc_joint_members(
+        self,
+        nid: str,
+        col_eids: list[str],
+        beam_eids: list[str],
+        nodes: dict[str, Node],
+        elements: dict[str, FrameElement],
+    ) -> Optional[tuple]:
+        """Resolve bottom/top column and left/right beam at an interior joint.
+
+        Columns are ordered by the z of their far endpoint (bottom → top) and
+        beams by their x (left → right) — the planar X-Z frame convention.  An
+        arbitrary-3D orientation (beams at an angle to the global axes) is a
+        documented first-cut limitation.
+
+        Returns ``(bottom_eid, top_eid, left_eid, right_eid)`` or ``None`` when
+        the joint is not a two-column / two-beam interior joint.
+        """
+        if len(col_eids) != 2 or len(beam_eids) != 2:
+            return None
+
+        def far_coord(eid, axis):
+            elem = elements[eid]
+            other = elem.node_j if elem.node_i == nid else elem.node_i
+            return (nodes[other].x, nodes[other].y, nodes[other].z)[axis]
+
+        cols = sorted(col_eids, key=lambda e: far_coord(e, 2))  # z
+        beams = sorted(beam_eids, key=lambda e: far_coord(e, 0))  # x
+        return cols[0], cols[1], beams[0], beams[1]
+
+    def _split_rc_joint(
+        self,
+        nid: str,
+        spec: BeamColumnJointSpec,
+        bottom_eid: str,
+        top_eid: str,
+        left_eid: str,
+        right_eid: str,
+        nodes: dict[str, Node],
+        elements: dict[str, FrameElement],
+        next_node_tag: int,
+    ) -> int:
+        """Create four panel-face nodes and re-point the members onto them.
+
+        Each face node sits half a panel dimension from the joint centre along
+        its member's axis, so the native ``beamColumnJoint`` element (which the
+        builder emits from the four faces) spans exactly the panel.  Returns the
+        next free node tag.
+        """
+        joint = nodes[nid]
+        half_h = spec.height / 2.0
+        half_w = spec.width / 2.0
+
+        def unit(eid: str) -> tuple[float, float, float]:
+            elem = elements[eid]
+            other = elem.node_j if elem.node_i == nid else elem.node_i
+            o = nodes[other]
+            dx, dy, dz = o.x - joint.x, o.y - joint.y, o.z - joint.z
+            norm = math.sqrt(dx * dx + dy * dy + dz * dz) or 1.0
+            return dx / norm, dy / norm, dz / norm
+
+        def add_face(suffix: str, eid: str, half: float) -> str:
+            nonlocal next_node_tag
+            ux, uy, uz = unit(eid)
+            node_id = self._next_rc_face_node_id(nid, suffix, nodes)
+            nodes[node_id] = Node(
+                node_id=node_id,
+                node_tag=next_node_tag,
+                x=joint.x + ux * half,
+                y=joint.y + uy * half,
+                z=joint.z + uz * half,
+            )
+            next_node_tag += 1
+            return node_id
+
+        bottom_node = add_face("jbc", bottom_eid, half_h)
+        top_node = add_face("jtc", top_eid, half_h)
+        left_node = add_face("jlb", left_eid, half_w)
+        right_node = add_face("jrb", right_eid, half_w)
+
+        def repoint(eid: str, node_id: str) -> None:
+            elem = elements[eid]
+            new_i = node_id if elem.node_i == nid else elem.node_i
+            new_j = node_id if elem.node_j == nid else elem.node_j
+            if new_i != elem.node_i or new_j != elem.node_j:
+                elements[eid] = replace(elem, node_i=new_i, node_j=new_j)
+
+        repoint(bottom_eid, bottom_node)
+        repoint(top_eid, top_node)
+        repoint(left_eid, left_node)
+        repoint(right_eid, right_node)
+
+        spec.bottom_column_node = bottom_node
+        spec.top_column_node = top_node
+        spec.left_beam_node = left_node
+        spec.right_beam_node = right_node
+        return next_node_tag
+
+    @staticmethod
+    def _next_rc_face_node_id(joint_node_id: str, suffix: str, nodes: dict[str, Node]) -> str:
+        """Return a non-clobbering face-node ID ``{joint}_{suffix}``."""
+        base = f"{joint_node_id}_{suffix}"
+        if base not in nodes:
+            return base
+        ordinal = 1
+        while f"{joint_node_id}_{suffix}_{ordinal}" in nodes:
+            ordinal += 1
+        return f"{joint_node_id}_{suffix}_{ordinal}"
 
     def _classify_element_type(
         self, elem, is_area: bool = False, nodes: Optional[dict[str, Node]] = None

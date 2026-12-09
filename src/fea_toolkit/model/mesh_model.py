@@ -226,11 +226,14 @@ class BeamJointBars:
 
     Attributes:
         element_id: The beam element id (the member end at the joint).
+        side: ``"left"`` or ``"right"`` — the beam's side of the column, used
+            to order the native element's four nodes anticlockwise.
         bottom: The beam's bottom bar group.
         top: The beam's top bar group.
     """
 
     element_id: str
+    side: str  # "left" | "right" — the beam's side of the column (in-plane)
     bottom: BarSlipGroup
     top: BarSlipGroup
 
@@ -266,6 +269,10 @@ class BeamColumnJointSpec:
         depth: Joint depth — the column's out-of-plane width.
         column: The column bar group (bars passing through the joint).
         beams: One :class:`BeamJointBars` per beam framing into the joint.
+        bottom_column_node: The panel-face node of the bottom column (iNode).
+        right_beam_node: The panel-face node of the right beam (jNode).
+        top_column_node: The panel-face node of the top column (kNode).
+        left_beam_node: The panel-face node of the left beam (lNode).
         bond: ``BarSlip`` bond-strength flag (``"strong"`` | ``"weak"``).
     """
 
@@ -277,6 +284,14 @@ class BeamColumnJointSpec:
     depth: float
     column: BarSlipGroup
     beams: list[BeamJointBars]
+    # The four panel-face nodes, in the native element's anticlockwise order
+    # (bottom column, right beam, top column, left beam).  Created by the
+    # Preprocessor's joint split (the members are re-pointed onto them) and
+    # consumed read-only by the builder.
+    bottom_column_node: str = ""
+    right_beam_node: str = ""
+    top_column_node: str = ""
+    left_beam_node: str = ""
     bond: str = "strong"
 
 
