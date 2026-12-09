@@ -2,9 +2,9 @@
 title: "RC beam-column joint modeling — production path (Levels 1–3)"
 description: "Design note for the production RC joint path (P13): the tiered joint strategy (rigid default, single shear-panel spring, native 13-spring beamColumnJoint), the BeamColumnJointSpec data model, the Lowes–Altoontash calibration and its unit handling, and the implementation order that remains after the benchmark track and 3D smoke test."
 status: "draft"
-tags: [planning, rc, joint, beam-column-joint, opensees, calibration, bar-slip, shear-panel]
+tags: [planning, rc, joint, beam-column-joint, opensees, calibration, bar-slip, shear-panel, workflow, selection]
 category: [planning]
-related: [milestones.md, benchmark_roadmap.md, lowes_altoontash_benchmark.md, vecchio_emara_benchmark.md, modeling_guidance.md, _pending_work.md]
+related: [milestones.md, benchmark_roadmap.md, lowes_altoontash_benchmark.md, vecchio_emara_benchmark.md, modeling_guidance.md, workflow_authoring.md, _pending_work.md]
 ---
 
 # RC beam-column joint modeling — production path (Levels 1–3)
@@ -82,6 +82,27 @@ not per-bar diameter / development length / group split.  The spec must record
 the *resolved* groups (with a rule for the column/beam-top/beam-bottom split),
 not the raw section area.
 
+## Surface — a `set_joint_model` verb + `Selection`
+
+`joint_model` is the **mechanism** (the builder config key), not the surface.
+The user-facing surface is a workflow **verb** — a `set_joint_model` step whose
+`Selection` scopes *which* joints get the model (`steps.py` `(verb, Selection,
+params)`; `.clinerules` §3.12 anti-pattern 17: a GUI action, CLI verb or report
+script *presets the step* and runs the recipe, never a second path):
+
+- `Selection` — the joints to model (by node, storey, or a frame-connectivity
+  predicate).
+- `params` — the tier: `"rigid"` (Level 1), `"rotational"` (Level 2),
+  `"lowes_altoontash"` (Level 3), plus any calibration overrides.
+
+The verb presets the `joint_model` config; the Preprocessor resolves the
+selection against the frame connectivity and emits the per-joint
+`BeamColumnJointSpec`s on `mesh.rc_joints`; the builder only emits.  This is the
+same Selection-scoped shape the other nonlinear choices should take
+(`set_material_model`, `set_element_formulation`, `set_hinge_model`) — they are
+currently global builder-config keys (`concrete_material`, `fiber_element_type`,
+`bond_slip`, …) awaiting the same treatment.
+
 ## Calibration
 
 Three components, reproduced from the benchmark's `lowes_altoontash.py`:
@@ -121,8 +142,9 @@ with no OpenSees model involved.
 1. **Calibration module + PR1-reproduction test** — the hard, self-validating
    part.
 2. **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
-   `Preprocessor._prepare_rc_joints`, `AnalysisBuilder._create_rc_joints`, behind
-   a `joint_model="lowes_altoontash"` config gate (default off).
+   `Preprocessor._prepare_rc_joints`, `AnalysisBuilder._create_rc_joints`,
+   surfaced as a `set_joint_model` verb (Selection-scoped) that presets a
+   `joint_model="lowes_altoontash"` config gate (default off).
 3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
    same gate; the recommended default nonlinear option.
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.

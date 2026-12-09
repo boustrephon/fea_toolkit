@@ -506,8 +506,8 @@ for automated cross-referencing.
 
 - [RC beam-column joint modeling — production path (Levels 1–3)](rc_joint_model.md) — 🚧 Draft
   > Design note for the production RC joint path (P13): the tiered joint strategy (rigid default, single shear-panel spring, native 13-spring beamColumnJoint), the BeamColumnJointSpec data model, the Lowes–Altoontash calibration and its unit handling, and the implementation order that remains after the benchmark track and 3D smoke test.
-  Tags: `planning`, `rc`, `joint`, `beam-column-joint`, `opensees`, `calibration`, `bar-slip`, `shear-panel`
-  Related: [Development Milestones — phase sequence, owners & acceptance criteria](milestones.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Lowes–Altoontash beam-column joint benchmark (PR1)](lowes_altoontash_benchmark.md) · [Vecchio & Emara (1992) RC-Frame Pushover Benchmark](vecchio_emara_benchmark.md) · [Structural Modeling Guidance](modeling_guidance.md) · [_pending_work.md](_pending_work.md)
+  Tags: `planning`, `rc`, `joint`, `beam-column-joint`, `opensees`, `calibration`, `bar-slip`, `shear-panel`, `workflow`, `selection`
+  Related: [Development Milestones — phase sequence, owners & acceptance criteria](milestones.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Lowes–Altoontash beam-column joint benchmark (PR1)](lowes_altoontash_benchmark.md) · [Vecchio & Emara (1992) RC-Frame Pushover Benchmark](vecchio_emara_benchmark.md) · [Structural Modeling Guidance](modeling_guidance.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [_pending_work.md](_pending_work.md)
 
 - [SAC 3-Story Frame Benchmark (T2)](sac_benchmark.md) — ✅ Complete
   > SAC 3-story steel moment frame (Ohtori et al. 2004): elastic modal periods against the published evaluation-model frequencies.
@@ -876,7 +876,7 @@ Tags across all documentation files:
 - **`section`** — [cft_confinement_plan.md](cft_confinement_plan.md)
 - **`sections`** — [model_quantities_plan.md](model_quantities_plan.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [sd_sections.md](sd_sections.md)
 - **`seismic-regions`** — [checklist/checklist_es.md](checklist/checklist_es.md), [milestones.md](milestones.md)
-- **`selection`** — [gui.md](gui.md), [model_authoring.md](model_authoring.md), [workflow_authoring.md](workflow_authoring.md)
+- **`selection`** — [gui.md](gui.md), [model_authoring.md](model_authoring.md), [rc_joint_model.md](rc_joint_model.md), [workflow_authoring.md](workflow_authoring.md)
 - **`self-weight`** — [model_review.md](model_review.md)
 - **`semver`** — [versioning.md](versioning.md)
 - **`sequencing`** — [milestones.md](milestones.md)
@@ -944,7 +944,7 @@ Tags across all documentation files:
 - **`warranty`** — [licence.md](licence.md)
 - **`weight`** — [model_quantities_plan.md](model_quantities_plan.md)
 - **`wind`** — [model_review.md](model_review.md)
-- **`workflow`** — [layered_analysis_workflow.md](layered_analysis_workflow.md), [model_authoring.md](model_authoring.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [recipe_cli.md](recipe_cli.md), [workflow.md](workflow.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
+- **`workflow`** — [layered_analysis_workflow.md](layered_analysis_workflow.md), [model_authoring.md](model_authoring.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [rc_joint_model.md](rc_joint_model.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [recipe_cli.md](recipe_cli.md), [workflow.md](workflow.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
 - **`xara`** — [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [tcl_export.md](tcl_export.md), [xara_gravity_and_solver.md](xara_gravity_and_solver.md), [xara_pushover_workflow.md](xara_pushover_workflow.md), [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`yaml-config`** — [report_generation.md](report_generation.md)
 - **`yield-point`** — [csm_bilinearization.md](csm_bilinearization.md)
