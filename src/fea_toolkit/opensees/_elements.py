@@ -1203,6 +1203,13 @@ class ElementMixin:
         # Element
         elem_type = self.config["element_type"]
         n_ip = self.config.get("num_int_pts", 3)
+        # Per-element integration override (P61): the Preprocessor resolves
+        # ``frame_element_properties`` from ``frame_overrides`` /
+        # ``frame_groups`` / ``element_strategies``.  A per-member point count
+        # overrides the global ``num_int_pts`` (0 = inherit the global).
+        _props = self.mesh_model.frame_element_properties.get(elem.elem_id)
+        if _props is not None and _props.num_integration_points > 0:
+            n_ip = _props.num_integration_points
         if elem_type == "elasticBeamColumn":
             ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], sec_tag, transf_tag)
         elif elem_type == "ElasticTimoshenkoBeam":
@@ -1220,6 +1227,8 @@ class ElementMixin:
             self._add_elastic_timoshenko(tag, ni, nj, eff_sec_name, sec_tag, transf_tag)
         else:
             integration = self.config.get("beam_integration", "Lobatto")
+            if _props is not None and _props.integration_type:
+                integration = _props.integration_type
             if elem_type in _GEOM_NL_FIBER_ELEMENTS:
                 # In-basic-system geometric nonlinearity wants Gauss-Legendre
                 # with several points to resolve the P-δ bow (the P52 note).

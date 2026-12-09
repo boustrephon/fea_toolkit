@@ -81,14 +81,16 @@ unchanged.
 ```python
 config = {
     "element_strategies": {
-        # ── Defaults per role (Level 3) ──
-        "FRAME_BEAM":   {"element": "nonlinearBeamColumn", "material": "fiber_steel",
-                         "integration": "Lobatto", "num_int_pts": 5},
-        "FRAME_COLUMN": {"element": "nonlinearBeamColumn", "material": "fiber_rc",
-                         "integration": "Lobatto", "num_int_pts": 5},
-        "BRACE":        {"element": "truss", "material": "steel02"},
-        "WALL":         {"element": "ShellNLDKGQ", "material": "layered_rc"},
-        "SLAB":         {"element": "auto", "material": "elastic"},
+        # ── Defaults per role (Level 3) — keys are the classified role names
+        #    (`beam` / `column` / `brace` / `wall` / `slab`, from
+        #    `Preprocessor._classify_element_type`), not uppercase labels.
+        "beam":    {"element": "nonlinearBeamColumn", "material": "fiber_steel",
+                    "integration": "Lobatto", "num_int_pts": 5},
+        "column":  {"element": "nonlinearBeamColumn", "material": "fiber_rc",
+                    "integration": "Lobatto", "num_int_pts": 5},
+        "brace":   {"element": "truss", "material": "steel02"},
+        "wall":    {"element": "ShellNLDKGQ", "material": "layered_rc"},
+        "slab":    {"element": "auto", "material": "elastic"},
     },
     # ── Selection-based groups (Level 2) ──
     "frame_groups": {
@@ -148,13 +150,13 @@ config = {
 For each frame element:
 1. Check `frame_overrides` for a direct element ID match → use that
 2. Check `frame_groups` selections in order → first match wins
-3. Check `element_strategies` for the element's role (`FRAME_BEAM`, `FRAME_COLUMN`, `BRACE`)
+3. Check `element_strategies` for the element's role (`beam`, `column`, `brace`)
 4. Fall back to `elasticBeamColumn` + `elastic`
 
 For each area element:
 1. Check `shell_layers` for an area ID key → use that
 2. Check `shell_layers` for a selection key whose `selector` matches → first match wins
-3. Check `element_strategies` for the element's role (`WALL`, `SLAB`)
+3. Check `element_strategies` for the element's role (`wall`, `slab`)
 4. Fall back to `"auto"` (resolve the thin/thick family from the section's `shell_type`) + `elastic`
 
 ## 4. OpenSees nD Material Types

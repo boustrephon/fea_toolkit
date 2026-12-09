@@ -280,17 +280,19 @@ user-facing strings through a catalog, and localize only the presentation layer.
 Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
 production cross-check (2026-12-09).
 
-**Status: 🚧 Aim — not started.**  The production's `num_int_pts` applies one
-integration-point count to every member, but the benchmark hand-specifies 5 Lobatto
-IPs on its columns and only 2–3 on its (gravity-split) beams.  That coarser beam
-integration is the *dominant* residual (~6 %) in reproducing the benchmark's member
-peak, and it is a real modelling idea in its own right: force-based columns need
-finer integration than flexural beams.
+**Status: ✅ Landed (2026-12-09).**  The builder now honours the per-element
+``num_integration_points`` / ``integration_type`` that the Preprocessor resolves
+into ``frame_element_properties`` (from ``frame_overrides`` / ``frame_groups`` /
+``element_strategies``), falling back to the global ``num_int_pts`` /
+``beam_integration`` — so the benchmark's hand-specification (5 Lobatto IPs on the
+columns, only 2–3 on its gravity-split beams) is now reproducible in the
+production path.  Test: ``test_per_member_integration_points_override_global``.
 
-**What.**  A per-member (or per-role / `Selection`-scoped) integration-point option, so
-a model can keep fine integration on columns while running beams coarse.  The natural
-surface is a `Selection`-scoped `set_element_formulation` verb (`.clinerules` §3.12 —
-the same shape the other nonlinear choices should take), not another global config key.
+**What (remaining).**  The mechanism is in; the surface is the *existing*
+`frame_groups` (Selection `selector` → `num_int_pts` / `integration`) plus
+`frame_overrides` (per-ID) and `element_strategies` (role defaults).  The
+`Selection`-scoped `set_element_formulation` verb (`.clinerules` §3.12 — the same
+shape the other nonlinear choices should take) remains the user-facing spelling.
 
 **Where.** `opensees/_elements.py` (`_add_beam_column`); config `num_int_pts` /
 `beam_integration`; `workflow/verbs/`.

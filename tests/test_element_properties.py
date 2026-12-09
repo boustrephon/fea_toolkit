@@ -744,3 +744,60 @@ def test_imports():
     assert NDMaterial is not None
     assert ShellFiberLayer is not None
     assert LayeredShellSection is not None
+
+
+def test_per_member_integration_points_override_global():
+    """Per-member integration points (P61) from ``frame_groups`` override the global.
+
+    The Preprocessor resolves ``frame_element_properties`` per element (from
+    ``frame_overrides`` / ``frame_groups`` / ``element_strategies``); the builder
+    must honour a per-member ``num_int_pts`` / ``integration`` instead of always
+    using the global ``num_int_pts`` / ``beam_integration``.
+    """
+    import openseespy.opensees as ops
+
+    from examples.sample_model import make_rc_frame_model
+    from fea_toolkit.opensees import _elements
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    md = make_rc_frame_model()
+    cfg = {
+        "create_fiber_sections": True,
+        "use_elastic_sections": False,
+        "element_type": "forceBeamColumn",
+        "frame_groups": {
+            "cols": {"selector": {"sections": ["COL"]}, "num_int_pts": 5},
+            "beams": {
+                "selector": {"sections": ["BEAM"]},
+                "num_int_pts": 2,
+                "integration": "Legendre",
+            },
+        },
+        "verbose": False,
+    }
+    ops.wipe()
+    try:
+        mm = preprocess_model(md, cfg)
+        builder = AnalysisBuilder(mm, cfg)
+        rec = RecordingOpenSees(ops)
+        _elements.ops = rec
+        try:
+            builder.build_domain()
+        finally:
+            _elements.ops = ops
+
+        lobatto = [
+            a[-1]
+            for name, a, _kw in rec.commands
+            if name == "beamIntegration" and a[0] == "Lobatto"
+        ]
+        legendre = [
+            a[-1]
+            for name, a, _kw in rec.commands
+            if name == "beamIntegration" and a[0] == "Legendre"
+        ]
+        # Two columns → 5 Lobatto points each; one beam → 2 Legendre points.
+        assert lobatto == [5, 5]
+        assert legendre == [2]
+    finally:
+        ops.wipe()
