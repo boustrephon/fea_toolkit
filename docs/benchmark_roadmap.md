@@ -582,6 +582,17 @@ does not have; revisit after the collapse/IDA driver lands.
 
 - Generators live in `src/fea_toolkit/benchmarks/…` (never `local/`); PDFs and
   `local/257/_extract/*.m` are provenance only, cited from docstrings/docs.
+- **Manifest-driven reports.**  A benchmark's *run generator* — one module
+  `src/fea_toolkit/benchmarks/<name>_run.py` exposing a `write_manifest()`
+  entry point — runs OpenSees **once** and writes a committed JSON manifest to
+  `docs/assets/<name>/<name>_metrics.json` (plus any `.npz` digitisation in the
+  same folder).  The Quarto report `papers/<name>.qmd` then reads *only* that
+  manifest, so it renders without OpenSees; the generator is the single place
+  the benchmark's OpenSees model is defined.  `papers/README.md` is the report
+  index, and the `.html` / `.pdf` / `*_files/` build outputs are gitignored.
+  Keep report *numbers* in the manifest, not hard-coded in the `.qmd` — a
+  report that recomputes nothing should be re-renderable from the committed
+  manifest alone.
 - One `docs/<name>_benchmark.md` per implemented benchmark;
   `tests/test_<name>_benchmark.py` with `ops.wipe()` fixtures and synthetic
   builders local to the test file.

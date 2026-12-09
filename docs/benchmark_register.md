@@ -110,6 +110,10 @@ Supporting code, not separate benchmarks:
   limitations) — see vecchio_emara_benchmark.md.
 - One `tests/test_<name>_benchmark.py` (fixture + `ops.wipe()`; synthetic
   builders stay local to the test file).
+- Benchmark **reports** are Quarto `.qmd` under `papers/` (indexed by
+  `papers/README.md`), fed by committed manifests under
+  `docs/assets/<name>/…` written by `src/fea_toolkit/benchmarks/<name>_run.py`
+  — see `benchmark_roadmap.md` §8.
 - 2D models (SAC, joints) are test-only; production stays 3D-only (§3.11).
 - Ground-motion waveforms are never committed; see ground_motion_data.md.
 
