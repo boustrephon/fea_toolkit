@@ -16,6 +16,7 @@ from fea_toolkit.model.sap_data import (
     LoadPattern,
     Material,
     Node,
+    Restraint,
     SAPModelData,
 )
 from fea_toolkit.opensees.preprocessor import preprocess_model
@@ -326,3 +327,24 @@ def test_builder_emits_native_joint():
     assert names.count("BarSlip") == 8
     assert names.count("Elastic") == 4
     assert names.count("Pinching4") == 1
+
+
+def test_face_nodes_inherit_joint_restraint():
+    """The four panel-face nodes inherit the joint node's restraint.
+
+    A planar RC frame restrains the out-of-plane DOFs (UY/RX/RZ) at every node,
+    including the joint.  The joint split's four face nodes are *new* nodes, so
+    without inheritance they would be un-restrained and the stiffness matrix
+    singular (the pushover would never converge).
+    """
+    md = _rc_frame()
+    md.restraints = {"2": Restraint([0, 1, 0, 1, 0, 1])}
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    spec = mm.rc_joints["2"]
+    for nid in (
+        spec.bottom_column_node,
+        spec.top_column_node,
+        spec.left_beam_node,
+        spec.right_beam_node,
+    ):
+        assert mm.restraints[nid].dofs == [0, 1, 0, 1, 0, 1]

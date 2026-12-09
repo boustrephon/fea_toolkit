@@ -1564,6 +1564,7 @@ class Preprocessor:
         elements = frame_elements
         assignments = frame_assignments
         units = md.units
+        restraints = md.restraints
 
         # ── Classify each active element as column (vertical) or beam ──
         is_vertical: dict[str, bool] = {}
@@ -1621,6 +1622,7 @@ class Preprocessor:
                 right_eid,
                 nodes,
                 elements,
+                restraints,
                 next_node_tag,
             )
             rc_joints[nid] = spec
@@ -1818,14 +1820,18 @@ class Preprocessor:
         right_eid: str,
         nodes: dict[str, Node],
         elements: dict[str, FrameElement],
+        restraints: dict[str, Restraint],
         next_node_tag: int,
     ) -> int:
         """Create four panel-face nodes and re-point the members onto them.
 
         Each face node sits half a panel dimension from the joint centre along
         its member's axis, so the native ``beamColumnJoint`` element (which the
-        builder emits from the four faces) spans exactly the panel.  Returns the
-        next free node tag.
+        builder emits from the four faces) spans exactly the panel.  Each face
+        node inherits the joint node's restraint (a planar model's out-of-plane
+        fixity, for instance) so the split never leaves the face nodes
+        un-restrained and the stiffness matrix singular.  Returns the next free
+        node tag.
         """
         joint = nodes[nid]
         half_h = spec.height / 2.0
@@ -1850,6 +1856,9 @@ class Preprocessor:
                 y=joint.y + uy * half,
                 z=joint.z + uz * half,
             )
+            joint_restraint = restraints.get(nid)
+            if joint_restraint is not None:
+                restraints[node_id] = Restraint(dofs=list(joint_restraint.dofs))
             next_node_tag += 1
             return node_id
 

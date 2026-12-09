@@ -181,17 +181,38 @@ with no OpenSees model involved.
 SI-authored calibration against the committed `benchmarks.lowes_altoontash`
 N/mm/MPa reference, plus a kN-m stress-scaling guard.
 
+✅ Landed (end-to-end) — `tests/test_rc_joint_pr1.py` seeds the full
+Preprocessor → Builder path with the PR1 specimen (mm/MPa/N) and asserts three
+things: the inferred `BeamColumnJointSpec` reproduces the benchmark's PR1 bar
+groups and joint geometry exactly; the emitted `beamColumnJoint`'s 13 materials
+(8 `BarSlip` + 4 `Elastic` + 1 `Pinching4`) reproduce `build_native_joint`
+exactly; and the cruciform builds and runs a monotonic pushover to a plausible
+peak.  Two divergences are recorded there, not fixed:
+
+* **Column `esh`** — the benchmark's BarSlip strain-hardening modulus is
+  per-material (0.004216·E column vs 0.002322·E beam), but the production's
+  `rebar_esh_ratio` is a single global ratio; the beam (weak link) matches, the
+  column's hardening is approximated.
+* **Member response** — the pushover peak is member-dominated (~95 kN vs the
+  benchmark's ~74 kN): the production models members with its standard RC fiber
+  sections (`Concrete01` + `Steel02`, `dispBeamColumn`), not the benchmark's
+  hand-built Kent–Park sections on `nonlinearBeamColumn`.  The joint is
+  identical; the peak difference is a member-model difference, not a joint one.
+
 ## Implementation order
 
 1. ✅ **Calibration module + PR1-reproduction test** — the hard,
    self-validating part (`fea_toolkit.capacity.lowes_altoontash` +
    `tests/test_capacity_lowes_altoontash.py`).
 2. 🚧 **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
-   `Preprocessor._prepare_rc_joints` (joint detection + bar-group inference)
-   and the four-face joint split (panel-face nodes + member re-pointing) are
-   **done** (`tests/test_rc_joints.py`); `AnalysisBuilder._create_rc_joints`
-   (native-element emission, reading the four face nodes + a user-supplied
-   `joint_shear_panel` envelope) and the `set_joint_model` verb remain.
+   `Preprocessor._prepare_rc_joints` (joint detection + bar-group inference),
+   the four-face joint split (panel-face nodes + member re-pointing, with the
+   joint node's restraint inherited onto each face node so planar models stay
+   non-singular) and `AnalysisBuilder._create_rc_joints` (native-element
+   emission from the four face nodes + a user-supplied `joint_shear_panel`
+   envelope) are **done**, cross-checked end-to-end by
+   `tests/test_rc_joint_pr1.py`.  The `set_joint_model` verb (Selection-scoped
+   surface over `joint_model` + `joint_shear_panel`) remains.
 3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
    same gate; the recommended default nonlinear option.
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.

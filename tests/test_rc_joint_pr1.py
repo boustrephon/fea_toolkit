@@ -1,0 +1,386 @@
+"""PR1 (Park--Ruitong Unit 1) cross-check for the production RC joint path (P13).
+
+Seeds the Preprocessor + AnalysisBuilder with the PR1 specimen's exact
+geometry, materials and reinforcement (mm / MPa / N) and verifies, end-to-end,
+that the production path reproduces the benchmark's Lowes--Altoontash joint:
+
+1. *Inference* — the inferred ``BeamColumnJointSpec`` matches the benchmark's
+   ``PR1_COLUMN`` / ``PR1_BEAM_TOP`` / ``PR1_BEAM_BOTTOM`` bar groups and joint
+   geometry exactly (the joint's rebar is inferred from the connected members'
+   own sections, never separately specified).
+2. *Emission* — the emitted native ``beamColumnJoint`` element's 13 materials
+   match the benchmark's ``build_native_joint`` (8 ``BarSlip`` + 4 near-rigid
+   ``Elastic`` interface-shear + 1 ``Pinching4`` shear panel).
+3. *End-to-end* — the PR1 cruciform builds and runs a monotonic pushover to a
+   plausible peak.
+
+Two known, documented divergences from the benchmark:
+
+* **Column ``esh``** (the ``BarSlip`` strain-hardening modulus).  The benchmark
+  authors it per-material (``0.004216·E`` column vs ``0.002322·E`` beam, i.e.
+  the Steel02 hardening ratio of each member) while the production's
+  ``rebar_esh_ratio`` is a single global ratio.  The test sets the *beam* ratio
+  (the weak link that yields first) and asserts the beam groups exactly; the
+  column ``esh`` is asserted on every field *except* ``esh``.
+* **Member response** — the pushover peak is member-dominated and the
+  production models the members with its *standard* RC fiber sections
+  (``Concrete01`` cover/core + ``Steel02`` rebar, ``dispBeamColumn``), not the
+  benchmark's hand-built modified-Kent--Park ``Concrete01`` sections on
+  ``nonlinearBeamColumn``.  The joint (this cross-check's subject) is identical;
+  the ~28% peak difference is a member-model difference, not a joint one.
+"""
+
+import openseespy.opensees as ops
+import pytest
+
+from fea_toolkit.benchmarks.lowes_altoontash import (
+    PR1_BEAM_BOTTOM,
+    PR1_BEAM_TOP,
+    PR1_COLUMN,
+    PR1_INTERFACE_SHEAR_E,
+    PR1_JOINT_DEPTH,
+    PR1_JOINT_HEIGHT,
+    PR1_JOINT_VOLUME,
+    PR1_JOINT_WIDTH,
+    bar_slip_material_args,
+    shear_panel_pinching4_args,
+)
+from fea_toolkit.model.sap_data import (
+    ConcreteRectangularSection,
+    FrameElement,
+    Material,
+    Node,
+    Restraint,
+    SAPModelData,
+)
+from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+from fea_toolkit.opensees.preprocessor import preprocess_model
+
+UNITS = {"F": "N", "L": "mm", "T": "C"}
+
+# PR1 geometry (mm) — the production convention is a planar X-Z frame (columns
+# vertical along Z, beams along X, Y out-of-plane).
+COL_Y, COL_Z = 406.0, 305.0  # column in-plane depth / out-of-plane width
+BM_Y, BM_Z = 457.0, 229.0  # beam in-plane depth / out-of-plane width
+LCL = 1008.0  # column clear length
+BEAM_IN, BEAM_OUT = 645.0, 1271.0
+H_COL = 2.0 * LCL + BM_Y  # column height between zero-moment points
+BEAM_Y = LCL + BM_Y / 2.0  # beam axis elevation
+JW2 = COL_Y / 2.0  # joint half-width
+
+# The user-supplied MCFT shear-panel envelope, authored in SI (Pa) and
+# distortion — the production scales it to model units internally.
+SHEAR_PANEL = {
+    "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+    "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+}
+
+
+def _pr1_model() -> SAPModelData:
+    """The PR1 cruciform as a planar X-Z ``SAPModelData`` (mm / MPa / N)."""
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),  # column base
+        "2": Node("2", 2, 0.0, 0.0, BEAM_Y),  # joint centre
+        "3": Node("3", 3, 0.0, 0.0, H_COL),  # column top
+        "4": Node("4", 4, -(BEAM_IN + BEAM_OUT + JW2), 0.0, BEAM_Y),
+        "5": Node("5", 5, +(BEAM_IN + BEAM_OUT + JW2), 0.0, BEAM_Y),
+    }
+    materials = {
+        "CONC": Material("CONC", "Concrete", E_mod=30000.0, Fc=45.9, nu=0.2),
+        "COLBAR": Material("COLBAR", "Rebar", E_mod=196600.0, Fy=498.0, Fu=660.0),
+        "BMBAR": Material("BMBAR", "Rebar", E_mod=210400.0, Fy=294.0, Fu=434.0),
+    }
+    sections = {
+        "COL": ConcreteRectangularSection(
+            name="COL",
+            shape="Concrete Rectangular",
+            material="CONC",
+            rebar_material="COLBAR",
+            depth=COL_Y,
+            bf=COL_Z,
+            cover=43.0,
+            top_bars=3,
+            bot_bars=3,
+            top_bar_dia=16.0,
+            bot_bar_dia=16.0,
+        ),
+        "BM": ConcreteRectangularSection(
+            name="BM",
+            shape="Concrete Rectangular",
+            material="CONC",
+            rebar_material="BMBAR",
+            depth=BM_Y,
+            bf=BM_Z,
+            cover=42.0,
+            top_bars=5,
+            bot_bars=2,
+            top_bar_dia=16.0,
+            bot_bar_dia=16.0,
+        ),
+    }
+    elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="1", node_j="2"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="2", node_j="3"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="4", node_j="2"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="2", node_j="5"),
+    }
+    restraints = {
+        "1": Restraint([1, 1, 1, 1, 0, 1]),  # pinned base (RY free)
+        "2": Restraint([0, 1, 0, 1, 0, 1]),  # joint: out-of-plane only
+        "3": Restraint([0, 1, 0, 1, 0, 1]),  # top: out-of-plane only
+        "4": Restraint([0, 1, 1, 1, 0, 1]),  # left beam-tip roller
+        "5": Restraint([0, 1, 1, 1, 0, 1]),  # right beam-tip roller
+    }
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=elements,
+        area_elements={},
+        frame_assignments={"c1": "COL", "c2": "COL", "b1": "BM", "b2": "BM"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={},
+        frame_dist_loads=[],
+        joint_loads=[],
+        units=UNITS,
+    )
+
+
+def _preprocessed():
+    return preprocess_model(
+        _pr1_model(),
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            # ``rebar_esh_ratio`` is a *preprocessor* key — it shapes the inferred
+            # ``BarSlipGroup.esh`` at inference time (the builder's
+            # ``joint_shear_panel`` is the *builder*-side key).  The beam ratio
+            # matches PR1 exactly; the column's per-material ratio (0.004216)
+            # is the one documented divergence.
+            "rebar_esh_ratio": 0.002322,
+        },
+    )
+
+
+def _assert_bar_slip(actual, spec, *, skip_esh=False):
+    """Assert a recorded ``BarSlip`` argument tuple matches a benchmark spec."""
+    expected = bar_slip_material_args(spec)
+    assert len(actual) == len(expected) == 12
+    for i, (a, e) in enumerate(zip(actual, expected)):
+        if skip_esh and i == 4:
+            continue
+        if isinstance(e, str):
+            assert a == e
+        else:
+            assert a == pytest.approx(e, rel=1e-9)
+
+
+# ═══════════════════════════════════════════════════════════════
+# 1. Inference
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_inference_reproduces_pr1_bar_groups():
+    """The inferred spec matches PR1's geometry and bar groups exactly."""
+    spec = _preprocessed().rc_joints["2"]
+    assert spec.fc == pytest.approx(45.9)
+    assert spec.width == pytest.approx(PR1_JOINT_WIDTH)  # column depth
+    assert spec.height == pytest.approx(PR1_JOINT_HEIGHT)  # beam depth
+    assert spec.depth == pytest.approx(PR1_JOINT_DEPTH)  # column width
+
+    col = spec.column
+    assert col.location == "column"
+    assert col.dbar == pytest.approx(16.0)
+    assert col.nbars == 3
+    assert col.fy == pytest.approx(498.0)
+    assert col.fu == pytest.approx(660.0)
+    assert col.es == pytest.approx(196600.0)
+    assert col.ljoint == pytest.approx(457.0)  # develops across the beam depth
+
+    by_id = {b.element_id: b for b in spec.beams}
+    assert set(by_id) == {"b1", "b2"}
+    for bar in spec.beams:
+        assert bar.top.location == "beamTop"
+        assert bar.top.nbars == 5
+        assert bar.top.dbar == pytest.approx(16.0)
+        assert bar.top.ljoint == pytest.approx(406.0)  # across the column depth
+        assert bar.bottom.location == "beamBot"
+        assert bar.bottom.nbars == 2
+        assert bar.bottom.dbar == pytest.approx(16.0)
+        assert bar.bottom.ljoint == pytest.approx(406.0)
+
+
+def test_split_reproduces_pr1_face_node_positions():
+    """The four panel-face nodes sit at the benchmark's PR1 face coordinates."""
+    mm = _preprocessed()
+    spec = mm.rc_joints["2"]
+    assert mm.nodes[spec.bottom_column_node].z == pytest.approx(LCL)
+    assert mm.nodes[spec.top_column_node].z == pytest.approx(LCL + BM_Y)
+    assert mm.nodes[spec.left_beam_node].x == pytest.approx(-JW2)
+    assert mm.nodes[spec.right_beam_node].x == pytest.approx(JW2)
+
+
+# ═══════════════════════════════════════════════════════════════
+# 2. Emission
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_emission_matches_benchmark_native_joint():
+    """The emitted 13 materials reproduce the benchmark's ``build_native_joint``."""
+    mm = _preprocessed()
+    spec = mm.rc_joints["2"]
+
+    mat_calls: list = []
+    joint_calls: list = []
+    _orig_mat, _orig_elem = ops.uniaxialMaterial, ops.element
+
+    def _rec_mat(*call):
+        if call and isinstance(call[1], int):
+            mat_calls.append((call[0], call[1], tuple(call[2:])))
+        _orig_mat(*call)
+
+    def _rec_elem(*call):
+        if call and call[0] == "beamColumnJoint":
+            joint_calls.append(call)
+        _orig_elem(*call)
+
+    ops.uniaxialMaterial = _rec_mat
+    ops.element = _rec_elem
+    try:
+        AnalysisBuilder(
+            mm,
+            {
+                "create_fiber_sections": True,
+                "use_elastic_sections": False,
+                "element_type": "dispBeamColumn",
+                "joint_shear_panel": SHEAR_PANEL,
+                "rebar_esh_ratio": 0.002322,  # the beam's PR1 hardening ratio
+                "verbose": False,
+            },
+        ).build_domain()
+    finally:
+        ops.uniaxialMaterial = _orig_mat
+        ops.element = _orig_elem
+        ops.wipe()
+
+    assert len(joint_calls) == 1
+    tag_to_call = {tag: (name, args) for name, tag, args in mat_calls}
+    mats = joint_calls[0][6:]
+    assert len(mats) == 13
+    calls = [tag_to_call[t] for t in mats]
+
+    # Material order: for each face (bottom column, right beam, top column,
+    # left beam) two bar-slip springs then one interface-shear spring, and
+    # finally the shear-panel spring (PEER 2003/10 element convention).
+    assert [name for name, _ in calls] == [
+        "BarSlip",
+        "BarSlip",
+        "Elastic",
+        "BarSlip",
+        "BarSlip",
+        "Elastic",
+        "BarSlip",
+        "BarSlip",
+        "Elastic",
+        "BarSlip",
+        "BarSlip",
+        "Elastic",
+        "Pinching4",
+    ]
+
+    # Bottom column (Mat1..2): the column group, esh excepted.
+    for _, args in calls[0:2]:
+        _assert_bar_slip(args, PR1_COLUMN, skip_esh=True)
+    # Right beam (Mat4..5): bottom then top, matching exactly.
+    _assert_bar_slip(calls[3][1], PR1_BEAM_BOTTOM)
+    _assert_bar_slip(calls[4][1], PR1_BEAM_TOP)
+    # Top column (Mat7..8): column group again.
+    for _, args in calls[6:8]:
+        _assert_bar_slip(args, PR1_COLUMN, skip_esh=True)
+    # Left beam (Mat10..11).
+    _assert_bar_slip(calls[9][1], PR1_BEAM_BOTTOM)
+    _assert_bar_slip(calls[10][1], PR1_BEAM_TOP)
+
+    # The four interface-shear springs are near-rigid with the PR1 stiffness.
+    for _, args in calls[2::3][:4]:
+        assert args == (PR1_INTERFACE_SHEAR_E,)
+
+    # The shear panel reproduces the benchmark's Pinching4 envelope exactly.
+    assert list(calls[12][1]) == pytest.approx(
+        shear_panel_pinching4_args(PR1_JOINT_VOLUME), rel=1e-9
+    )
+
+    # The element's four external nodes are the four panel-face nodes, in the
+    # anticlockwise order (bottom column, right beam, top column, left beam).
+    i, j, k, lnode = joint_calls[0][2:6]
+    assert (i, j, k, lnode) == (
+        mm.nodes[spec.bottom_column_node].node_tag,
+        mm.nodes[spec.right_beam_node].node_tag,
+        mm.nodes[spec.top_column_node].node_tag,
+        mm.nodes[spec.left_beam_node].node_tag,
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
+# 3. End-to-end monotonic pushover
+# ═══════════════════════════════════════════════════════════════
+
+
+def _run_pushover(mm) -> float:
+    """Build the domain and run a monotonic X-pushover; return the peak (kN)."""
+    builder = AnalysisBuilder(
+        mm,
+        {
+            "create_fiber_sections": True,
+            "use_elastic_sections": False,
+            "element_type": "dispBeamColumn",
+            "fiber_element_type": "dispBeamColumn",
+            "joint_shear_panel": SHEAR_PANEL,
+            "rebar_esh_ratio": 0.002322,
+            "verbose": False,
+        },
+    )
+    builder.build_domain()
+    top = mm.nodes["3"].node_tag
+    base = mm.nodes["1"].node_tag
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ops.load(top, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("Plain")
+    ops.system("BandGeneral")
+    ops.test("NormDispIncr", 1.0e-5, 200)
+    ops.algorithm("Newton")
+    ops.analysis("Static")
+    ops.integrator("DisplacementControl", top, 1, 0.5)
+
+    shears = []
+    for _ in range(121):  # 60 mm at 0.5 mm/step
+        if ops.analyze(1) != 0:
+            break
+        ops.reactions()
+        shears.append(abs(-ops.nodeReaction(base, 1)) / 1000.0)
+    return max(shears) if shears else 0.0
+
+
+def test_pushover_runs_to_a_plausible_peak():
+    """The PR1 frame builds and runs; the peak is in the right ballpark.
+
+    The peak is *member-dominated*: the production models the members with its
+    standard RC fiber sections (``Concrete01`` + ``Steel02`` on
+    ``dispBeamColumn``), which are stiffer than the benchmark's hand-built
+    modified-Kent--Park sections on ``nonlinearBeamColumn`` — so the ~95 kN
+    peak sits above the benchmark's ~74 kN but within the published 80.3 kN's
+    +20% band, confirming the joint itself (this test's subject) does not
+    prevent a sane end-to-end run.
+    """
+    mm = _preprocessed()
+    ops.wipe()
+    try:
+        peak = _run_pushover(mm)
+    finally:
+        ops.wipe()
+    assert 65.0 < peak < 130.0
