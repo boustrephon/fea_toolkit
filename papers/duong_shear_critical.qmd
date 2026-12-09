@@ -9,12 +9,13 @@ abstract: |
   The simplified-MCFT member shear-capacity model, the failure-mode reporter and
   the nonlinear shear backbone (`SectionAggregator`) are checked against the
   Duong, Sheikh & Vecchio (2007) shear-critical RC frame. The reporter flags the
-  first-storey beam as shear-critical (matching the experimental mid-span
-  diagonal failure), and the explicit shear backbone reproduces the stage-1
-  lateral peak to 1.03× (227 vs 220 kN). The auto simplified-MCFT member
-  capacity (~295 kN) overestimates the effective experimental value — the
-  documented MCFT-vs-Kotsovos difference. Numbers are the documented validation
-  history of `docs/duong_benchmark.md` and `docs/shear_failure_modelling.md`.
+  first-storey beam as shear-critical (DCR ≥ 1.0, matching the experimental
+  mid-span diagonal failure), and the explicit empirical shear backbone
+  reproduces the stage-1 lateral peak within the ±15 % band while the flexure
+  path alone overestimates it. The auto simplified-MCFT member capacity
+  (~295 kN) sits above the effective experimental value — the documented
+  MCFT-vs-Kotsovos difference. Numbers and curves are regenerated from the
+  committed manifest `docs/assets/duong_shear/duong_shear_metrics.json`.
 format:
   html:
     code-fold: true
@@ -34,51 +35,99 @@ the toolkit's shear-failure modelling path — the simplified-MCFT member
 capacity, the mode-of-failure reporter, and the nonlinear shear backbone
 [@vecchio1992; @kotsovos2019].
 
+```{python}
+#| label: load-manifest
+#| echo: false
+#| warning: false
+import json
+from pathlib import Path
+
+MANIFEST = json.loads(
+    Path("../docs/assets/duong_shear/duong_shear_metrics.json").read_text()
+)
+```
+
 # Failure mode and capacity
 
-@tbl-capacity lists the three quantities the benchmark checks. The reporter
-correctly identifies the first-storey beam as the shear-governing member, and
-the explicit empirical shear backbone reproduces the stage-1 lateral peak.
-
-| quantity | value | note |
-|---|---|---|
-| simplified-MCFT member capacity | ≈ 295 kN | conservative-high vs experiment |
-| experimental stage-1 lateral peak | ≈ 220 kN | [@duong2007] |
-| nonlinear shear backbone peak | ≈ 227 kN (1.03×) | explicit backbone |
-
-: Failure-mode and capacity checks against the Duong frame. {#tbl-capacity}
-
-@fig-capacity contrasts the three. The reporter's *mode* is correct, and the
-backbone reproduces the peak; the auto simplified-MCFT member capacity is
-conservative-high (~1.5× the effective experimental value), the documented
-MCFT-vs-Kotsovos difference.
+@tbl-capacity lists the quantities the benchmark checks, regenerated from the
+manifest. The reporter identifies the first-storey beam as the shear-governing
+member (DCR ≥ 1.0), and the explicit empirical shear backbone reproduces the
+stage-1 lateral peak.
 
 ```{python}
-#| label: fig-capacity
-#| fig-cap: "Shear capacity levels against the Duong frame — MCFT member capacity, experimental peak, and backbone peak."
-#| fig-width: 6.4
-#| fig-height: 3.6
+#| label: tbl-capacity
+#| output: asis
+#| warning: false
+c = MANIFEST["mcfT_capacity"]
+r = MANIFEST["reporter"]
+m = MANIFEST["models"]
+print("| quantity | value | note |")
+print("|---|---|---|")
+print(f"| simplified-MCFT member capacity | ≈ {c['backbone_vn_kN']:.0f} kN (V_c {c['vc_kN']:.0f} + V_s {c['vs_kN']:.0f}) | conservative-high vs experiment |")
+print(f"| governing member (reporter) | element {r['governing_elem']} (first-storey beam), DCR {r['governing_dcr']:.2f} | matches mid-span diagonal failure |")
+print(f"| flexure-only pushover peak | {m['flexure_only']['peak_kN']:.0f} kN | no shear mechanism |")
+print(f"| auto MCFT backbone peak | {m['auto_mcft']['peak_kN']:.0f} kN | ≈ flexure-only (MCFT peak high) |")
+print(f"| explicit backbone peak | {m['explicit_backbone']['peak_kN']:.0f} kN ({m['explicit_backbone']['peak_ratio']:.2f}×) | post-peak drop {m['explicit_backbone']['post_peak_drop_pct']:.0f} % |")
+print(f"| experimental stage-1 lateral peak | ≈ {MANIFEST['experimental']['peak_kN']:.0f} kN | [@duong2007] |")
+```
+
+# Pushover response
+
+@fig-curves overlays the three pushovers. The flexure-only path and the auto
+MCFT backbone both over-predict the peak (≈ 345 kN) — the auto simplified-MCFT
+member capacity (~295 kN) does not engage the beam's shear failure. Only the
+explicit empirical backbone (peak ≈ 200 kN, a Kotsovos-type capacity) triggers
+the shear failure, landing at ≈ 230 kN with a sharp post-peak descent.
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Monotonic pushover backbones of the Duong frame — flexure-only, auto MCFT, and explicit empirical shear backbone."
+#| fig-width: 7
+#| fig-height: 4.6
 #| warning: false
 import matplotlib.pyplot as plt
 
-labels = ["simplified-MCFT\nmember capacity", "experimental\nstage-1 peak", "nonlinear shear\nbackbone"]
-values = [295, 220, 227]
-colors = ["0.6", "#d62728", "#2ca02c"]
-
-fig, ax = plt.subplots(figsize=(6.4, 3.6))
-ax.bar(labels, values, color=colors)
-ax.axhline(220, color="#d62728", ls=":", lw=0.8)
-ax.set_ylabel("lateral load (kN)")
-ax.set_ylim(0, 340)
-ax.grid(axis="y", alpha=0.3)
-fig.tight_layout()
+fig, ax = plt.subplots(figsize=(7, 4.6))
+for key, label, ls in [
+    ("flexure_only", "flexure-only", "--"),
+    ("auto_mcft", "auto MCFT backbone", "-."),
+    ("explicit_backbone", "explicit backbone", "-"),
+]:
+    m = MANIFEST["models"][key]
+    ax.plot(m["curve"]["disp_mm"], m["curve"]["base_shear_kN"], ls, label=label)
+ax.axhline(MANIFEST["experimental"]["peak_kN"], color="#d62728", ls=":", label="experimental stage-1 peak (220 kN)")
+ax.set_xlabel("displacement (mm)")
+ax.set_ylabel("base shear (kN)")
+ax.legend(fontsize=8)
+ax.grid(alpha=0.3)
 ```
+
+# Discussion
+
+The reporter's *mode* is correct, and the explicit backbone reproduces the
+stage-1 peak; the auto simplified-MCFT member capacity is conservative-high
+(~1.5× the effective experimental value). This is the documented difference
+between MCFT-family models (ours and Guner's DSFM, both ≈ 300–350 kN) and the
+Kotsovos compressive-force-path model (which matched the 220 kN stage-1 peak)
+— see `docs/shear_failure_modelling.md` §3.4.
 
 # Conclusion
 
 The failure-mode reporter identifies the correct shear-critical member, and the
-explicit shear backbone reproduces the stage-1 peak to 1.03×. The member-level
-MCFT capacity remains a conservative-high bound, as documented in
-`docs/shear_failure_modelling.md`.
+explicit shear backbone reproduces the stage-1 peak within the acceptance band
+with a ≥ 15 % post-peak descent. The member-level MCFT capacity remains a
+conservative-high bound, as documented in `docs/shear_failure_modelling.md`.
+
+# Reproducibility
+
+The comparison reads `docs/assets/duong_shear/duong_shear_metrics.json`,
+regenerated by `fea_toolkit.benchmarks.duong_shear_run`:
+
+```{python}
+#| eval: false
+from fea_toolkit.benchmarks.duong_shear_run import write_manifest
+
+write_manifest()  # → docs/assets/duong_shear/duong_shear_metrics.json
+```
 
 # References {.unnumbered}

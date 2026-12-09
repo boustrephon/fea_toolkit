@@ -13,8 +13,8 @@ abstract: |
   (`forceBeamColumn`) to **1.07× peak and 1.03× secant** once auto-generated
   rigid joint end zones are added — inside the ±10–15 % acceptance band with no
   calibration, and consistent with the independent Kotsovos & Zygouris (2019)
-  prediction (0.91×). The numbers are the documented validation history of
-  `docs/vecchio_emara_benchmark.md`.
+  prediction (0.91×). The curves and metrics are regenerated from the committed
+  manifest `docs/assets/vecchio_emara/vecchio_emara_metrics.json`.
 format:
   html:
     code-fold: true
@@ -32,29 +32,74 @@ benchmark: a one-bay two-storey frame (3500 mm span, 2000 mm storeys, all
 members 300 × 400 mm, 4 No. 20M bars per face, No. 10M ties @ 125 mm,
 f′꜀ = 30 MPa), loaded with 700 kN per column and pushed monotonically to
 155 mm. Its published response — peak ≈ 330 kN near 50 mm, secant stiffness at
-yield ≈ 6.1 kN/mm, energy 44.4 kN·m — is a stable, widely reproduced target
-[@guner2008; @kotsovos2019].
+yield ≈ 6.1 kN/mm — is a stable, widely reproduced target [@guner2008;
+@kotsovos2019].
 
 The toolkit's three-pass validation history (summarised in
 `docs/vecchio_emara_benchmark.md`) isolates the two model-fidelity decisions
 that matter: the **element formulation** and the **joint idealisation**.
 
+```{python}
+#| label: load-manifest
+#| echo: false
+#| warning: false
+import json
+from pathlib import Path
+
+MANIFEST = json.loads(
+    Path("../docs/assets/vecchio_emara/vecchio_emara_metrics.json").read_text()
+)
+PASS_KEYS = ["pass1_disp", "pass2_force", "pass3_rigid"]
+```
+
 # The three validation passes
 
 @tbl-passes records the peak and secant-stiffness ratio of each pass against the
-experiment.
+experiment, regenerated from the manifest.
 
-| Configuration | Peak (kN) | Peak ratio | Secant @ 50 mm (kN/mm) | Secant ratio |
-|---|---|---|---|---|
-| Experimental (V&E 1992) | ≈ 330 | 1.00 | ≈ 6.1 | 1.00 |
-| Kotsovos & Zygouris (2019) | ≈ 300 | 0.91 | — | — |
-| Pass 1: `dispBeamColumn` (centreline) | ≈ 495 | 1.50 | ≈ 8.6 | 1.41 |
-| Pass 2: `forceBeamColumn` | ≈ 291 | 0.88 | ≈ 5.6 | 0.93 |
-| **Pass 3: + rigid joint end zones** | **≈ 353** | **1.07** | **≈ 6.3** | **1.03** |
+```{python}
+#| label: tbl-passes
+#| output: asis
+#| warning: false
+exp = MANIFEST["experimental"]
+print("| Configuration | Peak (kN) | Peak ratio | Secant @ 50 mm | Secant ratio |")
+print("|---|---|---|---|---|")
+print(f"| Experimental (V&E 1992) | ≈ {exp['peak_kN']:.0f} | 1.00 | ≈ {exp['secant_kN_per_m']/1e3:.1f} kN/mm | 1.00 |")
+k = MANIFEST["kotsovos"]
+print(f"| Kotsovos & Zygouris (2019) | ≈ {k['peak_kN']:.0f} | {k['peak_ratio']:.2f} | — | — |")
+for key in PASS_KEYS:
+    m = MANIFEST["models"][key]
+    print(f"| {m['label']} | {m['peak_kN']:.0f} | {m['peak_ratio']:.2f} | {m['secant_kN_per_m']/1e3:.1f} kN/mm | {m['secant_ratio']:.2f} |")
+```
 
-: The three model-fidelity passes against the Vecchio–Emara experiment. {#tbl-passes}
+# Pushover response
 
-# Peak and secant comparison
+@fig-curves overlays the three regenerated backbones. The joint/element choices
+move the strength and the initial stiffness, but the shape — a monotonic rise to
+155 mm — is shared; none of the three reproduces the experimental post-peak
+descent (see @sec-discussion).
+
+```{python}
+#| label: fig-curves
+#| fig-cap: "Monotonic pushover backbones of the three model-fidelity passes (base shear vs displacement)."
+#| fig-width: 7
+#| fig-height: 4.8
+#| warning: false
+import matplotlib.pyplot as plt
+
+fig, ax = plt.subplots(figsize=(7, 4.8))
+for key, ls in zip(PASS_KEYS, [":", "--", "-"]):
+    m = MANIFEST["models"][key]
+    ax.plot(m["curve"]["disp_mm"], m["curve"]["base_shear_kN"], ls, label=m["label"])
+ax.axhline(MANIFEST["experimental"]["peak_kN"], color="0.4", ls=":", label="experimental peak (330 kN)")
+ax.axhline(MANIFEST["kotsovos"]["peak_kN"], color="0.6", ls="-.", label="Kotsovos & Zygouris (300 kN)")
+ax.set_xlabel("displacement (mm)")
+ax.set_ylabel("base shear (kN)")
+ax.legend(fontsize=8)
+ax.grid(alpha=0.3)
+```
+
+# Peak comparison
 
 @fig-ratio plots the peak-load ratio of each configuration against the
 experiment (1.00) with the ±15 % acceptance band. The flexure-only
@@ -72,7 +117,7 @@ auto-generated rigid joint end zones (Level 1 joint modelling) lifts it to
 import matplotlib.pyplot as plt
 
 labels = ["Kotsovos\n(2019)", "Pass 1\ndispBeamColumn", "Pass 2\nforceBeamColumn", "Pass 3\n+ rigid zones"]
-ratios = [0.91, 1.50, 0.88, 1.07]
+ratios = [MANIFEST["kotsovos"]["peak_ratio"]] + [MANIFEST["models"][k]["peak_ratio"] for k in PASS_KEYS]
 colors = ["0.6", "#d62728", "#1f77b4", "#2ca02c"]
 
 fig, ax = plt.subplots(figsize=(7, 3.6))
@@ -86,13 +131,34 @@ ax.grid(axis="y", alpha=0.3)
 fig.tight_layout()
 ```
 
-# Conclusion
+# Discussion {#sec-discussion}
 
 The correct element formulation (flexibility-based) plus the correct joint
 idealisation (rigid end zones) reproduces the Vecchio–Emara peak to 1.07× and
-secant to 1.03× — inside the acceptance band and within a few percent of the
-independent Kotsovos & Zygouris prediction (0.91×). The remaining post-peak
-shape discrepancy (the model keeps rising where the experiment descends) is
-tracked in `docs/vecchio_emara_benchmark.md` §8.
+secant to 1.03×. The remaining **post-peak shape** discrepancy — the model keeps
+rising where the experiment descends after ≈ 50 mm — is a cracked-shear /
+bond-slip limitation tracked in `docs/vecchio_emara_benchmark.md` §8 (the
+`Concrete02` strain-softening and `Bond_SP01` slip-spring variants bring a real
+descent but not the full experimental branch).
+
+# Conclusion
+
+The pipeline reproduces the Vecchio–Emara peak to 1.07× and secant to 1.03× —
+inside the acceptance band and within a few percent of the independent Kotsovos
+& Zygouris prediction (0.91×). The numbers in this document are regenerated from
+a committed manifest by the code below.
+
+# Reproducibility
+
+The comparison reads `docs/assets/vecchio_emara/vecchio_emara_metrics.json`,
+regenerated by `fea_toolkit.benchmarks.vecchio_emara_run`:
+
+```{python}
+#| eval: false
+from fea_toolkit.benchmarks.vecchio_emara_run import write_manifest
+
+write_manifest()  # → docs/assets/vecchio_emara/vecchio_emara_metrics.json
+```
 
 # References {.unnumbered}
+
