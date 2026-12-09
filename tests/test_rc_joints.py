@@ -99,7 +99,7 @@ def test_rc_joint_inferred_when_enabled():
     assert spec is not None
     assert spec.node_id == "2"
     assert spec.column_element_id in ("c1", "c2")
-    assert set(spec.beam_element_ids) == {"b1", "b2"}
+    assert {b.element_id for b in spec.beams} == {"b1", "b2"}
     # Joint geometry from the connected sections.
     assert spec.fc == pytest.approx(30.0e6)
     assert spec.width == pytest.approx(0.4)  # column depth (beam-axis extent)
@@ -119,15 +119,58 @@ def test_bar_groups_inferred_from_sections():
     assert col.fu == pytest.approx(660.0e6)
     assert col.es == pytest.approx(200.0e9)
 
-    top, bot = spec.beam_top, spec.beam_bottom
-    assert top.location == "beamTop"
-    assert top.nbars == 3
-    assert top.dbar == pytest.approx(0.016)
-    assert top.ljoint == pytest.approx(0.4)  # develops across the column depth
-    assert bot.location == "beamBot"
-    assert bot.nbars == 2
-    assert bot.dbar == pytest.approx(0.016)
-    assert bot.ljoint == pytest.approx(0.4)
+    # Both beams (symmetric here) carry the same bottom/top groups.
+    for bar in spec.beams:
+        top, bot = bar.top, bar.bottom
+        assert top.location == "beamTop"
+        assert top.nbars == 3
+        assert top.dbar == pytest.approx(0.016)
+        assert top.ljoint == pytest.approx(0.4)  # develops across the column depth
+        assert bot.location == "beamBot"
+        assert bot.nbars == 2
+        assert bot.dbar == pytest.approx(0.016)
+        assert bot.ljoint == pytest.approx(0.4)
+
+
+def test_asymmetric_beams_use_their_own_bars():
+    """Left and right beams with different reinforcement calibrate their own faces.
+
+    The native element has per-face bar-slip springs, so a heavier right beam
+    (5 top / 3 bottom @ 20 mm) and a lighter left beam (3 top / 2 bottom @
+    16 mm) each contribute their own groups — no single "beam" population is
+    assumed (the "more area passes through" rule is a detailing override, not
+    an automatic inference).
+    """
+    md = _rc_frame()
+    md.sections["RC_BM2"] = ConcreteRectangularSection(
+        name="RC_BM2",
+        shape="Rectangular",
+        material="CONC",
+        depth=0.5,
+        bf=0.3,
+        cover=0.04,
+        top_bars=5,
+        bot_bars=3,
+        top_bar_dia=0.02,
+        bot_bar_dia=0.02,
+        rebar_material="REBAR",
+    )
+    md.frame_assignments["b2"] = "RC_BM2"
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    spec = mm.rc_joints["2"]
+    by_id = {b.element_id: b for b in spec.beams}
+    left, right = by_id["b1"], by_id["b2"]
+    # b1 (left) keeps the original 3 top / 2 bottom @ 16 mm.
+    assert left.top.nbars == 3
+    assert left.top.dbar == pytest.approx(0.016)
+    assert left.bottom.nbars == 2
+    # b2 (right) uses its own 5 top / 3 bottom @ 20 mm.
+    assert right.top.nbars == 5
+    assert right.top.dbar == pytest.approx(0.02)
+    assert right.bottom.nbars == 3
+    # Both still develop across the shared column depth.
+    assert left.top.ljoint == pytest.approx(0.4)
+    assert right.top.ljoint == pytest.approx(0.4)
 
 
 def test_rc_joints_default_off():
@@ -147,7 +190,7 @@ def test_rebar_fy_override_precedes_material():
     """``rebar_Fy_override`` (SI Pa) wins over the section's rebar material."""
     spec = _spec(_rc_frame(), rebar_Fy_override=600.0e6)
     assert spec.column.fy == pytest.approx(600.0e6)
-    assert spec.beam_top.fy == pytest.approx(600.0e6)
+    assert spec.beams[0].top.fy == pytest.approx(600.0e6)
 
 
 def test_non_rc_beam_skips_joint():

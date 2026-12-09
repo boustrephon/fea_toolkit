@@ -47,6 +47,7 @@ from ..model.mesh_model import (
     AreaOffset,
     BarSlipGroup,
     BeamColumnJointSpec,
+    BeamJointBars,
     MeshModel,
     NodalSpring,
     PanelZoneSpec,
@@ -1591,9 +1592,10 @@ class Preprocessor:
         for nid in joints:
             col_eid = cols_at[nid][0]
             col_sec = sections.get(assignments.get(col_eid))
-            beam_sec = sections.get(assignments.get(beams_at[nid][0]))
+            beam_eids = beams_at[nid]
+            beam_secs = [sections.get(assignments.get(e)) for e in beam_eids]
             spec = self._build_rc_joint_spec(
-                nid, col_eid, beams_at[nid], col_sec, beam_sec, materials, units
+                nid, col_eid, beam_eids, beam_secs, col_sec, materials, units
             )
             if spec is None:
                 continue
@@ -1605,20 +1607,21 @@ class Preprocessor:
         nid: str,
         col_eid: str,
         beam_eids: list[str],
+        beam_secs: list,
         col_sec,
-        beam_sec,
         materials: dict,
         units: dict,
     ) -> Optional[BeamColumnJointSpec]:
         """Build one :class:`BeamColumnJointSpec` from the connected sections.
 
-        Returns ``None`` when either member is not a concrete section or the
-        joint geometry is degenerate (the joint is skipped with a warning).
+        Returns ``None`` when the column or any beam is not a concrete section,
+        or the joint geometry is degenerate (the joint is skipped with a
+        warning).  Each beam contributes its *own* bottom/top groups — the
+        native element has per-face bar-slip springs, so a left and a right
+        beam with different reinforcement each calibrate their own face.
         """
-        if not (
-            isinstance(col_sec, (ConcreteRectangularSection, ConcreteCircularSection))
-            and isinstance(beam_sec, (ConcreteRectangularSection, ConcreteCircularSection))
-        ):
+        concrete = (ConcreteRectangularSection, ConcreteCircularSection)
+        if not isinstance(col_sec, concrete) or not all(isinstance(s, concrete) for s in beam_secs):
             self._log.warning(
                 "elements",
                 f"  ⚠ RC joint '{nid}': column/beam sections are not concrete "
@@ -1627,10 +1630,11 @@ class Preprocessor:
             return None
 
         # Joint extent: width = column in-plane depth (beam axis), height =
-        # beam in-plane depth (column axis), depth = column out-of-plane width.
+        # beam in-plane depth (column axis; deepest beam), depth = column
+        # out-of-plane width.
         width = getattr(col_sec, "depth", 0.0) or getattr(col_sec, "diameter", 0.0)
-        height = getattr(beam_sec, "depth", 0.0) or getattr(beam_sec, "diameter", 0.0)
         depth = getattr(col_sec, "bf", 0.0) or getattr(col_sec, "diameter", 0.0)
+        height = max((getattr(s, "depth", 0.0) or getattr(s, "diameter", 0.0)) for s in beam_secs)
         if width <= 0.0 or height <= 0.0:
             self._log.warning(
                 "elements",
@@ -1641,23 +1645,32 @@ class Preprocessor:
 
         fc = self._concrete_fc(col_sec, materials, units)
         col_fy, col_es, col_fu, col_esh = self._rebar_strengths(col_sec, materials, units)
-        bm_fy, bm_es, bm_fu, bm_esh = self._rebar_strengths(beam_sec, materials, units)
-
         col_n, col_d = self._section_bar_face(col_sec, "column")
-        top_n, top_d = self._section_bar_face(beam_sec, "beamTop")
-        bot_n, bot_d = self._section_bar_face(beam_sec, "beamBot")
+
+        beams = []
+        for eid, beam_sec in zip(beam_eids, beam_secs):
+            bm_fy, bm_es, bm_fu, bm_esh = self._rebar_strengths(beam_sec, materials, units)
+            top_n, top_d = self._section_bar_face(beam_sec, "beamTop")
+            bot_n, bot_d = self._section_bar_face(beam_sec, "beamBot")
+            beams.append(
+                BeamJointBars(
+                    element_id=eid,
+                    bottom=BarSlipGroup(
+                        "beamBot", bot_d, bot_n, bm_fy, bm_fu, bm_es, bm_esh, width
+                    ),
+                    top=BarSlipGroup("beamTop", top_d, top_n, bm_fy, bm_fu, bm_es, bm_esh, width),
+                )
+            )
 
         return BeamColumnJointSpec(
             node_id=nid,
             column_element_id=col_eid,
-            beam_element_ids=list(beam_eids),
             fc=fc,
             width=width,
             height=height,
             depth=depth,
             column=BarSlipGroup("column", col_d, col_n, col_fy, col_fu, col_es, col_esh, height),
-            beam_bottom=BarSlipGroup("beamBot", bot_d, bot_n, bm_fy, bm_fu, bm_es, bm_esh, width),
-            beam_top=BarSlipGroup("beamTop", top_d, top_n, bm_fy, bm_fu, bm_es, bm_esh, width),
+            beams=beams,
             bond=str(self.config.get("joint_bond", "strong")),
         )
 

@@ -71,9 +71,12 @@ Proposed shape (fields finalised at implementation):
 - geometry — `width` (column in-plane depth), `height` (beam in-plane depth),
   `depth` (column out-of-plane width).
 - `fc` — concrete strength (SI, Pa).
-- three bar groups — `column`, `beam_bottom`, `beam_top` — each carrying
-  `dbar`, `nbars`, `fy`, `fu`, and the joint development length; this mirrors
-  the benchmark's `BarSlipSpec`.
+- bar groups — one `column` group (the bars passing through the joint) plus,
+  **per beam**, a `beam_bottom` / `beam_top` pair (each beam's own bars anchor
+  into its face) — each group carrying `dbar`, `nbars`, `fy`, `fu`, and the
+  joint development length; this mirrors the benchmark's `BarSlipSpec`, but the
+  native element's per-face bar-slip springs mean a left and a right beam with
+  different reinforcement each calibrate their own face.
 - calibration assumptions (with documented defaults) — `bond`
   (`"strong"`/`"weak"`, the `BarSlip` flag) and `transverse_reinforcement`
   (ratio + yield strength for the MCFT shear panel).
@@ -86,9 +89,9 @@ straight from the beam section, and the column group is one extreme face of the
 column's bars.  The spec records the *resolved* groups (`dbar`, `nbars`, `fy`,
 `fu`, `es`, `esh`, development length), not the raw section area.
 
-✅ Landed — `BarSlipGroup` + `BeamColumnJointSpec` in `model/mesh_model.py`
-(model units, consistent with `PanelZoneSpec`), the `MeshModel.rc_joints`
-field, and `Preprocessor._prepare_rc_joints` (gated on
+✅ Landed — `BarSlipGroup` + `BeamJointBars` + `BeamColumnJointSpec` in
+`model/mesh_model.py` (model units, consistent with `PanelZoneSpec`), the
+`MeshModel.rc_joints` field, and `Preprocessor._prepare_rc_joints` (gated on
 `joint_model="lowes_altoontash"`), cross-checked by `tests/test_rc_joints.py`.
 
 ## Surface — a `set_joint_model` verb + `Selection`
@@ -178,15 +181,18 @@ N/mm/MPa reference, plus a kN-m stress-scaling guard.
 
 ## Open questions
 
-- ~~Exact rebar-group inference rules~~ — **resolved**: beam-top / beam-bottom
-  come straight from the beam section's `top_bars`/`bot_bars` +
-  `top_bar_dia`/`bot_bar_dia`; the column group is one extreme face
-  (`max(top_bars, bot_bars)`); the development length is the *other* member's
-  depth (beam bars → column depth, column bars → beam depth); `fy`/`es` use the
-  three-level rebar lookup (override → material → defaults), `fu` falls back to
-  1.5×`fy`, `esh` to 0.002×`Es`.  Still open: the circular-section face split
-  and the `BarSlip` `wid`/`dep` joint-dimension mapping (deferred to builder
-  emission).
+- ~~Exact rebar-group inference rules~~ — **resolved**: each beam contributes
+  its *own* bottom/top groups from its section's `top_bars`/`bot_bars` +
+  `top_bar_dia`/`bot_bar_dia` (the native element has per-face springs, so a
+  left and a right beam with different reinforcement each calibrate their own
+  face); the column group is one extreme face (`max(top_bars, bot_bars)`); the
+  development length is the *other* member's depth (beam bars → column depth,
+  column bars → beam depth); `fy`/`es` use the three-level rebar lookup
+  (override → material → defaults), `fu` falls back to 1.5×`fy`, `esh` to
+  0.002×`Es`.  The "more area passes through" detailing rule is a **user
+  override** (the `bars` param), never an automatic inference.  Still open: the
+  circular-section face split and the `BarSlip` `wid`/`dep` joint-dimension
+  mapping (deferred to builder emission).
 - MCFT shear-panel inputs: default transverse-reinforcement ratio/yield when the
   section does not carry stirrup data.
 - Interaction with the existing `bond_slip` member-end option (member bond-slip

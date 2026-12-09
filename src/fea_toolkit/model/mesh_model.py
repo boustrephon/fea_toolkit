@@ -217,6 +217,25 @@ class BarSlipGroup:
 
 
 @dataclass
+class BeamJointBars:
+    """The bar groups of one beam framing into a joint (per member end).
+
+    A beam's own bottom and top bars anchor into the joint and drive that
+    member's two bar-slip springs.  Stored *per beam* because the beams framing
+    into an interior joint may carry different reinforcement (left vs right).
+
+    Attributes:
+        element_id: The beam element id (the member end at the joint).
+        bottom: The beam's bottom bar group.
+        top: The beam's top bar group.
+    """
+
+    element_id: str
+    bottom: BarSlipGroup
+    top: BarSlipGroup
+
+
+@dataclass
 class BeamColumnJointSpec:
     """Lowes--Altoontash 13-spring joint at one RC beam-column joint.
 
@@ -225,41 +244,39 @@ class BeamColumnJointSpec:
     :class:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder` only
     selects and emits.  Unlike the steel :class:`PanelZoneSpec` (one
     rotational spring), the RC joint is the native 13-spring
-    ``beamColumnJoint`` element: 8 ``BarSlip`` springs (from three bar
-    groups), 4 near-rigid interface-shear springs and 1 MCFT shear-panel
-    spring.  No topology is split — the native element is emitted in place.
+    ``beamColumnJoint`` element: 8 ``BarSlip`` springs (from the column group
+    and each beam's own bottom/top groups), 4 near-rigid interface-shear
+    springs and 1 MCFT shear-panel spring.  No topology is split — the native
+    element is emitted in place.
 
-    The three bar groups are *inferred* from the connected members' sections:
-    the column group is the column's longitudinal bars passing through the
-    joint (one extreme face), and the beam-top / beam-bottom groups are the
-    beam's own top / bottom bars anchoring into the joint.
+    The bar groups are *inferred* from the connected members' sections: the
+    column group is the column's longitudinal bars passing through the joint
+    (one extreme face), and each beam contributes its *own* bottom / top bars —
+    the native element has per-face bar-slip springs, so a left and a right
+    beam with different reinforcement each calibrate their own face.
 
     Attributes:
         node_id: The joint node (the column passes through it).
         column_element_id: The column framing into the joint.
-        beam_element_ids: The beams framing into the joint (>=1).
         fc: Concrete strength (model stress units).
         width: Joint width — the column's in-plane depth (joint extent along
             the beam axis).
         height: Joint height — the beam's in-plane depth (joint extent along
-            the column axis).
+            the column axis); for unequal beams, the deepest beam.
         depth: Joint depth — the column's out-of-plane width.
         column: The column bar group (bars passing through the joint).
-        beam_bottom: The beam bottom bar group.
-        beam_top: The beam top bar group.
+        beams: One :class:`BeamJointBars` per beam framing into the joint.
         bond: ``BarSlip`` bond-strength flag (``"strong"`` | ``"weak"``).
     """
 
     node_id: str
     column_element_id: str
-    beam_element_ids: list[str]
     fc: float
     width: float
     height: float
     depth: float
     column: BarSlipGroup
-    beam_bottom: BarSlipGroup
-    beam_top: BarSlipGroup
+    beams: list[BeamJointBars]
     bond: str = "strong"
 
 
