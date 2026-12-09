@@ -16,6 +16,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from ..model.confinement import kent_park_confined
 from .lowes_altoontash_joint import (
     JointModel,
     build_composed_joint,
@@ -44,64 +45,9 @@ class FrameModel:
 
 
 # ── Modified Kent--Park confined concrete (procMKPC.tcl) ──
-def kent_park_confined(
-    fc_unconf: float,
-    ec_unconf: float,
-    y: float,
-    z: float,
-    cov: float,
-    ts_space: float,
-    ts_length: float,
-    ts_fy: float,
-    ts_area: float,
-) -> dict[str, float]:
-    """Reproduce ``procMKPC.tcl`` (modified Kent--Park) confined-concrete points.
-
-    Inputs are in mm / MPa (the empirical Kent--Park formulae run in psi/inch
-    internally via ``Strfactor=145`` / ``Lenfactor=1/25.4``, exactly as the
-    reference).  Returns the Concrete01 envelope values keyed by
-    ``unconf_fcu``, ``unconf_ecu``, ``conf_fc``, ``conf_ec``, ``conf_fcu``,
-    ``conf_ecu``.
-    """
-    strfactor = 145.0
-    lenfactor = 1.0 / 25.4
-    ec_unconf_ult = -0.004
-
-    sec_wid = lenfactor * z
-    sec_dep = lenfactor * y
-    cover = lenfactor * cov
-    u_fc = -strfactor * fc_unconf  # psi, positive
-    u_e0 = -ec_unconf
-    u_ecu = -ec_unconf_ult
-
-    hoop_spc = lenfactor * ts_space
-    hoop_lngth = lenfactor * ts_length
-    hoop_fy = strfactor * ts_fy
-    hoop_area = ts_area * lenfactor * lenfactor
-
-    rho_s = (hoop_lngth * hoop_area) / ((sec_wid - 2 * cover) * (sec_dep - 2 * cover) * hoop_spc)
-    b = sec_wid - 2 * cover
-    temp = b / hoop_spc
-    e50u = (3 + 0.002 * u_fc) / (u_fc - 1000)
-    e50h = 3 * rho_s * temp**0.5 / 4
-    zm = 0.5 * (u_fc - 1000) / (3 + 0.002 * u_fc)
-    z_kp = 0.5 / (e50u + e50h - u_e0)
-    k = 1 + rho_s * hoop_fy / u_fc
-
-    unconf_fcu = -u_fc * (1 - zm * (u_ecu - u_e0)) / strfactor
-    conf_ec = -k * u_e0
-    conf_fc = -k * u_fc / strfactor
-    conf_fcu = 0.2 * conf_fc
-    conf_ecu = -(0.8 / z_kp - conf_ec)
-
-    return {
-        "unconf_fcu": unconf_fcu,
-        "unconf_ecu": ec_unconf_ult,
-        "conf_fc": conf_fc,
-        "conf_ec": conf_ec,
-        "conf_fcu": conf_fcu,
-        "conf_ecu": conf_ecu,
-    }
+# Re-exported from ``fea_toolkit.model.confinement`` (unit-agnostic, defaulting
+# to the benchmark's MPa→psi conversion) so the benchmark callers and
+# ``tests/test_lowes_altoontash_cruciform.py`` keep importing it from here.
 
 
 # ── PR1 specimen geometry and material properties (mm / MPa, PR1.tcl) ──

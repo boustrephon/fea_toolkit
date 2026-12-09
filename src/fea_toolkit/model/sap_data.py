@@ -1439,6 +1439,7 @@ class ConcreteRectangularSection(Section):
     # (``TieSizeL`` / ``TieSpacingT`` / ``RebarMatT``) when available.
     tie_diameter: Optional[float] = None  # tie bar diameter
     tie_spacing: Optional[float] = None  # centre-to-centre spacing
+    tie_length: Optional[float] = None  # total transverse steel length per hoop
     tie_fy: Optional[float] = None  # tie yield strength
     # SAP2000 transverse rebar material name (``RebarMatT``).  Used to
     # resolve ``tie_fy`` when not provided directly.  None → framework
@@ -1520,6 +1521,53 @@ class ConcreteRectangularSection(Section):
         except ValueError:
             return None
         return {"fcc": res.fcc, "ecc": res.ecc, "ecu": res.ecu}
+
+    def kent_park_confinement(
+        self, fc: float, tie_fy: float, *, stress_to_psi: float = 145.0
+    ) -> Optional[dict[str, float]]:
+        """Compute modified Kent--Park (Scott et al. 1982) confined-concrete points.
+
+        Requires the transverse-steel fields ``tie_diameter`` (→ bar area),
+        ``tie_spacing`` and ``tie_length`` plus a positive ``tie_fy``.  Returns
+        ``None`` when any is missing (the caller falls back to Mander or the
+        1.25× heuristic), exactly as :meth:`fiber_confinement` does.
+
+        Args:
+            fc: Unconfined concrete compressive strength (model units).
+            tie_fy: Transverse (tie) rebar yield strength (model units).
+            stress_to_psi: Model-stress → psi conversion factor.
+
+        Returns:
+            Dict with the ``Concrete01`` envelope points ``unconf_fcu``,
+            ``unconf_ecu``, ``conf_fc``, ``conf_ec``, ``conf_fcu``, ``conf_ecu``
+            (compression negative), or ``None`` when tie data is incomplete.
+        """
+        if not (
+            self.tie_diameter
+            and self.tie_diameter > 0
+            and self.tie_spacing
+            and self.tie_spacing > 0
+            and self.tie_length
+            and self.tie_length > 0
+            and tie_fy
+            and tie_fy > 0
+        ):
+            return None
+        tie_area = math.pi * self.tie_diameter**2 / 4.0
+        from .confinement import kent_park_confined
+
+        return kent_park_confined(
+            fc,
+            0.002,
+            self.depth,
+            self.bf,
+            self.cover,
+            self.tie_spacing,
+            self.tie_length,
+            tie_fy,
+            tie_area,
+            stress_to_psi=stress_to_psi,
+        )
 
     def fiber_roles(self) -> list[str]:
         return ["concrete", "core", "rebar"]

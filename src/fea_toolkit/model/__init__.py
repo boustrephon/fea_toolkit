@@ -40,6 +40,7 @@ from .checks import (
 from .confinement import (
     ConfinementData,
     ConfinementResult,
+    kent_park_confined,
     mander_confined,
 )
 from .csm import (
@@ -402,9 +403,10 @@ __all__ = [
     "identify_stories",
     "identify_systems",
     "is_steel_section",
+    # Confinement
+    "kent_park_confined",
     "list_load_sources",
     "load_rows",
-    # Confinement
     "mander_confined",
     "merge_combination_sets",
     "mesh_area_elements",

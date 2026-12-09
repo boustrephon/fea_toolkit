@@ -319,3 +319,76 @@ def mander_confined(data: ConfinementData) -> ConfinementResult:
         rho_s=rho_s,
         f_l=f_l,
     )
+
+
+def kent_park_confined(
+    fc_unconf: float,
+    ec_unconf: float,
+    y: float,
+    z: float,
+    cov: float,
+    ts_space: float,
+    ts_length: float,
+    ts_fy: float,
+    ts_area: float,
+    *,
+    stress_to_psi: float = 145.0,
+) -> dict[str, float]:
+    """Modified Kent--Park (Scott et al. 1982) confined-concrete envelope.
+
+    Reproduces the OpenSees ``procMKPC.tcl`` / ``PR1.tcl`` reference (PEER
+    Report 2003/10 §4.3).  The descending-branch constants are empirical and
+    calibrated in psi, so the strengths are converted to psi via
+    ``stress_to_psi`` and the resulting strengths converted back; the
+    volumetric-tie ratio ``rho_s`` and the core-width/spacing ratio are
+    unit-agnostic.  Inputs are in one consistent unit system; ``stress_to_psi``
+    is the model-stress → psi factor (``145.0`` for a MPa model, the benchmark
+    convention).
+
+    Args:
+        fc_unconf: Unconfined concrete compressive strength (model stress).
+        ec_unconf: Strain at unconfined peak stress (magnitude, e.g. 0.002).
+        y: Section depth (model length) — ``sec_wid``/``sec_dep`` in the
+            reference use ``z`` for width and ``y`` for depth.
+        z: Section width (model length).
+        cov: Clear cover to the longitudinal bar centreline (model length).
+        ts_space: Transverse (tie/hoop) spacing (model length).
+        ts_length: Total transverse steel length per hoop (model length).
+        ts_fy: Transverse steel yield strength (model stress).
+        ts_area: Transverse bar area (model length²).
+        stress_to_psi: Model-stress → psi conversion factor.
+
+    Returns:
+        Dict of ``Concrete01`` envelope points, compression negative:
+        ``unconf_fcu``, ``unconf_ecu``, ``conf_fc``, ``conf_ec``, ``conf_fcu``,
+        ``conf_ecu``.
+    """
+    fc = abs(fc_unconf)
+    ec = abs(ec_unconf)
+    u_fc = stress_to_psi * fc
+    u_e0 = ec
+    u_ecu = 0.004
+
+    core_w = z - 2.0 * cov
+    core_d = y - 2.0 * cov
+    rho_s = (ts_length * ts_area) / (core_w * core_d * ts_space)
+    temp = core_w / ts_space
+    e50u = (3.0 + 0.002 * u_fc) / (u_fc - 1000.0)
+    e50h = 3.0 * rho_s * math.sqrt(temp) / 4.0
+    zm = 0.5 * (u_fc - 1000.0) / (3.0 + 0.002 * u_fc)
+    z_kp = 0.5 / (e50u + e50h - u_e0)
+    k = 1.0 + rho_s * ts_fy / fc
+
+    unconf_fcu = -fc * (1.0 - zm * (u_ecu - u_e0))
+    conf_ec = -k * u_e0
+    conf_fc = -k * fc
+    conf_fcu = 0.2 * conf_fc
+    conf_ecu = -(0.8 / z_kp - conf_ec)
+    return {
+        "unconf_fcu": unconf_fcu,
+        "unconf_ecu": -0.004,
+        "conf_fc": conf_fc,
+        "conf_ec": conf_ec,
+        "conf_fcu": conf_fcu,
+        "conf_ecu": conf_ecu,
+    }

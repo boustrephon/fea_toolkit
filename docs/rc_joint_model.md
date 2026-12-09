@@ -186,18 +186,23 @@ Preprocessor → Builder path with the PR1 specimen (mm/MPa/N) and asserts three
 things: the inferred `BeamColumnJointSpec` reproduces the benchmark's PR1 bar
 groups and joint geometry exactly; the emitted `beamColumnJoint`'s 13 materials
 (8 `BarSlip` + 4 `Elastic` + 1 `Pinching4`) reproduce `build_native_joint`
-exactly; and the cruciform builds and runs a monotonic pushover to a plausible
-peak.  Two divergences are recorded there, not fixed:
+exactly; and the cruciform builds and runs a monotonic pushover whose peak
+approaches the benchmark's.  Two divergences are recorded there, not fixed:
 
 * **Column `esh`** — the benchmark's BarSlip strain-hardening modulus is
   per-material (0.004216·E column vs 0.002322·E beam), but the production's
   `rebar_esh_ratio` is a single global ratio; the beam (weak link) matches, the
   column's hardening is approximated.
-* **Member response** — the pushover peak is member-dominated (~95 kN vs the
-  benchmark's ~74 kN): the production models members with its standard RC fiber
-  sections (`Concrete01` + `Steel02`, `dispBeamColumn`), not the benchmark's
-  hand-built Kent–Park sections on `nonlinearBeamColumn`.  The joint is
-  identical; the peak difference is a member-model difference, not a joint one.
+* **Member response** — the peak is member-dominated.  The production now
+  reproduces the benchmark's *member* model — modified Kent--Park ``Concrete01``
+  (``concrete_confinement="kent_park"``, added to
+  :func:`~fea_toolkit.opensees._fiber_role_materials.resolve_fiber_role_material`
+  alongside Mander, driven by the section's new ``tie_length`` field +
+  ``kent_park_confinement``) on a 5-point ``forceBeamColumn`` — so the peak
+  lands at ~83 kN against the benchmark's ~74 kN.  The ~12% residual is the
+  benchmark's exact rebar *positions* (its beam's two "mid-top" bars sit below
+  the top face) and per-material Steel02 hardening, which the standard
+  ``to_fiber_patches`` layout does not reproduce.  The joint is identical.
 
 ## Implementation order
 

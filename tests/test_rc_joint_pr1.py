@@ -22,12 +22,15 @@ Two known, documented divergences from the benchmark:
   ``rebar_esh_ratio`` is a single global ratio.  The test sets the *beam* ratio
   (the weak link that yields first) and asserts the beam groups exactly; the
   column ``esh`` is asserted on every field *except* ``esh``.
-* **Member response** — the pushover peak is member-dominated and the
-  production models the members with its *standard* RC fiber sections
-  (``Concrete01`` cover/core + ``Steel02`` rebar, ``dispBeamColumn``), not the
-  benchmark's hand-built modified-Kent--Park ``Concrete01`` sections on
-  ``nonlinearBeamColumn``.  The joint (this cross-check's subject) is identical;
-  the ~28% peak difference is a member-model difference, not a joint one.
+* **Member response** — the pushover peak is member-dominated.  The production
+  now reproduces the benchmark's member model (modified Kent--Park
+  ``Concrete01`` via ``concrete_confinement="kent_park"`` + ``forceBeamColumn``
+  with 5 integration points), so the peak lands at ~83 kN against the
+  benchmark's ~74 kN.  The ~12% residual is the benchmark's exact rebar
+  *positions* (its beam's two "mid-top" bars sit below the top face, shortening
+  the negative-moment lever arm) and its per-material Steel02 hardening, neither
+  of which the standard ``to_fiber_patches`` layout reproduces.  The joint (this
+  cross-check's subject) is identical.
 """
 
 import openseespy.opensees as ops
@@ -96,6 +99,10 @@ def _pr1_model() -> SAPModelData:
             shape="Concrete Rectangular",
             material="CONC",
             rebar_material="COLBAR",
+            A=123830.0,
+            I33=1.7e9,
+            I22=9.6e8,
+            J=1e13,  # nominal GJ (torsion restrained in the planar model)
             depth=COL_Y,
             bf=COL_Z,
             cover=43.0,
@@ -103,12 +110,20 @@ def _pr1_model() -> SAPModelData:
             bot_bars=3,
             top_bar_dia=16.0,
             bot_bar_dia=16.0,
+            tie_diameter=6.0,
+            tie_spacing=60.0,
+            tie_length=1853.53,
+            tie_fy=282.0,
         ),
         "BM": ConcreteRectangularSection(
             name="BM",
             shape="Concrete Rectangular",
             material="CONC",
             rebar_material="BMBAR",
+            A=104653.0,
+            I33=1.0e9,
+            I22=1.0e9,
+            J=1e13,
             depth=BM_Y,
             bf=BM_Z,
             cover=42.0,
@@ -116,6 +131,10 @@ def _pr1_model() -> SAPModelData:
             bot_bars=2,
             top_bar_dia=16.0,
             bot_bar_dia=16.0,
+            tie_diameter=6.0,
+            tie_spacing=80.0,
+            tie_length=1036.0,
+            tie_fy=282.0,
         ),
     }
     elements = {
@@ -221,6 +240,22 @@ def test_split_reproduces_pr1_face_node_positions():
     assert mm.nodes[spec.top_column_node].z == pytest.approx(LCL + BM_Y)
     assert mm.nodes[spec.left_beam_node].x == pytest.approx(-JW2)
     assert mm.nodes[spec.right_beam_node].x == pytest.approx(JW2)
+
+
+def test_kent_park_confinement_reproduces_benchmark():
+    """The section's Kent--Park method matches the benchmark's reference points."""
+    from fea_toolkit.benchmarks.lowes_altoontash_cruciform import (
+        kent_park_confined as _bench_kp,
+    )
+
+    sec = _pr1_model().sections["COL"]
+    kp = sec.kent_park_confinement(45.9, 282.0)
+    assert kp is not None
+    # The reference is the benchmark's own mm/MPa call (tie area 28.3 vs the
+    # section's π·6²/4 derived from tie_diameter — a 0.1% rounding, hence rel=1e-3).
+    ref = _bench_kp(45.9, 0.002, 406.0, 305.0, 43.0, 60.0, 1853.53, 282.0, 28.3)
+    for key in ("unconf_fcu", "unconf_ecu", "conf_fc", "conf_ec", "conf_fcu", "conf_ecu"):
+        assert kp[key] == pytest.approx(ref[key], rel=1e-3)
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -336,10 +371,12 @@ def _run_pushover(mm) -> float:
         {
             "create_fiber_sections": True,
             "use_elastic_sections": False,
-            "element_type": "dispBeamColumn",
-            "fiber_element_type": "dispBeamColumn",
+            "element_type": "forceBeamColumn",
+            "fiber_element_type": "forceBeamColumn",
+            "num_int_pts": 5,
+            "concrete_confinement": "kent_park",
+            "rebar_b": 0.002322,  # the beam's PR1 Steel02 hardening ratio
             "joint_shear_panel": SHEAR_PANEL,
-            "rebar_esh_ratio": 0.002322,
             "verbose": False,
         },
     )
@@ -367,15 +404,15 @@ def _run_pushover(mm) -> float:
 
 
 def test_pushover_runs_to_a_plausible_peak():
-    """The PR1 frame builds and runs; the peak is in the right ballpark.
+    """The PR1 frame builds and runs; the peak approaches the benchmark's ~74 kN.
 
-    The peak is *member-dominated*: the production models the members with its
-    standard RC fiber sections (``Concrete01`` + ``Steel02`` on
-    ``dispBeamColumn``), which are stiffer than the benchmark's hand-built
-    modified-Kent--Park sections on ``nonlinearBeamColumn`` — so the ~95 kN
-    peak sits above the benchmark's ~74 kN but within the published 80.3 kN's
-    +20% band, confirming the joint itself (this test's subject) does not
-    prevent a sane end-to-end run.
+    With the benchmark's member model reproduced — modified Kent--Park
+    ``Concrete01`` (``concrete_confinement="kent_park"``) on a 5-point
+    ``forceBeamColumn`` — the production peak lands at ~83 kN against the
+    benchmark's ~74 kN.  The ~12% residual is the benchmark's exact rebar
+    positions and per-material Steel02 hardening (see the module docstring), not
+    the joint — which the inference and emission tests already pin to the
+    benchmark exactly.
     """
     mm = _preprocessed()
     ops.wipe()
@@ -383,4 +420,6 @@ def test_pushover_runs_to_a_plausible_peak():
         peak = _run_pushover(mm)
     finally:
         ops.wipe()
-    assert 65.0 < peak < 130.0
+    # ~12% above the benchmark's 74.05 kN (and within ~4% of the published
+    # 80.3 kN experimental peak).
+    assert 70.0 < peak < 95.0

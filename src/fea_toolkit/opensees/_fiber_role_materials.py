@@ -64,6 +64,29 @@ def _concrete_law(
     return "Concrete01", (-fc, -abs(epsc0), -fpcu, -abs(epsu))
 
 
+# Pa-per-psi (the inverse of 6894.757 Pa/psi).  ``stress_to_psi = _PSI_PER_PA /
+# ssf`` converts a model stress (already scaled from Pa by ``ssf``) to psi — the
+# unit the modified Kent--Park descending-branch constants are calibrated in.
+_PSI_PER_PA = 1.0 / 6894.757
+
+
+def _kent_park_envelope(sec, fc, materials, ssf):
+    """Return the modified Kent--Park envelope for a section, or ``None``.
+
+    The section's :meth:`kent_park_confinement` computes the points; missing tie
+    data (``tie_length`` / ``tie_spacing`` / ``tie_fy`` / ``tie_diameter``)
+    returns ``None`` so the caller falls back to Mander / the 1.25× heuristic.
+    """
+    method = getattr(sec, "kent_park_confinement", None)
+    if not callable(method):
+        return None
+    tie_fy = sec.confinement_steel_fy(materials)
+    try:
+        return method(fc, tie_fy, stress_to_psi=_PSI_PER_PA / ssf)
+    except Exception:
+        return None
+
+
 def resolve_fiber_role_material(
     role: str,
     sec,
@@ -136,6 +159,12 @@ def resolve_fiber_role_material(
         Fc = getattr(mat, "Fc", 0.0) if mat is not None else 0.0
         Fc = Fc or DEFAULT_FC_PA * ssf
         epsc = resolve_concrete_epsc(mat)
+        if config.get("concrete_confinement") == "kent_park":
+            kp = _kent_park_envelope(sec, Fc, materials, ssf)
+            if kp is not None:
+                return _concrete_law(
+                    config, ssf, Fc, epsc, abs(kp["unconf_fcu"]), abs(kp["unconf_ecu"])
+                )
         fpcu = float(config.get("core_residual_factor", 0.2)) * Fc
         return _concrete_law(config, ssf, Fc, epsc, fpcu, 0.006)
 
@@ -143,11 +172,20 @@ def resolve_fiber_role_material(
         Fc = getattr(mat, "Fc", 0.0) if mat is not None else 0.0
         Fc = Fc or DEFAULT_FC_PA * ssf
         epsc = resolve_concrete_epsc(mat)
+        tie_fy = sec.confinement_steel_fy(materials)
+
+        if config.get("concrete_confinement") == "kent_park":
+            kp = _kent_park_envelope(sec, Fc, materials, ssf)
+            if kp is not None:
+                Fc_core = abs(kp["conf_fc"])
+                epsc_core = abs(kp["conf_ec"])
+                fpcu = abs(kp["conf_fcu"])
+                ecu_core = abs(kp["conf_ecu"])
+                return _concrete_law(config, ssf, Fc_core, epsc_core, fpcu, ecu_core)
+
         Fc_core = Fc * RC_NO_TIE_CONFINEMENT_FACTOR
         epsc_core = abs(epsc) * RC_NO_TIE_EPSC_FACTOR
         ecu_core = 0.02
-
-        tie_fy = sec.confinement_steel_fy(materials)
 
         confinement = None
         fc_method = getattr(sec, "fiber_confinement", None)
