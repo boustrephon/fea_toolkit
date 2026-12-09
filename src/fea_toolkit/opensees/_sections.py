@@ -212,6 +212,16 @@ class SectionMixin:
 
                 _A = getattr(sec, "A", 0.0) or 0.0
                 _J = getattr(sec, "J", 0.0) or 0.0
+                if _J <= 0.0:
+                    self._log.warning(
+                        "sections",
+                        f"Section '{sec.name}': no torsion constant (J={_J}) — the "
+                        "fiber section is emitted with zero torsional rigidity, which "
+                        "leaves the torsion DOF singular in 3D and makes force-based "
+                        "elements (forceBeamColumn / nonlinearBeamColumn) fail with "
+                        "'could not invert flexibility'.  Set J on the section (a "
+                        "parsed .s2k provides it from the frame-section properties).",
+                    )
 
                 # Create material(s) appropriate for the section type
                 # Use a continuously incrementing counter so that every

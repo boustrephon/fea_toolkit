@@ -275,6 +275,47 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ### Tier 3 — Feature gaps (placeholders / partial)
 
+#### P61 — Per-member integration points (force-based columns vs beams)
+
+Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
+production cross-check (2026-12-09).
+
+**Status: 🚧 Aim — not started.**  The production's `num_int_pts` applies one
+integration-point count to every member, but the benchmark hand-specifies 5 Lobatto
+IPs on its columns and only 2–3 on its (gravity-split) beams.  That coarser beam
+integration is the *dominant* residual (~6 %) in reproducing the benchmark's member
+peak, and it is a real modelling idea in its own right: force-based columns need
+finer integration than flexural beams.
+
+**What.**  A per-member (or per-role / `Selection`-scoped) integration-point option, so
+a model can keep fine integration on columns while running beams coarse.  The natural
+surface is a `Selection`-scoped `set_element_formulation` verb (`.clinerules` §3.12 —
+the same shape the other nonlinear choices should take), not another global config key.
+
+**Where.** `opensees/_elements.py` (`_add_beam_column`); config `num_int_pts` /
+`beam_integration`; `workflow/verbs/`.
+
+#### P62 — Per-material Steel02 hardening (``b`` / ``esh`` ratio)
+
+Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
+production cross-check (2026-12-09).
+
+**Status: 🚧 Aim — not started.**  The benchmark's Steel02 hardening ratio is
+per-material (0.004216·E on the column vs 0.002322·E on the beam), but the
+production's `rebar_b` (member Steel02) and `rebar_esh_ratio` (joint `BarSlip`) are
+single globals — so the column's hardening is approximated.  The beam (weak link)
+matches; only the column's hardening is off.
+
+**What.**  Read the hardening ratio per material — a field (or `extra` key) on the
+`Material` dataclass — so the member Steel02 ``b`` and the joint ``BarSlip`` ``esh``
+derive from the *same* per-material value (they are the same physical quantity; the
+two global config keys today can contradict each other).  A `Selection`-scoped
+override would let a user state it where the material cannot.
+
+**Where.** `model/sap_data.py` (`Material`); `opensees/_fiber_role_materials.py`
+(`resolve_fiber_role_material` rebar role); `opensees/preprocessor.py`
+(`_rebar_strengths`).
+
 #### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
 
 Source: `docs/modal_analysis.md` §1.2–§1.3 and §7; `.clinerules` §3.12 (a `ritz` verb

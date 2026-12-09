@@ -348,3 +348,31 @@ def test_face_nodes_inherit_joint_restraint():
         spec.right_beam_node,
     ):
         assert mm.restraints[nid].dofs == [0, 1, 0, 1, 0, 1]
+
+
+def test_fiber_section_zero_torsion_warns():
+    """A fiber section without a torsion constant warns instead of failing opaquely.
+
+    A directly-constructed section that leaves ``J`` at zero is emitted with
+    ``-GJ 0.0``, which makes force-based elements fail ("could not invert
+    flexibility") and leaves the torsion DOF singular in 3D.  The builder should
+    surface this as a warning rather than let OpenSees fail silently.
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.io.log import PipelineLog
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    mm = preprocess_model(_rc_frame(), {"split_elements": False})
+    log = PipelineLog(collect=True, _stdout=False)
+    ops.wipe()
+    try:
+        AnalysisBuilder(
+            mm,
+            {"create_fiber_sections": True, "use_elastic_sections": False, "verbose": False},
+            log=log,
+        ).build_domain()
+    finally:
+        ops.wipe()
+    warnings = [e["msg"] for e in log._entries if e["level"] == "WARN"]
+    assert any("torsion" in w for w in warnings)

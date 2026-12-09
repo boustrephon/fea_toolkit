@@ -161,6 +161,40 @@ The over-pinching is therefore an artefact of the composition's explicit
 rigid-link / series wiring, not of the shared `BarSlip` / shear-panel `Pinching4`
 calibration.
 
+## Production cross-check (P13) — findings
+
+The production RC-joint path (`tests/test_rc_joint_pr1.py`) was seeded with the PR1
+specimen (mm/MPa/N) and driven through the full Preprocessor → Builder pipeline.  The
+**joint is reproduced exactly** — the inferred `BeamColumnJointSpec` and the emitted
+13-material `beamColumnJoint` element match `build_native_joint` to the last digit —
+but the **monotonic peak is member-governed**, so reproducing the benchmark's peak is a
+*member-model* question, not a joint one.  The empirical decomposition (each knob added
+one at a time to the production's standard RC member):
+
+| Knob | Peak shift | Note |
+|---|---|---|
+| production default (`dispBeamColumn`, 1.25× heuristic core, `rebar_b=0.01`) | ~95 kN | baseline |
+| modified **Kent–Park** confinement (`concrete_confinement="kent_park"`) | → ~83 kN | the dominant factor |
+| **`forceBeamColumn`** (= the benchmark's `nonlinearBeamColumn`) | — | *requires non-zero `J`* |
+| Steel hardening `rebar_b` 0.01 → 0.002322 (the beam's value) | ~−7 % | part of the ~83 kN |
+| **Gravity** (55 kN at the beam inner nodes) | ~−3 % | held before the push |
+| **Per-member integration points** (5 col / 2–3 beam vs uniform) | ~−6 % | the dominant *residual* |
+| exact **bar positions** (the beam's two "mid-top" bars) | ~−1 % | lever-arm shortening |
+
+No effect on the monotonic peak (ruled out explicitly): Steel02 `a1–a4`, `R0`, the
+element spelling (`nonlinearBeamColumn` vs `forceBeamColumn`), and the base-shear
+recovery method.
+
+**The direction of the gap matters.**  The benchmark's ~74 kN is an **8 % under-prediction**
+of the published experimental peak (80.3 kN).  The production — with just Kent–Park +
+`forceBeamColumn` + `rebar_b=0.002322` — gives ~80 kN, *closer to the experiment than the
+benchmark is*.  So "match 74 exactly" means reproducing the benchmark's two
+simplifications (coarse per-member beam integration, a single global hardening ratio),
+not getting closer to the truth.  These two are now tracked as **P61** and **P62** in
+`docs/_pending_work.md`.  A third finding — a directly-constructed section with `J=0`
+makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
+(`AnalysisBuilder` flags zero torsional rigidity in the fiber path).
+
 ## Status and next steps
 
 - ✅ Cruciform builds and runs monotonic and reversed-cyclic pushovers; peak
