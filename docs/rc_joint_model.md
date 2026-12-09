@@ -11,10 +11,11 @@ related: [milestones.md, benchmark_roadmap.md, lowes_altoontash_benchmark.md, ve
 
 🚧 Draft — this note pins down the *production* RC joint path that P13's
 benchmark track left open.  The benchmark (four-model cruciform, manifest,
-report), the native-element pinching reconciliation, and the 3D
-`BeamColumnJoint3d` build-and-run smoke test are **done** (see
-`lowes_altoontash_benchmark.md`); what remains is generalising the calibration
-and wiring the element into `AnalysisBuilder`.
+report), the native-element pinching reconciliation, the 3D
+`BeamColumnJoint3d` build-and-run smoke test, and the unit-aware calibration
+module are **done** (see `lowes_altoontash_benchmark.md`); what remains is
+wiring the element into `AnalysisBuilder` (Level 3 plumbing) and the Level 2
+shear-panel-only tier.
 
 ## Where this sits
 
@@ -137,10 +138,16 @@ module PR1's section inputs and assert it reproduces the committed PR1 materials
 scaling bug and any MCFT transcription drift at the cheapest possible layer,
 with no OpenSees model involved.
 
+✅ Landed — :mod:`fea_toolkit.capacity.lowes_altoontash` +
+`tests/test_capacity_lowes_altoontash.py` (6 tests), cross-checking the
+SI-authored calibration against the committed `benchmarks.lowes_altoontash`
+N/mm/MPa reference, plus a kN-m stress-scaling guard.
+
 ## Implementation order
 
-1. **Calibration module + PR1-reproduction test** — the hard, self-validating
-   part.
+1. ✅ **Calibration module + PR1-reproduction test** — the hard,
+   self-validating part (`fea_toolkit.capacity.lowes_altoontash` +
+   `tests/test_capacity_lowes_altoontash.py`).
 2. **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
    `Preprocessor._prepare_rc_joints`, `AnalysisBuilder._create_rc_joints`,
    surfaced as a `set_joint_model` verb (Selection-scoped) that presets a
