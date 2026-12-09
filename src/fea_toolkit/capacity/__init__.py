@@ -79,6 +79,12 @@ from .gb50010 import (
     wall_shear_check,
 )
 from .hk_concrete import nmm_surface as hk_nmm_surface
+from .lowes_altoontash import (
+    BarSlipSpec,
+    bar_slip_material_args,
+    interface_shear_stiffness,
+    shear_panel_pinching4_args,
+)
 from .shear_capacity import (
     ShearCapacityResult,
     ShearFailureEntry,
@@ -96,6 +102,7 @@ from .stability import (
 )
 
 __all__ = [
+    "BarSlipSpec",
     "CapacityResult",
     "ElwoodColumnGeometry",
     "ElwoodColumnParameters",
@@ -110,6 +117,7 @@ __all__ = [
     "axial_capacity_surface",
     "b1_moment_amplification",
     "b2_moment_amplification",
+    "bar_slip_material_args",
     "capacity_dcr",
     "cm_factor",
     "column_strength",
@@ -130,6 +138,7 @@ __all__ = [
     "h1_interaction",
     "hinge_length",
     "hk_nmm_surface",
+    "interface_shear_stiffness",
     "member_demands_from_forces",
     "member_design_check",
     "member_shear_capacity",
@@ -144,6 +153,7 @@ __all__ = [
     "report_shear_failure",
     "shear_backbone",
     "shear_capacity",
+    "shear_panel_pinching4_args",
     "slenderness_ratio",
     "tau_b",
     "three_point_axial_surface",
