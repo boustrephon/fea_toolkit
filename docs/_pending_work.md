@@ -1207,7 +1207,8 @@ Consequences — all now handled:
 
 #### P13 — Joint Level 3 elements (Joint2D / beamColumnJoint)
 Source: repo-root `README.md` §5 "Joint Modeling";
-`docs/vecchio_emara_benchmark.md` §6.6; `docs/lowes_altoontash_benchmark.md`.
+`docs/vecchio_emara_benchmark.md` §6.6; `docs/lowes_altoontash_benchmark.md`;
+`docs/rc_joint_model.md` (production-path design note).
 
 **Status: ⚠️ Partial — benchmark track landed (2026-12-09); production element
 emission open.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /

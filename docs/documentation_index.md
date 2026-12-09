@@ -504,6 +504,11 @@ for automated cross-referencing.
   Tags: `pushover`, `results`, `storage`, `visualization`, `npz`, `planning`
   Related: [Unified Results Schema](results_schema.md) · [Pushover (Non-linear Static) Analysis](pushover_analysis.md) · [Visualisation Toolkit](viewer.md)
 
+- [RC beam-column joint modeling — production path (Levels 1–3)](rc_joint_model.md) — 🚧 Draft
+  > Design note for the production RC joint path (P13): the tiered joint strategy (rigid default, single shear-panel spring, native 13-spring beamColumnJoint), the BeamColumnJointSpec data model, the Lowes–Altoontash calibration and its unit handling, and the implementation order that remains after the benchmark track and 3D smoke test.
+  Tags: `planning`, `rc`, `joint`, `beam-column-joint`, `opensees`, `calibration`, `bar-slip`, `shear-panel`
+  Related: [Development Milestones — phase sequence, owners & acceptance criteria](milestones.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Lowes–Altoontash beam-column joint benchmark (PR1)](lowes_altoontash_benchmark.md) · [Vecchio & Emara (1992) RC-Frame Pushover Benchmark](vecchio_emara_benchmark.md) · [Structural Modeling Guidance](modeling_guidance.md) · [_pending_work.md](_pending_work.md)
+
 - [SAC 3-Story Frame Benchmark (T2)](sac_benchmark.md) — ✅ Complete
   > SAC 3-story steel moment frame (Ohtori et al. 2004): elastic modal periods against the published evaluation-model frequencies.
   Tags: `validation`, `benchmark`, `sac`, `moment-frame`, `modal`, `tcl`
@@ -578,6 +583,13 @@ for automated cross-referencing.
   Related: [Custom OpenSeesPy local build — swap recipe](openseespy_local_build.md) · [Rhino 3-D Export](rhino_export.md) · [Analysis Workflow](workflow.md)
 
 
+## 📦 Benchmark
+
+- [Lowes–Altoontash beam-column joint benchmark (PR1)](lowes_altoontash_benchmark.md) — ⚠️ Partial
+  Tags: `benchmark`, `rc`, `joint`, `opensees`
+  Related: [Development Milestones — phase sequence, owners & acceptance criteria](milestones.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Code-Specific Member Capacity Modules](capacity.md)
+
+
 ## 📦 Uncategorised
 
 - [Soil Springs](soil_springs.md)
@@ -610,12 +622,13 @@ Tags across all documentation files:
 - **`audit`** — [system_identification.md](system_identification.md)
 - **`authoring`** — [model_authoring.md](model_authoring.md)
 - **`backbone`** — [shear_failure_modelling.md](shear_failure_modelling.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
+- **`bar-slip`** — [rc_joint_model.md](rc_joint_model.md)
 - **`base-isolation`** — [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
 - **`batch`** — [recipe_cli.md](recipe_cli.md)
-- **`beam-column-joint`** — [benchmark_register.md](benchmark_register.md)
+- **`beam-column-joint`** — [benchmark_register.md](benchmark_register.md), [rc_joint_model.md](rc_joint_model.md)
 - **`beam-with-hinges`** — [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md)
 - **`beams`** — [element_classification.md](element_classification.md)
-- **`benchmark`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [fema355c_schedules.md](fema355c_schedules.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_member_classification.md](imk_member_classification.md), [milestones.md](milestones.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [tcl_import.md](tcl_import.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`benchmark`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [cantilever_benchmark.md](cantilever_benchmark.md), [duong_benchmark.md](duong_benchmark.md), [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md), [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md), [fema355c_schedules.md](fema355c_schedules.md), [ground_motion_data.md](ground_motion_data.md), [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md), [imk_member_classification.md](imk_member_classification.md), [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md), [milestones.md](milestones.md), [nga_west2_download_guidance.md](nga_west2_download_guidance.md), [sac_benchmark.md](sac_benchmark.md), [sac_imk_collapse_benchmark.md](sac_imk_collapse_benchmark.md), [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md), [sac_trilinear_hinge_approaches.md](sac_trilinear_hinge_approaches.md), [shear_building_benchmark.md](shear_building_benchmark.md), [tcl_import.md](tcl_import.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`benchmarks`** — [philosophy.md](philosophy.md)
 - **`bilin`** — [imk_deterioration_model.md](imk_deterioration_model.md)
 - **`bilinearization`** — [csm_bilinearization.md](csm_bilinearization.md)
@@ -626,6 +639,7 @@ Tags across all documentation files:
 - **`buckling`** — [model_review.md](model_review.md)
 - **`build`** — [build_nuitka.md](build_nuitka.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`builder`** — [model_authoring.md](model_authoring.md)
+- **`calibration`** — [rc_joint_model.md](rc_joint_model.md)
 - **`cantilever`** — [cantilever_benchmark.md](cantilever_benchmark.md)
 - **`capacity`** — [capacity.md](capacity.md), [shear_failure_modelling.md](shear_failure_modelling.md)
 - **`capacity-spectrum`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [csm_bilinearization.md](csm_bilinearization.md)
@@ -745,7 +759,7 @@ Tags across all documentation files:
 - **`io`** — [e2k_import_plan.md](e2k_import_plan.md), [ground_motion_formats.md](ground_motion_formats.md), [json_serialization.md](json_serialization.md), [model_stage_file.md](model_stage_file.md), [pipeline_logging.md](pipeline_logging.md), [results_schema.md](results_schema.md), [safe_import.md](safe_import.md), [tcl_import.md](tcl_import.md)
 - **`isolators`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`jntOffset`** — [member_offsets.md](member_offsets.md)
-- **`joint`** — [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`joint`** — [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md), [rc_joint_model.md](rc_joint_model.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`json`** — [json_serialization.md](json_serialization.md)
 - **`kip-in`** — [units_conversion.md](units_conversion.md)
 - **`lateral`** — [system_identification.md](system_identification.md)
@@ -797,7 +811,7 @@ Tags across all documentation files:
 - **`nuitka`** — [build_nuitka.md](build_nuitka.md)
 - **`offsets`** — [area_offsets.md](area_offsets.md), [member_offsets.md](member_offsets.md)
 - **`openings`** — [shell_openings.md](shell_openings.md)
-- **`opensees`** — [build_nuitka.md](build_nuitka.md), [licence.md](licence.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [tcl_export.md](tcl_export.md)
+- **`opensees`** — [build_nuitka.md](build_nuitka.md), [licence.md](licence.md), [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md), [nonlinear_link_plan.md](nonlinear_link_plan.md), [opensees_gui_comparison.md](opensees_gui_comparison.md), [opensees_modeling_sources.md](opensees_modeling_sources.md), [rc_joint_model.md](rc_joint_model.md), [sap_ids_vs_tags.md](sap_ids_vs_tags.md), [tcl_export.md](tcl_export.md)
 - **`openseespy`** — [licence.md](licence.md), [openseespy_local_build.md](openseespy_local_build.md)
 - **`openseesrt`** — [xara_tcl_runtime_guide.md](xara_tcl_runtime_guide.md)
 - **`orchestration`** — [analysis.md](analysis.md)
@@ -812,7 +826,7 @@ Tags across all documentation files:
 - **`philosophy`** — [philosophy.md](philosophy.md)
 - **`pipeline`** — [pipeline_logging.md](pipeline_logging.md), [workflow.md](workflow.md)
 - **`plan`** — [triple_pendulum_backbone_plan.md](triple_pendulum_backbone_plan.md)
-- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [milestones.md](milestones.md), [model_quantities_plan.md](model_quantities_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
+- **`planning`** — [archive/analysis_builder_migration_plan.md](archive/analysis_builder_migration_plan.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [archive/deprecation_plan.md](archive/deprecation_plan.md), [archive/linting_fix_plan.md](archive/linting_fix_plan.md), [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md), [dam_steel_frames.md](dam_steel_frames.md), [force_diagram_unification.md](force_diagram_unification.md), [gui_roadmap.md](gui_roadmap.md), [member_force_reconstruction.md](member_force_reconstruction.md), [milestones.md](milestones.md), [model_quantities_plan.md](model_quantities_plan.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [rc_joint_model.md](rc_joint_model.md), [stability_element_formulations.md](stability_element_formulations.md), [versioning.md](versioning.md)
 - **`plotting`** — [force_diagram_unification.md](force_diagram_unification.md), [member_force_reconstruction.md](member_force_reconstruction.md)
 - **`post-processing`** — [storey_response.md](storey_response.md)
 - **`precast`** — [benchmark_register.md](benchmark_register.md)
@@ -828,7 +842,7 @@ Tags across all documentation files:
 - **`qa`** — [checklist/ETABS_checklist.md](checklist/ETABS_checklist.md), [checklist/ETABS_checklist_gb.md](checklist/ETABS_checklist_gb.md), [checklist/ETABS_checklist_hk.md](checklist/ETABS_checklist_hk.md), [checklist/ETABS_checklist_is.md](checklist/ETABS_checklist_is.md), [checklist/SAP2000_checklist_gb.md](checklist/SAP2000_checklist_gb.md), [checklist/SAP2000_checklist_hk.md](checklist/SAP2000_checklist_hk.md), [checklist/checklist_es.md](checklist/checklist_es.md)
 - **`qt`** — [gui_roadmap.md](gui_roadmap.md)
 - **`quantities`** — [model_quantities_plan.md](model_quantities_plan.md)
-- **`rc`** — [milestones.md](milestones.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
+- **`rc`** — [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md), [milestones.md](milestones.md), [rc_joint_model.md](rc_joint_model.md), [rc_rectangular_section_workflow.md](rc_rectangular_section_workflow.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`rc-frame`** — [benchmark_roadmap.md](benchmark_roadmap.md), [duong_benchmark.md](duong_benchmark.md)
 - **`recipe`** — [recipe_cli.md](recipe_cli.md), [teaching.md](teaching.md), [workflow_authoring.md](workflow_authoring.md), [workflow_palette.md](workflow_palette.md)
 - **`refactor`** — [force_diagram_unification.md](force_diagram_unification.md)
@@ -876,6 +890,7 @@ Tags across all documentation files:
 - **`shear`** — [duong_benchmark.md](duong_benchmark.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [shear_failure_modelling.md](shear_failure_modelling.md), [storey_response.md](storey_response.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md)
 - **`shear-building`** — [shear_building_benchmark.md](shear_building_benchmark.md)
 - **`shear-critical`** — [duong_benchmark.md](duong_benchmark.md)
+- **`shear-panel`** — [rc_joint_model.md](rc_joint_model.md)
 - **`shear-wall`** — [benchmark_register.md](benchmark_register.md), [benchmark_roadmap.md](benchmark_roadmap.md)
 - **`shell`** — [constraint_detection.md](constraint_detection.md), [element_properties_config.md](element_properties_config.md), [shell_openings.md](shell_openings.md), [shell_support.md](shell_support.md)
 - **`shells`** — [area_meshing_strategy.md](area_meshing_strategy.md), [area_offsets.md](area_offsets.md)

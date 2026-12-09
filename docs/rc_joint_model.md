@@ -1,0 +1,140 @@
+---
+title: "RC beam-column joint modeling — production path (Levels 1–3)"
+description: "Design note for the production RC joint path (P13): the tiered joint strategy (rigid default, single shear-panel spring, native 13-spring beamColumnJoint), the BeamColumnJointSpec data model, the Lowes–Altoontash calibration and its unit handling, and the implementation order that remains after the benchmark track and 3D smoke test."
+status: "draft"
+tags: [planning, rc, joint, beam-column-joint, opensees, calibration, bar-slip, shear-panel]
+category: [planning]
+related: [milestones.md, benchmark_roadmap.md, lowes_altoontash_benchmark.md, vecchio_emara_benchmark.md, modeling_guidance.md, _pending_work.md]
+---
+
+# RC beam-column joint modeling — production path (Levels 1–3)
+
+🚧 Draft — this note pins down the *production* RC joint path that P13's
+benchmark track left open.  The benchmark (four-model cruciform, manifest,
+report), the native-element pinching reconciliation, and the 3D
+`BeamColumnJoint3d` build-and-run smoke test are **done** (see
+`lowes_altoontash_benchmark.md`); what remains is generalising the calibration
+and wiring the element into `AnalysisBuilder`.
+
+## Where this sits
+
+The README §5 "Joint Modeling" taxonomy has three levels.  This note assigns
+each a production role:
+
+| Level | Model | Springs | Role |
+|---|---|---|---|
+| 1 | rigid joint end zones (`rigid_end_zones`, `rigid_link_mpc`) ✅ | 0 | **default** — design of capacity-designed frames |
+| 2 | shear-panel spring (single nonlinear rotational spring) | 1 | **default nonlinear** — assessment where joint shear may matter |
+| 3 | native `beamColumnJoint` (Lowes–Altoontash) | 13 | **opt-in** — existing non-ductile joints, research |
+
+`joint_extents` already composes Level 1 with an explicit joint panel (it
+subtracts the panel dimension from the derived rigid offset), so Levels 2/3 do
+not double-count the Level-1 end zones once they land.
+
+## Why the tiering
+
+Commercial practice does **not** model the joint with 13 springs:
+
+- **SAP2000** — rigid joint (rigid end offsets); RC nonlinearity carried by
+  member-end plastic hinges (FEMA 356 / ASCE 41) at/near the joint faces.
+- **Perform-3D** — rigid panel zone **plus a single joint-shear spring** when
+  joint shear distortion matters (typically older, lightly-confined joints);
+  bar-slip is folded into the member hinge or ignored.
+
+And that is defensible because **modern capacity-designed joints are designed to
+remain elastic** (ACI 318 strong-column/weak-beam + joint shear strength), so a
+rigid joint is adequate for design.  The 13-spring model is a *research /
+evaluation* tool for the case where the joint **does** govern — existing
+non-ductile joints with little transverse reinforcement, where joint shear and
+bar-slip dominate (exactly the Park–Ruitong Unit 1 specimen).
+
+Consequence: ship **Level 1 as the default**, **Level 2 as the default
+nonlinear tier**, and **Level 3 as an opt-in assessment/research tier** (its
+calibration is also the benchmark/validation anchor).  This keeps routine frames
+cheap and robust while leaving the full model available for research — the
+"opt-in features enable continued research" position.
+
+## Data model — `BeamColumnJointSpec`
+
+Follow the existing **declarative pattern**: the Preprocessor computes the spec
+and stores it on the `MeshModel` (a `rc_joints: dict[str, BeamColumnJointSpec]`
+field, alongside the steel `panel_zones: dict[str, PanelZoneSpec]`); the
+`AnalysisBuilder` only selects and emits.  Never compute calibration in the
+builder, and never mutate topology there (`.clinerules` §3.2).
+
+Proposed shape (fields finalised at implementation):
+
+- `node_id` — the joint node (the column passes through it).
+- member-end nodes, in the native element's anticlockwise order (bottom column,
+  right beam, top column, left beam) — resolved from the frame connectivity.
+- geometry — `width` (column in-plane depth), `height` (beam in-plane depth),
+  `depth` (column out-of-plane width).
+- `fc` — concrete strength (SI, Pa).
+- three bar groups — `column`, `beam_bottom`, `beam_top` — each carrying
+  `dbar`, `nbars`, `fy`, `fu`, and the joint development length; this mirrors
+  the benchmark's `BarSlipSpec`.
+- calibration assumptions (with documented defaults) — `bond`
+  (`"strong"`/`"weak"`, the `BarSlip` flag) and `transverse_reinforcement`
+  (ratio + yield strength for the MCFT shear panel).
+
+The rebar groups are the inference problem: a SAP section carries total area,
+not per-bar diameter / development length / group split.  The spec must record
+the *resolved* groups (with a rule for the column/beam-top/beam-bottom split),
+not the raw section area.
+
+## Calibration
+
+Three components, reproduced from the benchmark's `lowes_altoontash.py`:
+
+1. **Bar-slip** (`BarSlip` × 8) — from each group's `dbar`, `nbars`, `fy`,
+   `fu`, `fc`, joint development length, and `bond`.
+2. **Interface shear** (near-rigid `Elastic` × 4) — a pinned large stiffness;
+   no calibration.
+3. **Shear panel** (`Pinching4` × 1) — the **MCFT** envelope
+   (`procUniaxialPinching.tcl`), which needs joint geometry, `fc`, and the
+   transverse-reinforcement ratio/yield.  This is the research-y part: it is
+   *not* derivable from "rebar/fc/fy" alone.
+
+**Units** (`.clinerules` §4.6): the calibration module authors strengths/moduli
+in **SI (Pa)** and the framework scales them to model units **exactly once**
+via `scale_material_dict` / the Preprocessor's `nd_materials` flow — never
+hand-converted, never scaled twice.  (The benchmark hard-codes N/mm under the
+§4.6 direct-construction exception; the production module must not.)
+
+**Level 2 shares Level 3's element.**  Emit the same native `beamColumnJoint`,
+but with a simplified calibration — the 8 bar-slip and 4 interface-shear
+springs as near-rigid elastic and only the shear panel nonlinear.  One element
+emission path, two calibrations; the native element is already 2D- and
+3D-validated.  (The benchmark's explicit `build_rotational_joint` composition is
+the equivalent cross-check, but the native element is the production path.)
+
+## Correctness anchor
+
+Before any builder wiring: a **PR1-reproduction test** — feed the calibration
+module PR1's section inputs and assert it reproduces the committed PR1 materials
+(`BarSlip` args, `Pinching4` shear-panel tuple) exactly.  This catches a 1000×
+scaling bug and any MCFT transcription drift at the cheapest possible layer,
+with no OpenSees model involved.
+
+## Implementation order
+
+1. **Calibration module + PR1-reproduction test** — the hard, self-validating
+   part.
+2. **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
+   `Preprocessor._prepare_rc_joints`, `AnalysisBuilder._create_rc_joints`, behind
+   a `joint_model="lowes_altoontash"` config gate (default off).
+3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
+   same gate; the recommended default nonlinear option.
+4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.
+
+## Open questions
+
+- Exact rebar-group inference rules (column / beam-top / beam-bottom split, and
+  the joint development length) for a generic SAP section.
+- MCFT shear-panel inputs: default transverse-reinforcement ratio/yield when the
+  section does not carry stirrup data.
+- Interaction with the existing `bond_slip` member-end option (member bond-slip
+  vs the joint's bar-slip springs) — must not double-count.
+- Whether Level 2's simplified calibration should be validated against the
+  benchmark's `rotational` model before release.
+
