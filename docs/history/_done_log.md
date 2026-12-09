@@ -22,19 +22,23 @@ executable from committed manifests.
 - `benchmarks/lowes_altoontash_joint.py` — the full 13-spring Lowes–Altoontash
   composition (8 `BarSlip` + 4 interface-shear + 1 shear-panel) reproduced from
   primitives with raw `ops` calls (no builder element yet).
-- `benchmarks/lowes_altoontash_cruciform.py` — the three-model cruciform
-  (rigid / rotational / lowes), monotonic + reversed-cyclic pushovers, and the
-  PEER 2003/10 `hysteresis_metrics` (pinching ratio, unloading stiffness,
+- `benchmarks/lowes_altoontash_cruciform.py` — the four-model cruciform
+  (rigid / rotational / lowes / native), monotonic + reversed-cyclic pushovers,
+  and the PEER 2003/10 `hysteresis_metrics` (pinching ratio, unloading stiffness,
   energy/cycle, ξ_eq).
 - `benchmarks/lowes_altoontash_run.py` — manifest generator →
   `docs/assets/lowes_altoontash/lowes_altoontash_metrics.json` + the digitised
-  Park–Ruitong Unit 1 hysteresis (`pr1_unit1_digitised.npz`).
+  Park–Ruitong Unit 1 hysteresis (`pr1_unit1_digitised.npz`, scan underlay +
+  digitised metrics) and the full-amplitude cyclic overlay (`pr1_full_cyclic.json`).
 - `tests/test_lowes_altoontash_joint.py`, `test_lowes_altoontash_cruciform.py`,
   `test_benchmark_lowes_altoontash.py`.
-- ⚠️ **Partial** — peak strength within ~8 % of the published 80.3 kN, but the
-  pinching ratio is ~25 % off (0.36 vs 0.48) and the direct hysteresis
-  comparison is pending, so M2 AC1 (±10–15 %) is not yet closed (see
-  `docs/lowes_altoontash_benchmark.md`).
+- ✅ **Validated (M2 AC1, T3 single specimen)** — peak strength within ~8 % of
+  the published 80.3 kN *and* pinching ratio 0.47 vs the digitised 0.48, both
+  inside the ±10–15 % band.  The native `beamColumnJoint` element cross-checks the
+  composition (0.6 % peak) and resolves the earlier ~25 % over-pinching of the
+  hand-built composition (0.36); initial stiffness is scoped out as a
+  member-modelling choice.  The *production* `beamColumnJoint`/`Joint3D` element
+  emission remains open (see P13 in `_pending_work.md`).
 
 #### RC material & element reports — manifest-driven (P13 / M6)
 

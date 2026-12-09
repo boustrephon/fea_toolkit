@@ -10,7 +10,7 @@ category: [planning]
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-06).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-09).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -263,7 +263,7 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-12-06).  Every
+> Priority-ordered register of **open** work (maintained 2026-12-09).  Every
 > item is cross-referenced to its source document.  Completed work — the
 > Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
 > deferred-housekeeping closures — is recorded in the
@@ -1215,14 +1215,17 @@ emission open.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
 rigid connection) remains open.  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
 shear-panel) reproduced from primitives in `benchmarks/lowes_altoontash_joint.py`,
-on the three-model cruciform (`lowes_altoontash_cruciform.py`: rigid / rotational
-/ lowes), with the manifest generator (`lowes_altoontash_run.py` →
-`docs/assets/lowes_altoontash/lowes_altoontash_metrics.json`), the digitised
-Park–Ruitong Unit 1 hysteresis, three test files and the
-`papers/lowes_altoontash_joint.qmd` report.  Peak strength lands within ~8 % of
-the published 80.3 kN, but the **pinching ratio is ~25 % off** (0.36 vs 0.48) and
-the direct hysteresis comparison is pending — so M2 AC1 (±10–15 %) is **not yet
-met**.  The *production* path remains open: wiring the native `beamColumnJoint` /
+plus the native `beamColumnJoint` element (`build_native_joint`, same 13-material
+calibration), on the four-model cruciform (`lowes_altoontash_cruciform.py`: rigid
+/ rotational / lowes / native), with the manifest generator
+(`lowes_altoontash_run.py` → `docs/assets/lowes_altoontash/lowes_altoontash_metrics.json`),
+the digitised Park–Ruitong Unit 1 hysteresis (scan underlay + digitised metrics),
+three test files and the `papers/lowes_altoontash_joint.qmd` report.  Peak strength
+lands within ~8 % of the published 80.3 kN, and the **pinching ratio is resolved**:
+the native element matches the digitised 0.48 almost exactly (0.47), while the
+hand-built composition over-pinches (0.36) — so M2 AC1 (±10–15 %) is **met** for
+the single specimen (stiffness scoped out as a member choice).  The *production*
+path remains open: wiring the native `beamColumnJoint` /
 `Joint3D` elements into `AnalysisBuilder` (both are callable in the shipped wheel
 — `beamColumnJoint` dispatches to `BeamColumnJoint3d` in a 3D domain, verified
 2026-12-09 — and the benchmark's explicit composition is retained as an
@@ -1230,12 +1233,13 @@ independent cross-check); `joint_extents` already composes with Level 1, so the
 two will not double-count once Level 3 lands.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
-manifest + report (peak ~8 %, pinching ~25 % off); 2) reconcile the pinching
-ratio (BarSlip / shear-panel damage parameters) to close AC1; 3) wire the native
-`beamColumnJoint` (2D/3D) / `Joint3D` element into the builder and verify
-interaction with `joint_extents` and Level-1 offsets (validated against the 2D
-composition and the Kim–LaFave–Song database); 4) extend the parser to recognise
-joint elements if present in SAP2000.
+manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
+`beamColumnJoint` element matches the digitised ratio (0.47 vs 0.48), closing
+AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
+not the calibration; 3) wire the native `beamColumnJoint` (2D/3D) / `Joint3D`
+element into the builder and verify interaction with `joint_extents` and Level-1
+offsets (validated against the 2D composition and the Kim–LaFave–Song database);
+4) extend the parser to recognise joint elements if present in SAP2000.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".

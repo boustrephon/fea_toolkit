@@ -54,7 +54,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | IK-2005 generic-frame collapse (IDA) | steel moment frame · IDA | T4 | ⚠️ | [ik2005_generic_frame_benchmark.md](ik2005_generic_frame_benchmark.md) | `test_generic_frame*.py` |
 | Vecchio & Emara (1992) frame | RC moment frame · pushover | T3 | ✅ | [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md) | `test_rc_benchmark.py` |
 | Duong et al. (2007) shear-critical frame | RC moment frame · pushover | T3 | ✅ | [duong_benchmark.md](duong_benchmark.md) | `test_duong_benchmark.py` |
-| Lowes–Altoontash beam-column joint (PR1) | beam-column joint · pushover/cyclic | T3 | ⚠️ | [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md) | `test_lowes_altoontash_joint.py`, `test_lowes_altoontash_cruciform.py` |
+| Lowes–Altoontash beam-column joint (PR1) | beam-column joint · pushover/cyclic | T3 | ✅ | [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md) | `test_lowes_altoontash_joint.py`, `test_lowes_altoontash_cruciform.py` |
 | RC wall pushover (LayeredShell + MVLEM) | shear wall · pushover | — | ✅ | [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [shell_support.md](shell_support.md) | `test_wall_pushover.py` |
 | E-Defense 5-storey base-isolated frame (LRB-CLB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md) | `test_e_defense_lrb.py` |
 | E-Defense 5-storey base-isolated frame (TPB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md) | `test_e_defense_tpb.py` |
