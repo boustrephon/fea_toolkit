@@ -153,6 +153,10 @@ def resolve_fiber_role_material(
             float(config.get("rebar_R0", 18.0)),
             float(config.get("rebar_cR1", 0.925)),
             float(config.get("rebar_cR2", 0.15)),
+            float(config.get("rebar_a1", 0.0)),
+            float(config.get("rebar_a2", 1.0)),
+            float(config.get("rebar_a3", 0.0)),
+            float(config.get("rebar_a4", 1.0)),
         )
 
     if role == "concrete":

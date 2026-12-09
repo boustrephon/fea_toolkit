@@ -198,11 +198,18 @@ approaches the benchmark's.  Two divergences are recorded there, not fixed:
   (``concrete_confinement="kent_park"``, added to
   :func:`~fea_toolkit.opensees._fiber_role_materials.resolve_fiber_role_material`
   alongside Mander, driven by the section's new ``tie_length`` field +
-  ``kent_park_confinement``) on a 5-point ``forceBeamColumn`` — so the peak
-  lands at ~83 kN against the benchmark's ~74 kN.  The ~12% residual is the
-  benchmark's exact rebar *positions* (its beam's two "mid-top" bars sit below
-  the top face) and per-material Steel02 hardening, which the standard
-  ``to_fiber_patches`` layout does not reproduce.  The joint is identical.
+  ``kent_park_confinement``) on a ``forceBeamColumn`` — so the peak lands at
+  ~80 kN against the benchmark's ~74 kN.  The empirical breakdown of that
+  residual (measured by seeding the production with the benchmark's knobs one at
+  a time): gravity ~3%, the beam's **per-member integration-point count**
+  (the benchmark hand-specifies 5 IPs on the columns but only 2–3 on its
+  gravity-split beams; the production's single ``num_int_pts`` applies
+  uniformly) ~6%, the exact rebar *positions* (the beam's two "mid-top" bars sit
+  below the top face) ~1%, and per-material Steel02 hardening (column 0.004216·E
+  vs beam 0.002322·E) — the residual of the residual.  The joint is identical.
+  Note the direction of the gap: the production's ~80 kN is *closer* to the
+  published experimental peak (80.3 kN) than the benchmark's 74 kN — the
+  benchmark's hand-tuned member model under-predicts the experiment by ~8%.
 
 ## Implementation order
 

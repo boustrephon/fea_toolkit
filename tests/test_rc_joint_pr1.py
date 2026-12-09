@@ -23,14 +23,15 @@ Two known, documented divergences from the benchmark:
   (the weak link that yields first) and asserts the beam groups exactly; the
   column ``esh`` is asserted on every field *except* ``esh``.
 * **Member response** — the pushover peak is member-dominated.  The production
-  now reproduces the benchmark's member model (modified Kent--Park
-  ``Concrete01`` via ``concrete_confinement="kent_park"`` + ``forceBeamColumn``
-  with 5 integration points), so the peak lands at ~83 kN against the
-  benchmark's ~74 kN.  The ~12% residual is the benchmark's exact rebar
-  *positions* (its beam's two "mid-top" bars sit below the top face, shortening
-  the negative-moment lever arm) and its per-material Steel02 hardening, neither
-  of which the standard ``to_fiber_patches`` layout reproduces.  The joint (this
-  cross-check's subject) is identical.
+  now reproduces the benchmark's *member* model (modified Kent--Park
+  ``Concrete01`` via ``concrete_confinement="kent_park"`` + ``forceBeamColumn``),
+  so the peak lands at ~80 kN against the benchmark's ~74 kN.  The residual is
+  dominated by the benchmark's **per-member integration points** (5 on the
+  columns but 2–3 on its gravity-split beams, vs the production's single uniform
+  ``num_int_pts``), with smaller contributions from gravity, exact rebar
+  *positions* and per-material Steel02 hardening.  Note the direction: the
+  production's ~80 kN is *closer* to the published 80.3 kN than the benchmark's
+  74 kN.  The joint (this cross-check's subject) is identical.
 """
 
 import openseespy.opensees as ops
