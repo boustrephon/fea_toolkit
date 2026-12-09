@@ -54,10 +54,27 @@ def _empirical_backbone(v_n: float = 200.0) -> dict:
     return {"v_cr": v_cr, "g_cr": g_cr, "v_n": v_n, "g_n": g_n, "v_r": v_r, "g_r": g_r}
 
 
+def _check_pushover(results: dict, max_disp: float) -> None:
+    """Raise if a pushover did not converge and reach ``max_disp``.
+
+    A non-converged or truncated push must not feed its partial curve into the
+    metrics or the committed manifest.
+    """
+    if any(s != 0 for s in results["status"]):
+        raise RuntimeError("pushover failed to converge at every step")
+    d = np.asarray(results["control_disp"], dtype=float)
+    if d.size == 0 or abs(float(d[-1]) - max_disp) > 1e-6:
+        raise RuntimeError(f"pushover stopped at {float(d[-1]):.4f} m, expected {max_disp} m")
+
+
 def _run_pushover(
     cfg: dict, max_disp: float = 0.08, num_steps: int = 40, record_forces: bool = False
 ):
-    """Build + pushover; returns ``(builder, results)``."""
+    """Build + pushover; returns ``(builder, results)``.
+
+    Raises :class:`RuntimeError` if the push fails to converge or reach
+    ``max_disp``, so :func:`write_manifest` never publishes a partial result.
+    """
     mesh = preprocess_model(make_duong_frame(), cfg)
     builder = AnalysisBuilder(mesh, cfg)
     try:
@@ -74,6 +91,7 @@ def _run_pushover(
             print_progress=False,
             record_element_forces=record_forces,
         )
+        _check_pushover(results, max_disp)
         return builder, results
     finally:
         ops.wipe()
@@ -93,15 +111,16 @@ def _mcfT_capacity() -> dict:
     rebar = md.materials["RebarL"]
     tie = md.materials["RebarT"]
     bb = shear_backbone(sec, concrete, rebar=rebar, tie=tie, units=md.units)
+    # The backbone's peak (``v_n``) is evaluated at the longitudinal steel's
+    # first-yield strain (flexure-shear interaction, no demand forces).  Report
+    # the concrete and steel contributions at that same strain state, so the
+    # displayed V_c + V_s is consistent with the backbone capacity rather than
+    # mixing in values from a different demand input.
+    fy = float(getattr(rebar, "Fy", 0.0) or 0.0)
+    es = float(getattr(rebar, "E_mod", 0.0) or 0.0)
+    eps_y = fy / es if fy > 0.0 and es > 0.0 else None
     cap = member_shear_capacity(
-        sec,
-        concrete,
-        rebar=rebar,
-        tie=tie,
-        units=md.units,
-        axial=420.0,
-        shear=250.0,
-        moment=150.0,
+        sec, concrete, rebar=rebar, tie=tie, units=md.units, epsilon_x=eps_y
     )
     return {
         "backbone_vn_kN": bb["v_n"],

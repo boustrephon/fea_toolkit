@@ -9,6 +9,7 @@
     "peak_kN": 82.31073015873014,
     "pinching_ratio": 0.4758260220272543
   },
+  "h_col_mm": 2473.0,
   "models": {
     "rigid": {
       "monotonic_peak_kN": 74.18715725499234,

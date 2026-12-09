@@ -420,6 +420,11 @@ def run_cyclic(
     members fail their internal state determination under load reversal at
     coarser steps; a step-halving fallback (down to ``dstep/16``) absorbs the
     remaining stalls.  ``drifts`` and ``base_shears_kN`` are signed.
+
+    Raises:
+        RuntimeError: If a step cannot converge even after the step-halving
+            fallback, or the per-target step budget is exhausted -- a stalled
+            run never silently returns partial data.
     """
     build_frame(ops, joint_type)
     ops.fix(1, 1, 1, 0)
@@ -449,12 +454,16 @@ def run_cyclic(
             while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
                 direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
                 if not take_step(direction):
-                    peak = max(abs(v) for v in shears) if shears else 0.0
-                    return drifts, shears, peak
+                    raise RuntimeError(
+                        f"run_cyclic stalled: cannot reach target {target} mm at "
+                        f"amplitude {amp} mm (take_step exhausted the step-halving fallback)"
+                    )
                 used += 1
                 if used > budget:
-                    peak = max(abs(v) for v in shears) if shears else 0.0
-                    return drifts, shears, peak
+                    raise RuntimeError(
+                        f"run_cyclic stalled: exceeded the {budget}-step budget "
+                        f"reaching target {target} mm at amplitude {amp} mm"
+                    )
 
     peak = max(abs(v) for v in shears) if shears else 0.0
     return drifts, shears, peak

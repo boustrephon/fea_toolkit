@@ -20,6 +20,7 @@ import numpy as np
 import openseespy.opensees as ops
 
 from .lowes_altoontash_cruciform import (
+    BASE_SHEAR_H_COL,
     hysteresis_metrics,
     pushover_backbone,
     run_cyclic,
@@ -88,6 +89,7 @@ def write_manifest() -> dict:
     manifest = {
         "published": PUBLISHED,
         "digitised": _digitised_metrics(),
+        "h_col_mm": BASE_SHEAR_H_COL,
         "models": models,
     }
     _ASSETS.mkdir(parents=True, exist_ok=True)
