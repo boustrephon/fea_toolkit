@@ -1217,7 +1217,7 @@ built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
 shear-panel) reproduced from primitives in `benchmarks/lowes_altoontash_joint.py`,
 plus the native `beamColumnJoint` element (`build_native_joint`, same 13-material
 calibration), on the four-model cruciform (`lowes_altoontash_cruciform.py`: rigid
-/ rotational / lowes / native), with the manifest generator
+/ rotational / composed / native), with the manifest generator
 (`lowes_altoontash_run.py` → `docs/assets/lowes_altoontash/lowes_altoontash_metrics.json`),
 the digitised Park–Ruitong Unit 1 hysteresis (scan underlay + digitised metrics),
 three test files and the `papers/lowes_altoontash_joint.qmd` report.  Peak strength

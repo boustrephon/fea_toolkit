@@ -23,7 +23,7 @@ executable from committed manifests.
   composition (8 `BarSlip` + 4 interface-shear + 1 shear-panel) reproduced from
   primitives with raw `ops` calls (no builder element yet).
 - `benchmarks/lowes_altoontash_cruciform.py` — the four-model cruciform
-  (rigid / rotational / lowes / native), monotonic + reversed-cyclic pushovers,
+  (rigid / rotational / composed / native), monotonic + reversed-cyclic pushovers,
   and the PEER 2003/10 `hysteresis_metrics` (pinching ratio, unloading stiffness,
   energy/cycle, ξ_eq).
 - `benchmarks/lowes_altoontash_run.py` — manifest generator →

@@ -58,7 +58,7 @@ from pathlib import Path
 MANIFEST = json.loads(
     Path("../docs/assets/lowes_altoontash/lowes_altoontash_metrics.json").read_text()
 )
-JOINTS = ["rigid", "rotational", "lowes", "native"]
+JOINTS = ["rigid", "rotational", "composed", "native"]
 ```
 
 # Model
@@ -79,12 +79,12 @@ member faces (bottom column, right beam, top column, left beam).
 |---|---|---|
 | `rigid` | rigid panel zone (rigid links only) | 0 |
 | `rotational` | two cores + one `Pinching4` rotational spring | 1 |
-| `lowes` | full Lowes–Altoontash composition (primitives) | 13 |
+| `composed` | full Lowes–Altoontash composition (primitives) | 13 |
 | `native` | native `beamColumnJoint` element (same 13 springs) | 13 |
 
 The `rigid` model is the cheapest possible joint — zero joint flexibility. The
 `rotational` model keeps the shear panel (the dominant inelastic mechanism) but
-drops bar-slip and interface-shear. The `lowes` model is the full 13-spring
+drops bar-slip and interface-shear. The `composed` model is the full 13-spring
 composition built from primitives; the `native` model is the same 13-spring
 Lowes–Altoontash model emitted as the native OpenSees `beamColumnJoint` element,
 an independent implementation that cross-checks the composition. Together the
@@ -220,14 +220,14 @@ native element and the composed model; @fig-digitised overlays them.
 #| output: asis
 #| warning: false
 d = MANIFEST["digitised"]
-print("| quantity | digitised | native | lowes (composed) |")
+print("| quantity | digitised | native | composed |")
 print("|---|---|---|---|")
 print(f"| peak load (kN) | {d['peak_kN']:.1f} (cf. 80.3 published) | "
       f"{MANIFEST['models']['native']['monotonic_peak_kN']:.1f} | "
-      f"{MANIFEST['models']['lowes']['monotonic_peak_kN']:.1f} |")
+      f"{MANIFEST['models']['composed']['monotonic_peak_kN']:.1f} |")
 print(f"| pinching ratio | {d['pinching_ratio']:.2f} | "
       f"{MANIFEST['models']['native']['pinching_ratio']:.2f} | "
-      f"{MANIFEST['models']['lowes']['pinching_ratio']:.2f} |")
+      f"{MANIFEST['models']['composed']['pinching_ratio']:.2f} |")
 ```
 
 ```{python}
@@ -253,12 +253,12 @@ img = mpimg.imread("../docs/assets/lowes_altoontash/Unit_1_(-172,194),(-150,152)
 ax.imshow(img, extent=[-172, 194, -150, 152], aspect="auto", zorder=0, alpha=0.6)
 
 h_n = FULL["native"]
-h_l = FULL["lowes"]
+h_l = FULL["composed"]
 # Model displacement (mm).  The modelled base shear is a *reaction*, so negate it
 # to plot the applied load in the same direction as the displacement.
 x_l = np.asarray(h_l["drift_pct"]) * H_COL / 100.0
 x_n = np.asarray(h_n["drift_pct"]) * H_COL / 100.0
-ax.plot(x_l, -np.asarray(h_l["base_shear_kN"]), "b-", lw=1.0, label="lowes (composed)")
+ax.plot(x_l, -np.asarray(h_l["base_shear_kN"]), "b-", lw=1.0, label="composed")
 ax.plot(x_n, -np.asarray(h_n["base_shear_kN"]), "r-", lw=1.0, label="native")
 
 ax.set_xlim(-172, 194)

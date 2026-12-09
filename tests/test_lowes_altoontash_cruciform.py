@@ -51,7 +51,7 @@ def test_kent_park_confined_valid():
     assert abs(col["conf_fc"]) > abs(COL_UNCONF_FC)
 
 
-@pytest.mark.parametrize("joint_type", ["rigid", "rotational", "lowes", "native"])
+@pytest.mark.parametrize("joint_type", ["rigid", "rotational", "composed", "native"])
 def test_pushover_peak_close_to_published(joint_type):
     """Each joint model runs and lands within ~15% of the published 80.3 kN."""
     ops.wipe()
@@ -62,26 +62,26 @@ def test_pushover_peak_close_to_published(joint_type):
     assert 65.0 < peak < 92.0
 
 
-def test_low_cost_alternatives_match_lowes():
-    """Rigid and rotational-spring joints reproduce the Lowes peak within 5%."""
+def test_low_cost_alternatives_match_composed():
+    """Rigid and rotational-spring joints reproduce the composed peak within 5%."""
     peaks = {}
-    for jt in ("rigid", "rotational", "lowes"):
+    for jt in ("rigid", "rotational", "composed"):
         ops.wipe()
         try:
             _, _, peak = pushover_backbone(ops, jt, dmax=60.0, dstep=0.5)
         finally:
             ops.wipe()
         peaks[jt] = peak
-    lowes = peaks["lowes"]
+    composed = peaks["composed"]
     for jt in ("rigid", "rotational"):
-        assert peaks[jt] == pytest.approx(lowes, rel=0.05)
+        assert peaks[jt] == pytest.approx(composed, rel=0.05)
 
 
 def test_cyclic_converges_and_peaks_near_published():
     """The reversed-cyclic protocol converges and peaks near 80.3 kN."""
     ops.wipe()
     try:
-        drifts, _, peak = run_cyclic(ops, "lowes", peaks=(30.0,), dstep=0.1)
+        drifts, _, peak = run_cyclic(ops, "composed", peaks=(30.0,), dstep=0.1)
     finally:
         ops.wipe()
     assert len(drifts) > 100  # a full push-pull cycle was driven
@@ -97,7 +97,7 @@ def test_native_element_matches_composition():
     """
     ops.wipe()
     try:
-        _, _, comp = pushover_backbone(ops, "lowes", dmax=60.0, dstep=0.5)
+        _, _, comp = pushover_backbone(ops, "composed", dmax=60.0, dstep=0.5)
         ops.wipe()
         _, _, native = pushover_backbone(ops, "native", dmax=60.0, dstep=0.5)
     finally:
@@ -135,18 +135,18 @@ def _cyclic_metrics(joint_type):
 
 
 def test_hysteresis_shape_ordering():
-    """The full Lowes joint is the most pinched; rigid the least.
+    """The composed joint is the most pinched; rigid the least.
 
     Pinching ratio (strength at zero drift / peak, PEER 2003/10) falls and
-    energy dissipation rises from the full Lowes model to the rigid joint.
+    energy dissipation rises from the composed model to the rigid joint.
     """
-    m = {jt: _cyclic_metrics(jt) for jt in ("rigid", "rotational", "lowes")}
-    # Most pinched (lowest pinching ratio) for the full 13-spring Lowes model.
-    assert m["lowes"]["pinching_ratio"] < m["rigid"]["pinching_ratio"]
-    assert m["lowes"]["pinching_ratio"] < m["rotational"]["pinching_ratio"]
+    m = {jt: _cyclic_metrics(jt) for jt in ("rigid", "rotational", "composed")}
+    # Most pinched (lowest pinching ratio) for the full 13-spring composed model.
+    assert m["composed"]["pinching_ratio"] < m["rigid"]["pinching_ratio"]
+    assert m["composed"]["pinching_ratio"] < m["rotational"]["pinching_ratio"]
     # Least energy dissipation for the most pinched model.
-    assert m["lowes"]["energy_per_cycle"] < m["rigid"]["energy_per_cycle"]
-    assert m["lowes"]["energy_per_cycle"] < m["rotational"]["energy_per_cycle"]
+    assert m["composed"]["energy_per_cycle"] < m["rigid"]["energy_per_cycle"]
+    assert m["composed"]["energy_per_cycle"] < m["rotational"]["energy_per_cycle"]
     # All ratios are sane (0 < pinching <= 1).
     for jt in m:
         assert 0.0 < m[jt]["pinching_ratio"] <= 1.0

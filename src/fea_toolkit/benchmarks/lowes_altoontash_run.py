@@ -2,7 +2,7 @@
 
 Computes the monotonic pushover backbones, the reversed-cyclic hysteresis and
 the PEER 2003/10 hysteresis-shape metrics for the four joint models (rigid,
-rotational, lowes, native), and writes a JSON manifest consumed by
+rotational, composed, native), and writes a JSON manifest consumed by
 ``papers/lowes_altoontash_joint.qmd``.  The report reads the manifest, so it
 renders without OpenSees; this module is the only place the analyses run.
 
@@ -30,7 +30,7 @@ from .lowes_altoontash_cruciform import (
 _ASSETS = Path(__file__).resolve().parents[3] / "docs" / "assets" / "lowes_altoontash"
 _DIGITISED_NPZ = _ASSETS / "pr1_unit1_digitised.npz"
 
-JOINT_TYPES = ("rigid", "rotational", "lowes", "native")
+JOINT_TYPES = ("rigid", "rotational", "composed", "native")
 
 # Published Park--Ruitong Unit 1 targets (Mitra & Lowes 2004, Table 2).
 PUBLISHED = {
@@ -112,7 +112,7 @@ def full_cyclic_path() -> Path:
 
 
 def write_full_cyclic(
-    joint_types: tuple[str, ...] = ("lowes", "native"),
+    joint_types: tuple[str, ...] = ("composed", "native"),
     peaks: tuple[float, ...] = FULL_CYCLIC_PEAKS,
 ) -> dict:
     """Run the reversed-cyclic protocol out to the experiment's amplitude.

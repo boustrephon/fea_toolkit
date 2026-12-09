@@ -6673,7 +6673,7 @@
         ]
       }
     },
-    "lowes": {
+    "composed": {
       "monotonic_peak_kN": 73.60584304554845,
       "cyclic_peak_kN": 72.94861491464788,
       "initial_stiffness_kN_per_mm": 6.358222921255532,

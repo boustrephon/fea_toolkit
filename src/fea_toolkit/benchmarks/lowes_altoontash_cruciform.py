@@ -286,12 +286,12 @@ def _create_materials(ops):
     )
 
 
-def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
+def build_frame(ops, joint_type: str = "composed") -> FrameModel:
     """Build the PR1 cruciform; returns a :class:`FrameModel`.
 
     Args:
         ops: the OpenSeesPy module.
-        joint_type: one of ``"lowes"`` (full 13-spring composition),
+        joint_type: one of ``"composed"`` (full 13-spring composition),
             ``"rigid"`` (rigid panel zone), ``"rotational"`` (shear-panel-only
             rotational spring), or ``"native"`` (the native ``beamColumnJoint``
             element with the same 13-spring calibration).
@@ -334,7 +334,7 @@ def build_frame(ops, joint_type: str = "lowes") -> FrameModel:
     ops.element("nonlinearBeamColumn", 6, 7, 8, 3, 2, 1)  # right beam outer
 
     # ── Joint (element order: bottom column, right beam, top column, left beam) ──
-    if joint_type == "lowes":
+    if joint_type == "composed":
         joint = build_composed_joint(ops, 2, 6, 9, 5)
     elif joint_type == "rigid":
         joint = build_rigid_joint(ops, 2, 6, 9, 5)
@@ -401,7 +401,7 @@ def _setup_lateral(ops):
     ops.analysis("Static")
 
 
-def pushover_backbone(ops, joint_type: str = "lowes", dmax: float = 100.0, dstep: float = 0.5):
+def pushover_backbone(ops, joint_type: str = "composed", dmax: float = 100.0, dstep: float = 0.5):
     """Build the frame and run a monotonic lateral pushover.
 
     Returns ``(drifts, base_shears_kN, peak_kN)`` where ``drifts`` is the column
@@ -429,7 +429,7 @@ def pushover_backbone(ops, joint_type: str = "lowes", dmax: float = 100.0, dstep
 
 def run_cyclic(
     ops,
-    joint_type: str = "lowes",
+    joint_type: str = "composed",
     peaks=(10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0),
     dstep: float = 0.1,
     budget: int = 8000,
