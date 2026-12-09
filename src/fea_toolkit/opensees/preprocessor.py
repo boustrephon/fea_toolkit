@@ -43,10 +43,20 @@ from ..model.geometry_frames import (
     _warn_split_in_rigid_zone,
 )
 from ..model.gravity_axial import fill_column_gravity_axial
-from ..model.mesh_model import AreaOffset, MeshModel, NodalSpring, PanelZoneSpec, WallElement
+from ..model.mesh_model import (
+    AreaOffset,
+    BarSlipGroup,
+    BeamColumnJointSpec,
+    MeshModel,
+    NodalSpring,
+    PanelZoneSpec,
+    WallElement,
+)
 from ..model.openings import collect_opening_areas
 from ..model.sap_data import (
     AreaElementProperties,
+    ConcreteCircularSection,
+    ConcreteRectangularSection,
     FrameDistributedLoad,
     FrameElement,
     FrameElementProperties,
@@ -64,6 +74,9 @@ from ..model.sap_data import (
 )
 from ..model.selection import Selection
 from ..utils import (
+    DEFAULT_E_S_PA,
+    DEFAULT_FC_PA,
+    DEFAULT_FY_REBAR_PA,
     g_from_units,
     scale_material_dict,
     stress_scale_factor,
@@ -1145,6 +1158,14 @@ class Preprocessor:
             md, new_elems, new_assigns
         )
 
+        # ── 8c. RC beam-column joints (Lowes--Altoontash) ──────────────
+        # Infers the 13-spring joint specs from the connected members' sections
+        # (no topology split — the native ``beamColumnJoint`` element is
+        # emitted in place by the builder).
+        rc_joints: dict[str, BeamColumnJointSpec] = self._prepare_rc_joints(
+            md, new_elems, new_assigns
+        )
+
         # ── 9. Remove orphan nodes (not referenced by any element) ──
         # Nodes that carry joint loads are retained even when they are not
         # referenced by any frame/area element — the MASS SOURCE → JOINT
@@ -1308,6 +1329,7 @@ class Preprocessor:
             frame_segments=frame_segments,
             area_element_types=area_element_types,
             panel_zones=panel_zones,
+            rc_joints=rc_joints,
             diaphragm_z_tolerance=float(self.config.get("diaphragm_z_tolerance", 0.01)),
             materials=md.materials,
             sections=md.sections,
@@ -1508,6 +1530,201 @@ class Preprocessor:
         while f"{column_node_id}_pz_{ordinal}" in nodes:
             ordinal += 1
         return f"{column_node_id}_pz_{ordinal}"
+
+    # ── RC beam-column joints (Lowes--Altoontash) ──────────────────
+
+    def _prepare_rc_joints(
+        self,
+        md: SAPModelData,
+        frame_elements: dict[str, FrameElement],
+        frame_assignments: dict[str, str],
+    ) -> dict[str, BeamColumnJointSpec]:
+        """Infer Lowes--Altoontash joint specs at RC beam-column joints.
+
+        Activated via ``config['joint_model'] = 'lowes_altoontash'``.  Each node
+        shared by at least one column (vertical) and at least one beam is
+        turned into a :class:`BeamColumnJointSpec` whose three bar groups
+        (column / beam-top / beam-bottom) are *inferred* from the connected
+        members' own sections — the joint's rebar is the same rebar as the
+        members, never separately specified.  Unlike ``_prepare_panel_zones``,
+        no topology is mutated: the builder emits the native
+        ``beamColumnJoint`` element in place.
+
+        Returns:
+            A ``{joint_node_id: BeamColumnJointSpec}`` mapping (empty when the
+            joint model is off, no joints qualify, or no joint is RC).
+        """
+        if self.config.get("joint_model") != "lowes_altoontash":
+            return {}
+
+        nodes = md.nodes
+        sections = md.sections
+        materials = md.materials
+        elements = frame_elements
+        assignments = frame_assignments
+        units = md.units
+
+        # ── Classify each active element as column (vertical) or beam ──
+        is_vertical: dict[str, bool] = {}
+        for eid, elem in elements.items():
+            if getattr(elem, "inactive", False):
+                continue
+            ni = nodes.get(elem.node_i)
+            nj = nodes.get(elem.node_j)
+            if ni is None or nj is None:
+                continue
+            dx, dy, dz = nj.x - ni.x, nj.y - ni.y, nj.z - ni.z
+            is_vertical[eid] = abs(dz) >= abs(dx) and abs(dz) >= abs(dy)
+
+        # ── Joints: nodes shared by ≥1 column and ≥1 beam ──
+        cols_at: dict[str, list[str]] = {}
+        beams_at: dict[str, list[str]] = {}
+        for eid, vert in is_vertical.items():
+            elem = elements[eid]
+            for nid in (elem.node_i, elem.node_j):
+                (cols_at if vert else beams_at).setdefault(nid, []).append(eid)
+        joints = sorted(set(cols_at) & set(beams_at))
+        if not joints:
+            return {}
+
+        rc_joints: dict[str, BeamColumnJointSpec] = {}
+        for nid in joints:
+            col_eid = cols_at[nid][0]
+            col_sec = sections.get(assignments.get(col_eid))
+            beam_sec = sections.get(assignments.get(beams_at[nid][0]))
+            spec = self._build_rc_joint_spec(
+                nid, col_eid, beams_at[nid], col_sec, beam_sec, materials, units
+            )
+            if spec is None:
+                continue
+            rc_joints[nid] = spec
+        return rc_joints
+
+    def _build_rc_joint_spec(
+        self,
+        nid: str,
+        col_eid: str,
+        beam_eids: list[str],
+        col_sec,
+        beam_sec,
+        materials: dict,
+        units: dict,
+    ) -> Optional[BeamColumnJointSpec]:
+        """Build one :class:`BeamColumnJointSpec` from the connected sections.
+
+        Returns ``None`` when either member is not a concrete section or the
+        joint geometry is degenerate (the joint is skipped with a warning).
+        """
+        if not (
+            isinstance(col_sec, (ConcreteRectangularSection, ConcreteCircularSection))
+            and isinstance(beam_sec, (ConcreteRectangularSection, ConcreteCircularSection))
+        ):
+            self._log.warning(
+                "elements",
+                f"  ⚠ RC joint '{nid}': column/beam sections are not concrete "
+                "(Concrete Rectangular/Circular) — skipping joint.",
+            )
+            return None
+
+        # Joint extent: width = column in-plane depth (beam axis), height =
+        # beam in-plane depth (column axis), depth = column out-of-plane width.
+        width = getattr(col_sec, "depth", 0.0) or getattr(col_sec, "diameter", 0.0)
+        height = getattr(beam_sec, "depth", 0.0) or getattr(beam_sec, "diameter", 0.0)
+        depth = getattr(col_sec, "bf", 0.0) or getattr(col_sec, "diameter", 0.0)
+        if width <= 0.0 or height <= 0.0:
+            self._log.warning(
+                "elements",
+                f"  ⚠ RC joint '{nid}': non-positive joint dimensions "
+                f"(width={width}, height={height}) — skipping joint.",
+            )
+            return None
+
+        fc = self._concrete_fc(col_sec, materials, units)
+        col_fy, col_es, col_fu, col_esh = self._rebar_strengths(col_sec, materials, units)
+        bm_fy, bm_es, bm_fu, bm_esh = self._rebar_strengths(beam_sec, materials, units)
+
+        col_n, col_d = self._section_bar_face(col_sec, "column")
+        top_n, top_d = self._section_bar_face(beam_sec, "beamTop")
+        bot_n, bot_d = self._section_bar_face(beam_sec, "beamBot")
+
+        return BeamColumnJointSpec(
+            node_id=nid,
+            column_element_id=col_eid,
+            beam_element_ids=list(beam_eids),
+            fc=fc,
+            width=width,
+            height=height,
+            depth=depth,
+            column=BarSlipGroup("column", col_d, col_n, col_fy, col_fu, col_es, col_esh, height),
+            beam_bottom=BarSlipGroup("beamBot", bot_d, bot_n, bm_fy, bm_fu, bm_es, bm_esh, width),
+            beam_top=BarSlipGroup("beamTop", top_d, top_n, bm_fy, bm_fu, bm_es, bm_esh, width),
+            bond=str(self.config.get("joint_bond", "strong")),
+        )
+
+    def _rebar_strengths(self, sec, materials: dict, units: dict) -> tuple:
+        """Resolve ``(fy, es, fu, esh)`` for a section's rebar (model units).
+
+        Mirrors the fiber-section resolution (``_fiber_role_materials.py``):
+        config override (SI Pa, scaled once) → the section's ``rebar_material``
+        (model units) → framework defaults (SI Pa, scaled).  ``fu`` falls back
+        to ``rebar_fu_factor`` × ``fy`` and ``esh`` to ``rebar_esh_ratio`` ×
+        ``es`` when the material carries no value.
+        """
+        ssf = stress_scale_factor(units)
+        fy = self.config.get("rebar_Fy_override")
+        es = self.config.get("rebar_Es_override")
+        if fy is not None:
+            fy = fy * ssf
+        if es is not None:
+            es = es * ssf
+        mat = materials.get(getattr(sec, "rebar_material", "")) or None
+        if (fy is None or es is None) and mat is not None:
+            rm_fy = getattr(mat, "Fy", 0.0) or 0.0
+            rm_es = getattr(mat, "E_mod", 0.0) or 0.0
+            if fy is None and rm_fy > 0.0:
+                fy = rm_fy
+            if es is None and rm_es > 0.0:
+                es = rm_es
+        if not fy:
+            fy = DEFAULT_FY_REBAR_PA * ssf
+        if not es:
+            es = DEFAULT_E_S_PA * ssf
+        fu = getattr(mat, "Fu", 0.0) if mat is not None else 0.0
+        if not fu or fu <= 0.0:
+            fu = float(self.config.get("rebar_fu_factor", 1.5)) * fy
+        esh = float(self.config.get("rebar_esh_ratio", 0.002)) * es
+        return fy, es, fu, esh
+
+    def _concrete_fc(self, sec, materials: dict, units: dict) -> float:
+        """Return a section's concrete strength (model stress units)."""
+        mat = materials.get(getattr(sec, "material", ""))
+        fc = getattr(mat, "Fc", 0.0) if mat is not None else 0.0
+        if not fc or fc <= 0.0:
+            fc = DEFAULT_FC_PA * stress_scale_factor(units)
+        return fc
+
+    @staticmethod
+    def _section_bar_face(sec, location: str) -> tuple:
+        """Return ``(nbars, dbar)`` for one bar face of an RC section.
+
+        Rectangular sections carry ``top_bars``/``bot_bars`` and
+        ``top_bar_dia``/``bot_bar_dia``; circular sections carry a single
+        ``bar_count``/``bar_dia`` split evenly between the two faces.  The
+        column group takes the larger rectangular face (the extreme tension /
+        compression face of the bars passing through the joint).
+        """
+        if isinstance(sec, ConcreteCircularSection):
+            n = max(0, int(sec.bar_count or 0))
+            n = (n + 1) // 2 if location in ("beamTop", "column") else n // 2
+            return n, sec.bar_dia or 0.0
+        if location == "beamTop":
+            return sec.top_bars or 0, sec.top_bar_dia or 0.0
+        if location == "beamBot":
+            return sec.bot_bars or 0, sec.bot_bar_dia or 0.0
+        # column: one extreme face
+        n = max(sec.top_bars or 0, sec.bot_bars or 0)
+        d = sec.top_bar_dia or sec.bot_bar_dia or 0.0
+        return n, d
 
     def _classify_element_type(
         self, elem, is_area: bool = False, nodes: Optional[dict[str, Node]] = None

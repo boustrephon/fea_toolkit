@@ -1,0 +1,170 @@
+"""Tests for the RC beam-column joint inference (P13 item 2).
+
+Verifies that ``Preprocessor._prepare_rc_joints`` (gated on
+``config['joint_model'] = 'lowes_altoontash'``) detects RC beam-column joints
+and infers each joint's three bar groups (column / beam-top / beam-bottom)
+from the *connected members' own sections* — the joint's rebar is never
+separately specified.  Pure preprocessing; no OpenSees model involved.
+"""
+
+import pytest
+
+from fea_toolkit.model.sap_data import (
+    ConcreteRectangularSection,
+    FrameElement,
+    ISection,
+    LoadPattern,
+    Material,
+    Node,
+    SAPModelData,
+)
+from fea_toolkit.opensees.preprocessor import preprocess_model
+
+UNITS = {"F": "N", "L": "m", "T": "C"}
+
+
+def _rc_frame(beam_material="REBAR", rebar_fu=660.0e6) -> SAPModelData:
+    """A one-joint RC frame: two columns and two beams meeting at node 2."""
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),
+        "2": Node("2", 2, 0.0, 0.0, 3.0),  # joint
+        "3": Node("3", 3, 0.0, 0.0, 6.0),
+        "4": Node("4", 4, -3.0, 0.0, 3.0),
+        "5": Node("5", 5, 3.0, 0.0, 3.0),
+    }
+    materials = {
+        "CONC": Material("CONC", "Concrete", Fc=30.0e6, E_mod=3.0e10),
+        "REBAR": Material("REBAR", "Rebar", Fy=500.0e6, Fu=rebar_fu, E_mod=200.0e9),
+    }
+    sections = {
+        "RC_COL": ConcreteRectangularSection(
+            name="RC_COL",
+            shape="Rectangular",
+            material="CONC",
+            depth=0.4,
+            bf=0.4,
+            cover=0.04,
+            top_bars=4,
+            bot_bars=4,
+            top_bar_dia=0.02,
+            bot_bar_dia=0.02,
+            rebar_material="REBAR",
+        ),
+        "RC_BM": ConcreteRectangularSection(
+            name="RC_BM",
+            shape="Rectangular",
+            material="CONC",
+            depth=0.5,
+            bf=0.3,
+            cover=0.04,
+            top_bars=3,
+            bot_bars=2,
+            top_bar_dia=0.016,
+            bot_bar_dia=0.016,
+            rebar_material=beam_material,
+        ),
+    }
+    frame_elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="1", node_j="2"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="2", node_j="3"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="4", node_j="2"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="2", node_j="5"),
+    }
+    return SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials=materials,
+        sections=sections,
+        frame_elements=frame_elements,
+        area_elements={},
+        frame_assignments={"c1": "RC_COL", "c2": "RC_COL", "b1": "RC_BM", "b2": "RC_BM"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"P1": LoadPattern(name="P1", pattern_type="Other")},
+        frame_dist_loads=[],
+        joint_loads=[],
+        units=UNITS,
+    )
+
+
+def _spec(md: SAPModelData, **cfg):
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash", **cfg})
+    return mm.rc_joints.get("2")
+
+
+def test_rc_joint_inferred_when_enabled():
+    """The joint is detected and carries the connected members + geometry."""
+    spec = _spec(_rc_frame())
+    assert spec is not None
+    assert spec.node_id == "2"
+    assert spec.column_element_id in ("c1", "c2")
+    assert set(spec.beam_element_ids) == {"b1", "b2"}
+    # Joint geometry from the connected sections.
+    assert spec.fc == pytest.approx(30.0e6)
+    assert spec.width == pytest.approx(0.4)  # column depth (beam-axis extent)
+    assert spec.height == pytest.approx(0.5)  # beam depth (column-axis extent)
+    assert spec.depth == pytest.approx(0.4)  # column width (out-of-plane)
+
+
+def test_bar_groups_inferred_from_sections():
+    """The three bar groups mirror the connected members' own rebar."""
+    spec = _spec(_rc_frame())
+    col = spec.column
+    assert col.location == "column"
+    assert col.nbars == 4  # one extreme face of the column
+    assert col.dbar == pytest.approx(0.02)
+    assert col.ljoint == pytest.approx(0.5)  # develops across the beam depth
+    assert col.fy == pytest.approx(500.0e6)
+    assert col.fu == pytest.approx(660.0e6)
+    assert col.es == pytest.approx(200.0e9)
+
+    top, bot = spec.beam_top, spec.beam_bottom
+    assert top.location == "beamTop"
+    assert top.nbars == 3
+    assert top.dbar == pytest.approx(0.016)
+    assert top.ljoint == pytest.approx(0.4)  # develops across the column depth
+    assert bot.location == "beamBot"
+    assert bot.nbars == 2
+    assert bot.dbar == pytest.approx(0.016)
+    assert bot.ljoint == pytest.approx(0.4)
+
+
+def test_rc_joints_default_off():
+    """Without the config gate, no joint specs are produced."""
+    mm = preprocess_model(_rc_frame(), {"split_elements": False})
+    assert mm.rc_joints == {}
+
+
+def test_fu_and_esh_fallbacks():
+    """Missing ``Fu`` falls back to ``rebar_fu_factor`` × ``fy``; ``esh`` to ratio × ``es``."""
+    spec = _spec(_rc_frame(rebar_fu=0.0))
+    assert spec.column.fu == pytest.approx(1.5 * 500.0e6)
+    assert spec.column.esh == pytest.approx(0.002 * 200.0e9)
+
+
+def test_rebar_fy_override_precedes_material():
+    """``rebar_Fy_override`` (SI Pa) wins over the section's rebar material."""
+    spec = _spec(_rc_frame(), rebar_Fy_override=600.0e6)
+    assert spec.column.fy == pytest.approx(600.0e6)
+    assert spec.beam_top.fy == pytest.approx(600.0e6)
+
+
+def test_non_rc_beam_skips_joint():
+    """A steel beam on an RC column is not an RC joint — it is skipped."""
+    md = _rc_frame()
+    md.sections["RC_BM"] = ISection(
+        name="RC_BM",
+        shape="I/Wide Flange",
+        material="CONC",
+        depth=0.5,
+        bf=0.3,
+        tf=0.02,
+        tw=0.01,
+        A=1.2e-2,
+        I33=5.0e-4,
+        I22=9.0e-5,
+        J=2.0e-6,
+    )
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    assert mm.rc_joints == {}

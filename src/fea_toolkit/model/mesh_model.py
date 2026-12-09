@@ -184,6 +184,86 @@ class PanelZoneSpec:
 
 
 @dataclass
+class BarSlipGroup:
+    """One longitudinal bar group passing through / anchoring in a joint.
+
+    Carries the calibration inputs for the Lowes--Altoontash ``BarSlip``
+    springs that model this group's anchorage slip within the joint.  The
+    joint's rebar is the *same* rebar as the connected members' sections —
+    never separately specified — so every strength is in **model stress units**
+    and every length in **model length units** (the :class:`MeshModel`
+    convention, consistent with :class:`PanelZoneSpec`).
+
+    Attributes:
+        location: OpenSees ``BarSlip`` location flag (``"column"``,
+            ``"beamTop"`` or ``"beamBot"``).
+        dbar: Bar diameter (model length units).
+        nbars: Number of bars in the group.
+        fy: Bar yield strength (model stress units).
+        fu: Bar ultimate strength (model stress units).
+        es: Bar Young's modulus (model stress units).
+        esh: Strain-hardening modulus (model stress units).
+        ljoint: Development length within the joint (model length units).
+    """
+
+    location: str
+    dbar: float
+    nbars: int
+    fy: float
+    fu: float
+    es: float
+    esh: float
+    ljoint: float
+
+
+@dataclass
+class BeamColumnJointSpec:
+    """Lowes--Altoontash 13-spring joint at one RC beam-column joint.
+
+    Computed once by the Preprocessor (``_prepare_rc_joints``) and carried on
+    the :class:`MeshModel` (``rc_joints``) so the
+    :class:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder` only
+    selects and emits.  Unlike the steel :class:`PanelZoneSpec` (one
+    rotational spring), the RC joint is the native 13-spring
+    ``beamColumnJoint`` element: 8 ``BarSlip`` springs (from three bar
+    groups), 4 near-rigid interface-shear springs and 1 MCFT shear-panel
+    spring.  No topology is split — the native element is emitted in place.
+
+    The three bar groups are *inferred* from the connected members' sections:
+    the column group is the column's longitudinal bars passing through the
+    joint (one extreme face), and the beam-top / beam-bottom groups are the
+    beam's own top / bottom bars anchoring into the joint.
+
+    Attributes:
+        node_id: The joint node (the column passes through it).
+        column_element_id: The column framing into the joint.
+        beam_element_ids: The beams framing into the joint (>=1).
+        fc: Concrete strength (model stress units).
+        width: Joint width — the column's in-plane depth (joint extent along
+            the beam axis).
+        height: Joint height — the beam's in-plane depth (joint extent along
+            the column axis).
+        depth: Joint depth — the column's out-of-plane width.
+        column: The column bar group (bars passing through the joint).
+        beam_bottom: The beam bottom bar group.
+        beam_top: The beam top bar group.
+        bond: ``BarSlip`` bond-strength flag (``"strong"`` | ``"weak"``).
+    """
+
+    node_id: str
+    column_element_id: str
+    beam_element_ids: list[str]
+    fc: float
+    width: float
+    height: float
+    depth: float
+    column: BarSlipGroup
+    beam_bottom: BarSlipGroup
+    beam_top: BarSlipGroup
+    bond: str = "strong"
+
+
+@dataclass
 class NodalSpring:
     """Resolved point-support spring at one node (SAFE soil / foundation).
 
@@ -289,6 +369,15 @@ class MeshModel:
     # parameters and the column↔beam node pairing for the builder to emit.
     panel_zones: dict[str, PanelZoneSpec] = field(default_factory=dict)
     #   column_node_id → PanelZoneSpec
+    # ── RC beam-column joints (Lowes--Altoontash 13-spring joint) ─
+    # Populated by the Preprocessor when ``joint_model`` is
+    # ``"lowes_altoontash"``; keyed by the joint node ID.  Each spec records
+    # the three bar groups (column / beam-top / beam-bottom) inferred from the
+    # connected members' sections and the joint geometry, for the builder to
+    # emit the native ``beamColumnJoint`` element.  Unlike ``panel_zones``,
+    # no topology is split here — the native element is emitted in place.
+    rc_joints: dict[str, BeamColumnJointSpec] = field(default_factory=dict)
+    #   joint_node_id → BeamColumnJointSpec
     # (list of tuples — exact format matches builder's edge_loads_from_areas)
     joint_loads: list[JointLoad] = field(default_factory=list)
     added_masses: dict[str, float] = field(default_factory=dict)

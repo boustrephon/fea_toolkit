@@ -78,10 +78,18 @@ Proposed shape (fields finalised at implementation):
   (`"strong"`/`"weak"`, the `BarSlip` flag) and `transverse_reinforcement`
   (ratio + yield strength for the MCFT shear panel).
 
-The rebar groups are the inference problem: a SAP section carries total area,
-not per-bar diameter / development length / group split.  The spec must record
-the *resolved* groups (with a rule for the column/beam-top/beam-bottom split),
-not the raw section area.
+The rebar groups are *inferred, never separately specified*: a
+`ConcreteRectangularSection` already carries the per-bar data the joint needs —
+`top_bars`/`bot_bars` + `top_bar_dia`/`bot_bar_dia` (parsed from `REBAR SIZES`
++ `FRAME SECTION PROPERTIES 02/03`) — so the beam-top / beam-bottom groups come
+straight from the beam section, and the column group is one extreme face of the
+column's bars.  The spec records the *resolved* groups (`dbar`, `nbars`, `fy`,
+`fu`, `es`, `esh`, development length), not the raw section area.
+
+✅ Landed — `BarSlipGroup` + `BeamColumnJointSpec` in `model/mesh_model.py`
+(model units, consistent with `PanelZoneSpec`), the `MeshModel.rc_joints`
+field, and `Preprocessor._prepare_rc_joints` (gated on
+`joint_model="lowes_altoontash"`), cross-checked by `tests/test_rc_joints.py`.
 
 ## Surface — a `set_joint_model` verb + `Selection`
 
@@ -148,18 +156,25 @@ N/mm/MPa reference, plus a kN-m stress-scaling guard.
 1. ✅ **Calibration module + PR1-reproduction test** — the hard,
    self-validating part (`fea_toolkit.capacity.lowes_altoontash` +
    `tests/test_capacity_lowes_altoontash.py`).
-2. **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
-   `Preprocessor._prepare_rc_joints`, `AnalysisBuilder._create_rc_joints`,
-   surfaced as a `set_joint_model` verb (Selection-scoped) that presets a
-   `joint_model="lowes_altoontash"` config gate (default off).
+2. 🚧 **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints` and
+   `Preprocessor._prepare_rc_joints` (joint detection + bar-group inference)
+   are **done** (`tests/test_rc_joints.py`); `AnalysisBuilder._create_rc_joints`
+   (native-element emission) and the `set_joint_model` verb remain.
 3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
    same gate; the recommended default nonlinear option.
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.
 
 ## Open questions
 
-- Exact rebar-group inference rules (column / beam-top / beam-bottom split, and
-  the joint development length) for a generic SAP section.
+- ~~Exact rebar-group inference rules~~ — **resolved**: beam-top / beam-bottom
+  come straight from the beam section's `top_bars`/`bot_bars` +
+  `top_bar_dia`/`bot_bar_dia`; the column group is one extreme face
+  (`max(top_bars, bot_bars)`); the development length is the *other* member's
+  depth (beam bars → column depth, column bars → beam depth); `fy`/`es` use the
+  three-level rebar lookup (override → material → defaults), `fu` falls back to
+  1.5×`fy`, `esh` to 0.002×`Es`.  Still open: the circular-section face split
+  and the `BarSlip` `wid`/`dep` joint-dimension mapping (deferred to builder
+  emission).
 - MCFT shear-panel inputs: default transverse-reinforcement ratio/yield when the
   section does not carry stirrup data.
 - Interaction with the existing `bond_slip` member-end option (member bond-slip
