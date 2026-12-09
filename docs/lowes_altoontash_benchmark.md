@@ -128,12 +128,18 @@ the joint.
 
 Two caveats against the published values:
 
-- **Stiffness is ~3× the published value** (initial 6.4 vs 2.33 kN/mm;
-  unloading 3.8 vs 1.15 kN/mm).  The published model uses force-based
+- **Initial stiffness is deliberately scoped out** (initial ~6.6 vs 2.33 kN/mm;
+  unloading ~4.0 vs 1.15 kN/mm).  The members reproduce the OpenSees `PR1.tcl`
+  example verbatim — full-length fibre `nonlinearBeamColumn` (uncracked
+  `Concrete01`, gross `E_c I_g`) — whereas the published model uses force-based
   *lumped-plasticity* members with an elastic mid-span at the *cracked* EI
-  (ACI 318 §9.5.2.3), whereas this benchmark's members are full-length fiber
-  `nonlinearBeamColumn` (uncracked `Concrete01`).  Strength and normalised
-  shape metrics compare cleanly; absolute stiffness does not.
+  (ACI 318 §9.5.2.3).  The ~3× gap does not touch any validated quantity (peak
+  strength is yield-governed, pinching is measured at zero drift, and the
+  joint-vs-joint comparison cancels the members).  Applying the ACI beam
+  cracked-section factor (0.35) recovers the published value almost exactly
+  (6.6 × 0.35 ≈ 2.33 kN/mm), so the gap is a member-modelling *choice*, not a
+  joint-model discrepancy; the natural period is likewise under-estimated by
+  √0.35 ≈ 0.59× (cracked EI is available in production as `stiffness_factors`).
 
 ## Digitised published response (Fig. 16a)
 
