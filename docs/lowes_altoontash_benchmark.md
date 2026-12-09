@@ -10,8 +10,9 @@ category: benchmark
 
 ⚠️ Partial — peak strength validated against the published Park–Ruitong peak
 (within ~8 %) and hysteresis-shape metrics (pinching ratio, energy dissipation)
-computed for the three joint models; direct comparison to the digitised
-published PR1 hysteresis is still pending.
+computed for the four joint models (rigid, rotational, composed Lowes, native
+`beamColumnJoint` element).  The native element reproduces the digitised pinching
+ratio (~0.48) almost exactly (0.47); the composed model over-pinches (0.36).
 
 ## Scope
 
@@ -39,7 +40,7 @@ axial stress ratio, negligible for strength.
 
 ## Joint models compared
 
-Three joint realisations are wired into the same cruciform
+Four joint realisations are wired into the same cruciform
 (`src/fea_toolkit/benchmarks/lowes_altoontash_cruciform.py`), in increasing
 cost order:
 
@@ -52,6 +53,9 @@ cost order:
 3. **`lowes`** — the full 13-spring Lowes–Altoontash composition (8 `BarSlip` +
    4 interface-shear + 1 shear-panel), reproduced from primitives in
    `lowes_altoontash_joint.py`.
+4. **`native`** — the same 13-spring model emitted as the native OpenSees
+   `beamColumnJoint` element (`build_native_joint`, wrapped in the shipped wheel),
+   an independent implementation that cross-checks the composition.
 
 ## Implementation notes
 
@@ -79,11 +83,12 @@ cost order:
 
 | Joint model | Monotonic peak | Cyclic peak |
 |---|---|---|
-| rigid | 74.2 kN | — |
-| rotational | 73.7 kN | — |
+| rigid | 74.2 kN | 72.4 kN |
+| rotational | 73.7 kN | 72.0 kN |
 | lowes | 73.6 kN | 72.9 kN |
+| native | 74.1 kN | 72.3 kN |
 
-All three joint models reach a consistent peak of **~74 kN**, within **~8 %**
+All four joint models reach a consistent peak of **~74 kN**, within **~8 %**
 of the published experimental maximum (80.3 kN) and the Lowes-model value
 (71–79 kN).  The peak is beam-flexure-governed (strong-column–weak-beam), so
 the joint model does not move the strength — the differences are in the
@@ -109,14 +114,17 @@ from a reversed-cyclic run, at the maximum-load cycle:
 | rigid | 0.48 | 8304 kN·mm | 0.30 | 4.45 kN/mm |
 | rotational | 0.46 | 7128 kN·mm | 0.26 | 3.12 kN/mm |
 | lowes | 0.36 | 6288 kN·mm | 0.23 | 3.81 kN/mm |
+| native | 0.47 | 7938 kN·mm | 0.29 | 3.95 kN/mm |
 
 The ordering is as expected: the **rigid** joint has the fullest hysteresis
 (highest pinching ratio, most energy — it cannot shed load through joint
-deformation), while the **full Lowes** model is the most pinched (bar-slip +
-interface-shear + shear-panel all contribute pinching).  The cheap rigid model
-**over-estimates energy dissipation by ~32 %** (8304 vs 6288 kN·mm) and
-under-estimates pinching (0.48 vs 0.36) relative to the Lowes model — this is
-the quantitative cost of omitting the joint.
+deformation), while the **composed Lowes** model is the most pinched (bar-slip +
+interface-shear + shear-panel all contribute pinching).  The **native** element
+sits near the digitised value (0.47 vs 0.48), between the composed model and the
+rigid joint.  The cheap rigid model **over-estimates energy dissipation by
+~32 %** (8304 vs 6288 kN·mm) and under-estimates pinching (0.48 vs 0.36)
+relative to the composed Lowes model — this is the quantitative cost of omitting
+the joint.
 
 Two caveats against the published values:
 
@@ -134,18 +142,18 @@ Fig. 16a (the `references/` copy: `Park_Ruitong_1988_NZSEE_21-4.pdf`), by
 rendering the scan, masking the OCR text layer, thresholding the curve, and
 calibrating against the figure's own axes (drift % and the 72.6 kN load tick):
 
-| Quantity | Digitised | This model (lowes) |
-|---|---|---|
-| Peak load | **82.3 kN** (cf. 80.3 published) | 73.6 kN (~10 % low) |
-| Pinching ratio | **~0.48** | 0.36 (~25 % more pinched) |
+| Quantity | Digitised | native | lowes (composed) |
+|---|---|---|---|
+| Peak load | **82.3 kN** (cf. 80.3 published) | 74.1 kN | 73.6 kN |
+| Pinching ratio | **~0.48** | 0.47 | 0.36 |
 
 The digitised peak (82.3 kN) agrees with the tabulated 80.3 kN within 2.5 %,
-which validates the calibration.  The pinching-ratio comparison is rougher —
-the 1988 scan's nested loops make the "strength at zero drift" sensitive to
-which cycle is picked — but it suggests the composed Lowes joint may over-pinch
-the observed Unit 1 response by roughly 25 % (0.36 vs 0.48).  The digitised
-points are in `references/PR1_unit1_digitised.npy` with plots
-`PR1_unit1_hysteresis_{raw,envelope}.png`.
+which validates the calibration.  The pinching-ratio comparison is the decisive
+one: the native `beamColumnJoint` element reproduces the digitised ratio (0.47
+vs 0.48) almost exactly, while the composed model over-pinches by ~25 % (0.36).
+The over-pinching is therefore an artefact of the composition's explicit
+rigid-link / series wiring, not of the shared `BarSlip` / shear-panel `Pinching4`
+calibration.
 
 ## Status and next steps
 
@@ -154,8 +162,11 @@ points are in `references/PR1_unit1_digitised.npy` with plots
   energy) asserted in `tests/test_lowes_altoontash_cruciform.py`.
 - ✅ The published Unit 1 hysteresis (Park & Ruitong 1988 Fig. 16a) is
   digitised and its peak (82.3 kN) matches the tabulated 80.3 kN.
-- 🚧 **Pinching-ratio reconciliation** — the digitised pinching ratio (~0.48)
-  vs the model (0.36) differs by ~25 %; worth re-checking the BarSlip /
-  shear-panel damage parameters (PR1.tcl `Pinching4` gammaF/gammaD) against the
-  *reloading* stiffness they produce, or digitising a single well-resolved
-  cycle to fix the "which cycle" ambiguity.
+- ✅ The native `beamColumnJoint` element is cross-checked against the
+  composition (`test_native_element_matches_composition`): the two agree to
+  within ~1 % on the monotonic peak, and the native element's pinching ratio
+  (0.47) matches the digitised value (0.48) — resolving the earlier ~25 %
+  over-pinching of the composed model.
+- 🚧 **Remaining** — the native element's validation is 2D only; a 3D
+  (`BeamColumnJoint3d`) build-and-run check and the bidirectional `Joint3D`
+  (Kim–LaFave–Song database) are the follow-on.

@@ -1,8 +1,8 @@
 """Manifest generator for the Lowes--Altoontash joint report.
 
 Computes the monotonic pushover backbones, the reversed-cyclic hysteresis and
-the PEER 2003/10 hysteresis-shape metrics for the three joint models (rigid,
-rotational, lowes), and writes a JSON manifest consumed by
+the PEER 2003/10 hysteresis-shape metrics for the four joint models (rigid,
+rotational, lowes, native), and writes a JSON manifest consumed by
 ``papers/lowes_altoontash_joint.qmd``.  The report reads the manifest, so it
 renders without OpenSees; this module is the only place the analyses run.
 
@@ -29,7 +29,7 @@ from .lowes_altoontash_cruciform import (
 _ASSETS = Path(__file__).resolve().parents[3] / "docs" / "assets" / "lowes_altoontash"
 _DIGITISED_NPZ = _ASSETS / "pr1_unit1_digitised.npz"
 
-JOINT_TYPES = ("rigid", "rotational", "lowes")
+JOINT_TYPES = ("rigid", "rotational", "lowes", "native")
 
 # Published Park--Ruitong Unit 1 targets (Mitra & Lowes 2004, Table 2).
 PUBLISHED = {

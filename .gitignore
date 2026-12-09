@@ -276,5 +276,6 @@ papers/*.html
 papers/*.pdf
 papers/*_files/
 papers/.quarto/
+papers/*.quarto_ipynb
 
 .fake
