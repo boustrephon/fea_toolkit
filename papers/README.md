@@ -2,10 +2,7 @@
 
 Manuscript drafts produced from the toolkit's benchmark work.
 
-**Commit policy — sources + manifest, not rendered output.**  The `.qmd`
-sources, `references.bib` and the data manifests under `docs/assets/` are
-committed; the rendered `.html` / `.pdf` / `*_files/` build outputs are
-gitignored and regenerated on demand.
+**Commit policy — see [`benchmark_roadmap.md` §8](../docs/benchmark_roadmap.md):** *commit sources + manifest, not rendered output*.
 
 ## `ohtori_modal_verification.qmd`
 
