@@ -1251,8 +1251,8 @@ Source: repo-root `README.md` §5 "Joint Modeling";
 `docs/vecchio_emara_benchmark.md` §6.6; `docs/lowes_altoontash_benchmark.md`;
 `docs/rc_joint_model.md` (production-path design note).
 
-**Status: ⚠️ Partial — benchmark track landed (2026-12-09); production element
-emission open.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+**Status: ⚠️ Partial — benchmark track + production emission landed
+(2026-12-09); verb, Level 2 tier, parser and bidirectional `Joint3D` remain.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
 `rigid_link_mpc`); Level 2 (zero-length springs restoring a fraction of the
 rigid connection) remains open.  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
@@ -1267,23 +1267,25 @@ lands within ~8 % of the published 80.3 kN, and the **pinching ratio is resolved
 the native element matches the digitised 0.48 almost exactly (0.47), while the
 hand-built composition over-pinches (0.36) — so M2 AC1 (±10–15 %) is **met** for
 the single specimen (stiffness scoped out as a member choice).  The *production*
-path remains open: wiring the native `beamColumnJoint` /
-`Joint3D` elements into `AnalysisBuilder` (both are callable in the shipped wheel
-— `beamColumnJoint` dispatches to `BeamColumnJoint3d` in a 3D domain, verified
-2026-12-09 — and the benchmark's explicit composition is retained as an
-independent cross-check); `joint_extents` already composes with Level 1, so the
-two will not double-count once Level 3 lands.
+path is now wired: `AnalysisBuilder._create_rc_joints` emits the native
+`beamColumnJoint` / `BeamColumnJoint3d` element from the Preprocessor's
+four-face `mesh.rc_joints` specs (joint detection + bar-group inference + the
+four-face split with restraint inheritance), cross-checked end-to-end by
+`tests/test_rc_joint_pr1.py`; `joint_extents` composes with Level 1 without
+double-counting.  Remaining: the `set_joint_model` verb (Selection-scoped
+surface), the Level 2 (shear-panel-only) tier, parser recognition of `.s2k`
+joint elements, and the bidirectional `Joint3D` (Kim–LaFave–Song) validation.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
 `beamColumnJoint` element matches the digitised ratio (0.47 vs 0.48), closing
 AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
 not the calibration; 3) ✅ 3D build-and-run verified (`pushover_backbone_3d`
-smoke test: the planar-3D cruciform reproduces the 2D native peak exactly); wire
-the native `beamColumnJoint` (2D/3D) / `Joint3D` element into the builder and
-verify interaction with `joint_extents` and Level-1 offsets (validated against
-the 2D composition and the Kim–LaFave–Song database);
-4) extend the parser to recognise joint elements if present in SAP2000.
+smoke test: the planar-3D cruciform reproduces the 2D native peak exactly) +
+production wiring (`_create_rc_joints` native emission from `mesh.rc_joints`,
+PR1 end-to-end cross-check); 4) 🚧 remaining — the `set_joint_model` verb, the
+Level 2 (shear-panel-only) tier, parser recognition of `.s2k` joint elements,
+and the bidirectional `Joint3D` (Kim–LaFave–Song) validation.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".

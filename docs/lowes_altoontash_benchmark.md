@@ -212,5 +212,10 @@ makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
   `test_native_element_builds_and_runs_in_3d`): the planar-3D cruciform
   (`ndm=3`/`ndf=6`) reproduces the 2D native peak exactly (74.05 kN),
   confirming the 3D dispatch and unchanged in-plane physics.
-- 🚧 **Remaining** — the bidirectional `Joint3D` (Kim–LaFave–Song database) and
-  the production wiring of the native element into `AnalysisBuilder`.
+- ✅ The native element is wired into the production `AnalysisBuilder`
+  (`_create_rc_joints`, driven by the Preprocessor's `rc_joints` specs); the PR1
+  end-to-end cross-check (`tests/test_rc_joint_pr1.py`) reproduces the benchmark's
+  joint exactly — see `rc_joint_model.md`.
+- 🚧 **Remaining** — the `set_joint_model` verb (Selection-scoped surface), the
+  Level 2 (shear-panel-only) tier, parser recognition of `.s2k` joint elements,
+  and the bidirectional `Joint3D` validation (Kim–LaFave–Song database).

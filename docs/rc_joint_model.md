@@ -12,10 +12,12 @@ related: [milestones.md, benchmark_roadmap.md, lowes_altoontash_benchmark.md, ve
 🚧 Draft — this note pins down the *production* RC joint path that P13's
 benchmark track left open.  The benchmark (four-model cruciform, manifest,
 report), the native-element pinching reconciliation, the 3D
-`BeamColumnJoint3d` build-and-run smoke test, and the unit-aware calibration
-module are **done** (see `lowes_altoontash_benchmark.md`); what remains is
-wiring the element into `AnalysisBuilder` (Level 3 plumbing) and the Level 2
-shear-panel-only tier.
+`BeamColumnJoint3d` build-and-run smoke test, the unit-aware calibration
+module, and the Level 3 plumbing (Preprocessor joint detection → four-face split
+→ `AnalysisBuilder._create_rc_joints` native emission, cross-checked end-to-end
+by `tests/test_rc_joint_pr1.py`) are **done** (see `lowes_altoontash_benchmark.md`);
+what remains is the `set_joint_model` verb, the Level 2 shear-panel-only tier,
+parser recognition of `.s2k` joint elements, and the bidirectional `Joint3D`.
 
 ## Where this sits
 
@@ -216,7 +218,7 @@ approaches the benchmark's.  Two divergences are recorded there, not fixed:
 1. ✅ **Calibration module + PR1-reproduction test** — the hard,
    self-validating part (`fea_toolkit.capacity.lowes_altoontash` +
    `tests/test_capacity_lowes_altoontash.py`).
-2. 🚧 **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
+2. ✅ **Level 3 plumbing** — `BeamColumnJointSpec` + `mesh.rc_joints`,
    `Preprocessor._prepare_rc_joints` (joint detection + bar-group inference),
    the four-face joint split (panel-face nodes + member re-pointing, with the
    joint node's restraint inherited onto each face node so planar models stay
@@ -241,10 +243,15 @@ approaches the benchmark's.  Two divergences are recorded there, not fixed:
   (override → material → defaults), `fu` falls back to 1.5×`fy`, `esh` to
   0.002×`Es`.  The "more area passes through" detailing rule is a **user
   override** (the `bars` param), never an automatic inference.  Still open: the
-  circular-section face split and the `BarSlip` `wid`/`dep` joint-dimension
-  mapping (deferred to builder emission).
-- MCFT shear-panel inputs: default transverse-reinforcement ratio/yield when the
-  section does not carry stirrup data.
+  circular-section face split (the four-face split assumes rectangular faces;
+  the `BarSlip` `wid`/`dep` mapping — column `(depth, width)`, beam
+  `(depth, height)` — is resolved in `_create_rc_joints`).
+- MCFT shear-panel envelope: the production path ships with a **user-supplied**
+  `joint_shear_panel` envelope (PR1-seeded); a general MCFT envelope generator
+  (from transverse reinforcement + joint dimensions) is the later increment that
+  would also serve member shear alongside `capacity/shear_capacity.py` (the
+  simplified MCFT).  A default transverse-reinforcement ratio/yield when the
+  section carries no stirrup data is still undecided.
 - Interaction with the existing `bond_slip` member-end option (member bond-slip
   vs the joint's bar-slip springs) — must not double-count.
 - Whether Level 2's simplified calibration should be validated against the

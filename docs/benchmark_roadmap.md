@@ -470,12 +470,12 @@ strut, so any residual is attributable to the strut alone.
   over-pinching — see `lowes_altoontash_benchmark.md`).  The native
   `beamColumnJoint` element *is* wrapped in the shipped OpenSeesPy wheel
   (verified 2026-12-09: in a 3D domain it dispatches to `BeamColumnJoint3d`, and
-  `Joint3D` is available), so the remaining work is to **wire it into
-  `AnalysisBuilder`** (the 3D `BeamColumnJoint3d` build-and-run smoke test landed
-  2026-12-09 — the planar-3D cruciform reproduces the 2D native peak exactly)
-  and validate the bidirectional `Joint3D` against the Kim–LaFave–Song 341-joint
-  database — not to implement a new element.  The PEER SPD cyclic columns are the
-  component-level companion anchor.
+  `Joint3D` is available), and the element is now wired into `AnalysisBuilder`
+  (`_create_rc_joints`, 2026-12-09; the 3D `BeamColumnJoint3d` build-and-run
+  smoke test landed — the planar-3D cruciform reproduces the 2D native peak
+  exactly), so the remaining work is to **validate the bidirectional `Joint3D`**
+  against the Kim–LaFave–Song 341-joint database — not to implement a new element.
+  The PEER SPD cyclic columns are the component-level companion anchor.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new
