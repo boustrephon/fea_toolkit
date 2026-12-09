@@ -33,158 +33,26 @@ failure location.
 
 import pytest
 
+from fea_toolkit.benchmarks.rc_frames import (
+    DUONG_BENCH_CONFIG as _DUONG_CONFIG,
+)
+from fea_toolkit.benchmarks.rc_frames import (
+    DUONG_EXP_PEAK as EXP_PEAK_K,
+)
+from fea_toolkit.benchmarks.rc_frames import (
+    make_duong_frame,
+)
 from fea_toolkit.capacity.shear_capacity import (
     member_shear_capacity,
     report_shear_failure,
     shear_backbone,
 )
-from fea_toolkit.model.sap_data import (
-    ConcreteRectangularSection,
-    FrameElement,
-    JointLoad,
-    LoadPattern,
-    Material,
-    Node,
-    Restraint,
-    SAPModelData,
-)
+from fea_toolkit.model.sap_data import ConcreteRectangularSection
 from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 from fea_toolkit.opensees.preprocessor import preprocess_model
 
 # ── Acceptance target (Kotsovos & Zygouris 2019, stage 1) ─────────
-EXP_PEAK_K = 220.0  # kN
 EXP_PEAK_TOL = 0.15  # ±15 %
-
-
-_DUONG_CONFIG = {
-    "element_type": "elasticBeamColumn",
-    "verbose": False,
-    "create_shells": False,
-    "geom_transf_type": "PDelta",
-    "num_int_pts": 5,
-    # Flexure-shear interaction needs a flexibility-based fibre element.
-    "fiber_element_type": "forceBeamColumn",
-    # Joints: rigid end zones with MPC links (Level 1), as validated on the
-    # Vecchio & Emara benchmark.
-    "rigid_end_zones": True,
-    "rigid_link_mpc": True,
-}
-
-
-def make_duong_frame() -> SAPModelData:
-    """Build the Duong et al. (2007) frame as programmatic SAPModelData.
-
-    Planar X–Z frame in kN-m units (per the 3D-only policy; the two base
-    nodes are fully fixed).  The first-storey beam is the shear-critical
-    member (elements ``"5"`` and ``"6"``).
-    """
-    units = {"F": "KN", "L": "m", "T": "C"}
-    nodes = {
-        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
-        "2": Node(node_id="2", node_tag=2, x=1.9, y=0.0, z=0.0),
-        "3": Node(node_id="3", node_tag=3, x=0.0, y=0.0, z=2.1),
-        "4": Node(node_id="4", node_tag=4, x=1.9, y=0.0, z=2.1),
-        "5": Node(node_id="5", node_tag=5, x=0.0, y=0.0, z=4.2),
-        "6": Node(node_id="6", node_tag=6, x=1.9, y=0.0, z=4.2),
-    }
-    restraints = {
-        "1": Restraint([1, 1, 1, 1, 1, 1]),
-        "2": Restraint([1, 1, 1, 1, 1, 1]),
-    }
-
-    materials = {
-        "C43": Material(
-            name="C43",
-            type="Concrete",
-            E_mod=30.058e6,  # kPa
-            G_mod=13.069e6,
-            nu=0.2,
-            unit_weight=24.0,
-            Fc=42.9e3,  # kPa (42.9 MPa)
-            eFc=2.31e-3,
-        ),
-        "RebarL": Material(
-            name="RebarL",
-            type="Rebar",
-            E_mod=198.4e6,  # kPa
-            Fy=447.0e3,  # kPa
-            unit_weight=77.0,
-        ),
-        "RebarT": Material(
-            name="RebarT",
-            type="Rebar",
-            E_mod=192.4e6,
-            Fy=455.0e3,
-            unit_weight=77.0,
-        ),
-    }
-
-    def _section(name: str) -> ConcreteRectangularSection:
-        return ConcreteRectangularSection(
-            name=name,
-            shape="Concrete Rectangular",
-            material="C43",
-            rebar_material="RebarL",
-            A=0.12,
-            I33=1.6e-3,
-            I22=9.0e-4,
-            J=2.0e-3,
-            depth=0.4,
-            bf=0.3,
-            cover=0.05,
-            top_bars=4,
-            bot_bars=4,
-            top_bar_dia=0.0195,
-            bot_bar_dia=0.0195,
-            tie_diameter=0.0113,
-            tie_spacing=0.125,
-            tie_fy=455.0e3,
-            tie_rebar_mat="RebarT",
-        )
-
-    sections = {"COL": _section("COL"), "BEAM": _section("BEAM")}
-
-    frame_elements = {
-        "1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="3"),
-        "2": FrameElement(elem_id="2", elem_tag=2, node_i="2", node_j="4"),
-        "3": FrameElement(elem_id="3", elem_tag=3, node_i="3", node_j="5"),
-        "4": FrameElement(elem_id="4", elem_tag=4, node_i="4", node_j="6"),
-        "5": FrameElement(elem_id="5", elem_tag=5, node_i="3", node_j="4"),
-        "6": FrameElement(elem_id="6", elem_tag=6, node_i="5", node_j="6"),
-    }
-    frame_assignments = {
-        "1": "COL",
-        "2": "COL",
-        "3": "COL",
-        "4": "COL",
-        "5": "BEAM",
-        "6": "BEAM",
-    }
-
-    load_patterns = {
-        "DEAD": LoadPattern(name="DEAD", pattern_type="Dead", self_weight_factor=1),
-    }
-    # 420 kN constant axial per column, applied at the column tops.
-    joint_loads = [
-        JointLoad(pattern="DEAD", node_id="5", fz=-420.0),
-        JointLoad(pattern="DEAD", node_id="6", fz=-420.0),
-    ]
-
-    return SAPModelData(
-        nodes=nodes,
-        restraints=restraints,
-        materials=materials,
-        sections=sections,
-        frame_elements=frame_elements,
-        area_elements={},
-        frame_assignments=frame_assignments,
-        area_assignments={},
-        groups={},
-        frame_auto_mesh={},
-        load_patterns=load_patterns,
-        joint_loads=joint_loads,
-        units=units,
-    )
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -375,7 +243,12 @@ class TestModeOfFailureReporter:
 
     def test_ve_reporter_flexure_governed(self):
         """The Vecchio & Emara frame is flexure-governed — no shear DCR ≥ 1."""
-        from tests.test_rc_benchmark import _BENCH_CONFIG, make_vecchio_emara_frame
+        from fea_toolkit.benchmarks.rc_frames import (
+            VECCHIO_EMARA_BENCH_CONFIG as _BENCH_CONFIG,
+        )
+        from fea_toolkit.benchmarks.rc_frames import (
+            make_vecchio_emara_frame,
+        )
 
         cfg = dict(_BENCH_CONFIG)
         cfg.update(
