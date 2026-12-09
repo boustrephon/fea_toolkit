@@ -126,16 +126,36 @@ Two caveats against the published values:
   (ACI 318 §9.5.2.3), whereas this benchmark's members are full-length fiber
   `nonlinearBeamColumn` (uncracked `Concrete01`).  Strength and normalised
   shape metrics compare cleanly; absolute stiffness does not.
-- **The PR1-specific pinching ratio is not tabulated** in Mitra & Lowes (they
-  report the mean sim/obs = 1.04 over 57 specimens); a direct pinching-ratio
-  check against the published PR1 hysteresis needs that figure digitised.
+
+## Digitised published response (Fig. 16a)
+
+The observed Unit 1 hysteresis was digitised from Park & Ruitong (1988),
+Fig. 16a (the `references/` copy: `Park_Ruitong_1988_NZSEE_21-4.pdf`), by
+rendering the scan, masking the OCR text layer, thresholding the curve, and
+calibrating against the figure's own axes (drift % and the 72.6 kN load tick):
+
+| Quantity | Digitised | This model (lowes) |
+|---|---|---|
+| Peak load | **82.3 kN** (cf. 80.3 published) | 73.6 kN (~10 % low) |
+| Pinching ratio | **~0.48** | 0.36 (~25 % more pinched) |
+
+The digitised peak (82.3 kN) agrees with the tabulated 80.3 kN within 2.5 %,
+which validates the calibration.  The pinching-ratio comparison is rougher —
+the 1988 scan's nested loops make the "strength at zero drift" sensitive to
+which cycle is picked — but it suggests the composed Lowes joint may over-pinch
+the observed Unit 1 response by roughly 25 % (0.36 vs 0.48).  The digitised
+points are in `references/PR1_unit1_digitised.npy` with plots
+`PR1_unit1_hysteresis_{raw,envelope}.png`.
 
 ## Status and next steps
 
 - ✅ Cruciform builds and runs monotonic and reversed-cyclic pushovers; peak
   within ~8 % of the published value; hysteresis-shape ordering (pinching /
   energy) asserted in `tests/test_lowes_altoontash_cruciform.py`.
-- 🚧 **Direct comparison to the digitised published PR1 hysteresis** — the
-  published PR1 load-drift loops (Park & Ruitong 1988, Fig. of the observed
-  Unit 1 response) would let the pinching ratio and energy be compared
-  one-to-one rather than through the aggregate sim/obs statistics.
+- ✅ The published Unit 1 hysteresis (Park & Ruitong 1988 Fig. 16a) is
+  digitised and its peak (82.3 kN) matches the tabulated 80.3 kN.
+- 🚧 **Pinching-ratio reconciliation** — the digitised pinching ratio (~0.48)
+  vs the model (0.36) differs by ~25 %; worth re-checking the BarSlip /
+  shear-panel damage parameters (PR1.tcl `Pinching4` gammaF/gammaD) against the
+  *reloading* stiffness they produce, or digitising a single well-resolved
+  cycle to fix the "which cycle" ambiguity.
