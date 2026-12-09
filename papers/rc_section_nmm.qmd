@@ -80,16 +80,25 @@ hk = hk_nmm_surface(sec, bar, 40e6, 500e6, units, n_ang=4, n_slices=8)
 ec2 = ec2_nmm_surface(sec, bar, 40e6, 500e6, units, n_ang=4, n_slices=8)
 h = extrema(hk.surface)
 e = extrema(ec2.surface)
-print("| code | tension N_max (N) | compression N_min (N) |")
-print("|---|---|---|")
-print(f"| HK (CoP 2013) | {h[1]:.4f} | {h[0]:.4f} |")
-print(f"| EC2 | {e[1]:.4f} | {e[0]:.4f} |")
+
+# Reference values from the independently-tested ``rc_section`` package
+# (mirrored in tests/test_section_nmm.py), in the engine's sign convention —
+# tension is negative, compression positive.
+REF = {"HK": (-17.3913, 34.5433), "EC2": (-17.3913, 41.6000)}
+for got, (code, ref) in zip((h, e), REF.items()):
+    assert abs(got[0] - ref[0]) <= 1e-4 * abs(ref[0]), (code, "tension", got[0], ref[0])
+    assert abs(got[1] - ref[1]) <= 1e-4 * abs(ref[1]), (code, "compression", got[1], ref[1])
+
+print("| code | tension (N) | compression (N) | reference |")
+print("|---|---|---|---|")
+print(f"| HK (CoP 2013) | {h[0]:.4f} | {h[1]:.4f} | {REF['HK']} |")
+print(f"| EC2 | {e[0]:.4f} | {e[1]:.4f} | {REF['EC2']} |")
 ```
 
-Both codes share the compression extent (the concrete governs); they differ on
-the tension side because the Hong Kong code applies a 1.1 overstrength
-multiplier to the steel while Eurocode 2 uses the elasto-plastic plateau at
-`f_yk / γ_s`.
+Both codes share the tension extent (the steel governs, `f_y / γ_s`); they
+differ on the compression side because the Hong Kong code uses the
+`0.67·f_cu / γ_c` cube-strength stress block while Eurocode 2 uses the
+`α_cc·f_ck / γ_c` cylinder-strength block.
 
 # N-M interaction surfaces (400 × 600 mm section)
 
@@ -172,15 +181,15 @@ centroid-centred polygon and four 25 mm bars at ±160 mm, ±260 mm —
 #| label: tbl-adapter
 #| output: asis
 #| warning: false
-import math
-
-area = math.pi * 25.0**2 / 4.0
+area = rebar[0][0] if rebar else 0.0
+corners = [f"({x:.0f}, {y:.0f})" for x, y in perimeter[:-1]]
+positions = [f"({x:.0f}, {y:.0f})" for _, (x, y) in rebar]
 print("| quantity | value |")
 print("|---|---|")
-print("| perimeter corners (mm) | (±200, ±300) |")
-print("| bar count | 4 (2 top + 2 bottom) |")
+print(f"| perimeter corners (mm) | {', '.join(corners)} |")
+print(f"| bar count | {len(rebar)} |")
 print(f"| bar area (mm²) | {area:.1f} |")
-print("| bar positions (mm) | (±160, ±260) |")
+print(f"| bar positions (mm) | {', '.join(positions)} |")
 ```
 
 # Conclusion

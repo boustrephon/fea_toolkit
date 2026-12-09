@@ -144,8 +144,8 @@ descent but not the full experimental branch).
 # Conclusion
 
 The pipeline reproduces the Vecchio–Emara peak to 1.07× and secant to 1.03× —
-inside the acceptance band and within a few percent of the independent Kotsovos
-& Zygouris prediction (0.91×). The numbers in this document are regenerated from
+inside the acceptance band; the 1.07× and 0.91× ratios differ by approximately
+17.6 % relative to the independent Kotsovos & Zygouris prediction. The numbers in this document are regenerated from
 a committed manifest by the code below.
 
 # Reproducibility

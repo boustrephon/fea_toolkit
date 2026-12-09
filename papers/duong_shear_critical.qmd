@@ -63,7 +63,7 @@ r = MANIFEST["reporter"]
 m = MANIFEST["models"]
 print("| quantity | value | note |")
 print("|---|---|---|")
-print(f"| simplified-MCFT member capacity | ≈ {c['backbone_vn_kN']:.0f} kN (V_c {c['vc_kN']:.0f} + V_s {c['vs_kN']:.0f}) | conservative-high vs experiment |")
+print(f"| simplified-MCFT member capacity | ≈ {c['backbone_vn_kN']:.0f} kN (V_c {c['vc_kN']:.0f} + V_s {c['vs_kN']:.0f}) | unconservative overprediction (~1.5×) vs experiment |")
 print(f"| governing member (reporter) | element {r['governing_elem']} (first-storey beam), DCR {r['governing_dcr']:.2f} | matches mid-span diagonal failure |")
 print(f"| flexure-only pushover peak | {m['flexure_only']['peak_kN']:.0f} kN | no shear mechanism |")
 print(f"| auto MCFT backbone peak | {m['auto_mcft']['peak_kN']:.0f} kN | ≈ flexure-only (MCFT peak high) |")
@@ -105,8 +105,8 @@ ax.grid(alpha=0.3)
 # Discussion
 
 The reporter's *mode* is correct, and the explicit backbone reproduces the
-stage-1 peak; the auto simplified-MCFT member capacity is conservative-high
-(~1.5× the effective experimental value). This is the documented difference
+stage-1 peak; the auto simplified-MCFT member capacity is an unconservative
+overprediction (~1.5× the effective experimental value). This is the documented difference
 between MCFT-family models (ours and Guner's DSFM, both ≈ 300–350 kN) and the
 Kotsovos compressive-force-path model (which matched the 220 kN stage-1 peak)
 — see `docs/shear_failure_modelling.md` §3.4.
@@ -115,8 +115,8 @@ Kotsovos compressive-force-path model (which matched the 220 kN stage-1 peak)
 
 The failure-mode reporter identifies the correct shear-critical member, and the
 explicit shear backbone reproduces the stage-1 peak within the acceptance band
-with a ≥ 15 % post-peak descent. The member-level MCFT capacity remains a
-conservative-high bound, as documented in `docs/shear_failure_modelling.md`.
+with a ≥ 15 % post-peak descent. The member-level MCFT capacity remains an
+unconservative overprediction, as documented in `docs/shear_failure_modelling.md`.
 
 # Reproducibility
 

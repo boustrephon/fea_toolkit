@@ -57,10 +57,14 @@ environment first:
 # either activate the OpenSeesPy venv, or set QUARTO_PYTHON explicitly:
 export QUARTO_PYTHON=/path/to/venv_opensees/bin/python
 
-quarto render papers/lowes_altoontash_joint.qmd --to html --to pdf  # RC joint benchmark
-quarto render papers/rc_section_nmm.qmd --to html --to pdf          # N-M-M section capacity
-quarto render papers/vecchio_emara_pushover.qmd --to html --to pdf  # RC frame pushover
-quarto render papers/duong_shear_critical.qmd --to html --to pdf    # shear-critical frame
+quarto render papers/lowes_altoontash_joint.qmd --to html  # RC joint benchmark
+quarto render papers/lowes_altoontash_joint.qmd --to pdf
+quarto render papers/rc_section_nmm.qmd --to html          # N-M-M section capacity
+quarto render papers/rc_section_nmm.qmd --to pdf
+quarto render papers/vecchio_emara_pushover.qmd --to html  # RC frame pushover
+quarto render papers/vecchio_emara_pushover.qmd --to pdf
+quarto render papers/duong_shear_critical.qmd --to html    # shear-critical frame
+quarto render papers/duong_shear_critical.qmd --to pdf
 quarto render papers/ohtori_modal_verification.qmd --to html        # quick check
 quarto render papers/ohtori_nonlinear_verification.qmd --to html    # nonlinear note
 ```
