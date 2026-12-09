@@ -7,7 +7,7 @@
    viewBox="0 0 24.0 24.0"
    version="1.1"
    id="SVGRoot"
-   sodipodi:docname="Icon 5.svg"
+   sodipodi:docname="save_results.svg"
    inkscape:version="1.2 (dc2aeda, 2022-05-15)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -25,12 +25,12 @@
      inkscape:document-units="px"
      showgrid="true"
      inkscape:zoom="15.682809"
-     inkscape:cx="6.2488805"
-     inkscape:cy="12.848464"
+     inkscape:cx="14.920796"
+     inkscape:cy="12.912228"
      inkscape:window-width="1048"
      inkscape:window-height="667"
-     inkscape:window-x="2673"
-     inkscape:window-y="680"
+     inkscape:window-x="1526"
+     inkscape:window-y="122"
      inkscape:window-maximized="0"
      inkscape:current-layer="layer1">
     <inkscape:grid
@@ -38,27 +38,7 @@
        id="grid316" />
   </sodipodi:namedview>
   <defs
-     id="defs188">
-    <marker
-       style="overflow:visible"
-       id="RoundedArrow"
-       refX="0"
-       refY="0"
-       orient="auto-start-reverse"
-       inkscape:stockid="RoundedArrow"
-       markerWidth="3"
-       markerHeight="2.90011488"
-       viewBox="0 0 6.1347524 5.9304951"
-       inkscape:isstock="true"
-       inkscape:collect="always"
-       preserveAspectRatio="xMidYMid">
-      <path
-         transform="scale(0.7)"
-         d="m -0.21114562,-4.1055728 6.42229122,3.21114561 a 1,1 90 0 1 0,1.78885438 L -0.21114562,4.1055728 A 1.236068,1.236068 31.717474 0 1 -2,3 v -6 a 1.236068,1.236068 148.28253 0 1 1.78885438,-1.1055728 z"
-         style="fill:context-stroke;fill-rule:evenodd;stroke:none"
-         id="path1367" />
-    </marker>
-  </defs>
+     id="defs188" />
   <g
      inkscape:label="Layer 1"
      inkscape:groupmode="layer"
@@ -86,9 +66,13 @@
        d="m 14.920796,11.605063 -5.9300599,-0.06376 2.1042149,3.570789 -2.0404509,3.507025 5.9938239,-0.06376"
        id="path5423" />
     <path
-       style="fill:none;stroke:#000000;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1;marker-end:url(#RoundedArrow)"
-       d="m 18.236529,11.031187 c -0.205169,2.158728 -0.305251,4.111203 -1.147755,5.93006"
+       style="fill:none;stroke:#000000;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="m 18.236529,10.839895 c -0.205169,2.158728 -0.305251,4.111203 -1.147755,5.93006"
        id="path61807"
        sodipodi:nodetypes="cc" />
+    <path
+       style="fill:none;stroke:#000000;stroke-width:0.778052px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
+       d="M 18.482495,16.860934 16.39291,19.085802 15.894323,16.022884 Z"
+       id="path439" />
   </g>
 </svg>
