@@ -196,7 +196,7 @@ Kotsovos compressive-force-path model (which matched the 220 kN stage-1
 peak).  Consequences:
 
 1. **The reporter's failure MODE is correct** (first-storey beam first), but
-   its absolute load level is conservative-high on this frame.
+   its absolute load level is unconservatively high on this frame.
 2. **The auto backbone cannot reproduce the 220 kN peak**; the explicit
    (empirical) backbone does.  Supplying the backbone is the documented
    expert step (Guner's "user-defined shear hinges").

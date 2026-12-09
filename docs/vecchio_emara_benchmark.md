@@ -390,7 +390,7 @@ Vecchio (2007)** shear-critical frame is documented in
 - **Known limitation:** the auto simplified-MCFT backbone (V_n ≈ 295 kN)
   overestimates this beam's capacity (~1.5 × the effective experimental
   value) — the documented MCFT-vs-Kotsovos difference.  The reporter's
-  *mode* is correct; the *absolute level* is conservative-high.
+  *mode* is correct; the *absolute level* is unconservatively high.
 
 ---
 
