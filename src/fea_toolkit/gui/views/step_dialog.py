@@ -336,14 +336,17 @@ class StepDialog(QDialog):
             widget.addItem(f"{name} (self-weight)" if swf != 0.0 else name, name)
         # ``textEdited`` fires only on user keystrokes (not on ``setCurrentIndex``
         # or ``setCurrentText``), so it marks the text as typed.  A genuine
-        # commit — a popup row pick, or Return after typing — clears that flag
-        # through ``activated``.  The automatic index re-sync the editable combo
-        # performs when its line edit finishes editing *also* emits
-        # ``activated``, but with neither a preceding row press nor a Return, so
-        # ``_on_source_pattern_activated`` ignores it and a typed name survives.
-        # ``currentIndexChanged`` is deliberately not used here: the editable
-        # combo re-syncs its index to a matching row as its line edit finishes
-        # editing, which would clear a freshly typed name.
+        # commit — a popup row pick, or Return after typing — clears that flag,
+        # either through ``activated`` (when the choice changes the index) or,
+        # for a Return that lands on the already-selected row, directly in
+        # ``_on_source_pattern_return_pressed`` (no ``activated`` fires).  The
+        # automatic index re-sync the editable combo performs when its line edit
+        # finishes editing *also* emits ``activated``, but with neither a
+        # preceding row press nor a Return, so ``_on_source_pattern_activated``
+        # ignores it and a typed name survives.  ``currentIndexChanged`` is
+        # deliberately not used here: the editable combo re-syncs its index to a
+        # matching row as its line edit finishes editing, which would clear a
+        # freshly typed name.
         widget.lineEdit().textEdited.connect(self._on_source_pattern_typed)
         widget.lineEdit().returnPressed.connect(self._on_source_pattern_return_pressed)
         widget.lineEdit().editingFinished.connect(self._on_source_pattern_editing_finished)
@@ -368,8 +371,22 @@ class StepDialog(QDialog):
         self._source_pattern_commit_pending = False
 
     def _on_source_pattern_return_pressed(self) -> None:
-        """Flag a keyboard commit attempt before ``activated`` fires."""
+        """Flag a keyboard commit, committing a matching current row immediately.
+
+        A Return that lands on the already-selected row does not change the
+        editable combo's index, so no ``activated`` fires and the row's
+        canonical ``itemData`` would be lost.  Commit it here: when the typed
+        text equals the current row's display label, clear the typed flag so
+        the value resolves to that row's data.  An unmatched literal stays
+        typed.
+        """
         self._source_pattern_commit_pending = True
+        widget = self._widgets.get("source_pattern")
+        if widget is None:
+            return
+        index = widget.currentIndex()
+        if index >= 0 and widget.itemText(index) == widget.currentText():
+            self._source_pattern_typed = False
 
     def _on_source_pattern_pressed(self, index: Any = None) -> None:
         """Flag a popup row press before ``activated`` fires.
@@ -387,11 +404,13 @@ class StepDialog(QDialog):
         """Clear the typed flag when a genuine commit lands.
 
         ``activated`` is emitted both by a real commit (a picked popup row, or
-        Return after typing) and by the automatic index re-sync the editable
-        combo performs when its line edit finishes editing.  Only the former is
-        preceded by a row press or a Return — recorded in
+        a Return that changes the index) and by the automatic index re-sync the
+        editable combo performs when its line edit finishes editing.  Only the
+        former is preceded by a row press or a Return — recorded in
         ``_source_pattern_commit_pending`` — so the re-sync leaves a typed name
-        alone.
+        alone.  (A Return landing on the already-selected row emits no
+        ``activated``; ``_on_source_pattern_return_pressed`` commits it
+        directly.)
         """
         if self._source_pattern_commit_pending:
             self._source_pattern_commit_pending = False

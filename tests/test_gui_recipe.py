@@ -1298,6 +1298,23 @@ class TestStepDialog:
         assert dialog._source_pattern_typed is False
         assert dialog.edited_step().params["source_pattern"] == "DEAD"
 
+    def test_notional_loads_source_pattern_return_on_current_row_commits_itemdata(self, qapp):
+        """Return on the already-selected row commits its canonical itemData."""
+        from qtpy.QtCore import Qt
+        from qtpy.QtTest import QTest
+
+        from fea_toolkit.gui.views.step_dialog import StepDialog
+        from fea_toolkit.workflow import Step
+
+        dialog = StepDialog(Step(verb="notional_loads"), model_data=_model())
+        widget = dialog._widgets["source_pattern"]
+        widget.setCurrentIndex(1)  # "DEAD (self-weight)", data "DEAD"
+        widget.lineEdit().clear()
+        QTest.keyClicks(widget.lineEdit(), "DEAD (self-weight)")  # re-type the same label
+        QTest.keyClick(widget.lineEdit(), Qt.Key.Key_Return)
+        assert dialog._source_pattern_typed is False
+        assert dialog.edited_step().params["source_pattern"] == "DEAD"
+
     def test_notional_loads_source_pattern_cancel_keeps_typed_flag(self, qapp):
         """A popup press dragged outside and released selects nothing: typed stays."""
         from qtpy.QtCore import QPoint, Qt
