@@ -158,6 +158,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         test=("test_duong_benchmark.py",),
     ),
     BenchmarkEntry(
+        id="lowes_altoontash_joint",
+        title="Lowes–Altoontash beam-column joint (PR1)",
+        structural_type="beam-column joint",
+        load_type="pushover/cyclic",
+        tier="T3",
+        status="validated",
+        doc=("lowes_altoontash_benchmark.md",),
+        test=("test_lowes_altoontash_joint.py", "test_lowes_altoontash_cruciform.py"),
+    ),
+    BenchmarkEntry(
         id="rc_wall_pushover",
         title="RC wall pushover (LayeredShell + MVLEM)",
         structural_type="shear wall",

@@ -15,6 +15,11 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "fea_toolkit"
 _LOAD_ALLOWED = {
     "io/npz_reader.py",
     "io/results_schema.py",
+    # benchmarks/lowes_altoontash_run.py loads a committed *reference asset* —
+    # the digitised Park–Ruitong Unit 1 hysteresis (docs/assets/…/*.npz), a
+    # scanned-figure curve rather than an analysis result — so it is a
+    # deliberate exception to "results are read through one seam".
+    "benchmarks/lowes_altoontash_run.py",
 }
 
 #: Modules allowed to write archives.
