@@ -190,6 +190,57 @@ cp -p build/OpenSeesPy.dylib $VENV/lib/python3.12/site-packages/openseespymac/op
    loads on arm64).  Verify the link is clean before installing:
    `otool -L build/OpenSeesPy.dylib` (no `libtcl`, no `not found` entries).
 
+### 4.2 Why the raw-cmake build is *not* self-contained
+
+The §4.1 recipe produces a module that imports and runs **on the build
+machine** but is **not portable**.  `otool -L build/OpenSeesPy.dylib` shows
+absolute paths into Homebrew plus a stray conda Python:
+
+```
+@rpath/OpenSeesPy.dylib
+/opt/homebrew/opt/python@3.12/Frameworks/Python.framework/Versions/3.12/Python
+@rpath/libpython3.10.dylib            # resolves to ~/miniforge3/lib
+/opt/homebrew/opt/hdf5/lib/libhdf5.320.dylib
+```
+
+Three causes — none of them fixed by choosing a different OpenSeesPy source
+version:
+
+1. **HDF5 is a hard requirement since 3.8.**  `CMakeLists.txt` carries
+   `find_package(HDF5 REQUIRED)` (the new HDF5 output database).  A raw
+   configure links whatever HDF5 CMake finds on the host — here Homebrew's
+   `libhdf5.320.dylib`.  (The 3.7.x trees pulled in Homebrew `libaec` /
+   `libgfortran` the same way, so "going back" does not help.)
+
+2. **`find_package(Python)` mixes interpreters.**  We configured with
+   `-DPython_EXECUTABLE=<venv>/bin/python` (3.12), but because
+   `Python_LIBRARIES` was not pre-defined, the CMakeLists falls through to
+   `find_package(Python COMPONENTS Interpreter Development)`.  On a machine
+   that also has a miniforge/conda Python, that resolves the *interpreter* to
+   the venv 3.12 but the *development library* to the conda 3.10 — so both are
+   linked and the binary gains `@rpath/libpython3.10.dylib`.  Evidence in
+   `build/CMakeCache.txt`: `_Python3_INCLUDE_DIR=…/miniforge3/include/python3.10`
+   alongside `_Python_INCLUDE_DIR=…/python@3.12/…`.
+
+3. **Self-containment is a packaging step, not a compile step.**  The shipped
+   wheels are self-contained because the platform packages (`openseespy-mac`
+   et al.) build with **conan** (pinned deps) and bundle the `.dylibs`, then
+   rewrite rpaths.  A plain `cmake` + `make` never does that bundling.
+
+**Bottom line:** no newer repository version yields a self-contained binary
+from raw `cmake`/`make`; self-containment comes from the conan + bundling
+flow.  For use on *this* machine the §4.1 recipe is fine (all deps resolve
+locally).  To distribute, replicate the conan/bundling flow — or accept the
+platform wheel.
+
+Item 2 is the one genuinely fixable rough edge: the CMakeLists could pin
+`Python3_*` to `Python_EXECUTABLE` (or warn when interpreter and dev library
+disagree).  The official conan flow pre-defines `Python_LIBRARIES` — see the
+`if (NOT DEFINED Python_LIBRARIES)` guard at `CMakeLists.txt:395` — which is
+exactly what bypasses this footgun, but the raw-cmake path is left exposed.
+That is a candidate for a small upstream PR, independent of the Joint3D fix
+(PR #178).
+
 ## 5. Verifying the swap worked
 
 ```python
