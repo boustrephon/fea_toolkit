@@ -146,10 +146,13 @@ def resolve_fiber_role_material(
             Fy = DEFAULT_FY_REBAR_PA * ssf
         if not Es:
             Es = DEFAULT_E_S_PA * ssf
+        b = config.get("rebar_b", 0.01)
+        if mat is not None and mat.hardening_ratio is not None:
+            b = mat.hardening_ratio
         return "Steel02", (
             Fy,
             Es,
-            float(config.get("rebar_b", 0.01)),
+            float(b),
             float(config.get("rebar_R0", 18.0)),
             float(config.get("rebar_cR1", 0.925)),
             float(config.get("rebar_cR2", 0.15)),

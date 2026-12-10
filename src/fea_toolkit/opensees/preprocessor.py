@@ -1721,8 +1721,8 @@ class Preprocessor:
         Mirrors the fiber-section resolution (``_fiber_role_materials.py``):
         config override (SI Pa, scaled once) → the section's ``rebar_material``
         (model units) → framework defaults (SI Pa, scaled).  ``fu`` falls back
-        to ``rebar_fu_factor`` × ``fy`` and ``esh`` to ``rebar_esh_ratio`` ×
-        ``es`` when the material carries no value.
+        to ``rebar_fu_factor`` × ``fy``; the hardening ratio ``esh/Es`` is the
+        material's ``hardening_ratio`` when set, else ``rebar_esh_ratio``.
         """
         ssf = stress_scale_factor(units)
         fy = self.config.get("rebar_Fy_override")
@@ -1746,7 +1746,10 @@ class Preprocessor:
         fu = getattr(mat, "Fu", 0.0) if mat is not None else 0.0
         if not fu or fu <= 0.0:
             fu = float(self.config.get("rebar_fu_factor", 1.5)) * fy
-        esh = float(self.config.get("rebar_esh_ratio", 0.002)) * es
+        esh_ratio = self.config.get("rebar_esh_ratio", 0.002)
+        if mat is not None and mat.hardening_ratio is not None:
+            esh_ratio = mat.hardening_ratio
+        esh = float(esh_ratio) * es
         return fy, es, fu, esh
 
     def _concrete_fc(self, sec, materials: dict, units: dict) -> float:

@@ -189,26 +189,21 @@ things: the inferred `BeamColumnJointSpec` reproduces the benchmark's PR1 bar
 groups and joint geometry exactly; the emitted `beamColumnJoint`'s 13 materials
 (8 `BarSlip` + 4 `Elastic` + 1 `Pinching4`) reproduce `build_native_joint`
 exactly; and the cruciform builds and runs a monotonic pushover whose peak
-approaches the benchmark's.  Two divergences are recorded there, not fixed:
+approaches the benchmark's.  One divergence is recorded there, not fixed (the
+column ``esh`` used to be a second — now exact via ``Material.hardening_ratio``):
 
-* **Column `esh`** — the benchmark's BarSlip strain-hardening modulus is
-  per-material (0.004216·E column vs 0.002322·E beam), but the production's
-  `rebar_esh_ratio` is a single global ratio; the beam (weak link) matches, the
-  column's hardening is approximated.
 * **Member response** — the peak is member-dominated.  The production now
   reproduces the benchmark's *member* model — modified Kent--Park ``Concrete01``
   (``concrete_confinement="kent_park"``, added to
   :func:`~fea_toolkit.opensees._fiber_role_materials.resolve_fiber_role_material`
   alongside Mander, driven by the section's new ``tie_length`` field +
   ``kent_park_confinement``) on a ``forceBeamColumn`` — so the peak lands at
-  ~80 kN against the benchmark's ~74 kN.  The empirical breakdown of that
-  residual (measured by seeding the production with the benchmark's knobs one at
-  a time): gravity ~3%, the beam's **per-member integration-point count**
-  (the benchmark hand-specifies 5 IPs on the columns but only 2–3 on its
-  gravity-split beams; the production's single ``num_int_pts`` applies
-  uniformly) ~6%, the exact rebar *positions* (the beam's two "mid-top" bars sit
-  below the top face) ~1%, and per-material Steel02 hardening (column 0.004216·E
-  vs beam 0.002322·E) — the residual of the residual.  The joint is identical.
+  ~80 kN against the benchmark's ~74 kN.  The two largest knobs of the original
+  residual are now landed — **per-member integration points** (P61,
+  ``frame_element_properties``) and **per-material Steel02 hardening** (P62,
+  ``Material.hardening_ratio``) — leaving only gravity (~3 %) and the exact
+  rebar *positions* (the beam's two "mid-top" bars, ~1 %).  The joint is
+  identical.
   Note the direction of the gap: the production's ~80 kN is *closer* to the
   published experimental peak (80.3 kN) than the benchmark's 74 kN — the
   benchmark's hand-tuned member model under-predicts the experiment by ~8%.

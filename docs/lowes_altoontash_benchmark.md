@@ -191,9 +191,10 @@ of the published experimental peak (80.3 kN).  The production — with just Kent
 benchmark is*.  So "match 74 exactly" means reproducing the benchmark's two
 simplifications (coarse per-member beam integration, a single global hardening ratio),
 not getting closer to the truth.  These two are tracked as **P61** and **P62** in
-`docs/_pending_work.md`; **P61 (per-member integration points) has since landed** —
-the production path can now reproduce the benchmark's 5-vs-2/3 point split.  A third
-finding — a directly-constructed section with `J=0`
+`docs/_pending_work.md`; both have since landed — **P61** (per-member integration
+points) and **P62** (per-material Steel02 hardening via ``Material.hardening_ratio``)
+— so the production path can now reproduce the benchmark's 5-vs-2/3 point split and
+its per-material hardening.  A third finding — a directly-constructed section with `J=0`
 makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
 (`AnalysisBuilder` flags zero torsional rigidity in the fiber path).
 

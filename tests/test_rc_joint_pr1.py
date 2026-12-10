@@ -14,24 +14,18 @@ that the production path reproduces the benchmark's Lowes--Altoontash joint:
 3. *End-to-end* — the PR1 cruciform builds and runs a monotonic pushover to a
    plausible peak.
 
-Two known, documented divergences from the benchmark:
+One remaining, documented divergence from the benchmark (the joint — this
+cross-check's subject — and the member rebar hardening are now reproduced
+exactly):
 
-* **Column ``esh``** (the ``BarSlip`` strain-hardening modulus).  The benchmark
-  authors it per-material (``0.004216·E`` column vs ``0.002322·E`` beam, i.e.
-  the Steel02 hardening ratio of each member) while the production's
-  ``rebar_esh_ratio`` is a single global ratio.  The test sets the *beam* ratio
-  (the weak link that yields first) and asserts the beam groups exactly; the
-  column ``esh`` is asserted on every field *except* ``esh``.
 * **Member response** — the pushover peak is member-dominated.  The production
   now reproduces the benchmark's *member* model (modified Kent--Park
-  ``Concrete01`` via ``concrete_confinement="kent_park"`` + ``forceBeamColumn``),
-  so the peak lands at ~80 kN against the benchmark's ~74 kN.  The residual is
-  dominated by the benchmark's **per-member integration points** (5 on the
-  columns but 2–3 on its gravity-split beams, vs the production's single uniform
-  ``num_int_pts``), with smaller contributions from gravity, exact rebar
-  *positions* and per-material Steel02 hardening.  Note the direction: the
-  production's ~80 kN is *closer* to the published 80.3 kN than the benchmark's
-  74 kN.  The joint (this cross-check's subject) is identical.
+  ``Concrete01`` via ``concrete_confinement="kent_park"`` + ``forceBeamColumn`` +
+  per-material Steel02 hardening via ``Material.hardening_ratio``), so the peak
+  lands at ~80 kN against the benchmark's ~74 kN.  The residual is the
+  benchmark's exact rebar *positions* (the beam's two "mid-top" bars) and
+  gravity.  Note the direction: the production's ~80 kN is *closer* to the
+  published 80.3 kN than the benchmark's 74 kN.
 """
 
 import openseespy.opensees as ops
@@ -91,8 +85,12 @@ def _pr1_model() -> SAPModelData:
     }
     materials = {
         "CONC": Material("CONC", "Concrete", E_mod=30000.0, Fc=45.9, nu=0.2),
-        "COLBAR": Material("COLBAR", "Rebar", E_mod=196600.0, Fy=498.0, Fu=660.0),
-        "BMBAR": Material("BMBAR", "Rebar", E_mod=210400.0, Fy=294.0, Fu=434.0),
+        "COLBAR": Material(
+            "COLBAR", "Rebar", E_mod=196600.0, Fy=498.0, Fu=660.0, hardening_ratio=0.004216
+        ),
+        "BMBAR": Material(
+            "BMBAR", "Rebar", E_mod=210400.0, Fy=294.0, Fu=434.0, hardening_ratio=0.002322
+        ),
     }
     sections = {
         "COL": ConcreteRectangularSection(
@@ -175,23 +173,18 @@ def _preprocessed():
         {
             "split_elements": False,
             "joint_model": "lowes_altoontash",
-            # ``rebar_esh_ratio`` is a *preprocessor* key — it shapes the inferred
-            # ``BarSlipGroup.esh`` at inference time (the builder's
-            # ``joint_shear_panel`` is the *builder*-side key).  The beam ratio
-            # matches PR1 exactly; the column's per-material ratio (0.004216)
-            # is the one documented divergence.
-            "rebar_esh_ratio": 0.002322,
+            # The per-material ``hardening_ratio`` on COLBAR/BMBAR drives the
+            # inferred ``BarSlipGroup.esh`` (``esh = hardening_ratio × Es``) — the
+            # column 0.004216 and beam 0.002322 both match PR1 exactly now.
         },
     )
 
 
-def _assert_bar_slip(actual, spec, *, skip_esh=False):
+def _assert_bar_slip(actual, spec):
     """Assert a recorded ``BarSlip`` argument tuple matches a benchmark spec."""
     expected = bar_slip_material_args(spec)
     assert len(actual) == len(expected) == 12
     for i, (a, e) in enumerate(zip(actual, expected)):
-        if skip_esh and i == 4:
-            continue
         if isinstance(e, str):
             assert a == e
         else:
@@ -293,7 +286,6 @@ def test_emission_matches_benchmark_native_joint():
                 "use_elastic_sections": False,
                 "element_type": "dispBeamColumn",
                 "joint_shear_panel": SHEAR_PANEL,
-                "rebar_esh_ratio": 0.002322,  # the beam's PR1 hardening ratio
                 "verbose": False,
             },
         ).build_domain()
@@ -327,15 +319,15 @@ def test_emission_matches_benchmark_native_joint():
         "Pinching4",
     ]
 
-    # Bottom column (Mat1..2): the column group, esh excepted.
+    # Bottom column (Mat1..2): the column group, now including its exact esh.
     for _, args in calls[0:2]:
-        _assert_bar_slip(args, PR1_COLUMN, skip_esh=True)
+        _assert_bar_slip(args, PR1_COLUMN)
     # Right beam (Mat4..5): bottom then top, matching exactly.
     _assert_bar_slip(calls[3][1], PR1_BEAM_BOTTOM)
     _assert_bar_slip(calls[4][1], PR1_BEAM_TOP)
     # Top column (Mat7..8): column group again.
     for _, args in calls[6:8]:
-        _assert_bar_slip(args, PR1_COLUMN, skip_esh=True)
+        _assert_bar_slip(args, PR1_COLUMN)
     # Left beam (Mat10..11).
     _assert_bar_slip(calls[9][1], PR1_BEAM_BOTTOM)
     _assert_bar_slip(calls[10][1], PR1_BEAM_TOP)
@@ -376,7 +368,6 @@ def _run_pushover(mm) -> float:
             "fiber_element_type": "forceBeamColumn",
             "num_int_pts": 5,
             "concrete_confinement": "kent_park",
-            "rebar_b": 0.002322,  # the beam's PR1 Steel02 hardening ratio
             "joint_shear_panel": SHEAR_PANEL,
             "verbose": False,
         },
@@ -408,12 +399,11 @@ def test_pushover_runs_to_a_plausible_peak():
     """The PR1 frame builds and runs; the peak approaches the benchmark's ~74 kN.
 
     With the benchmark's member model reproduced — modified Kent--Park
-    ``Concrete01`` (``concrete_confinement="kent_park"``) on a 5-point
-    ``forceBeamColumn`` — the production peak lands at ~83 kN against the
-    benchmark's ~74 kN.  The ~12% residual is the benchmark's exact rebar
-    positions and per-material Steel02 hardening (see the module docstring), not
-    the joint — which the inference and emission tests already pin to the
-    benchmark exactly.
+    ``Concrete01`` (``concrete_confinement="kent_park"``) + per-material Steel02
+    hardening on a 5-point ``forceBeamColumn`` — the production peak lands at
+    ~83 kN against the benchmark's ~74 kN.  The residual is the benchmark's exact
+    rebar positions and gravity (see the module docstring), not the joint — which
+    the inference and emission tests already pin to the benchmark exactly.
     """
     mm = _preprocessed()
     ops.wipe()
@@ -424,3 +414,17 @@ def test_pushover_runs_to_a_plausible_peak():
     # ~12% above the benchmark's 74.05 kN (and within ~4% of the published
     # 80.3 kN experimental peak).
     assert 70.0 < peak < 95.0
+
+
+def test_member_steel02_b_reads_per_material_hardening_ratio():
+    """The member Steel02 ``b`` comes from ``Material.hardening_ratio`` (P62)."""
+    from fea_toolkit.opensees._fiber_role_materials import resolve_fiber_role_material
+
+    col = Material("COLBAR", "Rebar", E_mod=196600.0, Fy=498.0, hardening_ratio=0.004216)
+    bm = Material("BMBAR", "Rebar", E_mod=210400.0, Fy=294.0, hardening_ratio=0.002322)
+
+    _, col_args = resolve_fiber_role_material("rebar", None, col, {}, {}, 1.0)
+    _, bm_args = resolve_fiber_role_material("rebar", None, bm, {}, {}, 1.0)
+    # Steel02 args are (Fy, Es, b, R0, cR1, cR2, a1, a2, a3, a4).
+    assert col_args[2] == pytest.approx(0.004216)
+    assert bm_args[2] == pytest.approx(0.002322)

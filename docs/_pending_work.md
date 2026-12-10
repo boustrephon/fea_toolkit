@@ -302,21 +302,22 @@ shape the other nonlinear choices should take) remains the user-facing spelling.
 Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
 production cross-check (2026-12-09).
 
-**Status: 🚧 Aim — not started.**  The benchmark's Steel02 hardening ratio is
-per-material (0.004216·E on the column vs 0.002322·E on the beam), but the
-production's `rebar_b` (member Steel02) and `rebar_esh_ratio` (joint `BarSlip`) are
-single globals — so the column's hardening is approximated.  The beam (weak link)
-matches; only the column's hardening is off.
+**Status: ✅ Landed (2026-12-09).**  ``Material.hardening_ratio`` (a dimensionless
+Esh/Es ratio) is now read by both the member Steel02 (``b`` in
+``resolve_fiber_role_material``) and the joint BarSlip (``esh = ratio × Es`` in
+``_rebar_strengths``), falling back to the global ``rebar_b`` / ``rebar_esh_ratio``
+when the material carries no value.  The PR1 cross-check now asserts the column
+group's ``esh`` exactly (0.004216·196600) instead of skipping it.  Test:
+``test_member_steel02_b_reads_per_material_hardening_ratio`` + the updated
+``test_rc_joint_pr1.py``.
 
-**What.**  Read the hardening ratio per material — a field (or `extra` key) on the
-`Material` dataclass — so the member Steel02 ``b`` and the joint ``BarSlip`` ``esh``
-derive from the *same* per-material value (they are the same physical quantity; the
-two global config keys today can contradict each other).  A `Selection`-scoped
-override would let a user state it where the material cannot.
+**What (remaining).**  A `Selection`-scoped override (the shared `set_material_model`
+verb) so a user can state it where the material cannot — the same verb surface as
+`set_element_formulation` / `set_hinge_model` / `set_joint_model`.
 
-**Where.** `model/sap_data.py` (`Material`); `opensees/_fiber_role_materials.py`
-(`resolve_fiber_role_material` rebar role); `opensees/preprocessor.py`
-(`_rebar_strengths`).
+**Where.** `model/sap_data.py` (`Material.hardening_ratio`);
+`opensees/_fiber_role_materials.py` (`resolve_fiber_role_material` rebar role);
+`opensees/preprocessor.py` (`_rebar_strengths`).
 
 #### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
 

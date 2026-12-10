@@ -831,6 +831,9 @@ class Material:
     unit_mass: float = 0.0  # kg/m³
     Fy: Optional[float] = None  # Nominal yield strength (steel, rebar, tendon) – Pa
     Fu: Optional[float] = None  # Nominal ultimate strength – Pa
+    # Strain-hardening ratio Esh/Es (dimensionless).  Authored per material and
+    # shared by the member Steel02 ``b`` and the joint BarSlip ``esh`` (P62).
+    hardening_ratio: Optional[float] = None
     Fc: Optional[float] = None  # Concrete unconfined compressive strength – Pa
     eFc: Optional[float] = None  # Confined compressive strength (fcc') – Pa (NOT strain)
     # Effective yield / ultimate from the 03A / 03E tables (used for design
