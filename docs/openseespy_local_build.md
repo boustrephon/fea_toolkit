@@ -134,6 +134,62 @@ repo under `SRC/element/` / `SRC/material/nD/` and are open-source, so a
 rebuild picks up the correct 2D parser. **PSUMAT** is the only excluded
 material — its `PlaneStressUserMaterial` source is deliberately empty.
 
+### 4.1 Verified CMake build recipe (macOS arm64, 2026-12-10)
+
+The route below was verified end-to-end on an M2 MacBook Air and is simpler
+than the conan route in §4: it builds the `OpenSeesPy` module directly from the
+`zhuminjie/OpenSeesPy` source tree (a fork of OpenSees that adds the Python
+bindings), with a plain CMake configure — no conan toolchain required.
+
+**Toolchain** (all native, no interpreter): Apple Clang 21 for C/C++ (from the
+Xcode Command Line Tools) and Homebrew GNU Fortran for MUMPS.
+
+```bash
+# 0. Source in a NON-iCloud location (see gotcha 1 below)
+git clone https://github.com/zhuminjie/OpenSeesPy.git ~/Projects/OpenSeesPy-src
+
+# 1. Eigen symlink (once; the build looks for <Eigen/Eigen>, Homebrew ships <eigen3/Eigen>)
+ln -sf /opt/homebrew/include/eigen3/Eigen /opt/homebrew/include/Eigen
+
+# 2. Configure
+cd ~/Projects/OpenSeesPy-src && mkdir -p build && cd build
+cmake .. \
+  -DPython_EXECUTABLE=/path/to/venv/bin/python \
+  -DMUMPS_DIR=/path/to/mumps/build \
+  -DCMAKE_BUILD_TYPE=Release
+
+# 3. Build the module target (~30–50 min)
+make OpenSeesPy -j8
+```
+
+Then install via **Strategy B** (§3.2): the artifact is `build/OpenSeesPy.dylib`,
+and the active binary to replace is `openseespymac/opensees.so`:
+
+```bash
+VENV=/path/to/venv
+cp -p $VENV/lib/python3.12/site-packages/openseespymac/opensees.so /tmp/opensees.so.bak
+cp -p build/OpenSeesPy.dylib $VENV/lib/python3.12/site-packages/openseespymac/opensees.so
+```
+
+**Gotchas (each cost real time):**
+
+1. **iCloud eviction** — build from a location *outside* `~/Documents`.  With
+   "Desktop & Documents in iCloud" enabled, macOS evicts file *contents* to the
+   cloud (the files keep their names/sizes but carry the `compressed,dataless`
+   flag).  A `-j8` build then fails with `fatal error: cannot open file
+   '...cpp': Operation timed out` on the evicted sources.  `~/Projects` is not
+   iCloud-managed.  (Probe: `ls -lO <file>` — a clean file has no `dataless`
+   in the flags column.)
+2. **Capital `-DPython_EXECUTABLE`** — the `CMakeLists.txt` uses
+   `find_package(Python)`, which ignores the lowercase `PYTHON_EXECUTABLE`.
+   Point it at the venv Python so the link uses Homebrew `libpython3.12`
+   (not a conda Python).  Confirm with
+   `grep -E 'Python_LIBRARIES|Python_INCLUDE' build/CMakeCache.txt`.
+3. **The artifact name** — the module is `build/OpenSeesPy.dylib`, installed as
+   `openseespymac/opensees.so` (that is what `import openseespy.opensees`
+   loads on arm64).  Verify the link is clean before installing:
+   `otool -L build/OpenSeesPy.dylib` (no `libtcl`, no `not found` entries).
+
 ## 5. Verifying the swap worked
 
 ```python
