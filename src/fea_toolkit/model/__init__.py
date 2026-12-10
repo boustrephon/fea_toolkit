@@ -140,6 +140,7 @@ from .sap_data import (
     LoadPattern,
     MassSource,
     Material,
+    ModellingOverride,
     NDMaterial,
     Node,
     PipeSection,
@@ -318,6 +319,7 @@ __all__ = [
     # Mesh model
     "MeshModel",
     "ModelBuilder",
+    "ModellingOverride",
     "NDMaterial",
     "Node",
     "OrientationMix",

@@ -3251,6 +3251,41 @@ class StoryDefinition:
 
 
 @dataclass
+class ModellingOverride:
+    """One Selection-scoped nonlinear modelling choice authored by a ``set_*`` verb.
+
+    Carries *intent*, never a resolved result: a ``kind``, the parameters the
+    verb accepted, and the ``Selection`` that scopes it (as its
+    ``Selection.to_string()`` expression — ``None`` means the whole model).
+    The :class:`~fea_toolkit.opensees.preprocessor.Preprocessor` resolves the
+    records at mesh time, in order, against the working model (a later record
+    overrides an earlier one for the same element), exactly as the design note
+    ``docs/rc_joint_model.md`` prescribes: the verb presets the choice, the
+    Preprocessor resolves the selection, the builder only emits.
+
+    Attributes:
+        kind: One of ``"element_formulation"``, ``"material_model"``,
+            ``"hinge_model"`` or ``"joint_model"``.
+        params: The verb's parameters (already validated).
+        selection: The ``Selection.to_string()`` expression scoping the
+            override; ``None`` or ``""`` means the whole model.
+    """
+
+    kind: str
+    params: dict[str, Any] = field(default_factory=dict)
+    selection: Optional[str] = None
+
+
+#: ``ModellingOverride.kind`` vocabulary — shared between the ``set_*`` verbs
+#: (which author a record) and the Preprocessor (which resolves it).  Kept here
+#: in the model layer so the resolver in ``opensees/`` never imports ``workflow``.
+OVERRIDE_ELEMENT_FORMULATION = "element_formulation"
+OVERRIDE_MATERIAL_MODEL = "material_model"
+OVERRIDE_HINGE_MODEL = "hinge_model"
+OVERRIDE_JOINT_MODEL = "joint_model"
+
+
+@dataclass
 class SAPModelData:
     """Complete SAP2000 model data for export to OpenSees or Rhino."""
 
@@ -3365,6 +3400,11 @@ class SAPModelData:
     link_connectivity: list[LinkElement] = field(default_factory=list)
     link_assignments: dict[str, str] = field(default_factory=dict)
     link_properties: dict[str, LinkProperty] = field(default_factory=dict)
+    # Selection-scoped nonlinear modelling choices authored by the ``set_*``
+    # verbs (``set_element_formulation`` / ``set_material_model`` /
+    # ``set_hinge_model`` / ``set_joint_model``) and resolved by the
+    # Preprocessor at mesh time.  Empty for a model with no overrides.
+    modelling_overrides: list[ModellingOverride] = field(default_factory=list)
 
     @property
     def opening_area_ids(self) -> set[str]:

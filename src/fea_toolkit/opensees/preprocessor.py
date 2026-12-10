@@ -55,6 +55,10 @@ from ..model.mesh_model import (
 )
 from ..model.openings import collect_opening_areas
 from ..model.sap_data import (
+    OVERRIDE_ELEMENT_FORMULATION,
+    OVERRIDE_HINGE_MODEL,
+    OVERRIDE_JOINT_MODEL,
+    OVERRIDE_MATERIAL_MODEL,
     AreaElementProperties,
     ConcreteCircularSection,
     ConcreteRectangularSection,
@@ -1534,6 +1538,46 @@ class Preprocessor:
 
     # ── RC beam-column joints (Lowes--Altoontash) ──────────────────
 
+    def _resolve_joint_model_overrides(self, md: SAPModelData) -> dict[str, dict]:
+        """Resolve ``set_joint_model`` overrides to ``{node_id: params}``.
+
+        Each ``set_joint_model`` step recorded a :class:`ModellingOverride`
+        whose ``selection`` expression scopes which joint *nodes* get the tier.
+        A node selected by several records takes the **last** one (records are
+        authored in order).  Returns ``{}`` when no override is present.
+        """
+        resolved: dict[str, dict] = {}
+        for ov in getattr(md, "modelling_overrides", ()) or ():
+            if ov.kind != OVERRIDE_JOINT_MODEL:
+                continue
+            sel = Selection.from_string(ov.selection) if ov.selection else Selection()
+            for nid in sel.get_node_ids(md):
+                resolved[nid] = dict(ov.params or {})
+        return resolved
+
+    def _apply_joint_bars_override(self, spec: BeamColumnJointSpec, bars: dict) -> None:
+        """Apply a per-group ``bars`` override to one joint spec.
+
+        The ``bars`` param names the bars that actually pass through / anchor in
+        the joint — ``{"column": {"nbars": …, "dbar": …}, "beam_top": {…},
+        "beam_bottom": {…}}`` — overriding the zero-config inference (all section
+        bars assumed to pass through).  Only ``nbars`` / ``dbar`` are overridable;
+        a group's strengths and development length are unchanged.
+        """
+
+        def _apply(group: BarSlipGroup, override: dict) -> None:
+            if not override:
+                return
+            if override.get("nbars") is not None:
+                group.nbars = int(override["nbars"])
+            if override.get("dbar") is not None:
+                group.dbar = float(override["dbar"])
+
+        _apply(spec.column, bars.get("column") or {})
+        for beam in spec.beams:
+            _apply(beam.top, bars.get("beam_top") or {})
+            _apply(beam.bottom, bars.get("beam_bottom") or {})
+
     def _prepare_rc_joints(
         self,
         md: SAPModelData,
@@ -1555,7 +1599,9 @@ class Preprocessor:
             A ``{joint_node_id: BeamColumnJointSpec}`` mapping (empty when the
             joint model is off, no joints qualify, or no joint is RC).
         """
-        if self.config.get("joint_model") != "lowes_altoontash":
+        joint_overrides = self._resolve_joint_model_overrides(md)
+        global_model = self.config.get("joint_model") == "lowes_altoontash"
+        if not joint_overrides and not global_model:
             return {}
 
         nodes = md.nodes
@@ -1593,6 +1639,16 @@ class Preprocessor:
 
         rc_joints: dict[str, BeamColumnJointSpec] = {}
         for nid in joints:
+            override = joint_overrides.get(nid)
+            if override is not None:
+                tier = override.get("tier", "lowes_altoontash")
+            elif global_model:
+                tier = "lowes_altoontash"
+            else:
+                continue
+            if tier != "lowes_altoontash":
+                # "rigid" — Level 1 rigid end zones already model the joint.
+                continue
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
             col_sec = sections.get(assignments.get(col_eids[0]))
@@ -1602,6 +1658,10 @@ class Preprocessor:
             )
             if spec is None:
                 continue
+            if override:
+                if override.get("bond"):
+                    spec.bond = str(override["bond"])
+                self._apply_joint_bars_override(spec, override.get("bars") or {})
             members = self._resolve_rc_joint_members(nid, col_eids, beam_eids, nodes, elements)
             if members is None:
                 self._log.warning(
@@ -3650,6 +3710,37 @@ class Preprocessor:
                 num_integration_points=group_dict.get("num_int_pts", 0),
                 hinge_params=group_dict.get("hinge_params"),
             )
+            frame_groups.append((sel, props))
+
+        # ── ``set_*`` verb overrides → additional frame groups ──────
+        # The ``set_element_formulation`` / ``set_material_model`` /
+        # ``set_hinge_model`` verbs record Selection-scoped modelling intent on
+        # the model (``ModellingOverride``).  Resolve them into the same
+        # ``(Selection, FrameElementProperties)`` pairs the config
+        # ``frame_groups`` uses, so the three-level resolution below is unchanged
+        # and the verb is the one spelling of the choice (§3.12 anti-pattern 17).
+        for ov in getattr(model_data, "modelling_overrides", ()) or ():
+            if ov.kind not in (
+                OVERRIDE_ELEMENT_FORMULATION,
+                OVERRIDE_MATERIAL_MODEL,
+                OVERRIDE_HINGE_MODEL,
+            ):
+                continue
+            sel = Selection.from_string(ov.selection) if ov.selection else Selection()
+            p = ov.params or {}
+            if ov.kind == OVERRIDE_ELEMENT_FORMULATION:
+                props = FrameElementProperties(
+                    element_type=p.get("element_type") or "elasticBeamColumn",
+                    material_strategy=p.get("material") or "elastic",
+                    integration_type=p.get("integration") or None,
+                    num_integration_points=int(p.get("num_int_pts", 0) or 0),
+                )
+            elif ov.kind == OVERRIDE_MATERIAL_MODEL:
+                props = FrameElementProperties(
+                    material_strategy=p.get("material_strategy") or "elastic"
+                )
+            else:  # OVERRIDE_HINGE_MODEL
+                props = FrameElementProperties(hinge_params=p.get("hinge_params") or None)
             frame_groups.append((sel, props))
 
         # ── Resolve per-frame properties ─────────────────────────

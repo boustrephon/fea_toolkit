@@ -71,6 +71,16 @@ from .save_model import SAVE_MODEL_PARAMS, run_save_model
 from .save_results import SAVE_RESULTS_PARAMS, run_save_results
 from .scale_sections import SCALE_SECTIONS_PARAMS, run_scale_sections
 from .select import SELECT_PARAMS, run_select
+from .set_models import (
+    SET_ELEMENT_FORMULATION_PARAMS,
+    SET_HINGE_MODEL_PARAMS,
+    SET_JOINT_MODEL_PARAMS,
+    SET_MATERIAL_MODEL_PARAMS,
+    run_set_element_formulation,
+    run_set_hinge_model,
+    run_set_joint_model,
+    run_set_material_model,
+)
 
 __all__ = [
     "ADD_AREAS_PARAMS",
@@ -114,6 +124,10 @@ __all__ = [
     "SCALE_SECTIONS_PARAMS",
     "SELECT_PARAMS",
     "SELF_WEIGHT_PARAMS",
+    "SET_ELEMENT_FORMULATION_PARAMS",
+    "SET_HINGE_MODEL_PARAMS",
+    "SET_JOINT_MODEL_PARAMS",
+    "SET_MATERIAL_MODEL_PARAMS",
     "WALL_SHEAR_CHECK_PARAMS",
     "run_add_areas",
     "run_add_frames",
@@ -154,6 +168,10 @@ __all__ = [
     "run_save_results",
     "run_scale_sections",
     "run_select",
+    "run_set_element_formulation",
+    "run_set_hinge_model",
+    "run_set_joint_model",
+    "run_set_material_model",
     "run_static",
     "run_wall_shear_check",
 ]
