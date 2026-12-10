@@ -7,7 +7,8 @@ model, scoped by the step's ``Selection``.  The Preprocessor resolves the record
 at mesh time — the member choices (``set_element_formulation`` /
 ``set_material_model`` / ``set_hinge_model``) become selection groups feeding the
 three-level ``frame_element_properties`` resolution, and ``set_joint_model``
-scopes which RC joints get the 13-spring model — and the builder only emits.
+scopes which RC joints get which tier (``rigid`` | ``shear_panel`` |
+``lowes_altoontash``) — and the builder only emits.
 This is the one spelling of a nonlinear modelling choice (``.clinerules`` §3.12
 anti-pattern 17): the verbs are thin wrappers that *record intent*, never a
 second implementation of the pipeline.

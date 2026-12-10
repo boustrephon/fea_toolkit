@@ -1584,16 +1584,24 @@ class Preprocessor:
         frame_elements: dict[str, FrameElement],
         frame_assignments: dict[str, str],
     ) -> dict[str, BeamColumnJointSpec]:
-        """Infer Lowes--Altoontash joint specs at RC beam-column joints.
+        """Infer RC beam-column joint specs at RC beam-column joints.
 
-        Activated via ``config['joint_model'] = 'lowes_altoontash'``.  Each node
-        shared by at least one column (vertical) and at least one beam is
-        turned into a :class:`BeamColumnJointSpec` whose three bar groups
+        Three activation signals gate a joint, in decreasing precedence:
+
+        1. a ``set_joint_model`` :class:`ModellingOverride` (Selection-scoped),
+        2. ``config['joint_model']`` (``"lowes_altoontash"`` | ``"shear_panel"``),
+        3. a panel-zone assignment on the joint (``SAPModelData.joint_panel_zones``,
+           parsed from ``JOINT PANEL ZONE ASSIGNMENTS`` / ``PANEL ZONE
+           ASSIGNMENTS``) — which defaults the joint to the ``shear_panel`` tier.
+
+        Each node shared by at least one column (vertical) and at least one beam
+        is turned into a :class:`BeamColumnJointSpec` whose three bar groups
         (column / beam-top / beam-bottom) are *inferred* from the connected
         members' own sections — the joint's rebar is the same rebar as the
-        members, never separately specified.  Unlike ``_prepare_panel_zones``,
-        no topology is mutated: the builder emits the native
-        ``beamColumnJoint`` element in place.
+        members, never separately specified.  The spec's ``tier`` selects the
+        emission (Level 2 ``shear_panel`` or Level 3 ``lowes_altoontash``).
+        Unlike ``_prepare_panel_zones``, no topology is mutated beyond the
+        four-face split: the builder emits the joint element in place.
 
         Returns:
             A ``{joint_node_id: BeamColumnJointSpec}`` mapping (empty when the

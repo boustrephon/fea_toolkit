@@ -892,10 +892,12 @@ that section.
    - ~~Nonlinear Time History~~ ✅ `run_nonlinear_dynamic_analysis()` implemented — ground-motion input + transient analysis via the **native Newmark runner** (`opensees/_runner_dynamic.py`), with Rayleigh damping from a preceding modal analysis; the Tcl/Xara export remains available for standalone Tcl (see [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)).  
    - ~~Python-native transient integration~~ ✅ landed — native Newmark runner (gravity hand-off, Rayleigh damping, `UniformExcitation`, per-step base shear) with a `converged_steps = 0` → `metadata["error"]` failure path.
 
-5. **Joint Modeling** (for concrete frames)  
-   - Level 1 (rigid joint end zones) ✅ — `rigid_end_zones` auto-generates offsets (0.5 x intersecting depth) with `rigid_link_mpc` MPC links.  
-   - Extend parser to recognise joint elements (if present in SAP2000) — tracked as **P13** in `docs/_pending_work.md`.  
-   - Implement `Joint2D` and `beamColumnJoint` elements in `AnalysisBuilder` (Level 3) — P13.
+5. **Joint Modeling** (for concrete frames) — a three-level tier, selected per joint by `joint_model` / the `set_joint_model` verb (see `docs/rc_joint_model.md`):  
+   - **Level 1** (rigid joint end zones) ✅ — `rigid_end_zones` auto-generates offsets (0.5 × intersecting depth) with `rigid_link_mpc` MPC links.  
+   - **Level 2** (shear-panel-only joint) ✅ — `joint_model="shear_panel"`: two rigid cores + one MCFT rotational spring (the benchmark's `build_rotational_joint`), the default nonlinear tier.  
+   - **Level 3** (native 13-spring `beamColumnJoint` / `BeamColumnJoint3d`) ✅ — `joint_model="lowes_altoontash"`.  
+   - **Panel-zone parser recognition** ✅ — `JOINT PANEL ZONE ASSIGNMENTS` (S2K) / `PANEL ZONE ASSIGNMENTS` (E2K) parse into `SAPModelData.joint_panel_zones`; a panel-zone joint defaults to the Level 2 tier.  
+   - 🚧 Remaining — the bidirectional `Joint3D` (Kim–LaFave–Song) validation, blocked upstream (OpenSeesPy 3.8.0 `element("Joint3D", …)` binding).
 
 6. **Brace gusset plates / joint offsets**  
    - ✅ Rigid offset segments between working point and brace physical end (`brace_end_offset` / `subdivide_elements(end_offset=...)`).  

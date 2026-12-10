@@ -136,6 +136,10 @@ res.surface[angle]  # list of (N, My, Mz) triples in model force / force·length
 * `capacity/shear_capacity.py` — simplified-**MCFT** shear model (CSA/ACI,
   not code-specific); complementary to the code-specified formulas here.
 * `capacity/elwood_limit_state.py` — Elwood (1994/2002) limit-state model.
+* `capacity/kim_lafave_song.py` — the Kim–LaFave–Song (2009) RC beam-column
+  joint shear *strength* anchor (``τ = 0.483·BI^0.3·f′c^0.75``) for the
+  bidirectional `Joint3D` element — peak strength only; the post-peak envelope
+  is gated on the digitised 341-joint database.
 * `model/checks.py::compute_asce41_hinge_length` — legacy alias delegating to
   `capacity.asce41.hinge_length` (migrated verbatim; kept for existing callers
   per the deprecation rules).

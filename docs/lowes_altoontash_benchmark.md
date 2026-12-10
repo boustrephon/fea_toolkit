@@ -219,6 +219,13 @@ makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
   (`_create_rc_joints`, driven by the Preprocessor's `rc_joints` specs); the PR1
   end-to-end cross-check (`tests/test_rc_joint_pr1.py`) reproduces the benchmark's
   joint exactly — see `rc_joint_model.md`.
-- 🚧 **Remaining** — the `set_joint_model` verb (Selection-scoped surface), the
-  Level 2 (shear-panel-only) tier, parser recognition of `.s2k` joint elements,
-  and the bidirectional `Joint3D` validation (Kim–LaFave–Song database).
+- ✅ The `set_joint_model` verb (Selection-scoped tier + `bond`/`bars` overrides),
+  the Level 2 `shear_panel` tier (two cores + one `zeroLength` — the benchmark's
+  `build_rotational_joint` structure, cross-checked by
+  `test_shear_panel_emission_matches_benchmark_rotational`), and panel-zone
+  parser recognition (`JOINT PANEL ZONE ASSIGNMENTS` / `PANEL ZONE
+  ASSIGNMENTS` → `joint_panel_zones`) landed — see `rc_joint_model.md`.
+- 🚧 **Remaining** — the bidirectional `Joint3D` validation (Kim–LaFave–Song
+  database), blocked upstream: the OpenSeesPy 3.8.0 `element("Joint3D", …)`
+  binding routes the 12-arg no-damage form to the unimplemented `-damage`
+  branch; the KLS peak-strength anchor (`capacity/kim_lafave_song.py`) is landed.
