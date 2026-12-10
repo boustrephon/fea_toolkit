@@ -1257,7 +1257,10 @@ Source: repo-root `README.md` §5 "Joint Modeling";
 
 **Status: ⚠️ Partial — benchmark track + production emission + `set_*` verb
 cluster + Level 2 `shear_panel` tier + panel-zone parser recognition landed
-(2026-12-09); the bidirectional `Joint3D` validation is blocked upstream.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+(2026-12-09); the bidirectional `Joint3D` build-and-run validation landed
+(2026-12-10) via a local OpenSeesPy rebuild (one-line `OPS_Joint3D` arg-count
+fix — see `benchmark_roadmap.md` §A1), with the digitised Kim–LaFave–Song
+341-joint cross-check the remaining step.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
 `rigid_link_mpc`); Level 2 (a single shear-panel rotational spring) is landed
 (the `shear_panel` tier, `joint_model="shear_panel"`).  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1

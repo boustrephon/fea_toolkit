@@ -77,6 +77,13 @@ def _build_bidirectional_joint(kx: float = 2.0e7, ky: float = 2.0e7) -> None:
 
 def _push(direction: int, n_steps: int = 20) -> list[float]:
     """Displacement-controlled lateral push of the column top; returns joint forces."""
+    # DisplacementControl needs a reference load pattern on the controlled DOF.
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ref = [0.0] * 6
+    ref[direction - 1] = 1.0
+    ops.load(12, *ref)  # column-top reference load in the push direction
+
     ops.constraints("Transformation")  # required for the Joint3D MPCs
     ops.numberer("Plain")
     ops.system("BandGeneral")
@@ -89,18 +96,51 @@ def _push(direction: int, n_steps: int = 20) -> list[float]:
     return list(ops.eleResponse(100, "force"))
 
 
-# The two build tests are ``xfail``: the OpenSeesPy 3.8.0 wheel's
-# ``element("Joint3D", ...)`` binding routes the standard 12-arg no-damage form
-# to the unimplemented ``-damage`` branch ("Using Joint3D constructor with
-# damage not implemented in this version"), so the element cannot be built until
-# the upstream binding is fixed (see ``docs/benchmark_roadmap.md`` §A1).
+def _joint3d_binding_works() -> bool:
+    """Return True if the wheel constructs the ``Joint3D`` no-damage form.
+
+    The stock OpenSeesPy 3.8.0 wheel routes the 12-arg form to the
+    unimplemented ``-damage`` branch ("damage not implemented in this
+    version"); a locally rebuilt wheel (one-line ``== 12`` → ``== 0`` fix in
+    ``SRC/element/joint/Joint3D.cpp``) constructs it.  Probed once at import so
+    the two build tests *xfail* on the broken stock wheel (CI) while *passing*
+    on the rebuilt one, without a hard skip that would hide the upstream bug.
+    """
+    try:
+        ops.wipe()
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i, (x, y, z) in enumerate(
+            [
+                (-1.0, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (0.0, -1.0, 0.0),
+                (0.0, 1.0, 0.0),
+                (0.0, 0.0, -1.0),
+                (0.0, 0.0, 1.0),
+            ]
+        ):
+            ops.node(i + 1, x, y, z)
+        for tag in (20, 21, 22):
+            ops.uniaxialMaterial("Elastic", tag, 1.0e9)
+        ops.element("Joint3D", 100, 1, 2, 3, 4, 5, 6, 1000, 20, 21, 22, 0)
+        return True
+    except Exception:
+        return False
+    finally:
+        ops.wipe()
+
+
 _JOINT3D_BINDING_REASON = (
-    "OpenSeesPy 3.8.0 element('Joint3D') no-damage form is broken (routes to the "
-    "unimplemented -damage branch)"
+    "OpenSeesPy element('Joint3D') no-damage form is broken (routes to the "
+    "unimplemented -damage branch); fixed by a local rebuild, upstream PR pending"
+)
+
+joint3d_build = pytest.mark.xfail(
+    not _joint3d_binding_works(), reason=_JOINT3D_BINDING_REASON, strict=True
 )
 
 
-@pytest.mark.xfail(reason=_JOINT3D_BINDING_REASON, strict=True)
+@joint3d_build
 def test_joint3d_builds_and_responds_in_x_direction():
     _build_bidirectional_joint(kx=2.0e7, ky=2.0e7)
     forces = _push(direction=1)
@@ -109,7 +149,7 @@ def test_joint3d_builds_and_responds_in_x_direction():
     assert any(abs(f) > 1.0 for f in forces)
 
 
-@pytest.mark.xfail(reason=_JOINT3D_BINDING_REASON, strict=True)
+@joint3d_build
 def test_joint3d_responds_independently_in_x_and_y():
     _build_bidirectional_joint(kx=2.0e7, ky=2.0e7)
     fx = _push(direction=1)

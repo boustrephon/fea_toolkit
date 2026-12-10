@@ -897,7 +897,7 @@ that section.
    - **Level 2** (shear-panel-only joint) ✅ — `joint_model="shear_panel"`: two rigid cores + one MCFT rotational spring (the benchmark's `build_rotational_joint`), the default nonlinear tier.  
    - **Level 3** (native 13-spring `beamColumnJoint` / `BeamColumnJoint3d`) ✅ — `joint_model="lowes_altoontash"`.  
    - **Panel-zone parser recognition** ✅ — `JOINT PANEL ZONE ASSIGNMENTS` (S2K) / `PANEL ZONE ASSIGNMENTS` (E2K) parse into `SAPModelData.joint_panel_zones`; a panel-zone joint defaults to the Level 2 tier.  
-   - 🚧 Remaining — the bidirectional `Joint3D` (Kim–LaFave–Song) validation, blocked upstream (OpenSeesPy 3.8.0 `element("Joint3D", …)` binding).
+   - **Bidirectional `Joint3D`** ✅ (build-and-run, via local OpenSeesPy rebuild) — the Altoontash–Deierlein 6-node joint; 🚧 the Kim–LaFave–Song 341-joint digitised cross-check remains (see `docs/benchmark_roadmap.md` §A1).
 
 6. **Brace gusset plates / joint offsets**  
    - ✅ Rigid offset segments between working point and brace physical end (`brace_end_offset` / `subdivide_elements(end_offset=...)`).  

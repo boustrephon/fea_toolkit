@@ -20,8 +20,11 @@ the `set_joint_model` verb (plus the `set_material_model` /
 `set_element_formulation` / `set_hinge_model` member verbs, over the
 `ModellingOverride` store), the Level 2 `shear_panel` tier, and panel-zone
 parser recognition (``JOINT PANEL ZONE ASSIGNMENTS`` / ``PANEL ZONE
-ASSIGNMENTS`` → ``joint_panel_zones``) are landed too; what remains is the
-bidirectional `Joint3D` (blocked upstream — see `benchmark_roadmap.md` §A1).
+ASSIGNMENTS`` → ``joint_panel_zones``) are landed too; the bidirectional
+`Joint3D` (Altoontash–Deierlein) build-and-run validation is also landed via a
+local OpenSeesPy rebuild (one-line `OPS_Joint3D` arg-count fix) — what remains
+is the digitised Kim–LaFave–Song 341-joint cross-check (see
+`benchmark_roadmap.md` §A1).
 
 ## Where this sits
 
