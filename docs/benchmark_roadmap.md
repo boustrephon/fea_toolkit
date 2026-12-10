@@ -476,6 +476,19 @@ strut, so any residual is attributable to the strut alone.
   exactly), so the remaining work is to **validate the bidirectional `Joint3D`**
   against the Kim–LaFave–Song 341-joint database — not to implement a new element.
   The PEER SPD cyclic columns are the component-level companion anchor.
+
+  **Blocked upstream (2026-12-09).**  The `Joint3D` element *is* present in the
+  wheel (verified distinct from `BeamColumnJoint3d`: six external nodes + a
+  central node + three rotational springs — the Altoontash–Deierlein
+  bidirectional joint), but the OpenSeesPy 3.8.0 `element("Joint3D", ...)`
+  binding routes the standard **12-arg no-damage form** to the unimplemented
+  ``-damage`` branch (``WARNING Using Joint3D constructor with damage not
+  implemented in this version``), so the element cannot be built until the
+  upstream binding is fixed.  The KLS peak-strength anchor
+  (``capacity/kim_lafave_song.py`` — the simplified Kim & LaFave 2009 model
+  ``τ = 0.483·BI^0.3·f′c^0.75``) and its tests are landed; the build-and-run
+  validation is gated on that fix (``tests/test_joint3d_bidirectional.py``,
+  ``xfail``).
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

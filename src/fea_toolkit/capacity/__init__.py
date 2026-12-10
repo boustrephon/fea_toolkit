@@ -79,6 +79,10 @@ from .gb50010 import (
     wall_shear_check,
 )
 from .hk_concrete import nmm_surface as hk_nmm_surface
+from .kim_lafave_song import (
+    joint_shear_equivalent_moment,
+    joint_shear_stress_pa,
+)
 from .lowes_altoontash import (
     BarSlipSpec,
     bar_slip_material_args,
@@ -139,6 +143,8 @@ __all__ = [
     "hinge_length",
     "hk_nmm_surface",
     "interface_shear_stiffness",
+    "joint_shear_equivalent_moment",
+    "joint_shear_stress_pa",
     "member_demands_from_forces",
     "member_design_check",
     "member_shear_capacity",

@@ -3731,7 +3731,7 @@ class Preprocessor:
             if ov.kind == OVERRIDE_ELEMENT_FORMULATION:
                 props = FrameElementProperties(
                     element_type=p.get("element_type") or "elasticBeamColumn",
-                    material_strategy=p.get("material") or "elastic",
+                    material_strategy=p.get("material_strategy") or "elastic",
                     integration_type=p.get("integration") or None,
                     num_integration_points=int(p.get("num_int_pts", 0) or 0),
                 )

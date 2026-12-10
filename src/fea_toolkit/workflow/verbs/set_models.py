@@ -87,7 +87,7 @@ SET_ELEMENT_FORMULATION_PARAMS: dict[str, ParamSpec] = {
             "role default), e.g. 'forceBeamColumn', 'dispBeamColumn'."
         ),
     ),
-    "material": ParamSpec(
+    "material_strategy": ParamSpec(
         default="",
         type=str,
         help="Section/material strategy ('' = default), e.g. 'fiber_rc', 'elastic'.",
