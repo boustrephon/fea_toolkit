@@ -16,8 +16,11 @@ report), the native-element pinching reconciliation, the 3D
 module, and the Level 3 plumbing (Preprocessor joint detection → four-face split
 → `AnalysisBuilder._create_rc_joints` native emission, cross-checked end-to-end
 by `tests/test_rc_joint_pr1.py`) are **done** (see `lowes_altoontash_benchmark.md`);
-what remains is the `set_joint_model` verb, the Level 2 shear-panel-only tier,
-parser recognition of `.s2k` joint elements, and the bidirectional `Joint3D`.
+the `set_joint_model` verb (plus the `set_material_model` /
+`set_element_formulation` / `set_hinge_model` member verbs, over the
+`ModellingOverride` store) is now landed too; what remains is the Level 2
+shear-panel-only tier, parser recognition of `.s2k` joint elements, and the
+bidirectional `Joint3D` (blocked upstream — see `benchmark_roadmap.md` §A1).
 
 ## Where this sits
 
@@ -221,7 +224,8 @@ column ``esh`` used to be a second — now exact via ``Material.hardening_ratio`
    emission from the four face nodes + a user-supplied `joint_shear_panel`
    envelope) are **done**, cross-checked end-to-end by
    `tests/test_rc_joint_pr1.py`.  The `set_joint_model` verb (Selection-scoped
-   surface over `joint_model` + `joint_shear_panel`) remains.
+   surface over the joint tier + `bond` / `bars` overrides) is **landed**
+   (2026-12-09, `tests/test_set_model_verbs.py`).
 3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
    same gate; the recommended default nonlinear option.
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.

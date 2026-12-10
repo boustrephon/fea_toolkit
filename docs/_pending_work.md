@@ -288,11 +288,10 @@ into ``frame_element_properties`` (from ``frame_overrides`` / ``frame_groups`` /
 columns, only 2–3 on its gravity-split beams) is now reproducible in the
 production path.  Test: ``test_per_member_integration_points_override_global``.
 
-**What (remaining).**  The mechanism is in; the surface is the *existing*
-`frame_groups` (Selection `selector` → `num_int_pts` / `integration`) plus
-`frame_overrides` (per-ID) and `element_strategies` (role defaults).  The
-`Selection`-scoped `set_element_formulation` verb (`.clinerules` §3.12 — the same
-shape the other nonlinear choices should take) remains the user-facing spelling.
+**What (landed 2026-12-09).**  The `Selection`-scoped `set_element_formulation`
+verb (`.clinerules` §3.12) records a `ModellingOverride` the Preprocessor resolves
+into the same `frame_groups` (Selection → `element_type` / `material_strategy` /
+`integration` / `num_int_pts`).  Test: `test_set_element_formulation_scopes_members`.
 
 **Where.** `opensees/_elements.py` (`_add_beam_column`); config `num_int_pts` /
 `beam_integration`; `workflow/verbs/`.
@@ -311,9 +310,11 @@ group's ``esh`` exactly (0.004216·196600) instead of skipping it.  Test:
 ``test_member_steel02_b_reads_per_material_hardening_ratio`` + the updated
 ``test_rc_joint_pr1.py``.
 
-**What (remaining).**  A `Selection`-scoped override (the shared `set_material_model`
-verb) so a user can state it where the material cannot — the same verb surface as
-`set_element_formulation` / `set_hinge_model` / `set_joint_model`.
+**What (landed 2026-12-09).**  The `Selection`-scoped `set_material_model` verb
+records a `ModellingOverride` (material strategy: `elastic` / `fiber_steel` /
+`fiber_rc` / `steel02`), resolved like `frame_groups`.  The fine-grained
+*per-member concrete law* (`concrete_material` / `concrete_confinement`) still
+needs per-member fiber sections — a later increment.
 
 **Where.** `model/sap_data.py` (`Material.hardening_ratio`);
 `opensees/_fiber_role_materials.py` (`resolve_fiber_role_material` rebar role);
@@ -1254,8 +1255,9 @@ Source: repo-root `README.md` §5 "Joint Modeling";
 `docs/vecchio_emara_benchmark.md` §6.6; `docs/lowes_altoontash_benchmark.md`;
 `docs/rc_joint_model.md` (production-path design note).
 
-**Status: ⚠️ Partial — benchmark track + production emission landed
-(2026-12-09); verb, Level 2 tier, parser and bidirectional `Joint3D` remain.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+**Status: ⚠️ Partial — benchmark track + production emission + `set_*` verb
+cluster landed (2026-12-09); Level 2 tier and parser remain; the bidirectional
+`Joint3D` validation is blocked upstream.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
 `rigid_link_mpc`); Level 2 (zero-length springs restoring a fraction of the
 rigid connection) remains open.  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
@@ -1275,9 +1277,16 @@ path is now wired: `AnalysisBuilder._create_rc_joints` emits the native
 four-face `mesh.rc_joints` specs (joint detection + bar-group inference + the
 four-face split with restraint inheritance), cross-checked end-to-end by
 `tests/test_rc_joint_pr1.py`; `joint_extents` composes with Level 1 without
-double-counting.  Remaining: the `set_joint_model` verb (Selection-scoped
-surface), the Level 2 (shear-panel-only) tier, parser recognition of `.s2k`
-joint elements, and the bidirectional `Joint3D` (Kim–LaFave–Song) validation.
+double-counting.  Landed 2026-12-09: the `set_joint_model` verb (Selection-scoped
+tier + `bond` / `bars` overrides) and the `set_material_model` /
+`set_element_formulation` / `set_hinge_model` member verbs, over the shared
+`ModellingOverride` store (`model/sap_data.py`) resolved by the Preprocessor.
+Remaining: the Level 2 (shear-panel-only) tier, parser recognition of `.s2k`
+joint elements, and the bidirectional `Joint3D` (Kim–LaFave–Song) validation —
+which is **blocked upstream**: the OpenSeesPy 3.8.0 `element("Joint3D", ...)`
+binding routes the 12-arg no-damage form to the unimplemented `-damage` branch
+(see `docs/benchmark_roadmap.md` §A1); the KLS peak-strength anchor
+(`capacity/kim_lafave_song.py`) is landed.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
@@ -1286,9 +1295,11 @@ AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
 not the calibration; 3) ✅ 3D build-and-run verified (`pushover_backbone_3d`
 smoke test: the planar-3D cruciform reproduces the 2D native peak exactly) +
 production wiring (`_create_rc_joints` native emission from `mesh.rc_joints`,
-PR1 end-to-end cross-check); 4) 🚧 remaining — the `set_joint_model` verb, the
-Level 2 (shear-panel-only) tier, parser recognition of `.s2k` joint elements,
-and the bidirectional `Joint3D` (Kim–LaFave–Song) validation.
+PR1 end-to-end cross-check); 4) 🚧 remaining — the Level 2 (shear-panel-only)
+tier, parser recognition of `.s2k` joint elements, and the bidirectional
+`Joint3D` validation (blocked upstream, see §A1); the `set_*` verb cluster
+(`set_joint_model` + `set_material_model` / `set_element_formulation` /
+`set_hinge_model`) landed 2026-12-09.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".
