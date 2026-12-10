@@ -1602,7 +1602,8 @@ class Preprocessor:
         joint_overrides = self._resolve_joint_model_overrides(md)
         global_tier = self.config.get("joint_model")
         global_model = global_tier in ("lowes_altoontash", "shear_panel")
-        if not joint_overrides and not global_model:
+        panel_zones = getattr(md, "joint_panel_zones", {}) or {}
+        if not joint_overrides and not global_model and not panel_zones:
             return {}
 
         nodes = md.nodes
@@ -1645,6 +1646,11 @@ class Preprocessor:
                 tier = override.get("tier", "lowes_altoontash")
             elif global_model:
                 tier = global_tier
+            elif nid in panel_zones:
+                # A panel-zone assignment in the source (``JOINT PANEL ZONE
+                # ASSIGNMENTS`` / ``PANEL ZONE ASSIGNMENTS``) defaults the joint
+                # to the Level 2 shear-panel tier.
+                tier = "shear_panel"
             else:
                 continue
             if tier == "rigid":

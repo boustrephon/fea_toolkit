@@ -150,6 +150,28 @@ TABLE:  "JOINT ADDED MASS ASSIGNMENTS"
     assert md.added_rotational_mass_coord_sys == {}
 
 
+def test_parse_joint_panel_zone_assignments(tmp_path):
+    """``JOINT PANEL ZONE ASSIGNMENTS`` populates ``joint_panel_zones``."""
+    content = """File test.s2k was saved on m/d/yy at h:mm:ss
+TABLE:  "JOINT COORDINATES"
+   Joint=1   CoordSys=GLOBAL   CoordType=Cartesian   XorR=0   Y=0   Z=0
+   Joint=2   CoordSys=GLOBAL   CoordType=Cartesian   XorR=5   Y=0   Z=0
+TABLE:  "JOINT PANEL ZONE ASSIGNMENTS"
+   Joint=1   PZFrom=Elastic   DoublerPl=0.01   MajorStiff=0   MinorStiff=0   PZLink=""
+   Joint=2   PZFrom=User   DoublerPl=0   MajorStiff=1200   MinorStiff=800   PZLink=""
+"""
+    s2k = tmp_path / "panel_zones.s2k"
+    s2k.write_text(content)
+    md = SAP2000Parser(s2k).parse().get_model_data()
+
+    assert set(md.joint_panel_zones) == {"1", "2"}
+    assert md.joint_panel_zones["1"].pz_from == "elastic"
+    assert md.joint_panel_zones["1"].doubler_plate == pytest.approx(0.01)
+    assert md.joint_panel_zones["2"].pz_from == "user"
+    assert md.joint_panel_zones["2"].major_stiffness == pytest.approx(1200.0)
+    assert md.joint_panel_zones["2"].minor_stiffness == pytest.approx(800.0)
+
+
 def test_parse_joint_added_mass_coord_sys(tmp_path):
     """A non-``Global`` rotational-mass assignment is recorded for the builder."""
     content = """File test.s2k was saved on m/d/yy at h:mm:ss

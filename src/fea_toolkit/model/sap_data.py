@@ -614,6 +614,42 @@ class FrameEndOffset:
     rigid_factor: float = 1.0  # Rigid-zone factor (0 = flexible, 1 = rigid)
 
 
+@dataclass
+class JointPanelZone:
+    """SAP2000 / ETABS beam-column joint panel-zone assignment at one joint.
+
+    Parsed from ``JOINT PANEL ZONE ASSIGNMENTS`` (S2K) and ``PANEL ZONE
+    ASSIGNMENTS`` (E2K).  SAP2000/ETABS model the beam-column joint as a
+    panel-zone *assignment* on a joint (node): the joint is split into two
+    coincident joints — the beams to one, every other object to the other —
+    coupled by a rotational spring whose stiffness is defined one of three ways
+    (``PZFrom``):
+
+    * ``elastic`` — derived from the column section (optionally with a doubler
+      plate, ``DoublerPl``).
+    * ``user`` — specified rotational stiffnesses ``MajorStiff`` / ``MinorStiff``.
+    * ``link`` — supplied by a link property, ``PZLink``.
+
+    The toolkit maps a panel-zone assignment to the Level 2 (``shear_panel``)
+    joint tier; the explicit ``user`` stiffness and the ``link`` property are
+    recorded but not yet consumed (the MCFT shear-panel envelope is supplied by
+    ``joint_shear_panel``).
+
+    Attributes:
+        pz_from: ``"elastic"``, ``"user"`` or ``"link"`` (lower-cased at parse).
+        doubler_plate: Doubler-plate thickness (``elastic``), model length units.
+        major_stiffness: Major-axis rotational stiffness (``user``), model units.
+        minor_stiffness: Minor-axis rotational stiffness (``user``), model units.
+        link_name: Link property name (``link``).
+    """
+
+    pz_from: str = "elastic"
+    doubler_plate: float = 0.0
+    major_stiffness: float = 0.0
+    minor_stiffness: float = 0.0
+    link_name: str = ""
+
+
 # Local DOF order used by SAP2000 frame end releases.
 # P = axial, V2/V3 = shear (local 2/3), T = torsion, M2/M3 = moment (local 2/3).
 FRAME_RELEASE_DOF_LABELS = ("P", "V2", "V3", "T", "M2", "M3")
@@ -3302,6 +3338,12 @@ class SAPModelData:
     frame_end_offsets: dict[str, FrameEndOffset] = field(default_factory=dict)
     # Frame end releases keyed by frame ID (frames with no release are absent).
     frame_releases: dict[str, FrameRelease] = field(default_factory=dict)
+    # Beam-column joint panel-zone assignments, keyed by joint (node) id —
+    # parsed from ``JOINT PANEL ZONE ASSIGNMENTS`` (S2K) / ``PANEL ZONE
+    # ASSIGNMENTS`` (E2K).  A joint with an entry defaults to the Level 2
+    # ``shear_panel`` tier in the Preprocessor.  Empty when the source carries
+    # no explicit panel zone.
+    joint_panel_zones: dict[str, JointPanelZone] = field(default_factory=dict)
     area_mesh: dict[str, AreaMesh] = field(default_factory=dict)
     area_edge_constraints: dict[str, list[AreaEdgeConstraint]] = field(default_factory=dict)
     # Joint constraint definitions keyed by constraint name (e.g. "D1", "BODY1").

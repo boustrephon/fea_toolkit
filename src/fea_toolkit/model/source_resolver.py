@@ -37,6 +37,7 @@ from ..model.sap_data import (
     FramePointLoad,
     Group,
     JointLoad,
+    JointPanelZone,
     LineSpring,
     Material,
     Node,
@@ -67,6 +68,9 @@ class ResolvedSource:
     groups: dict[str, t.Any] = dataclasses.field(default_factory=dict)
     restraints: dict[str, Restraint] = dataclasses.field(default_factory=dict)
     frame_end_offsets: dict[str, FrameEndOffset] = dataclasses.field(default_factory=dict)
+    #: Beam-column joint panel-zone assignments (``{joint_id: JointPanelZone}``),
+    #: when the source carries them (``SAPModelData.joint_panel_zones``).
+    joint_panel_zones: dict[str, JointPanelZone] = dataclasses.field(default_factory=dict)
     #: Joint constraint assignments (``{joint_id: constraint_name}``), when
     #: the source carries them (``SAPModelData.constraint_assignments``).
     constraint_assignments: dict[str, str] = dataclasses.field(default_factory=dict)
@@ -125,6 +129,7 @@ def _resolve_from_model(source: t.Any, stage: str) -> ResolvedSource:
         groups=dict(getattr(source, "groups", {})),
         restraints=dict(getattr(source, "restraints", {})),
         frame_end_offsets=dict(getattr(source, "frame_end_offsets", {})),
+        joint_panel_zones=dict(getattr(source, "joint_panel_zones", {}) or {}),
         constraint_assignments=dict(getattr(source, "constraint_assignments", {})),
         point_springs=dict(getattr(source, "point_springs", {}) or {}),
         point_spring_assignments=dict(getattr(source, "point_spring_assignments", {}) or {}),

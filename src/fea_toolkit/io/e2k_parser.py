@@ -75,6 +75,7 @@ from ..model.sap_data import (
     HookParams,
     ISection,
     JointLoad,
+    JointPanelZone,
     LinkElement,
     LinkProperty,
     LoadCase,
@@ -459,6 +460,7 @@ class ETABSParser:
         mass_sources = _get_mass_sources(sections)
         load_combinations = _get_load_combinations(sections)
         joint_loads = _get_joint_loads(sections)
+        joint_panel_zones = _get_joint_panel_zones(sections)
         frame_dist_loads = _get_frame_distributed_loads(sections)
         shell_uniform_load_sets = _get_shell_uniform_load_sets(sections)
         shell_uniform_load_set_assignments = _get_shell_uniform_load_set_assignments(sections)
@@ -482,6 +484,7 @@ class ETABSParser:
             groups={},
             frame_auto_mesh={},
             frame_end_offsets=frame_end_offsets,
+            joint_panel_zones=joint_panel_zones,
             load_cases=load_cases,
             load_patterns=load_patterns,
             mass_sources=mass_sources,
@@ -1313,6 +1316,54 @@ def _get_diaphragm_names(sections: dict[str, list[GroupedLine]]) -> dict[str, st
         if name is not None:
             names[name] = rigidity
     return names
+
+
+def _get_joint_panel_zones(
+    sections: dict[str, list[GroupedLine]],
+) -> dict[str, JointPanelZone]:
+    """Extract beam-column joint panel-zone assignments (``$ PANEL ZONE ASSIGNMENTS``).
+
+    The ETABS export mirrors SAP2000's ``JOINT PANEL ZONE ASSIGNMENTS`` table —
+    the field names ``PZFrom`` / ``DoublerPl`` / ``MajorStiff`` / ``MinorStiff`` /
+    ``PZLink`` are the CSI database columns, shared across both formats.  The
+    reader is tolerant: any of several section spellings is accepted, and an
+    unrecognised ``PZFrom`` falls back to ``elastic``.
+    """
+    panel_zones: dict[str, JointPanelZone] = {}
+    for section_name in (
+        "PANEL ZONE ASSIGNMENTS",
+        "PANELZONE ASSIGNMENTS",
+        "JOINT PANEL ZONE ASSIGNMENTS",
+    ):
+        for groups in sections.get(section_name, []):
+            nid: Optional[str] = None
+            pz_from = "elastic"
+            doubler = 0.0
+            major = 0.0
+            minor = 0.0
+            link = ""
+            for kw, vals in groups:
+                if kw == "PANELZONE" and vals:
+                    nid = str(vals[0])
+                elif kw == "PZFROM" and vals:
+                    pz_from = str(vals[0]).strip().lower() or "elastic"
+                elif kw == "DOUBLERPL" and vals:
+                    doubler = _as_float(vals[0])
+                elif kw == "MAJORSTIFF" and vals:
+                    major = _as_float(vals[0])
+                elif kw == "MINORSTIFF" and vals:
+                    minor = _as_float(vals[0])
+                elif kw == "PZLINK" and vals:
+                    link = str(vals[0])
+            if nid is not None:
+                panel_zones[nid] = JointPanelZone(
+                    pz_from=pz_from,
+                    doubler_plate=doubler,
+                    major_stiffness=major,
+                    minor_stiffness=minor,
+                    link_name=link,
+                )
+    return panel_zones
 
 
 def _build_diaphragm_constraints(

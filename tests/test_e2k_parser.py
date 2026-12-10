@@ -1190,6 +1190,35 @@ def test_null_and_opening_areas_flagged_distinctly(tmp_path):
     assert md.null_area_ids == {"A1@ROOF"}
 
 
+def test_joint_panel_zones(tmp_path):
+    """``$ PANEL ZONE ASSIGNMENTS`` populates ``joint_panel_zones``.
+
+    The field names are the CSI database columns (``PZFrom`` / ``DoublerPl`` /
+    ``MajorStiff`` / ``MinorStiff`` / ``PZLink``), shared with SAP2000's
+    ``JOINT PANEL ZONE ASSIGNMENTS``; the E2K reader is best-effort pending a
+    real ETABS export (see the ``_get_joint_panel_zones`` docstring).
+    """
+    content = (
+        "$ CONTROLS\n"
+        '  UNITS  "KN"  "M"\n'
+        "$ POINT COORDINATES\n"
+        '  POINT "1"  0 0\n'
+        '  POINT "2"  4 0\n'
+        "$ PANEL ZONE ASSIGNMENTS\n"
+        '  PANELZONE "1"  PZFROM "Elastic"  DOUBLERPL 0.01  MAJORSTIFF 0  MINORSTIFF 0  PZLINK ""\n'
+        '  PANELZONE "2"  PZFROM "User"  DOUBLERPL 0  MAJORSTIFF 1200  MINORSTIFF 800  PZLINK ""\n'
+    )
+    p = tmp_path / "panel_zones.e2k"
+    p.write_text(content, encoding="utf-8")
+    md = ETABSParser(p).parse().get_model_data()
+
+    assert md.joint_panel_zones["1"].pz_from == "elastic"
+    assert md.joint_panel_zones["1"].doubler_plate == pytest.approx(0.01)
+    assert md.joint_panel_zones["2"].pz_from == "user"
+    assert md.joint_panel_zones["2"].major_stiffness == pytest.approx(1200.0)
+    assert md.joint_panel_zones["2"].minor_stiffness == pytest.approx(800.0)
+
+
 def test_missing_sd_section_gets_placeholder(tmp_path):
     content = (
         "$ CONTROLS\n"

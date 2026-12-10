@@ -18,8 +18,9 @@ module, and the Level 3 plumbing (Preprocessor joint detection → four-face spl
 by `tests/test_rc_joint_pr1.py`) are **done** (see `lowes_altoontash_benchmark.md`);
 the `set_joint_model` verb (plus the `set_material_model` /
 `set_element_formulation` / `set_hinge_model` member verbs, over the
-`ModellingOverride` store) and the Level 2 `shear_panel` tier are landed too;
-what remains is parser recognition of `.s2k` joint elements and the
+`ModellingOverride` store), the Level 2 `shear_panel` tier, and panel-zone
+parser recognition (``JOINT PANEL ZONE ASSIGNMENTS`` / ``PANEL ZONE
+ASSIGNMENTS`` → ``joint_panel_zones``) are landed too; what remains is the
 bidirectional `Joint3D` (blocked upstream — see `benchmark_roadmap.md` §A1).
 
 ## Where this sits
@@ -235,7 +236,14 @@ column ``esh`` used to be a second — now exact via ``Material.hardening_ratio`
    cores + one `zeroLength` coupling them (near-rigid translation tie + the MCFT
    shear-panel spring), emitting the benchmark's `build_rotational_joint`
    structure exactly (landed 2026-12-09, `tests/test_rc_joint_pr1.py`).
-4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.
+4. ✅ **Parser** — ``JOINT PANEL ZONE ASSIGNMENTS`` (S2K) and ``PANEL ZONE
+   ASSIGNMENTS`` (E2K) parse into ``SAPModelData.joint_panel_zones``
+   (``JointPanelZone``: ``pz_from`` / ``doubler_plate`` / ``major_stiffness`` /
+   ``minor_stiffness`` / ``link_name``), and a joint carrying a panel-zone
+   assignment defaults to the ``shear_panel`` tier (landed 2026-12-09,
+   `tests/test_parser.py` + `tests/test_e2k_parser.py` + `tests/test_rc_joints.py`).
+   The explicit ``User`` stiffness and ``Link`` property are recorded but not yet
+   consumed (the MCFT envelope is still supplied by `joint_shear_panel`).
 
 ## Open questions
 

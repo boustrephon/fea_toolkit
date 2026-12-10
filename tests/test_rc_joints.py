@@ -13,6 +13,7 @@ from fea_toolkit.model.sap_data import (
     ConcreteRectangularSection,
     FrameElement,
     ISection,
+    JointPanelZone,
     LoadPattern,
     Material,
     Node,
@@ -217,6 +218,28 @@ def test_rc_joints_default_off():
     """Without the config gate, no joint specs are produced."""
     mm = preprocess_model(_rc_frame(), {"split_elements": False})
     assert mm.rc_joints == {}
+
+
+def test_joint_panel_zone_defaults_to_shear_panel_tier():
+    """A parsed panel-zone assignment defaults the joint to the Level 2 tier.
+
+    ``joint_panel_zones`` (from ``JOINT PANEL ZONE ASSIGNMENTS``) activates the
+    joint *without* the global ``joint_model`` config, at the ``shear_panel``
+    tier — the imported file's panel-zone is a Level 2 signal.
+    """
+    md = _rc_frame()
+    md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
+    mm = preprocess_model(md, {"split_elements": False})
+    spec = mm.rc_joints["2"]
+    assert spec.tier == "shear_panel"
+
+
+def test_joint_panel_zone_overridden_by_global_config():
+    """The global ``joint_model`` config wins over the parsed panel-zone signal."""
+    md = _rc_frame()
+    md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    assert mm.rc_joints["2"].tier == "lowes_altoontash"
 
 
 def test_fu_and_esh_fallbacks():

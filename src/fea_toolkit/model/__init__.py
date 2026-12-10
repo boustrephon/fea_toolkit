@@ -133,6 +133,7 @@ from .sap_data import (
     Group,
     ISection,
     JointLoad,
+    JointPanelZone,
     LayeredShellSection,
     LoadCase,
     LoadCombination,
@@ -302,6 +303,7 @@ __all__ = [
     "Group",
     "ISection",
     "JointLoad",
+    "JointPanelZone",
     "LateralSystem",
     "LayeredShellSection",
     # Loads

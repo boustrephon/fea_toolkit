@@ -126,7 +126,7 @@ registry below.  Three things about how they are matched:
 
 *Generated from `src/fea_toolkit/io/table_registry.py` — do not edit by hand.  Regenerate with `python docs/_generate_parser_tables.py`.*
 
-### Handled (83 exact names)
+### Handled (84 exact names)
 
 - `AREA AUTO MESH ASSIGNMENTS`
 - `AREA EDGE CONSTRAINT ASSIGNMENTS`
@@ -170,6 +170,7 @@ registry below.  Three things about how they are matched:
 - `JOINT LOCAL AXES ASSIGNMENTS 1 - GENERAL`
 - `JOINT LOCAL AXES ASSIGNMENTS 1 - TYPICAL`
 - `JOINT LOCAL AXES ASSIGNMENTS 2 - ADVANCED`
+- `JOINT PANEL ZONE ASSIGNMENTS`
 - `JOINT RESTRAINT ASSIGNMENTS`
 - `JOINT SPRING ASSIGNMENTS 1 - UNCOUPLED`
 - `JOINT SPRING ASSIGNMENTS 2 - COUPLED`

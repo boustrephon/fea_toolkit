@@ -35,6 +35,7 @@ from ..model.sap_data import (
     Group,
     HookParams,
     JointLoad,
+    JointPanelZone,
     JointSpring,
     LinkElement,
     LinkProperty,
@@ -519,6 +520,7 @@ class SAP2000Parser:
         model_units = self.get_model_units()
         frame_auto_mesh = self._get_frame_auto_mesh()
         frame_end_offsets = self._get_frame_end_offsets()
+        joint_panel_zones = self._get_joint_panel_zones()
         frame_releases = self._get_frame_releases()
         area_mesh = self._get_area_mesh_assignments()
         area_edge_constraints = self._get_area_edge_constraints()
@@ -604,6 +606,7 @@ class SAP2000Parser:
             groups=groups,
             frame_auto_mesh=frame_auto_mesh,
             frame_end_offsets=frame_end_offsets,
+            joint_panel_zones=joint_panel_zones,
             frame_releases=frame_releases,
             area_mesh=area_mesh,
             area_edge_constraints=area_edge_constraints,
@@ -902,6 +905,36 @@ class SAP2000Parser:
                     rigid_factor=rigid if rigid is not None else 1.0,
                 )
         return offsets
+
+    def _get_joint_panel_zones(self) -> dict[str, JointPanelZone]:
+        """Parse ``JOINT PANEL ZONE ASSIGNMENTS`` into per-joint panel zones.
+
+        SAP2000 models the beam-column joint as a panel-zone *assignment* on a
+        joint: the joint is split into two coincident joints (beams to one,
+        everything else to the other) coupled by a rotational spring whose
+        stiffness is defined three ways (``PZFrom``):
+
+        * ``Elastic`` — derived from the column (optionally + ``DoublerPl``).
+        * ``User`` — specified ``MajorStiff`` / ``MinorStiff``.
+        * ``Link`` — supplied by the ``PZLink`` link property.
+
+        Returns:
+            Mapping from joint (node) ID to its :class:`JointPanelZone`.
+        """
+        panel_zones: dict[str, JointPanelZone] = {}
+        for rec in self._raw_tables.get("JOINT PANEL ZONE ASSIGNMENTS", []):
+            nid = str(rec.get("Joint", "")).strip()
+            if not nid:
+                continue
+            pz_from = str(rec.get("PZFrom", "Elastic")).strip().lower() or "elastic"
+            panel_zones[nid] = JointPanelZone(
+                pz_from=pz_from,
+                doubler_plate=self._to_float(rec.get("DoublerPl")) or 0.0,
+                major_stiffness=self._to_float(rec.get("MajorStiff")) or 0.0,
+                minor_stiffness=self._to_float(rec.get("MinorStiff")) or 0.0,
+                link_name=str(rec.get("PZLink", "")).strip(),
+            )
+        return panel_zones
 
     def _get_area_mesh_assignments(self) -> dict[str, AreaMesh]:
         """Parse area auto-mesh assignments.
