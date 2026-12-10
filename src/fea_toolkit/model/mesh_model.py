@@ -252,6 +252,15 @@ class BeamColumnJointSpec:
     springs and 1 MCFT shear-panel spring.  No topology is split — the native
     element is emitted in place.
 
+    One spec carries *two* emission tiers (``tier``), selected by the
+    ``joint_model`` / ``set_joint_model`` tier:
+
+    * ``lowes_altoontash`` (Level 3) — the native 13-spring ``beamColumnJoint``.
+    * ``shear_panel`` (Level 2) — two rigid cores (column / beam) coupled only
+      by one MCFT shear-panel rotational spring; the 12 bar-slip /
+      interface-shear springs are dropped.  The bar groups are still inferred
+      (they back a future Level-3 upgrade of the same spec) but are not emitted.
+
     The bar groups are *inferred* from the connected members' sections: the
     column group is the column's longitudinal bars passing through the joint
     (one extreme face), and each beam contributes its *own* bottom / top bars —
@@ -274,6 +283,8 @@ class BeamColumnJointSpec:
         top_column_node: The panel-face node of the top column (kNode).
         left_beam_node: The panel-face node of the left beam (lNode).
         bond: ``BarSlip`` bond-strength flag (``"strong"`` | ``"weak"``).
+        tier: The joint tier — ``"lowes_altoontash"`` (Level 3, 13-spring
+            native element) or ``"shear_panel"`` (Level 2, shear-panel-only).
     """
 
     node_id: str
@@ -293,6 +304,7 @@ class BeamColumnJointSpec:
     top_column_node: str = ""
     left_beam_node: str = ""
     bond: str = "strong"
+    tier: str = "lowes_altoontash"
 
 
 @dataclass

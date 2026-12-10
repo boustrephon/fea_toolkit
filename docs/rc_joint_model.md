@@ -18,8 +18,8 @@ module, and the Level 3 plumbing (Preprocessor joint detection → four-face spl
 by `tests/test_rc_joint_pr1.py`) are **done** (see `lowes_altoontash_benchmark.md`);
 the `set_joint_model` verb (plus the `set_material_model` /
 `set_element_formulation` / `set_hinge_model` member verbs, over the
-`ModellingOverride` store) is now landed too; what remains is the Level 2
-shear-panel-only tier, parser recognition of `.s2k` joint elements, and the
+`ModellingOverride` store) and the Level 2 `shear_panel` tier are landed too;
+what remains is parser recognition of `.s2k` joint elements and the
 bidirectional `Joint3D` (blocked upstream — see `benchmark_roadmap.md` §A1).
 
 ## Where this sits
@@ -30,7 +30,7 @@ each a production role:
 | Level | Model | Springs | Role |
 |---|---|---|---|
 | 1 | rigid joint end zones (`rigid_end_zones`, `rigid_link_mpc`) ✅ | 0 | **default** — design of capacity-designed frames |
-| 2 | shear-panel spring (single nonlinear rotational spring) | 1 | **default nonlinear** — assessment where joint shear may matter |
+| 2 | shear-panel spring (single nonlinear rotational spring) ✅ | 1 | **default nonlinear** — assessment where joint shear may matter |
 | 3 | native `beamColumnJoint` (Lowes–Altoontash) | 13 | **opt-in** — existing non-ductile joints, research |
 
 `joint_extents` already composes Level 1 with an explicit joint panel (it
@@ -109,7 +109,7 @@ script *presets the step* and runs the recipe, never a second path):
 
 - `Selection` — the joints to model (by node, storey, or a frame-connectivity
   predicate).
-- `params` — the tier: `"rigid"` (Level 1), `"rotational"` (Level 2),
+- `params` — the tier: `"rigid"` (Level 1), `"shear_panel"` (Level 2),
   `"lowes_altoontash"` (Level 3), plus any calibration overrides — in
   particular a per-group **`bars` override** (``{"column": {"nbars": …, "dbar":
   …}, "beam_top": {…}, "beam_bottom": {…}}``) naming the bars that actually
@@ -166,12 +166,16 @@ via `scale_material_dict` / the Preprocessor's `nd_materials` flow — never
 hand-converted, never scaled twice.  (The benchmark hard-codes N/mm under the
 §4.6 direct-construction exception; the production module must not.)
 
-**Level 2 shares Level 3's element.**  Emit the same native `beamColumnJoint`,
-but with a simplified calibration — the 8 bar-slip and 4 interface-shear
-springs as near-rigid elastic and only the shear panel nonlinear.  One element
-emission path, two calibrations; the native element is already 2D- and
-3D-validated.  (The benchmark's explicit `build_rotational_joint` composition is
-the equivalent cross-check, but the native element is the production path.)
+**Level 2 emits the benchmark's `build_rotational_joint` structure**, not the
+native element: two coincident core nodes (column core `OC`, beam core `OB`),
+the four panel-face nodes rigidly linked to their core (columns to `OC`, beams
+to `OB`), and one `zeroLength` coupling the cores — a near-rigid in-plane
+translation tie (`ux`, `uz`) and the MCFT `Pinching4` shear-panel spring on the
+in-plane rotation (`ry`).  The 12 bar-slip / interface-shear springs are
+dropped.  This *is* the benchmark's `build_rotational_joint` composition, so
+the production Level 2 is validated against it directly
+(`test_shear_panel_emission_matches_benchmark_rotational`) rather than as a
+"near-rigid bar-slip" recalibration of the native element.
 
 ## Correctness anchor
 
@@ -226,8 +230,11 @@ column ``esh`` used to be a second — now exact via ``Material.hardening_ratio`
    `tests/test_rc_joint_pr1.py`.  The `set_joint_model` verb (Selection-scoped
    surface over the joint tier + `bond` / `bars` overrides) is **landed**
    (2026-12-09, `tests/test_set_model_verbs.py`).
-3. **Level 2 tier** — the simplified (shear-panel-only) calibration behind the
-   same gate; the recommended default nonlinear option.
+3. ✅ **Level 2 tier** — the shear-panel-only joint (the `shear_panel` tier,
+   `joint_model="shear_panel"` / `set_joint_model(tier="shear_panel")`): two
+   cores + one `zeroLength` coupling them (near-rigid translation tie + the MCFT
+   shear-panel spring), emitting the benchmark's `build_rotational_joint`
+   structure exactly (landed 2026-12-09, `tests/test_rc_joint_pr1.py`).
 4. **Parser** — recognise joint elements if present in the SAP2000 `.s2k`.
 
 ## Open questions
@@ -253,6 +260,9 @@ column ``esh`` used to be a second — now exact via ``Material.hardening_ratio`
   section carries no stirrup data is still undecided.
 - Interaction with the existing `bond_slip` member-end option (member bond-slip
   vs the joint's bar-slip springs) — must not double-count.
-- Whether Level 2's simplified calibration should be validated against the
-  benchmark's `rotational` model before release.
+- ~~Whether Level 2's simplified calibration should be validated against the
+  benchmark's `rotational` model before release~~ — **resolved**: the Level 2
+  `shear_panel` tier emits the benchmark's `build_rotational_joint` structure
+  directly and is cross-checked against it
+  (`test_shear_panel_emission_matches_benchmark_rotational`).
 

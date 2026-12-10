@@ -2318,6 +2318,21 @@ class ElementMixin:
             k_tag = nodes[spec.top_column_node].node_tag
             l_tag = nodes[spec.left_beam_node].node_tag
 
+            if spec.tier == "shear_panel":
+                next_tag, mat_tag = self._emit_shear_panel_joint(
+                    spec,
+                    i_tag,
+                    j_tag,
+                    k_tag,
+                    l_tag,
+                    stress_pa,
+                    distortion,
+                    units,
+                    next_tag,
+                    mat_tag,
+                )
+                continue
+
             right = next(b for b in spec.beams if b.side == "right")
             left = next(b for b in spec.beams if b.side == "left")
 
@@ -2361,6 +2376,96 @@ class ElementMixin:
 
             ops.element("beamColumnJoint", next_tag, i_tag, j_tag, k_tag, l_tag, *mats)
             next_tag += 1
+
+    def _emit_shear_panel_joint(
+        self,
+        spec,
+        i_tag: int,
+        j_tag: int,
+        k_tag: int,
+        l_tag: int,
+        stress_pa,
+        distortion,
+        units: dict,
+        next_tag: int,
+        mat_tag: int,
+    ) -> tuple[int, int]:
+        """Emit a Level-2 shear-panel-only joint (two cores + one rotational spring).
+
+        Mirrors the benchmark's ``build_rotational_joint``: two coincident core
+        nodes — a **column core** ``OC`` and a **beam core** ``OB`` — at the joint
+        centre, the four panel-face nodes rigidly linked to their core (columns to
+        ``OC``, beams to ``OB``), and one ``zeroLength`` coupling the cores with a
+        near-rigid in-plane translation tie (``ux``, ``uz``) and the ``Pinching4``
+        MCFT shear-panel spring on the in-plane rotation (``ry``).  The 8
+        bar-slip and 4 interface-shear springs of the Level-3 joint are dropped.
+
+        The in-plane/out-of-plane mapping follows the production planar X-Z
+        convention (``.clinerules`` §3.11): beams span ``X``, columns span ``Z``,
+        so the in-plane translations are ``ux`` (DOF 1) and ``uz`` (DOF 3) and the
+        in-plane rotation is ``ry`` (DOF 5).  The out-of-plane DOFs (``uy``,
+        ``rx``, ``rz``) are fixed at the face nodes (inherited joint restraint)
+        and therefore at both cores through the rigid links.
+
+        Returns:
+            The next free ``(element_tag, material_tag)``.
+        """
+        # The joint centre: the original joint node is removed by the
+        # orphan-node pass, so recover it from the column-face nodes (they sit
+        # ±half the panel height either side of the centre along the column axis).
+        bottom = self.mesh_model.nodes[spec.bottom_column_node]
+        top = self.mesh_model.nodes[spec.top_column_node]
+        cx = (bottom.x + top.x) / 2.0
+        cy = (bottom.y + top.y) / 2.0
+        cz = (bottom.z + top.z) / 2.0
+
+        # Core nodes live in the *node* tag space, not the element-tag space
+        # ``next_tag`` occupies — allocate them above the current max node tag.
+        try:
+            node_base = max(ops.getNodeTags(), default=0) + 1
+        except Exception:
+            node_base = max((n.node_tag for n in self.mesh_model.nodes.values()), default=0) + 1
+        oc_tag = node_base
+        ob_tag = node_base + 1
+        ops.node(oc_tag, cx, cy, cz)
+        ops.node(ob_tag, cx, cy, cz)
+
+        # Rigid member→core links: columns to the column core, beams to the beam core.
+        ops.rigidLink("beam", oc_tag, i_tag)  # bottom column
+        ops.rigidLink("beam", oc_tag, k_tag)  # top column
+        ops.rigidLink("beam", ob_tag, j_tag)  # right beam
+        ops.rigidLink("beam", ob_tag, l_tag)  # left beam
+
+        # Near-rigid translation tie (force/length) + the MCFT shear-panel spring.
+        tie_e = interface_shear_stiffness(units)
+        ops.uniaxialMaterial("Elastic", mat_tag, tie_e)
+        tie_tag = mat_tag
+        mat_tag += 1
+        volume = spec.width * spec.height * spec.depth
+        ops.uniaxialMaterial(
+            "Pinching4",
+            mat_tag,
+            *shear_panel_pinching4_args(stress_pa, distortion, volume, units),
+        )
+        sp_tag = mat_tag
+        mat_tag += 1
+
+        ops.element(
+            "zeroLength",
+            next_tag,
+            oc_tag,
+            ob_tag,
+            "-mat",
+            tie_tag,
+            tie_tag,
+            sp_tag,
+            "-dir",
+            1,
+            3,
+            5,
+        )
+        next_tag += 1
+        return next_tag, mat_tag
 
     def _create_bond_slip_springs(self) -> None:
         """Insert zero-length ``Bond_SP01`` slip-rotation springs at member ends.

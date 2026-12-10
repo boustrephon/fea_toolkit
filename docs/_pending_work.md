@@ -1256,10 +1256,10 @@ Source: repo-root `README.md` §5 "Joint Modeling";
 `docs/rc_joint_model.md` (production-path design note).
 
 **Status: ⚠️ Partial — benchmark track + production emission + `set_*` verb
-cluster landed (2026-12-09); Level 2 tier and parser remain; the bidirectional
-`Joint3D` validation is blocked upstream.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
-`rigid_link_mpc`); Level 2 (zero-length springs restoring a fraction of the
-rigid connection) remains open.  The Lowes–Altoontash **benchmark track** is
+cluster + Level 2 `shear_panel` tier landed (2026-12-09); parser remains; the
+bidirectional `Joint3D` validation is blocked upstream.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+`rigid_link_mpc`); Level 2 (a single shear-panel rotational spring) is landed
+(the `shear_panel` tier, `joint_model="shear_panel"`).  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
 shear-panel) reproduced from primitives in `benchmarks/lowes_altoontash_joint.py`,
 plus the native `beamColumnJoint` element (`build_native_joint`, same 13-material
@@ -1280,10 +1280,12 @@ four-face split with restraint inheritance), cross-checked end-to-end by
 double-counting.  Landed 2026-12-09: the `set_joint_model` verb (Selection-scoped
 tier + `bond` / `bars` overrides) and the `set_material_model` /
 `set_element_formulation` / `set_hinge_model` member verbs, over the shared
-`ModellingOverride` store (`model/sap_data.py`) resolved by the Preprocessor.
-Remaining: the Level 2 (shear-panel-only) tier, parser recognition of `.s2k`
-joint elements, and the bidirectional `Joint3D` (Kim–LaFave–Song) validation —
-which is **blocked upstream**: the OpenSeesPy 3.8.0 `element("Joint3D", ...)`
+`ModellingOverride` store (`model/sap_data.py`) resolved by the Preprocessor, and
+the Level 2 `shear_panel` tier (two cores + one `zeroLength`, the benchmark's
+`build_rotational_joint` structure — validated by
+`test_shear_panel_emission_matches_benchmark_rotational`).
+Remaining: parser recognition of `.s2k` joint elements, and the bidirectional
+`Joint3D` (Kim–LaFave–Song) validation — which is **blocked upstream**: the OpenSeesPy 3.8.0 `element("Joint3D", ...)`
 binding routes the 12-arg no-damage form to the unimplemented `-damage` branch
 (see `docs/benchmark_roadmap.md` §A1); the KLS peak-strength anchor
 (`capacity/kim_lafave_song.py`) is landed.
@@ -1295,11 +1297,11 @@ AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
 not the calibration; 3) ✅ 3D build-and-run verified (`pushover_backbone_3d`
 smoke test: the planar-3D cruciform reproduces the 2D native peak exactly) +
 production wiring (`_create_rc_joints` native emission from `mesh.rc_joints`,
-PR1 end-to-end cross-check); 4) 🚧 remaining — the Level 2 (shear-panel-only)
-tier, parser recognition of `.s2k` joint elements, and the bidirectional
-`Joint3D` validation (blocked upstream, see §A1); the `set_*` verb cluster
-(`set_joint_model` + `set_material_model` / `set_element_formulation` /
-`set_hinge_model`) landed 2026-12-09.
+PR1 end-to-end cross-check); 4) 🚧 remaining — parser recognition of `.s2k`
+joint elements and the bidirectional `Joint3D` validation (blocked upstream, see
+§A1); the `set_*` verb cluster (`set_joint_model` + `set_material_model` /
+`set_element_formulation` / `set_hinge_model`) and the Level 2 `shear_panel`
+tier landed 2026-12-09.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".

@@ -191,6 +191,19 @@ def test_set_joint_model_rigid_tier_emits_no_joint():
     assert mm.rc_joints == {}
 
 
+def test_set_joint_model_shear_panel_tier_sets_spec_tier():
+    md = _rc_frame()
+    ctx = StepContext(md)
+    run_set_joint_model(
+        ctx,
+        Step(
+            "set_joint_model", selection=Selection(node_ids=["2"]), params={"tier": "shear_panel"}
+        ),
+    )
+    mm = preprocess_model(ctx.model_data, {"split_elements": False})
+    assert mm.rc_joints["2"].tier == "shear_panel"
+
+
 def test_set_joint_model_bars_and_bond_override():
     md = _rc_frame()
     ctx = StepContext(md)

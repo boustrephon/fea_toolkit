@@ -428,3 +428,134 @@ def test_member_steel02_b_reads_per_material_hardening_ratio():
     # Steel02 args are (Fy, Es, b, R0, cR1, cR2, a1, a2, a3, a4).
     assert col_args[2] == pytest.approx(0.004216)
     assert bm_args[2] == pytest.approx(0.002322)
+
+
+# ═══════════════════════════════════════════════════════════════
+# 4. Level 2 — shear-panel-only joint (validated against the
+#    benchmark's ``build_rotational_joint``)
+# ═══════════════════════════════════════════════════════════════
+
+
+def _preprocessed_shear_panel():
+    return preprocess_model(_pr1_model(), {"split_elements": False, "joint_model": "shear_panel"})
+
+
+def test_shear_panel_tier_sets_spec_tier():
+    """``joint_model='shear_panel'`` infers a spec with the Level-2 tier.
+
+    The same RC-joint detection and face-node split run; only the emission tier
+    differs (Level 2 drops the 12 bar-slip / interface-shear springs).
+    """
+    mm = _preprocessed_shear_panel()
+    spec = mm.rc_joints["2"]
+    assert spec.tier == "shear_panel"
+    # The four panel-face nodes are still split out (the joint spans the panel).
+    assert spec.bottom_column_node and spec.top_column_node
+    assert spec.left_beam_node and spec.right_beam_node
+    assert mm.nodes[spec.bottom_column_node].z == pytest.approx(LCL)
+    assert mm.nodes[spec.top_column_node].z == pytest.approx(LCL + BM_Y)
+
+
+def test_shear_panel_emission_matches_benchmark_rotational():
+    """The Level-2 joint reproduces the benchmark's ``build_rotational_joint``.
+
+    Two coincident core nodes at the joint centre, the four faces rigidly linked
+    to their core (columns to ``OC``, beams to ``OB``), and one ``zeroLength``
+    coupling the cores with a near-rigid in-plane translation tie (``ux``, ``uz``)
+    and the MCFT shear-panel spring on the in-plane rotation (``ry``).
+    """
+    mm = _preprocessed_shear_panel()
+    spec = mm.rc_joints["2"]
+
+    node_calls, rigid_calls, mat_calls, elem_calls = [], [], [], []
+    _orig = (ops.node, ops.rigidLink, ops.uniaxialMaterial, ops.element)
+
+    def _node(*c):
+        node_calls.append(c)
+        _orig[0](*c)
+
+    def _rigid(*c):
+        rigid_calls.append(c)
+        _orig[1](*c)
+
+    def _mat(*c):
+        if c and isinstance(c[1], int):
+            mat_calls.append((c[0], c[1], tuple(c[2:])))
+        _orig[2](*c)
+
+    def _elem(*c):
+        if c and c[0] == "zeroLength":
+            elem_calls.append(c)
+        _orig[3](*c)
+
+    ops.node, ops.rigidLink, ops.uniaxialMaterial, ops.element = (
+        _node,
+        _rigid,
+        _mat,
+        _elem,
+    )
+    try:
+        AnalysisBuilder(
+            mm,
+            {
+                "create_fiber_sections": True,
+                "use_elastic_sections": False,
+                "element_type": "dispBeamColumn",
+                "joint_shear_panel": SHEAR_PANEL,
+                "verbose": False,
+            },
+        ).build_domain()
+    finally:
+        ops.node, ops.rigidLink, ops.uniaxialMaterial, ops.element = _orig
+        ops.wipe()
+
+    # Exactly one zeroLength; its end nodes are the two coincident cores.
+    assert len(elem_calls) == 1
+    zl = elem_calls[0]
+    assert zl[0] == "zeroLength"
+    oc_tag, ob_tag = zl[2], zl[3]
+    bottom = mm.nodes[spec.bottom_column_node]
+    top = mm.nodes[spec.top_column_node]
+    center = (
+        (bottom.x + top.x) / 2.0,
+        (bottom.y + top.y) / 2.0,
+        (bottom.z + top.z) / 2.0,
+    )
+    node_by_tag = {c[0]: c[1:] for c in node_calls}
+    assert node_by_tag[oc_tag] == center
+    assert node_by_tag[ob_tag] == center
+
+    # Rigid member→core links: columns to OC, beams to OB.
+    i = mm.nodes[spec.bottom_column_node].node_tag
+    j = mm.nodes[spec.right_beam_node].node_tag
+    k = mm.nodes[spec.top_column_node].node_tag
+    lnode = mm.nodes[spec.left_beam_node].node_tag
+    assert ("beam", oc_tag, i) in rigid_calls
+    assert ("beam", oc_tag, k) in rigid_calls
+    assert ("beam", ob_tag, j) in rigid_calls
+    assert ("beam", ob_tag, lnode) in rigid_calls
+
+    # -mat [Elastic tie, Elastic tie, Pinching4] on -dir [1, 3, 5] (ux, uz, ry).
+    i_mat = zl.index("-mat")
+    i_dir = zl.index("-dir")
+    mats = zl[i_mat + 1 : i_dir]
+    dirs = zl[i_dir + 1 :]
+    assert tuple(dirs) == (1, 3, 5)
+    tag_to_call = {t: (n, a) for n, t, a in mat_calls}
+    assert [tag_to_call[t][0] for t in mats] == ["Elastic", "Elastic", "Pinching4"]
+    assert mats[0] == mats[1]
+    assert tag_to_call[mats[0]][1] == (PR1_INTERFACE_SHEAR_E,)
+    assert list(tag_to_call[mats[2]][1]) == pytest.approx(
+        shear_panel_pinching4_args(PR1_JOINT_VOLUME), rel=1e-9
+    )
+
+
+def test_shear_panel_pushover_runs_to_a_plausible_peak():
+    """The Level-2 joint builds and runs; the peak lands near the published 80.3 kN."""
+    mm = _preprocessed_shear_panel()
+    ops.wipe()
+    try:
+        peak = _run_pushover(mm)
+    finally:
+        ops.wipe()
+    assert 70.0 < peak < 95.0

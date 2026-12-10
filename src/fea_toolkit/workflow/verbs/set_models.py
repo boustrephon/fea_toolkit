@@ -186,11 +186,12 @@ SET_JOINT_MODEL_PARAMS: dict[str, ParamSpec] = {
     "tier": ParamSpec(
         default="lowes_altoontash",
         type=str,
-        choices=("rigid", "lowes_altoontash"),
+        choices=("rigid", "shear_panel", "lowes_altoontash"),
         help=(
             "Joint tier for the selected joints: 'rigid' (Level 1 — no joint "
-            "element, rigid end zones) or 'lowes_altoontash' (Level 3 — the "
-            "native 13-spring beamColumnJoint)."
+            "element, rigid end zones), 'shear_panel' (Level 2 — two cores + "
+            "one MCFT shear-panel rotational spring) or 'lowes_altoontash' "
+            "(Level 3 — the native 13-spring beamColumnJoint)."
         ),
     ),
     "bond": ParamSpec(

@@ -1600,7 +1600,8 @@ class Preprocessor:
             joint model is off, no joints qualify, or no joint is RC).
         """
         joint_overrides = self._resolve_joint_model_overrides(md)
-        global_model = self.config.get("joint_model") == "lowes_altoontash"
+        global_tier = self.config.get("joint_model")
+        global_model = global_tier in ("lowes_altoontash", "shear_panel")
         if not joint_overrides and not global_model:
             return {}
 
@@ -1643,11 +1644,17 @@ class Preprocessor:
             if override is not None:
                 tier = override.get("tier", "lowes_altoontash")
             elif global_model:
-                tier = "lowes_altoontash"
+                tier = global_tier
             else:
                 continue
-            if tier != "lowes_altoontash":
-                # "rigid" — Level 1 rigid end zones already model the joint.
+            if tier == "rigid":
+                # Level 1 — rigid end zones already model the joint.
+                continue
+            if tier not in ("lowes_altoontash", "shear_panel"):
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{nid}': unknown tier '{tier}' — skipping.",
+                )
                 continue
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
@@ -1658,6 +1665,7 @@ class Preprocessor:
             )
             if spec is None:
                 continue
+            spec.tier = tier
             if override:
                 if override.get("bond"):
                     spec.bond = str(override["bond"])
