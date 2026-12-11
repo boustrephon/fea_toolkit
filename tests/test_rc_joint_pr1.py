@@ -181,14 +181,21 @@ def _preprocessed():
 
 
 def _assert_bar_slip(actual, spec):
-    """Assert a recorded ``BarSlip`` argument tuple matches a benchmark spec."""
+    """Assert a recorded ``BarSlip`` argument tuple matches a benchmark spec.
+
+    The builder appends an explicit ``damage``/``unit`` pair so OpenSees never
+    infers the unit system from the ``fc`` magnitude.  PR1 runs in N/mm (MPa),
+    so the unit is ``"MPa"`` and the damage rule is the material default
+    (``"damage1"``); the first 12 values reproduce the benchmark's tuple.
+    """
     expected = bar_slip_material_args(spec)
-    assert len(actual) == len(expected) == 12
+    assert len(actual) == len(expected) + 2
     for i, (a, e) in enumerate(zip(actual, expected)):
         if isinstance(e, str):
             assert a == e
         else:
             assert a == pytest.approx(e, rel=1e-9)
+    assert actual[-2:] == ("damage1", "MPa")
 
 
 # ═══════════════════════════════════════════════════════════════

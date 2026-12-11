@@ -80,6 +80,11 @@ def bar_slip_material_args(spec: BarSlipSpec, units: dict) -> tuple:
     unit with :func:`fea_toolkit.utils.stress_scale_factor`; the geometry
     fields are already in the model's length unit and pass through unchanged.
 
+    These are the 12 *calibration* values only.  The builder's native-joint
+    emitter appends the explicit ``damage``/``unit`` flags to this tuple so
+    OpenSees never infers the unit system from the ``fc`` magnitude; this pure
+    calibration tuple is unit-agnostic and stops at ``location``.
+
     Args:
         spec: Bar-slip calibration inputs (SI strengths, model-length geometry).
         units: Model units dict, e.g. ``{"F": "N", "L": "mm", "T": "C"}``.

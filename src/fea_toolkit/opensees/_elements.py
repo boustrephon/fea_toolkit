@@ -15,8 +15,10 @@ from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_ar
 from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
+    force_unit_label,
     g_from_units,
     length_scale_factor,
+    length_unit_label,
     mass_density_scale_factor,
 )
 from .preprocessor import _resolve_rigid_offset_method
@@ -366,14 +368,65 @@ def _imk_end_params(elem: "FrameElement", sec, k: int, n: int) -> Optional[dict[
     return params
 
 
-def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str) -> tuple:
-    """The 12-argument ``BarSlip`` tuple for one bar group (model units)."""
+def _bar_slip_unit(units: dict) -> tuple[str, float]:
+    """Map model units to a native ``BarSlip`` ``unit`` string and stress factor.
+
+    The OpenSees ``BarSlip`` ``unit`` flag encodes a (force, length) pair —
+    ``"Pa"`` (N/m), ``"MPa"`` (N/mm), ``"psi"`` (lb/in), ``"psf"`` (lb/ft),
+    ``"ksi"`` (kip/in), ``"ksf"`` (kip/ft).  Without an explicit unit the
+    material infers the system from the ``fc`` magnitude (>1000 → psi), which
+    misreads e.g. a kN-m model's kPa strengths (~30000) as psi.  When the
+    model's system has no native option the stress inputs are converted
+    consistently (kN-m → Pa ×1000; kN-mm → MPa ×1000); unsupported systems are
+    rejected rather than silently misread.
+
+    Args:
+        units: Model units dict, e.g. ``{"F": "kN", "L": "m", "T": "C"}``.
+
+    Returns:
+        ``(unit_string, stress_factor)`` — the ``BarSlip`` unit flag and the
+        multiplier applied to the model-unit stress inputs so they land in that
+        unit system.  Geometry is already in the matching length basis for
+        every accepted system, so no length factor is needed.
+    """
+    fu = force_unit_label(units)
+    lu = length_unit_label(units)
+    direct = {
+        ("N", "m"): ("Pa", 1.0),
+        ("N", "mm"): ("MPa", 1.0),
+        ("lb", "in"): ("psi", 1.0),
+        ("lb", "ft"): ("psf", 1.0),
+        ("kip", "in"): ("ksi", 1.0),
+        ("kip", "ft"): ("ksf", 1.0),
+    }.get((fu, lu))
+    if direct is not None:
+        return direct
+    if (fu, lu) == ("kN", "m"):
+        return "Pa", 1000.0  # kPa → Pa
+    if (fu, lu) == ("kN", "mm"):
+        return "MPa", 1000.0  # GPa → MPa
+    raise ValueError(
+        f"BarSlip does not support the model unit system ({fu}, {lu}); "
+        "supported systems: (N,m), (N,mm), (kN,m), (kN,mm), (lb,in), "
+        "(lb,ft), (kip,in), (kip,ft)."
+    )
+
+
+def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str, units: dict) -> tuple:
+    """The 14-argument ``BarSlip`` tuple for one bar group (model units).
+
+    The trailing ``damage``/``unit`` pair is passed explicitly so OpenSees
+    never infers the unit system from the ``fc`` magnitude; the stress inputs
+    are converted when the model's system has no native option (see
+    :func:`_bar_slip_unit`).
+    """
+    unit_str, stress_factor = _bar_slip_unit(units)
     return (
-        fc,
-        group.fy,
-        group.es,
-        group.fu,
-        group.esh,
+        fc * stress_factor,
+        group.fy * stress_factor,
+        group.es * stress_factor,
+        group.fu * stress_factor,
+        group.esh * stress_factor,
         group.dbar,
         group.ljoint,
         group.nbars,
@@ -381,6 +434,8 @@ def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str) -> tuple
         dep,
         bond,
         group.location,
+        "damage1",
+        unit_str,
     )
 
 
@@ -1203,11 +1258,14 @@ class ElementMixin:
         # Element
         elem_type = self.config["element_type"]
         n_ip = self.config.get("num_int_pts", 3)
-        # Per-element integration override (P61): the Preprocessor resolves
+        # Per-element overrides (P61): the Preprocessor resolves
         # ``frame_element_properties`` from ``frame_overrides`` /
-        # ``frame_groups`` / ``element_strategies``.  A per-member point count
-        # overrides the global ``num_int_pts`` (0 = inherit the global).
+        # ``frame_groups`` / ``element_strategies``.  A per-member formulation
+        # wins over the global ``element_type``; a per-member point count wins
+        # over the global ``num_int_pts`` (0 = inherit the global).
         _props = self.mesh_model.frame_element_properties.get(elem.elem_id)
+        if _props is not None and _props.element_type:
+            elem_type = _props.element_type
         if _props is not None and _props.num_integration_points > 0:
             n_ip = _props.num_integration_points
         if elem_type == "elasticBeamColumn":
@@ -1244,7 +1302,9 @@ class ElementMixin:
                 ops.beamIntegration("Lobatto", int_tag, sec_tag, n_ip)
             elif integration == "Legendre":
                 ops.beamIntegration("Legendre", int_tag, sec_tag, n_ip)
-            else:
+            elif integration == "Radau":
+                ops.beamIntegration("Radau", int_tag, sec_tag, n_ip)
+            elif integration == "HingeRadau":
                 # HingeRadau with explicit hinge lengths
                 _L_hinge = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
                 _sec = self.mesh_model.sections.get(sec_name)
@@ -1255,6 +1315,11 @@ class ElementMixin:
                 else:
                     Lp = 0.1 * _L_hinge
                 ops.beamIntegration("HingeRadau", int_tag, sec_tag, Lp, sec_tag, Lp, sec_tag)
+            else:
+                raise ValueError(
+                    f"unsupported beam integration rule {integration!r}; "
+                    "supported: 'Lobatto', 'Legendre', 'Radau', 'HingeRadau'"
+                )
             if elem_type == "mixedBeamColumn":
                 ops.element(
                     elem_type,
@@ -2341,11 +2406,11 @@ class ElementMixin:
             col_wid, col_dep = spec.depth, spec.width
             bm_wid, bm_dep = spec.depth, spec.height
 
-            col_args = _bar_slip_args(spec.column, spec.fc, col_wid, col_dep, spec.bond)
-            rb_args = _bar_slip_args(right.bottom, spec.fc, bm_wid, bm_dep, spec.bond)
-            rt_args = _bar_slip_args(right.top, spec.fc, bm_wid, bm_dep, spec.bond)
-            lb_args = _bar_slip_args(left.bottom, spec.fc, bm_wid, bm_dep, spec.bond)
-            lt_args = _bar_slip_args(left.top, spec.fc, bm_wid, bm_dep, spec.bond)
+            col_args = _bar_slip_args(spec.column, spec.fc, col_wid, col_dep, spec.bond, units)
+            rb_args = _bar_slip_args(right.bottom, spec.fc, bm_wid, bm_dep, spec.bond, units)
+            rt_args = _bar_slip_args(right.top, spec.fc, bm_wid, bm_dep, spec.bond, units)
+            lb_args = _bar_slip_args(left.bottom, spec.fc, bm_wid, bm_dep, spec.bond, units)
+            lt_args = _bar_slip_args(left.top, spec.fc, bm_wid, bm_dep, spec.bond, units)
 
             volume = spec.width * spec.height * spec.depth
             materials = [
