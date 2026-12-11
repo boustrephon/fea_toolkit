@@ -24,7 +24,7 @@ generator does too (the ``.clinerules`` §4.6 direct-construction exception —
 a self-contained 3D hand-check, never the production workflow, §3.11).
 
 The element requires the OpenSeesPy ``OPS_Joint3D`` no-damage binding (a
-one-line ``== 12`` → ``== 0`` fix, upstream PR pending); the test is gated on
+one-line ``== 12`` → ``== 0`` fix, upstream OpenSees/OpenSees PR #1882 pending); the test is gated on
 ``_joint3d_binding_works()`` so it *xfails* on a stock wheel.
 """
 

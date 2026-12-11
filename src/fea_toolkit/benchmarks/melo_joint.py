@@ -29,7 +29,7 @@ The comparison closes at two levels:
 
 Units: SI (m, N, Pa).  A benchmark generator under direct construction — the
 ``.clinerules`` §4.6 exception; the element requires the ``OPS_Joint3D``
-no-damage binding fix (upstream PR #178), so the build tests are gated on
+no-damage binding fix (upstream OpenSees/OpenSees PR #1882), so the build tests are gated on
 ``_joint3d_binding_works()`` and *xfail* on a stock wheel (see
 ``tests/test_melo_joint.py``).
 """
