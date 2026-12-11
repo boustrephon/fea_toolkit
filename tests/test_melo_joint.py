@@ -78,7 +78,8 @@ def _joint3d_binding_works() -> bool:
 
 _JOINT3D_BINDING_REASON = (
     "OpenSeesPy element('Joint3D') no-damage form is broken (routes to the "
-    "unimplemented -damage branch); fixed by a local rebuild, upstream PR pending"
+    "unimplemented -damage branch); fixed by a local rebuild, upstream "
+    "OpenSees/OpenSees PR #1882 pending"
 )
 
 joint3d_build = pytest.mark.xfail(
