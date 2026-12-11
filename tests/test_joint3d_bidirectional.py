@@ -8,8 +8,11 @@ constraints (requires ``Transformation`` / ``Penalty``).  This test validates th
 element as shipped in OpenSeesPy — it builds, converges under a monotonic
 lateral push, and responds *independently* in the two orthogonal directions —
 the first half of the Kim–LaFave–Song database validation (the 341-joint
-strength anchor is ``capacity/kim_lafave_song.py``; the digitised database
-cross-check is the remaining step).  No new element is implemented.
+strength anchor is ``capacity/kim_lafave_song.py``).  The digitised 341-joint
+database cross-check is *deferred* — the NSEL Report 020 Appendix A table omits
+the model inputs (``BI``/``f′c``), so digitised points cannot be recomputed —
+and the experimental anchor is instead the Melo/Pohoryles C-noSLT benchmark
+(``tests/test_melo_joint.py``).  No new element is implemented.
 """
 
 import openseespy.opensees as ops

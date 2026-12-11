@@ -22,7 +22,15 @@ the fuller Kim & LaFave (2008) regression; the remaining refinements (joint
 transverse reinforcement index ``JI``, the provided-to-recommended ``Ash`` and
 spacing ratios, out-of-plane geometry ``TB``, joint eccentricity) and the full
 post-peak strain envelope are *cited, not transcribed* — they need the
-digitised 341-joint database, which is the remaining validation step.
+digitised 341-joint database, which is the remaining validation step.  That
+database cross-check is **deferred**: the NSEL Report 020 Appendix A table
+lists each subassemblage's *experimental* joint shear stress/strain and a few
+joint parameters (``Ash`` ratio, transverse-beam count, eccentricity), but not
+the model inputs (``ρ_b``/``f_yb`` and ``f′c`` that form ``BI``), so a digitised
+point cannot be recomputed from the formula — the cross-check would be circular.
+The Melo/Pohoryles C-noSLT benchmark (``benchmarks/melo_joint.py``) is the
+documented substitute: a fully-specified specimen whose experimental joint shear
+stress is derived from its measured peak lateral force.
 
 Unit convention (``.clinerules`` §4.6): strengths are authored in **SI (Pa)**,
 lengths in **m**; the caller scales to model units exactly once.  This module

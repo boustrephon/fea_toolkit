@@ -1,0 +1,169 @@
+---
+title: "Verification of the bidirectional Joint3D element against the Kim–LaFave–Song joint shear strength"
+subtitle: "Peak joint shear strength of the Altoontash–Deierlein 3D joint, compared to the published regression formula"
+author:
+  - name: "Andrew Mole"
+    affiliation: "Gainbridge Limited (HK)"
+date: "2026-12-10"
+abstract: |
+  The Altoontash–Deierlein `Joint3D` element is the only OpenSees joint
+  element able to represent a genuinely three-dimensional beam-column joint —
+  six member faces and three rotational springs carrying the joint block's
+  three shear-deformation modes, where the planar `beamColumnJoint` element
+  (even its 3-DOF `BeamColumnJoint3d` form) can only connect beams and columns
+  lying in a single plane. We validate it against the Kim–LaFave–Song (KLS)
+  peak joint shear strength: an isolated 3D interior-joint sub-assemblage
+  (two columns, four orthogonal beams) has its three springs seeded from the
+  KLS peak (`τ_max · V_joint`, the element's documented shear-equivalent-moment
+  convention) and is pushed monotonically in the two orthogonal lateral
+  directions. Both directions reach the KLS peak (`τ_max = 3.50 MPa` for
+  f′c = 30 MPa, BI = 0.15), confirming the element transmits the KLS strength
+  end-to-end and responds independently in the two shear planes. This first
+  row closes against the published regression formula; the digitised 341-joint
+  database scatter is the follow-on experimental cross-check. All numbers are
+  regenerated from a committed metrics manifest.
+format:
+  html:
+    code-fold: true
+    toc: true
+  pdf:
+    execute:
+      echo: false
+number-sections: true
+bibliography: references.bib
+---
+
+# Introduction
+
+Most real building models are three-dimensional, and most frame buildings have
+three-dimensional joints — beams framing into a column in two orthogonal
+directions. The Lowes–Altoontash `beamColumnJoint` element [@lowes2003;
+@lowes2004peer] models bar-slip, interface shear and panel shear, but it is a
+four-external-node element whose members all lie in one plane: its `3d` form
+(`BeamColumnJoint3d`) only carries the full six degrees of freedom per node and
+still cannot accept four orthogonal beams. The **`Joint3D`** element
+[@altoontash2004] is the bidirectional generalisation: a shear block whose six
+faces are tied to one central node through three rotational springs (x′, y′, z′)
+carrying the three shear-deformation modes, rigid in the axial and flexural
+modes.
+
+That makes `Joint3D` the element the production 3D model needs, and therefore
+the one whose peak joint shear strength we must be confident in. This note
+validates it against the **Kim–LaFave–Song (KLS)** empirical peak joint shear
+strength [@kim2009joint; @kim2008joint; @kim2007joint].
+
+# Model
+
+## The bidirectional Joint3D element
+
+`Joint3D` is a 3D-only element (`ndm=3`, `ndf=6`): six external nodes (the six
+faces of the joint block), an auto-generated central node, and three rotational
+springs — `MatX` in the y′z′ plane, `MatY` in the x′z′ plane and `MatZ` in the
+x′y′ plane. Each spring's strain is the central node's rotation about its axis,
+and its force is a **shear-equivalent moment** `M = τ · V_joint` (the joint
+shear stress times the joint block volume — the element's documented Appendix B
+convention) [@altoontash2004]. The element builds six `MP_Joint3D` multi-point
+constraints and therefore requires the `Transformation` (or `Penalty`)
+constraint handler.
+
+The benchmark builds a symmetric interior sub-assemblage: two columns spanning
+±Z and four beams spanning ±X / ±Y, a 0.40 m joint block (`V_joint = 0.064 m³`).
+Members are elastic (`E = 30 GPa`), so the joint is the only nonlinear element;
+the three springs are elastic-perfectly-plastic, each yielding at the KLS peak
+shear-equivalent moment.
+
+## The Kim–LaFave–Song strength model
+
+The KLS simplified two-parameter model [@kim2009joint] predicts the peak joint
+shear stress
+
+$$
+\tau_{\max} = 0.483 \cdot BI^{\,0.3} \cdot {f'_c}^{\,0.75}
+$$
+
+in MPa, where `BI = (ρ_b · f_yb) / f′c` is the beam reinforcement index and the
+in-plane geometry factor `JP` (1.0 interior / 0.75 exterior / 0.5 knee) is taken
+from the fuller regression [@kim2008joint]. For the default specimen (f′c = 30
+MPa, `BI = 0.15`, interior), `τ_max = 3.50 MPa` and the seeded peak
+shear-equivalent moment is `M_peak = τ_max · V_joint = 224.3 kN·m`.
+
+```{python}
+#| label: load-manifest
+#| echo: false
+#| warning: false
+import json
+from pathlib import Path
+
+MANIFEST = json.loads(
+    Path("../docs/assets/kim_lafave_song/kim_lafave_song_metrics.json").read_text()
+)
+```
+
+# Peak-strength comparison
+
+A monotonic lateral push of the column top in each orthogonal direction drives
+one shear plane: push +X bends the X–Z plane (the `MatY` spring, x′z′ plane) and
+push +Y bends the Y–Z plane (the `MatX` spring, y′z′ plane). Each dominant
+spring plateaus at the KLS peak moment, so the recovered peak joint shear
+stress equals `τ_max` in both directions.
+
+```{python}
+#| label: tbl-peaks
+#| output: asis
+#| warning: false
+pub = MANIFEST["published"]
+m = MANIFEST["models"]["joint3d"]
+print("| direction | driven spring | peak spring moment (kN·m) | peak shear stress (MPa) | KLS τ_max (MPa) |")
+print("|---|---|---|---|---|")
+for key in ("direction_1", "direction_2"):
+    d = m["directions"][key]
+    print(
+        f"| {key.replace('_', ' ')} | {d['spring_index']} | "
+        f"{d['peak_spring_moment_nm'] / 1e6:.1f} | "
+        f"{m['peak_shear_stress_mpa']:.2f} | {pub['tau_max_mpa']:.2f} |"
+    )
+```
+
+The two directions reach the same peak because the specimen is symmetric and the
+KLS peak is geometry-independent (the geometry enters only through `V_joint`,
+which cancels in `τ = M / V_joint`). The comparison confirms two things: the
+element **transmits** the seeded KLS strength to its resisting force (the
+seed→response round-trip), and it **responds independently in the two shear
+planes** — the bidirectional claim.
+
+# Discussion
+
+Two caveats bound this first row:
+
+1. **This row validates the element, not the formula.** Because the springs are
+   seeded *from* KLS and yield exactly at `τ_max · V_joint`, the recovered peak
+   equals `τ_max` by construction. What is genuinely exercised is the element's
+   build-and-run behaviour (previously blocked by an upstream `OPS_Joint3D`
+   binding bug), the correct mapping of the shear-equivalent moment through the
+   element, and the independent bidirectional response. The *experimental*
+   question — whether the KLS regression reproduces measured joint shear
+   strengths — is answered by the digitised 341-joint database scatter, the
+   follow-on comparison added to this manifest.
+2. **Peak only.** The elastic-perfectly-plastic spring captures the peak
+   strength (the quantity KLS predicts) but no post-peak degradation; the full
+   backbone and the digitised scatter overlay are the next increment.
+
+# Reproducibility
+
+The comparison reads the committed metrics manifest
+`docs/assets/kim_lafave_song/kim_lafave_song_metrics.json`. The manifest is
+regenerated by `fea_toolkit.benchmarks.kim_lafave_song_joint`:
+
+```{python}
+#| eval: false
+from fea_toolkit.benchmarks.kim_lafave_song_joint import write_manifest
+
+write_manifest()  # → docs/assets/kim_lafave_song/kim_lafave_song_metrics.json
+```
+
+The element's no-damage constructor requires the OpenSeesPy `OPS_Joint3D`
+binding fix (a one-line `== 12 → == 0` correction, upstream PR pending); the
+benchmark test `tests/test_kim_lafave_song_joint.py` probes the binding at
+import and *xfails* on a stock wheel.
+
+# References {.unnumbered}

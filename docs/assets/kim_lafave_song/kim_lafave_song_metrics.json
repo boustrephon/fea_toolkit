@@ -1,0 +1,28 @@
+{
+  "published": {
+    "tau_max_mpa": 3.5044143457856403,
+    "coefficient": 0.483,
+    "bi": 0.15,
+    "fc_mpa": 30.0,
+    "joint_type": "interior",
+    "joint_type_factor": 1.0
+  },
+  "joint_volume_m3": 0.06400000000000002,
+  "models": {
+    "joint3d": {
+      "peak_shear_stress_mpa": 3.5044143457856403,
+      "directions": {
+        "direction_1": {
+          "peak_spring_moment_nm": 224282.51813028104,
+          "spring_index": 1,
+          "top_disp_m": 0.06000000000000004
+        },
+        "direction_2": {
+          "peak_spring_moment_nm": 224282.51813028104,
+          "spring_index": 0,
+          "top_disp_m": 0.06000000000000004
+        }
+      }
+    }
+  }
+}
