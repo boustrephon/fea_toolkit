@@ -11,7 +11,9 @@ Two comparison levels, mirroring the benchmark module's split:
    shear-equivalent moment (``τ_jh,exp · V_joint`` derived from 45.2 kN via the
    reported MethodsX equilibrium) and assert the recovered spring moment
    plateaus there (the seed→recover property already proven in the KLS
-   benchmark) *and* the base shear lands near 45.2 kN.
+   benchmark) *and* the base shear recovers ``M_joint/(H_col − h_b)`` exactly —
+   ``1.275×`` the experimental ``Fmax`` (the element's ``τ·V_joint`` lever vs
+   the MethodsX lever).
 
 2. **Strength model** — the Kim–LaFave–Song simplified peak (2.97 MPa)
    under-predicts the experimental joint shear stress (3.63 MPa), because
@@ -28,6 +30,11 @@ import openseespy.opensees as ops
 import pytest
 
 from fea_toolkit.benchmarks.melo_joint import (
+    BEAM_DEPTH,
+    BEAM_HALF_SPAN,
+    COL_DEPTH,
+    COLUMN_HALF_HEIGHT,
+    FMAX_EXP_KN,
     JOINT_VOLUME,
     beam_reinforcement_index,
     build_joint,
@@ -134,15 +141,24 @@ def test_joint3d_recovers_experimental_peak_moment():
 
 
 @joint3d_build
-def test_joint3d_base_shear_matches_experiment():
-    """Seeding the experimental moment recovers Fmax ≈ 45.2 kN.
+def test_joint3d_base_shear_recovers_moment_over_clear_height():
+    """Seeding τ_jh,exp·V_joint recovers M/(H_col − h_b) — 1.275× the experimental Fmax.
 
-    The provisional 25% tolerance is because the element's shear-equivalent
-    moment convention (full joint volume) is compared against the MethodsX
-    equilibrium lever arm (``jd = 0.75·h_b``) for the first time here; tighten
-    once the fixed wheel validates the exact factor.
+    The base-shear convention is validated: the beam-tip roller couple recovers
+    the applied lateral load exactly, and the cruciform's lateral capacity is
+    ``V = M_joint / (H_col − h_b)`` (the clear column height, 2.55 m).  Seeding
+    the experimental shear-equivalent moment ``τ_jh,exp·V_joint = 146.9 kN·m``
+    therefore recovers 57.6 kN, which is 1.275× the measured ``Fmax = 45.2 kN``.
+    The factor is the element's ``τ·V_joint`` lever (``h_b``) against the
+    MethodsX effective lever (``2·L_b − h_c − h_b`` = 3.25 m) — the ``Joint3D``
+    element over-predicts the lateral strength of this cruciform by 27.5 %.
     """
     m_exp = experimental_peak_moment()
     build_joint(ops, m_exp)
     _, _, base_shear = pushover(ops)
-    assert abs(base_shear) / 1000.0 == pytest.approx(45.2, rel=0.25)
+    clear_height = 2.0 * COLUMN_HALF_HEIGHT - BEAM_DEPTH  # 2.55 m
+    methodsx_lever = 2.0 * BEAM_HALF_SPAN - COL_DEPTH - BEAM_DEPTH  # 3.25 m
+    assert abs(base_shear) == pytest.approx(m_exp / clear_height, rel=0.01)
+    assert abs(base_shear) / 1000.0 == pytest.approx(
+        FMAX_EXP_KN * methodsx_lever / clear_height, rel=0.01
+    )

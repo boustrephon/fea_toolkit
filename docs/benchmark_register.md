@@ -33,7 +33,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Type | Static grav | Static lateral | Modal | RS | Pushover | NLTHA | IDA |
 |---|---|---|---|---|---|---|---|
 | Vertical cantilever | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ○ |
-| Beam-column joint | ○ | ○ | ○ | ○ | ● L&A, KLS | ○ | ○ |
+| Beam-column joint | ○ | ○ | ○ | ○ | ● L&A, KLS, Melo | ○ | ○ |
 | Steel moment frame | ○ | ○ | ● SAC | ○ | ○ | ● SAC | ● SAC, IK-2005 |
 | RC moment frame | ◐ | ◐ | ◐ | ◐ | ● V&E, Duong | ○ | ○ |
 | Shear wall | ◐ | ◐ | ○ | ○ | ◐ | ○ | ○ |

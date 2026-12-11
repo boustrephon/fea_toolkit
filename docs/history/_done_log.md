@@ -10,6 +10,29 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-11 — P13: Melo C-noSLT fixed-wheel run — manifest + base-shear convention)
+
+The Melo benchmark's element-mechanics rows ran on the locally-fixed wheel
+(OpenSeesPy 3.8.0.5 + the `OPS_Joint3D` `== 12 → == 0` rebuild, activated in
+`venv_opensees` by swapping `OpenSeesPy.dylib` over `openseespymac/opensees.so`).
+`write_manifest()` → `docs/assets/melo_joint/melo_joint_metrics.json`.
+
+- `benchmarks/melo_joint.py` — fixed a latent restraint bug the stock wheel's
+  *xfail* had masked: `build_joint` re-`fix`ed already-constrained DOFs on the
+  column base and beam tips (OpenSeesPy 3.8 raises on a second SP constraint);
+  those nodes now carry their full fixity in one `fix()` each.
+- Base-shear convention **validated**: the beam-tip couple recovers the applied
+  lateral load exactly, and the cruciform's lateral capacity is
+  `V = M_joint/(H_col − h_b) = 57.6 kN` for `M = τ_jh,exp·V_joint = 146.9 kN·m`.
+- **Finding quantified:** the element's `τ·V_joint` shear-equivalent-moment lever
+  (`h_b`) maps to a lateral-force lever of `H_col − h_b = 2.55 m`, vs the
+  MethodsX equilibrium's `2·L_b − h_c − h_b = 3.25 m` — so `Joint3D`
+  over-predicts `Fmax` by **1.275×** (57.6 vs 45.2 kN).  The provisional 25 %
+  tolerance was resolved to this documented factor rather than tightened.
+- `tests/test_melo_joint.py` — `test_joint3d_base_shear_matches_experiment`
+  replaced by `test_joint3d_base_shear_recovers_moment_over_clear_height`
+  (asserts the exact lever relation); 7/7 pass on the fixed wheel.
+
 ## DONE (2026-12-11 — P13: Melo C-noSLT experimental anchor for the Joint3D element)
 
 The first **experimental** anchor for the bidirectional `Joint3D` element landed:

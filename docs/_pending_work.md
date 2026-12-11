@@ -10,7 +10,7 @@ category: [planning]
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-09).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-11).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -92,6 +92,18 @@ into one design member), so M1 is fully closed out.  One item is deliberately
 deferred: **non-uniform (stepped/tapered) member chains** — `member_groups`
 assumes a uniform section today; the §E6 built-up/tapered treatment is future
 work (see `docs/dam_steel_frames.md` §4.1).
+
+**M2 — RC joint track (P13).**  The joint row of the coverage matrix is now
+anchored: the Lowes–Altoontash benchmark track (2026-12-09) closed M2 AC1, and
+the Kim–LaFave–Song strength benchmark (formula-first, 2026-12-10) plus the
+**Melo C-noSLT experimental anchor** (2026-12-11) landed for the bidirectional
+`Joint3D` (`τ_jh,exp = 3.63 MPa` from `Fmax = 45.2 kN` vs the KLS `τ_max = 2.97
+MPa`, ratio 0.82).  The fixed-wheel run landed 2026-12-11: the manifest is
+committed and the base-shear convention validated, quantifying the element's
+`τ·V_joint` lever as a **1.275×** over-prediction of `Fmax`.  Two items remain:
+1) the standalone `papers/melo_joint.qmd` + `references.bib` entries for
+Pohoryles 2021 / Melo 2021; 2) the joint + slab specimens (C1, C-EC8) — the
+follow-on that exercises the slab/transverse-beam faces C-noSLT leaves empty.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -263,7 +275,7 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-12-09).  Every
+> Priority-ordered register of **open** work (maintained 2026-12-11).  Every
 > item is cross-referenced to its source document.  Completed work — the
 > Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
 > deferred-housekeeping closures — is recorded in the
@@ -1311,6 +1323,14 @@ Melo et al. 2021): `τ_jh,exp = 3.63 MPa` derived from the measured
 `Fmax = 45.2 kN` vs the KLS simplified peak `τ_max = 2.97 MPa` (ratio 0.82 —
 the expected under-prediction for an out-of-range, unconfined joint), with the
 element-mechanics recovery rows gated on the same upstream binding fix.
+
+**Remaining (Melo anchor).** 1) ✅ Run `write_manifest()` on the fixed wheel →
+commit the manifest, validate the base-shear convention — landed 2026-12-11: the
+provisional 25 % `Fmax` tolerance resolved to a documented **1.275×** factor
+(`V = M_joint/(H_col − h_b)` vs the MethodsX lever `2·L_b − h_c − h_b`);
+2) the standalone `papers/melo_joint.qmd` + `references.bib` entries for
+Pohoryles 2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the
+follow-on that exercises the slab/transverse-beam faces C-noSLT leaves empty.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native

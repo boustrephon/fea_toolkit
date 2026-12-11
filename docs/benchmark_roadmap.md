@@ -475,10 +475,12 @@ strut, so any residual is attributable to the strut alone.
   smoke test landed — the planar-3D cruciform reproduces the 2D native peak
   exactly), so the remaining work is to **validate the bidirectional `Joint3D`**
   against experimental joints — the Melo/Pohoryles C-noSLT benchmark
-  (`melo_joint_benchmark.md`) is the first experimental anchor, while the
-  Kim–LaFave–Song 341-joint database cross-check is deferred (Appendix A omits
-  the model inputs, see `kim_lafave_song_benchmark.md`) — not to implement a new
-  element.
+  (`melo_joint_benchmark.md`) landed 2026-12-11 as the first experimental anchor
+  (its strength inputs close, and the element-mechanics rows ran on the fixed
+  wheel 2026-12-11 — base-shear convention validated, the `τ·V_joint` lever
+  quantified as 1.275× `Fmax`), while the Kim–LaFave–Song
+  341-joint database cross-check is deferred (Appendix A omits the model inputs,
+  see `kim_lafave_song_benchmark.md`) — not to implement a new element.
   The PEER SPD cyclic columns are the component-level companion anchor.
 
   **Fixed locally (2026-12-10).**  The `Joint3D` element *is* present in the
@@ -507,7 +509,13 @@ strut, so any residual is attributable to the strut alone.
   points cannot be recomputed — and the **Melo/Pohoryles C-noSLT** benchmark
   (`benchmarks/melo_joint.py` → `melo_joint_benchmark.md`) landed as the
   experimental anchor (`τ_jh,exp = 3.63 MPa` from `Fmax = 45.2 kN` vs the KLS
-  `τ_max = 2.97 MPa`, ratio 0.82).
+  `τ_max = 2.97 MPa`, ratio 0.82).  **Fixed-wheel run (2026-12-11):** the
+  manifest is committed and the base-shear convention validated — the element's
+  `τ·V_joint` lever over-predicts `Fmax` by **1.275×** (57.6 vs 45.2 kN).
+  **Remaining (Melo anchor):** author the standalone `papers/melo_joint.qmd` +
+  `references.bib` entries for Pohoryles 2021 / Melo 2021; then the joint + slab
+  specimens (C1, C-EC8) — the follow-on exercising the slab/transverse-beam
+  faces C-noSLT leaves empty.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

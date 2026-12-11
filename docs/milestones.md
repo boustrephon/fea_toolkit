@@ -144,7 +144,7 @@ then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
    is closed.  Initial stiffness is scoped out — a member-modelling choice
    (gross `E_c I_g` vs the published cracked EI, ~3× = the ACI 0.35 beam factor),
    not a joint discrepancy.  Not covered here: the bidirectional `Joint3D` +
-   multi-specimen (Kim–LaFave–Song) validation — that remains Phase 3.  The 3D
+   multi-specimen (Kim–LaFave–Song) validation — that is **underway** rather than complete: the Kim–LaFave–Song strength benchmark (formula-first, 2026-12-10) and the Melo/Pohoryles C-noSLT experimental anchor (2026-12-11) landed for `Joint3D`, with their element-mechanics rows awaiting the upstream `OPS_Joint3D` fix and the joint + slab specimens (C1, C-EC8) as the follow-on.  The 3D
    `BeamColumnJoint3d` path has since landed (2026-12-09 — the planar-3D smoke
    test reproduces the 2D peak exactly, and `_create_rc_joints` dispatches to
    it), but it too sits outside AC1's acceptance, which is the single 2D

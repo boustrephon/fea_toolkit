@@ -1,0 +1,33 @@
+{
+  "specimen": "C-noSLT",
+  "reference": "Pohoryles et al. 2021 (Eng. Struct. 234:111991); Melo et al. 2021 (MethodsX 8:101409)",
+  "experimental": {
+    "fmax_kn": 45.2,
+    "tau_jh_mpa": 3.6271604938271613,
+    "fc_mpa": 29.6,
+    "fy_beam_mpa": 450.0
+  },
+  "strength_model": {
+    "model": "Kim\u2013LaFave\u2013Song simplified (capacity/kim_lafave_song.py)",
+    "bi": 0.08915330503430495,
+    "tau_max_mpa": 2.967953882313478,
+    "ratio_to_experiment": 0.8182582180646414
+  },
+  "joint_volume_m3": 0.0405,
+  "models": {
+    "experimental": {
+      "seed_moment_nm": 146900.00000000003,
+      "recovered_spring_moment_nm": 146900.00000000003,
+      "top_disp_m": 0.12000000000000009,
+      "base_shear_n": 57607.843629375275,
+      "base_shear_kn": 57.607843629375274
+    },
+    "kls": {
+      "seed_moment_nm": 120202.13223369585,
+      "recovered_spring_moment_nm": 120202.13223369585,
+      "top_disp_m": 0.12000000000000009,
+      "base_shear_n": 47138.09156415795,
+      "base_shear_kn": 47.138091564157946
+    }
+  }
+}

@@ -237,8 +237,10 @@ def build_joint(
     ops.element("Joint3D", element_tag, 1, 2, 3, 4, 5, 6, center_node_tag, 20, 21, 22, 0)
 
     # ── Restraints (planar 3D: XZ in-plane, Y out-of-plane) ──
-    # Out-of-plane (uy, rx, rz) at every node; in-plane pins/rollers on top.
-    for tag in (1, 2, 3, 4, 5, 6, 7, 8, 11, 12):
+    # Out-of-plane (uy, rx, rz) fixed on the face nodes and the column top; the
+    # column base and the beam tips each carry their full fixity in a single
+    # fix() call (re-fixing an already-constrained DOF raises in OpenSeesPy 3.8).
+    for tag in (1, 2, 3, 4, 5, 6, 12):
         ops.fix(tag, 0, 1, 0, 1, 0, 1)  # uy, rx, rz fixed (out-of-plane)
     ops.fix(11, 1, 1, 1, 1, 0, 1)  # column base pinned (ux, uz fixed, ry free)
     for tip in (7, 8):
@@ -305,7 +307,12 @@ def _base_shear(ops) -> float:
     vertical shear is the local ``Vz`` — index 8 of the 12-long end-force
     vector at the j-node tip (mirrors ``lowes_altoontash_cruciform._base_shear_3d``).
 
-    Note: sign/lever-arm convention validated once the fixed wheel is available.
+    Validated on the fixed wheel (2026-12-11): the recovered base shear equals
+    the applied lateral load exactly, so the sign/lever-arm convention is
+    correct.  The cruciform's lateral capacity is ``V = M_joint/(H_col − h_b)``
+    (the clear column height ``2·L_c − h_b``), which is ``1.275×`` the
+    MethodsX-equivalent lever (``2·L_b − h_c − h_b``) — see
+    ``docs/melo_joint_benchmark.md``.
     """
     r7 = ops.eleResponse(1, "force")[8]  # −x beam tip (node 7, j-node) vertical Vz
     r8 = ops.eleResponse(2, "force")[8]  # +x beam tip (node 8, j-node) vertical Vz
