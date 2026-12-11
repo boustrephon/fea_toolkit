@@ -7,7 +7,7 @@
    viewBox="0 0 24.0 24.0"
    version="1.1"
    id="SVGRoot"
-   sodipodi:docname="Icon 06 Visibility.svg"
+   sodipodi:docname="visibility.svg"
    inkscape:version="1.2 (dc2aeda, 2022-05-15)"
    xmlns:inkscape="http://www.inkscape.org/namespaces/inkscape"
    xmlns:sodipodi="http://sodipodi.sourceforge.net/DTD/sodipodi-0.dtd"
@@ -25,12 +25,12 @@
      inkscape:document-units="px"
      showgrid="true"
      inkscape:zoom="15.682809"
-     inkscape:cx="10.712367"
-     inkscape:cy="12.912228"
+     inkscape:cx="9.6921412"
+     inkscape:cy="13.039756"
      inkscape:window-width="1048"
      inkscape:window-height="667"
-     inkscape:window-x="1826"
-     inkscape:window-y="263"
+     inkscape:window-x="232"
+     inkscape:window-y="55"
      inkscape:window-maximized="0"
      inkscape:current-layer="layer1">
     <inkscape:grid
@@ -95,11 +95,11 @@
        r="1.0468503" />
     <path
        style="fill:none;stroke:#000000;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
-       d="m 5.866296,20.149452 8.990736,3.188205"
+       d="M 4.01137,15.101057 9.315324,23.02987"
        id="path2956" />
     <path
        style="fill:none;stroke:#000000;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
-       d="m 18.109001,18.109001 -2.040451,3.379496 6.312645,1.912923 0.63764,-4.973599 z"
+       d="m 13.134685,18.889769 -1.427954,3.680405 6.547767,0.79719 -0.228431,-5.009101 z"
        id="path2958" />
     <path
        style="fill:none;stroke:#000000;stroke-width:1px;stroke-linecap:butt;stroke-linejoin:miter;stroke-opacity:1"
