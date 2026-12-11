@@ -1259,8 +1259,10 @@ Source: repo-root `README.md` §5 "Joint Modeling";
 cluster + Level 2 `shear_panel` tier + panel-zone parser recognition landed
 (2026-12-09); the bidirectional `Joint3D` build-and-run validation landed
 (2026-12-10) via a local OpenSeesPy rebuild (one-line `OPS_Joint3D` arg-count
-fix — see `benchmark_roadmap.md` §A1), with the digitised Kim–LaFave–Song
-341-joint cross-check the remaining step.**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
+fix — see `benchmark_roadmap.md` §A1); the KLS strength benchmark (formula
+first) landed 2026-12-10 and the Melo C-noSLT experimental anchor landed
+2026-12-11, with the digitised 341-joint scatter deferred (Appendix A omits the
+model inputs).**  Level 1 rigid end zones are implemented (`rigid_end_zones` /
 `rigid_link_mpc`); Level 2 (a single shear-panel rotational spring) is landed
 (the `shear_panel` tier, `joint_model="shear_panel"`).  The Lowes–Altoontash **benchmark track** is
 built: the full 13-spring composition (8 `BarSlip` + 4 interface-shear + 1
@@ -1291,11 +1293,24 @@ recognition: ``JOINT PANEL ZONE ASSIGNMENTS`` (S2K) / ``PANEL ZONE ASSIGNMENTS``
 (E2K) parse into ``SAPModelData.joint_panel_zones`` (``JointPanelZone``), and a
 joint carrying a panel-zone assignment defaults to the ``shear_panel`` tier
 (global ``joint_model`` / a ``set_joint_model`` override still win).
-Remaining: the bidirectional `Joint3D` (Kim–LaFave–Song) validation — which is
-**blocked upstream**: the OpenSeesPy 3.8.0 `element("Joint3D", ...)`
-binding routes the 12-arg no-damage form to the unimplemented `-damage` branch
-(see `docs/benchmark_roadmap.md` §A1); the KLS peak-strength anchor
-(`capacity/kim_lafave_song.py`) is landed.
+Remaining (deferred — the NSEL Report 020 Appendix A omits the model inputs
+``BI``/``f′c``, so a digitised point cannot be recomputed from the formula): the
+digitised Kim–LaFave–Song 341-joint scatter cross-check.  The
+KLS strength benchmark (`benchmarks/kim_lafave_song_joint.py` →
+`papers/kim_lafave_song_joint.qmd`, `tests/test_kim_lafave_song_joint.py`)
+landed 2026-12-10 — its first row closes against the published formula
+(`τ_max = 0.483·BI^0.3·f′c^0.75`), the `Joint3D` element reaching it
+independently in both shear planes (the element's no-damage binding needed a
+local OpenSeesPy rebuild — one-line `OPS_Joint3D` arg-count fix, upstream PR
+pending — see `docs/benchmark_roadmap.md` §A1 and
+`kim_lafave_song_benchmark.md`).  The first **experimental** anchor landed next:
+the **Melo C-noSLT** benchmark (`benchmarks/melo_joint.py` →
+`docs/melo_joint_benchmark.md`, `tests/test_melo_joint.py`) closes `Joint3D`
+against the joint-shear-failing C-noSLT cruciform (Pohoryles et al. 2021 /
+Melo et al. 2021): `τ_jh,exp = 3.63 MPa` derived from the measured
+`Fmax = 45.2 kN` vs the KLS simplified peak `τ_max = 2.97 MPa` (ratio 0.82 —
+the expected under-prediction for an out-of-range, unconfined joint), with the
+element-mechanics recovery rows gated on the same upstream binding fix.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
@@ -1304,8 +1319,10 @@ AC1; the composed model's over-pinching (0.36) is traced to its explicit wiring,
 not the calibration; 3) ✅ 3D build-and-run verified (`pushover_backbone_3d`
 smoke test: the planar-3D cruciform reproduces the 2D native peak exactly) +
 production wiring (`_create_rc_joints` native emission from `mesh.rc_joints`,
-PR1 end-to-end cross-check); 4) 🚧 remaining — the bidirectional `Joint3D`
-validation (blocked upstream, see §A1); the `set_*` verb cluster
+PR1 end-to-end cross-check); 4) ⚠️ the KLS strength benchmark landed (formula
+first, 2026-12-10) with the digitised 341-joint scatter deferred; 5) ⚠️ the Melo
+C-noSLT experimental anchor landed (2026-12-11); the `set_*`
+verb cluster
 (`set_joint_model` + `set_material_model` / `set_element_formulation` /
 `set_hinge_model`), the Level 2 `shear_panel` tier and the panel-zone parser
 recognition (`JOINT PANEL ZONE ASSIGNMENTS` / `PANEL ZONE ASSIGNMENTS`) landed

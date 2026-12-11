@@ -139,7 +139,9 @@ res.surface[angle]  # list of (N, My, Mz) triples in model force / force·length
 * `capacity/kim_lafave_song.py` — the Kim–LaFave–Song (2009) RC beam-column
   joint shear *strength* anchor (``τ = 0.483·BI^0.3·f′c^0.75``) for the
   bidirectional `Joint3D` element — peak strength only; the post-peak envelope
-  is gated on the digitised 341-joint database.
+  is gated on the digitised 341-joint database (deferred — Appendix A omits the
+  model inputs), with the Melo/Pohoryles C-noSLT benchmark the experimental
+  anchor (`melo_joint_benchmark.md`).
 * `model/checks.py::compute_asce41_hinge_length` — legacy alias delegating to
   `capacity.asce41.hinge_length` (migrated verbatim; kept for existing callers
   per the deprecation rules).

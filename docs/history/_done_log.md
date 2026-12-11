@@ -10,6 +10,55 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-11 — P13: Melo C-noSLT experimental anchor for the Joint3D element)
+
+The first **experimental** anchor for the bidirectional `Joint3D` element landed:
+the **C-noSLT** joint-shear-failing cruciform (Pohoryles et al. 2021, *Eng.
+Struct.* 234:111991; Melo et al. 2021, *MethodsX* 8:101409).  Unlike the KLS
+benchmark's seed-and-read, this closes against a measured lateral strength
+(`Fmax = 45.2 kN`).
+
+- `benchmarks/melo_joint.py` — the C-noSLT cruciform (two elastic columns ±Z,
+  two elastic beams ±X, empty ±Y faces) with `Joint3D`'s three springs seeded
+  from the geometry-derived shear strength; `beam_reinforcement_index` (NSEL
+  Report 020 §4.3.1.3 `ρ_b = A_s/(b·h)`), `kls_tau_max_pa`, and
+  `experimental_joint_shear_stress_pa` (MethodsX Eqs. 8–11) are OpenSees-free.
+- `tests/test_melo_joint.py` — the strength inputs are unit-tested without
+  OpenSees; the two build rows (recover the seed moment; recover `Fmax ≈ 45.2
+  kN`) are gated on `_joint3d_binding_works()` and *xfail* on a stock wheel.
+- `docs/melo_joint_benchmark.md` + register §3 + `catalogue.py` entry.
+- ✅ Strength comparison quantified: `τ_jh,exp = 3.63 MPa` (from 45.2 kN) vs the
+  KLS simplified peak `τ_max = 2.97 MPa` — ratio **0.82**, the expected
+  under-prediction for an out-of-range (`BI ≈ 0.089`) unconfined joint, which
+  motivates the full NSEL Report 020 model (Eq. 5.21, virtual `JI = 0.0139`).
+- 🚧 The element-mechanics rows (and the provisional 25 % `Fmax` tolerance) await
+  the upstream `OPS_Joint3D` no-damage binding fix (PR #178); the joint + slab
+  specimens (C1, C-EC8) are the follow-on.
+
+## DONE (2026-12-10 — P13: KLS joint shear strength benchmark for the bidirectional Joint3D)
+
+The Kim–LaFave–Song **strength benchmark** for the bidirectional `Joint3D`
+element landed — its first row closes against the published regression formula;
+the digitised 341-joint scatter is the remaining step (see
+`kim_lafave_song_benchmark.md`).
+
+- `benchmarks/kim_lafave_song_joint.py` — the 3D bidirectional interior-joint
+  sub-assemblage (two columns, four orthogonal beams) with `Joint3D`'s three
+  rotational springs seeded from the KLS peak (`τ_max · V_joint`), pushed in the
+  two orthogonal directions; `write_manifest()` →
+  `docs/assets/kim_lafave_song/kim_lafave_song_metrics.json`.
+- `tests/test_kim_lafave_song_joint.py` — gated on `_joint3d_binding_works()`
+  (the `OPS_Joint3D` no-damage binding is broken on a stock wheel; a one-line
+  `== 12 → == 0` rebuild fixes it, upstream PR pending): the element reaches the
+  KLS peak independently in both X and Y.
+- `papers/kim_lafave_song_joint.qmd` + the `altoontash2004` reference (the
+  Joint3D dissertation) added to `papers/references.bib`.
+- ✅ First row — the element reaches `τ_max = 3.50 MPa` (f′c = 30 MPa,
+  `BI = 0.15`) in both shear planes, confirming it transmits the seeded KLS
+  strength and responds bidirectionally.  The recovered peak equals `τ_max` by
+  construction (the springs are seeded from KLS), so the *experimental*
+  question is answered by the digitised 341-joint scatter — the remaining step.
+
 ## DONE (2026-12-09 — P13 benchmark track: Lowes–Altoontash joint + RC reports)
 
 The Lowes–Altoontash beam-column joint **benchmark track** landed (the

@@ -225,7 +225,13 @@ makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
   `test_shear_panel_emission_matches_benchmark_rotational`), and panel-zone
   parser recognition (`JOINT PANEL ZONE ASSIGNMENTS` / `PANEL ZONE
   ASSIGNMENTS` → `joint_panel_zones`) landed — see `rc_joint_model.md`.
-- 🚧 **Remaining** — the bidirectional `Joint3D` validation (Kim–LaFave–Song
-  database), blocked upstream: the OpenSeesPy 3.8.0 `element("Joint3D", …)`
-  binding routes the 12-arg no-damage form to the unimplemented `-damage`
-  branch; the KLS peak-strength anchor (`capacity/kim_lafave_song.py`) is landed.
+- ⚠️ **In progress** — the bidirectional `Joint3D` validation
+  (Kim–LaFave–Song).  The KLS strength benchmark (`benchmarks/kim_lafave_song_joint.py`
+  → `papers/kim_lafave_song_joint.qmd`, `tests/test_kim_lafave_song_joint.py`)
+  landed 2026-12-10: its first row closes against the published formula
+  (`τ_max = 0.483·BI^0.3·f′c^0.75`), the element reaching the peak independently
+  in both shear planes (needed a local OpenSeesPy rebuild — one-line `OPS_Joint3D`
+  arg-count fix, upstream PR pending).  The **Melo/Pohoryles C-noSLT** benchmark
+  (`melo_joint_benchmark.md`) landed next as the experimental anchor (joint shear
+  stress derived from `Fmax = 45.2 kN`); the digitised 341-joint database scatter
+  is deferred (Appendix A omits the model inputs — see `kim_lafave_song_benchmark.md`).

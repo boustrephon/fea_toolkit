@@ -22,9 +22,13 @@ the `set_joint_model` verb (plus the `set_material_model` /
 parser recognition (``JOINT PANEL ZONE ASSIGNMENTS`` / ``PANEL ZONE
 ASSIGNMENTS`` → ``joint_panel_zones``) are landed too; the bidirectional
 `Joint3D` (Altoontash–Deierlein) build-and-run validation is also landed via a
-local OpenSeesPy rebuild (one-line `OPS_Joint3D` arg-count fix) — what remains
-is the digitised Kim–LaFave–Song 341-joint cross-check (see
-`benchmark_roadmap.md` §A1).
+local OpenSeesPy rebuild (one-line `OPS_Joint3D` arg-count fix), and the KLS
+strength benchmark (`benchmarks/kim_lafave_song_joint.py` →
+`papers/kim_lafave_song_joint.qmd`) landed 2026-12-10 — its first row closes
+against the published formula; the Melo/Pohoryles C-noSLT benchmark
+(`melo_joint_benchmark.md`) is the experimental anchor.  The digitised
+Kim–LaFave–Song 341-joint scatter cross-check is deferred — Appendix A omits the
+model inputs (see `benchmark_roadmap.md` §A1 and `kim_lafave_song_benchmark.md`).
 
 ## Where this sits
 
