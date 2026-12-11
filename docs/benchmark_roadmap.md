@@ -495,7 +495,7 @@ strut, so any residual is attributable to the strut alone.
   arguments had already been consumed (so the count is ``0``).  Fixed to
   ``== 0`` and the wheel rebuilt locally; ``tests/test_joint3d_bidirectional.py``
   now builds and runs a monotonic pushover, responding independently in X and
-  Y.  The fix is **not yet upstream** (PR pending) — the test probes the binding
+  Y.  The fix is **not yet upstream** (OpenSees/OpenSees PR #1882) — the test probes the binding
   at import and *xfails* on a stock wheel, so CI stays green.  The KLS
   peak-strength anchor (``capacity/kim_lafave_song.py`` — the simplified
   Kim & LaFave 2009 model ``τ = 0.483·BI^0.3·f′c^0.75``) and its tests are

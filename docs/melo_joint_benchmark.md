@@ -10,7 +10,7 @@ category: benchmark
 
 ⚠️ Partial — the strength inputs (BI, τ_jh,exp, the KLS peak) close against the
 published specimen, and the `Joint3D` build-and-run rows now run on the
-locally-fixed wheel (upstream PR #178 pending): the element recovers the seeded
+locally-fixed wheel (upstream OpenSees/OpenSees PR #1882 pending): the element recovers the seeded
 shear-equivalent moment exactly but over-predicts `Fmax` by 27.5 % (the
 `τ·V_joint` lever vs the MethodsX lever).
 
@@ -124,7 +124,7 @@ same convention as `lowes_altoontash_cruciform.py`).
   exactly (146.9 kN·m), and the base shear recovers `M_joint/(H_col − h_b) =
   57.6 kN` — **1.275×** `Fmax = 45.2 kN`.  The base-shear sign/lever-arm
   convention is validated.  The rows still *xfail* on a stock wheel pending
-  upstream PR #178.
+  upstream OpenSees/OpenSees PR #1882.
 
 **Remaining.**
 

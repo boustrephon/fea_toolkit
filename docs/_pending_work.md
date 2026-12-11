@@ -1313,8 +1313,8 @@ KLS strength benchmark (`benchmarks/kim_lafave_song_joint.py` →
 landed 2026-12-10 — its first row closes against the published formula
 (`τ_max = 0.483·BI^0.3·f′c^0.75`), the `Joint3D` element reaching it
 independently in both shear planes (the element's no-damage binding needed a
-local OpenSeesPy rebuild — one-line `OPS_Joint3D` arg-count fix, upstream PR
-pending — see `docs/benchmark_roadmap.md` §A1 and
+local OpenSeesPy rebuild — one-line `OPS_Joint3D` arg-count fix, upstream
+OpenSees/OpenSees PR #1882 pending — see `docs/benchmark_roadmap.md` §A1 and
 `kim_lafave_song_benchmark.md`).  The first **experimental** anchor landed next:
 the **Melo C-noSLT** benchmark (`benchmarks/melo_joint.py` →
 `docs/melo_joint_benchmark.md`, `tests/test_melo_joint.py`) closes `Joint3D`

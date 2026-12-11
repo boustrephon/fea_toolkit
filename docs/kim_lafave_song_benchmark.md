@@ -83,7 +83,7 @@ Two caveats bound this first row:
    KLS and yield exactly at `τ_max · V_joint`, so the recovered peak equals
    `τ_max` by construction. What is exercised is the element's build-and-run
    behaviour (previously blocked by an upstream `OPS_Joint3D` binding bug — a
-   one-line `== 12 → == 0` fix, PR pending), the shear-equivalent-moment
+   one-line `== 12 → == 0` fix, OpenSees/OpenSees PR #1882 pending), the shear-equivalent-moment
    mapping, and the independent bidirectional response.
 2. **Peak only.** The elastic-perfectly-plastic spring captures the peak KLS
    predicts, but no post-peak degradation.
@@ -91,7 +91,7 @@ Two caveats bound this first row:
 ## Status and next steps
 
 - ✅ The `Joint3D` element builds and runs (local OpenSeesPy rebuild; upstream
-  PR pending), responding independently in the two shear planes —
+  OpenSees/OpenSees PR #1882 pending), responding independently in the two shear planes —
   `tests/test_joint3d_bidirectional.py`, `tests/test_kim_lafave_song_joint.py`.
 - ✅ The KLS peak-strength anchor landed (`capacity/kim_lafave_song.py`).
 - ✅ First row closes against the published formula (`τ_max = 3.50 MPa`, both

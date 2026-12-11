@@ -239,7 +239,7 @@ disagree).  The official conan flow pre-defines `Python_LIBRARIES` — see the
 `if (NOT DEFINED Python_LIBRARIES)` guard at `CMakeLists.txt:395` — which is
 exactly what bypasses this footgun, but the raw-cmake path is left exposed.
 That is a candidate for a small upstream PR, independent of the Joint3D fix
-(PR #178).
+(now OpenSees/OpenSees PR #1882).
 
 ## 5. Verifying the swap worked
 

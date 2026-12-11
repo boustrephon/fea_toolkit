@@ -231,7 +231,7 @@ makes `forceBeamColumn` fail opaquely — is now guarded with a builder warning
   landed 2026-12-10: its first row closes against the published formula
   (`τ_max = 0.483·BI^0.3·f′c^0.75`), the element reaching the peak independently
   in both shear planes (needed a local OpenSeesPy rebuild — one-line `OPS_Joint3D`
-  arg-count fix, upstream PR pending).  The **Melo/Pohoryles C-noSLT** benchmark
+  arg-count fix, upstream OpenSees/OpenSees PR #1882 pending).  The **Melo/Pohoryles C-noSLT** benchmark
   (`melo_joint_benchmark.md`) landed next as the experimental anchor (joint shear
   stress derived from `Fmax = 45.2 kN`); the digitised 341-joint database scatter
   is deferred (Appendix A omits the model inputs — see `kim_lafave_song_benchmark.md`).

@@ -55,7 +55,8 @@ benchmark's seed-and-read, this closes against a measured lateral strength
   under-prediction for an out-of-range (`BI ≈ 0.089`) unconfined joint, which
   motivates the full NSEL Report 020 model (Eq. 5.21, virtual `JI = 0.0139`).
 - 🚧 The element-mechanics rows (and the provisional 25 % `Fmax` tolerance) await
-  the upstream `OPS_Joint3D` no-damage binding fix (PR #178); the joint + slab
+  the upstream `OPS_Joint3D` no-damage binding fix (now OpenSees/OpenSees PR
+  #1882, the OpenSeesPy PR #178 closed as superseded); the joint + slab
   specimens (C1, C-EC8) are the follow-on.
 
 ## DONE (2026-12-10 — P13: KLS joint shear strength benchmark for the bidirectional Joint3D)
@@ -72,7 +73,7 @@ the digitised 341-joint scatter is the remaining step (see
   `docs/assets/kim_lafave_song/kim_lafave_song_metrics.json`.
 - `tests/test_kim_lafave_song_joint.py` — gated on `_joint3d_binding_works()`
   (the `OPS_Joint3D` no-damage binding is broken on a stock wheel; a one-line
-  `== 12 → == 0` rebuild fixes it, upstream PR pending): the element reaches the
+  `== 12 → == 0` rebuild fixes it, upstream OpenSees/OpenSees PR #1882 pending): the element reaches the
   KLS peak independently in both X and Y.
 - `papers/kim_lafave_song_joint.qmd` + the `altoontash2004` reference (the
   Joint3D dissertation) added to `papers/references.bib`.
