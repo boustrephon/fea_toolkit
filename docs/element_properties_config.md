@@ -34,8 +34,8 @@ flowchart LR
 
 | Field | Type | Default | Description |
 |---|---|---|---|
-| `element_type` | `str` | `"elasticBeamColumn"` | OpenSees element command: `elasticBeamColumn`, `nonlinearBeamColumn`, `dispBeamColumn`, `forceBeamColumn`, `truss` |
-| `material_strategy` | `str` | `"elastic"` | Material approach: `elastic`, `fiber_steel`, `fiber_rc`, `steel02` |
+| `element_type` | `Optional[str]` | `None` | OpenSees element command: `elasticBeamColumn`, `nonlinearBeamColumn`, `dispBeamColumn`, `forceBeamColumn`, `truss`. `None` = not set for this member — the builder falls back to the global `element_type` config key |
+| `material_strategy` | `Optional[str]` | `None` | Material approach: `elastic`, `fiber_steel`, `fiber_rc`, `steel02`. `None` = not set for this member |
 | `integration_type` | `Optional[str]` | `None` | Integration rule: `Lobatto`, `Legendre`, `Radau`, `NewtonCotes`, `HingeRadau`, `HingeMidpoint`, `HingeRadauTwo`, `UserHinge` |
 | `num_integration_points` | `int` | `0` | Number of integration points (`0` = element default) |
 | `hinge_params` | `Optional[dict]` | `None` | Hinge parameters keyed by name — see [hinge_params keys & units](#hinge_params-keys-and-assumed-units) |

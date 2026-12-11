@@ -258,7 +258,9 @@ column ``esh`` used to be a second — now exact via ``Material.hardening_ratio`
   its *own* bottom/top groups from its section's `top_bars`/`bot_bars` +
   `top_bar_dia`/`bot_bar_dia` (the native element has per-face springs, so a
   left and a right beam with different reinforcement each calibrate their own
-  face); the column group is one extreme face (`max(top_bars, bot_bars)`); the
+  face); the column group is one extreme face — the larger of
+  `top_bars`/`bot_bars`, with *both* the bar count and diameter taken from
+  that same face; the
   development length is the *other* member's depth (beam bars → column depth,
   column bars → beam depth); `fy`/`es` use the three-level rebar lookup
   (override → material → defaults), `fu` falls back to 1.5×`fy`, `esh` to

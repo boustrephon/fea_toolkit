@@ -332,6 +332,79 @@ needs per-member fiber sections — a later increment.
 `opensees/_fiber_role_materials.py` (`resolve_fiber_role_material` rebar role);
 `opensees/preprocessor.py` (`_rebar_strengths`).
 
+#### P63 — RC joint: gate the joint split on a resolved shear-panel envelope
+
+Source: review finding (2026-12-11) — `docs/rc_joint_model.md` + `tests/test_rc_joint_pr1.py`.
+
+**Status: ⚠️ Partial.**  The Preprocessor now validates a *malformed*
+`joint_shear_panel` envelope (raises before the joint split), but a **missing**
+envelope still lets `_split_rc_joint` re-point members onto face nodes that no
+joint element then connects — the builder skips a joint with no envelope, leaving
+the frame disconnected and the stiffness matrix singular.
+
+**What.**  Resolve the envelope in the Preprocessor and gate the split on it: when the
+tier is `lowes_altoontash` / `shear_panel` and `joint_shear_panel` is absent, either
+reject with an actionable error or preserve the original connected joint (skip the
+split).  This moves the envelope from a builder-only config into the preprocess
+config, and updates `test_rc_joints.py` / `test_set_model_verbs.py` /
+`test_rc_joint_pr1.py`, which today preprocess without the envelope and assert the split.
+
+**Where.** `opensees/preprocessor.py` (`_prepare_rc_joints`); `opensees/_elements.py`
+(`_create_rc_joints`); the three RC-joint test files.
+
+#### P64 — RC joint: `tier="rigid"` applies rigid end zones at the selected joints
+
+Source: review finding (2026-12-11) — `docs/rc_joint_model.md` (Level 1) + the
+`set_joint_model` verb.
+
+**Status: 🚧 Not started.**  `set_joint_model` with `tier="rigid"` currently just
+`continue`s in `_prepare_rc_joints`; the Level-1 semantics — rigid end zones on the
+members at only the selected joints, even when `rigid_end_zones=False` and no offsets
+are authored — are not wired.
+
+**What.**  Resolve rigid-tier joints *before* offset generation (step 3 of `run()`), then
+generate offsets for only those joints' member ends (a targeted variant of
+`derive_rigid_end_offsets`) and merge them into `effective_offsets` so
+`apply_frame_end_offsets` shortens only those members; unselected ends stay unchanged.
+
+**Where.** `opensees/preprocessor.py` (`run()` step 3, `_prepare_rc_joints`);
+`model/geometry.py` (`derive_rigid_end_offsets`); `tests/test_set_model_verbs.py` +
+`tests/test_rigid_end_zones.py`.
+
+#### P65 — RC joint: apply panel extent and carried end offsets exactly once
+
+Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint` /
+`add_face`.
+
+**Status: 🚧 Not started.**  Each face node is placed at `joint ± half` along the
+member's axis, ignoring a carried longitudinal end offset; the panel extent and the
+member's end offset must each apply once (not twice), offsets on ends the joint does not
+replace preserved, and transverse offsets handled separately.
+
+**What.**  Pass the carried/effective offsets into `_split_rc_joint` and compute each face
+position from `joint.x/y/z` + the member unit `ux/uy/uz`, offsetting by the member's
+resolved end offset so the face sits at the true joint face.
+
+**Where.** `opensees/preprocessor.py` (`_split_rc_joint`, `add_face`); a test with an
+offset member at a joint.
+
+#### P66 — RC joint: keep a joint load on the split joint connected to the frame
+
+Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint`
+(the four `repoint` calls).
+
+**Status: 🚧 Not started.**  A joint load on the interior joint J is lost when J is split
+into four face nodes and J itself is orphaned — support reactions then fail to balance
+the applied load.
+
+**What.**  Either provide a connected load-transfer point for J (keep J as a master node
+tied to the face nodes, or re-point the joint load onto a face node) or reject joints with
+unsupported centre attachments.  Add a test with a loaded joint asserting reactions
+balance the applied load.
+
+**Where.** `opensees/preprocessor.py` (`_split_rc_joint`, joint-load redistribution);
+`tests/test_rc_joints.py`.
+
 #### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
 
 Source: `docs/modal_analysis.md` §1.2–§1.3 and §7; `.clinerules` §3.12 (a `ritz` verb
