@@ -398,6 +398,9 @@ class AnalysisBuilder(
             "rebar_Fy_override": None,
             "rebar_Es_override": None,
             "rebar_b": 0.01,
+            "rebar_R0": 18.0,
+            "rebar_cR1": 0.925,
+            "rebar_cR2": 0.15,
             # ── RC beam-column joint (native beamColumnJoint) ──
             # The shear-panel Pinching4 envelope is user-supplied (SI Pa) — the
             # MCFT procedure that would compute it is a separate, deferred
@@ -405,9 +408,6 @@ class AnalysisBuilder(
             # preprocess time) gates the joint split; this builder key supplies
             # the envelope the native element's shear panel needs.
             "joint_shear_panel": None,  # {"stress": [Pa, ...], "distortion": [...]}
-            "rebar_R0": 18.0,
-            "rebar_cR1": 0.925,
-            "rebar_cR2": 0.15,
             # ── FSAM uniaxial concrete (ConcreteCM) ──
             # ConcreteCM is required for FSAM (it implements
             # getCrackingStrain()).  Stress-valued keys are authored in
