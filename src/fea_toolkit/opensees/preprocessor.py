@@ -628,6 +628,51 @@ def _line_rot_dof(a: "Node", b: "Node") -> int:
     return 6  # vertical line → torsion about Z
 
 
+def _merge_frame_properties(
+    base: "FrameElementProperties", override: "FrameElementProperties"
+) -> None:
+    """Merge *override* onto *base* per field; unset (``None``/``0``) fields are skipped.
+
+    A later group's explicitly-set fields win over an earlier group's; a field
+    the later group leaves unset preserves the earlier value, so independent
+    verbs on the same scope compose.
+    """
+    if override.element_type is not None:
+        base.element_type = override.element_type
+    if override.material_strategy is not None:
+        base.material_strategy = override.material_strategy
+    if override.integration_type is not None:
+        base.integration_type = override.integration_type
+    if override.num_integration_points:
+        base.num_integration_points = override.num_integration_points
+    if override.hinge_params is not None:
+        base.hinge_params = override.hinge_params
+
+
+def _selection_matches_frame_or_ancestor(
+    sel: "Selection",
+    model_data: "SAPModelData",
+    mesh_model: "MeshModel",
+    eid: str,
+) -> bool:
+    """Whether *sel* matches *eid* or any of its split ancestors.
+
+    A Selection names *source* members (e.g. ``id=5``); after subdivision the
+    mesh carries active children (``"5:1"``, …) whose IDs the source model does
+    not know.  Walk ``parent_id`` up to the root so a selected source member's
+    active children receive the override.
+    """
+    current: Optional[str] = eid
+    seen: set = set()
+    while current is not None and current not in seen:
+        seen.add(current)
+        if sel._frame_matches(model_data, current):
+            return True
+        parent = mesh_model.frame_elements.get(current)
+        current = getattr(parent, "parent_id", None) if parent is not None else None
+    return False
+
+
 class Preprocessor:
     """Prepare model topology for OpenSees analysis.
 
@@ -1670,6 +1715,20 @@ class Preprocessor:
                     f"  ⚠ RC joint '{nid}': unknown tier '{tier}' — skipping.",
                 )
                 continue
+            # Resolve and validate the shear-panel envelope before the joint
+            # split changes connectivity: a malformed envelope would otherwise
+            # re-point the members onto face nodes that no joint element then
+            # connects.  Both emission tiers consume it.
+            env = self.config.get("joint_shear_panel")
+            if env:
+                _stress = env.get("stress")
+                _distortion = env.get("distortion")
+                if not _stress or not _distortion or len(_stress) != len(_distortion):
+                    raise ValueError(
+                        "joint_shear_panel envelope is malformed: 'stress' and "
+                        "'distortion' must be non-empty, equal-length lists "
+                        f"(got {_stress!r} / {_distortion!r})."
+                    )
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
             col_sec = sections.get(assignments.get(col_eids[0]))
@@ -1684,6 +1743,28 @@ class Preprocessor:
                 if override.get("bond"):
                     spec.bond = str(override["bond"])
                 self._apply_joint_bars_override(spec, override.get("bars") or {})
+            if tier == "lowes_altoontash":
+                # Re-validate every bar group the native BarSlip path needs now
+                # that the ``bars`` override has been applied: an override such
+                # as ``nbars: 0`` (or a zeroed diameter) can invalidate a group
+                # that passed the inferred-section validation in
+                # ``_build_rc_joint_spec``.  The shear-panel tier drops the bar
+                # groups, so it is exempt.
+                bad = [
+                    g.location
+                    for g in [spec.column]
+                    + [b.bottom for b in spec.beams]
+                    + [b.top for b in spec.beams]
+                    if g.nbars <= 0 or g.dbar <= 0.0
+                ]
+                if bad:
+                    self._log.warning(
+                        "elements",
+                        f"  ⚠ RC joint '{nid}': bars override left group(s) "
+                        f"{bad} with no bars (nbars<=0 or dbar<=0) — skipping "
+                        "the native joint.",
+                    )
+                    continue
             members = self._resolve_rc_joint_members(nid, col_eids, beam_eids, nodes, elements)
             if members is None:
                 self._log.warning(
@@ -1860,10 +1941,12 @@ class Preprocessor:
             return sec.top_bars or 0, sec.top_bar_dia or 0.0
         if location == "beamBot":
             return sec.bot_bars or 0, sec.bot_bar_dia or 0.0
-        # column: one extreme face
-        n = max(sec.top_bars or 0, sec.bot_bars or 0)
-        d = sec.top_bar_dia or sec.bot_bar_dia or 0.0
-        return n, d
+        # column: one extreme face — take *both* the bar count and diameter
+        # from the same (larger) face, so a mismatched section never pairs a
+        # top-face count with a bottom-face diameter.
+        if (sec.top_bars or 0) >= (sec.bot_bars or 0):
+            return sec.top_bars or 0, sec.top_bar_dia or 0.0
+        return sec.bot_bars or 0, sec.bot_bar_dia or 0.0
 
     def _resolve_rc_joint_members(
         self,
@@ -1893,6 +1976,16 @@ class Preprocessor:
 
         cols = sorted(col_eids, key=lambda e: far_coord(e, 2))  # z
         beams = sorted(beam_eids, key=lambda e: far_coord(e, 0))  # x
+        # Reject same-side members: a valid interior cruciform has the two
+        # columns on opposite sides of the joint (z) and the two beams on
+        # opposite sides (x).  Without this, two columns both below the joint
+        # (or two beams both on one side) would sort into a bogus
+        # bottom/top or left/right pairing.
+        jx, jz = nodes[nid].x, nodes[nid].z
+        if not (far_coord(cols[0], 2) < jz < far_coord(cols[1], 2)):
+            return None
+        if not (far_coord(beams[0], 0) < jx < far_coord(beams[1], 0)):
+            return None
         return cols[0], cols[1], beams[0], beams[1]
 
     def _split_rc_joint(
@@ -1921,6 +2014,33 @@ class Preprocessor:
         joint = nodes[nid]
         half_h = spec.height / 2.0
         half_w = spec.width / 2.0
+
+        # Validate each member's remaining clear span before committing the
+        # rewires.  The trim is half the panel dimension along the member's
+        # axis; if it equals or exceeds the member's current length the
+        # re-pointed member collapses to zero length.  When the far endpoint
+        # was already re-pointed by an earlier joint split its current
+        # coordinates already carry that trim, so both end trims are checked
+        # together; a single-end trim leaves the (positive) remaining span
+        # intact.
+        for _eid, _half in (
+            (bottom_eid, half_h),
+            (top_eid, half_h),
+            (left_eid, half_w),
+            (right_eid, half_w),
+        ):
+            _elem = elements[_eid]
+            _other = _elem.node_j if _elem.node_i == nid else _elem.node_i
+            _o = nodes[_other]
+            _clear = (
+                math.sqrt((_o.x - joint.x) ** 2 + (_o.y - joint.y) ** 2 + (_o.z - joint.z) ** 2)
+                - _half
+            )
+            if _clear <= 0.0:
+                raise ValueError(
+                    f"RC joint '{nid}': member '{_eid}' has no clear span after "
+                    "the joint-face split (the end trim leaves zero length)."
+                )
 
         def unit(eid: str) -> tuple[float, float, float]:
             elem = elements[eid]
@@ -3635,8 +3755,13 @@ class Preprocessor:
         1. per-ID overrides (``frame_overrides`` / area ID keys in
            ``shell_layers``)
         2. selection-based groups (``frame_groups`` / ``shell_layers``
-           with ``selector`` dicts)
-        3. role defaults (``element_strategies``)
+           with ``selector`` dicts) — every matching group is **composed**
+           (a later group wins per field; a field a group leaves unset,
+           ``None``, preserves the lower-precedence value)
+        3. role defaults (``element_strategies``) — the base value, filled in
+           for any field the groups above left unset (the builder then falls
+           back to the global ``element_type`` / ``material_strategy`` config
+           keys for fields still ``None``)
 
         Populates ``mesh_model.frame_element_properties``,
         ``mesh_model.area_element_properties``,
@@ -3726,8 +3851,8 @@ class Preprocessor:
                 element_ids=sel_dict.get("element_ids"),
             )
             props = FrameElementProperties(
-                element_type=group_dict.get("element", "elasticBeamColumn"),
-                material_strategy=group_dict.get("material", "elastic"),
+                element_type=group_dict.get("element"),
+                material_strategy=group_dict.get("material"),
                 integration_type=group_dict.get("integration"),
                 num_integration_points=group_dict.get("num_int_pts", 0),
                 hinge_params=group_dict.get("hinge_params"),
@@ -3739,8 +3864,8 @@ class Preprocessor:
         # ``set_hinge_model`` verbs record Selection-scoped modelling intent on
         # the model (``ModellingOverride``).  Resolve them into the same
         # ``(Selection, FrameElementProperties)`` pairs the config
-        # ``frame_groups`` uses, so the three-level resolution below is unchanged
-        # and the verb is the one spelling of the choice (§3.12 anti-pattern 17).
+        # ``frame_groups`` uses, so the verb is resolved by the same composition
+        # below and is the one spelling of the choice (§3.12 anti-pattern 17).
         for ov in getattr(model_data, "modelling_overrides", ()) or ():
             if ov.kind not in (
                 OVERRIDE_ELEMENT_FORMULATION,
@@ -3752,15 +3877,13 @@ class Preprocessor:
             p = ov.params or {}
             if ov.kind == OVERRIDE_ELEMENT_FORMULATION:
                 props = FrameElementProperties(
-                    element_type=p.get("element_type") or "elasticBeamColumn",
-                    material_strategy=p.get("material_strategy") or "elastic",
+                    element_type=p.get("element_type") or None,
+                    material_strategy=p.get("material_strategy") or None,
                     integration_type=p.get("integration") or None,
                     num_integration_points=int(p.get("num_int_pts", 0) or 0),
                 )
             elif ov.kind == OVERRIDE_MATERIAL_MODEL:
-                props = FrameElementProperties(
-                    material_strategy=p.get("material_strategy") or "elastic"
-                )
+                props = FrameElementProperties(material_strategy=p.get("material_strategy") or None)
             else:  # OVERRIDE_HINGE_MODEL
                 props = FrameElementProperties(hinge_params=p.get("hinge_params") or None)
             frame_groups.append((sel, props))
@@ -3777,8 +3900,8 @@ class Preprocessor:
             if eid in frame_overrides:
                 od = frame_overrides[eid]
                 props = FrameElementProperties(
-                    element_type=od.get("element", "elasticBeamColumn"),
-                    material_strategy=od.get("material", "elastic"),
+                    element_type=od.get("element"),
+                    material_strategy=od.get("material"),
                     integration_type=od.get("integration"),
                     num_integration_points=od.get("num_int_pts", 0),
                     hinge_params=od.get("hinge_params"),
@@ -3794,8 +3917,8 @@ class Preprocessor:
             if parent_id and parent_id in frame_overrides:
                 od = frame_overrides[parent_id]
                 props = FrameElementProperties(
-                    element_type=od.get("element", "elasticBeamColumn"),
-                    material_strategy=od.get("material", "elastic"),
+                    element_type=od.get("element"),
+                    material_strategy=od.get("material"),
                     integration_type=od.get("integration"),
                     num_integration_points=od.get("num_int_pts", 0),
                     hinge_params=od.get("hinge_params"),
@@ -3804,28 +3927,38 @@ class Preprocessor:
                 _frame_group_matched_ids.add(eid)
                 continue
 
-            # Level 2: selection-based groups
-            for sel, sel_props in frame_groups:
-                if sel._frame_matches(model_data, eid):
-                    mesh_model.frame_element_properties[eid] = copy.deepcopy(sel_props)
-                    _frame_group_matched_ids.add(eid)
-                    break
+            # Level 3 (base): the role default — the member's element type /
+            # material role, which any matching selection group overrides below.
+            etype = mesh_model.frame_element_types.get(eid, "")
+            resolved: Optional[FrameElementProperties] = None
+            if etype in role_defaults:
+                rd = role_defaults[etype]
+                resolved = FrameElementProperties(
+                    element_type=rd.get("element"),
+                    material_strategy=rd.get("material"),
+                    integration_type=rd.get("integration"),
+                    num_integration_points=rd.get("num_int_pts", 0),
+                    hinge_params=rd.get("hinge_params"),
+                )
 
-            if eid not in _frame_group_matched_ids:
-                # Level 3: role default
-                etype = mesh_model.frame_element_types.get(eid, "")
-                if etype in role_defaults:
-                    rd = role_defaults[etype]
-                    props = FrameElementProperties(
-                        element_type=rd.get("element", "elasticBeamColumn"),
-                        material_strategy=rd.get("material", "elastic"),
-                        integration_type=rd.get("integration"),
-                        num_integration_points=rd.get("num_int_pts", 0),
-                        hinge_params=rd.get("hinge_params"),
-                    )
-                    mesh_model.frame_element_properties[eid] = props
-                else:
-                    mesh_model.frame_element_properties[eid] = FrameElementProperties()
+            # Level 2: selection-based groups — every matching group is
+            # composed (independent verbs on the same scope take effect
+            # together), a later group winning on a per-field conflict and a
+            # ``None`` field preserving the lower-precedence value (the role
+            # default above, or the global ``element_type`` at build time).  A
+            # group names source members, so a selected parent's active children
+            # are matched through the descendant mapping.
+            for sel, sel_props in frame_groups:
+                if _selection_matches_frame_or_ancestor(sel, model_data, mesh_model, eid):
+                    _frame_group_matched_ids.add(eid)
+                    if resolved is None:
+                        resolved = copy.deepcopy(sel_props)
+                    else:
+                        _merge_frame_properties(resolved, sel_props)
+
+            mesh_model.frame_element_properties[eid] = (
+                resolved if resolved is not None else FrameElementProperties()
+            )
 
         # ── Pre-build Selection objects for area groups ──────────
         area_groups: list[tuple] = []  # [(group_key, Selection, AreaElementProperties), ...]

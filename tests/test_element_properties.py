@@ -41,8 +41,10 @@ class TestFrameElementProperties:
 
     def test_defaults(self):
         props = FrameElementProperties()
-        assert props.element_type == "elasticBeamColumn"
-        assert props.material_strategy == "elastic"
+        # Unset member fields are ``None`` — the builder falls back to the
+        # global ``element_type`` / ``material_strategy`` at build time.
+        assert props.element_type is None
+        assert props.material_strategy is None
         assert props.integration_type is None
         assert props.num_integration_points == 0
         assert props.hinge_params is None
@@ -786,18 +788,35 @@ def test_per_member_integration_points_override_global():
         finally:
             _elements.ops = ops
 
-        lobatto = [
-            a[-1]
+        # Associate each recorded ``beamIntegration`` call with its element by
+        # integration tag (the builder sets ``int_tag = element_tag + 10000``),
+        # then verify the rule and point count per column and for the beam
+        # individually — an aggregate list assertion could pass even if the
+        # column and beam rules were swapped.
+        integ_by_tag = {
+            a[1]: (a[0], a[3])
             for name, a, _kw in rec.commands
-            if name == "beamIntegration" and a[0] == "Lobatto"
-        ]
-        legendre = [
-            a[-1]
-            for name, a, _kw in rec.commands
-            if name == "beamIntegration" and a[0] == "Legendre"
-        ]
+            if name == "beamIntegration"
+        }
+        tag_to_section = {
+            builder.frame_tag_map[eid]: sec
+            for eid, sec in mm.frame_assignments.items()
+            if eid in builder.frame_tag_map
+        }
+        emitted = {}  # element tag -> ((rule, n_ip), section)
+        for name, a, _kw in rec.commands:
+            if name != "element" or a[0] != "forceBeamColumn":
+                continue
+            elem_tag, int_tag = a[1], a[5]
+            assert int_tag in integ_by_tag, f"element {elem_tag} has no beamIntegration {int_tag}"
+            emitted[elem_tag] = (integ_by_tag[int_tag], tag_to_section[elem_tag])
+
+        col_rules = {rule for rule, sec in emitted.values() if sec == "COL"}
+        beam_rules = {rule for rule, sec in emitted.values() if sec == "BEAM"}
         # Two columns → 5 Lobatto points each; one beam → 2 Legendre points.
-        assert lobatto == [5, 5]
-        assert legendre == [2]
+        assert col_rules == {("Lobatto", 5)}
+        assert beam_rules == {("Legendre", 2)}
+        assert sum(1 for _r, sec in emitted.values() if sec == "COL") == 2
+        assert sum(1 for _r, sec in emitted.values() if sec == "BEAM") == 1
     finally:
         ops.wipe()

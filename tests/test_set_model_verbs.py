@@ -239,8 +239,9 @@ def test_set_element_formulation_scopes_members():
     mm = preprocess_model(ctx.model_data, {"split_elements": False})
     assert mm.frame_element_properties["c1"].element_type == "forceBeamColumn"
     assert mm.frame_element_properties["c1"].num_integration_points == 5
-    # Beams fall back to the role default, not the column override.
-    assert mm.frame_element_properties["b1"].element_type == "elasticBeamColumn"
+    # Beams fall back to the role default, not the column override (an unset
+    # ``element_type`` stays ``None``; the builder applies the global default).
+    assert mm.frame_element_properties["b1"].element_type is None
 
 
 def test_set_material_model_scopes_members():
@@ -256,7 +257,7 @@ def test_set_material_model_scopes_members():
     )
     mm = preprocess_model(ctx.model_data, {"split_elements": False})
     assert mm.frame_element_properties["c1"].material_strategy == "fiber_rc"
-    assert mm.frame_element_properties["b1"].material_strategy == "elastic"
+    assert mm.frame_element_properties["b1"].material_strategy is None
 
 
 def test_set_hinge_model_scopes_members():

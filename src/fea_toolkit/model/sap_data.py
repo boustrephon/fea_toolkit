@@ -2320,9 +2320,11 @@ class FrameElementProperties:
         element_type: OpenSees element command name, e.g.
             ``"elasticBeamColumn"``, ``"nonlinearBeamColumn"``,
             ``"dispBeamColumn"``, ``"forceBeamColumn"``, ``"truss"``.
+            ``None`` means "not set for this member" — the builder falls
+            back to the global ``element_type`` config key.
         material_strategy: Controls section/material creation.
             ``"elastic"``, ``"fiber_steel"``, ``"fiber_rc"``,
-            ``"steel02"``.
+            ``"steel02"``.  ``None`` means "not set for this member".
         integration_type: Integration rule for beam-column elements.
             ``None`` / ``"Lobatto"``, ``"Legendre"``, ``"Radau"``,
             ``"NewtonCotes"``, ``"HingeRadau"``, ``"HingeMidpoint"``,
@@ -2339,8 +2341,8 @@ class FrameElementProperties:
             ``docs/element_properties_config.md``.
     """
 
-    element_type: str = "elasticBeamColumn"
-    material_strategy: str = "elastic"
+    element_type: Optional[str] = None
+    material_strategy: Optional[str] = None
     integration_type: Optional[str] = None
     num_integration_points: int = 0
     hinge_params: Optional[dict[str, float]] = None
@@ -3295,7 +3297,8 @@ class ModellingOverride:
     ``Selection.to_string()`` expression — ``None`` means the whole model).
     The :class:`~fea_toolkit.opensees.preprocessor.Preprocessor` resolves the
     records at mesh time, in order, against the working model (a later record
-    overrides an earlier one for the same element), exactly as the design note
+    overrides an earlier one **per field** on the same element — independent
+    verbs on the same scope compose), exactly as the design note
     ``docs/rc_joint_model.md`` prescribes: the verb presets the choice, the
     Preprocessor resolves the selection, the builder only emits.
 
