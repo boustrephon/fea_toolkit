@@ -222,7 +222,10 @@ def make_duong_frame() -> SAPModelData:
             nu=0.2,
             unit_weight=24.0,
             Fc=42.9e3,  # kPa (42.9 MPa)
-            eFc=2.31e-3,
+            # Peak strain lives on the stress-strain curve (``s_fc``), not on
+            # ``eFc`` (which is the confined *strength* in Pa, not a strain) —
+            # matching the Vecchio–Emara factory.
+            ss_curve=StressStrainCurve(s_fc=2.31e-3),
         ),
         "RebarL": Material(
             name="RebarL",
