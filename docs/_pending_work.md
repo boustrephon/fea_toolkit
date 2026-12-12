@@ -105,8 +105,10 @@ committed and the base-shear convention validated, quantifying the element's
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
 in priority order: the member-flexure `Fmax` match for the joint + slab
-specimens (C1, C-EC8; 63.1 / 123.9 kN) — the six-face build-and-run
-(`benchmarks/melo_slab_joint.py`) landed 2026-12-12.  The standalone
+specimens (C1, C-EC8; 63.1 / 123.9 kN) — the six-face build-and-run and the
+nonlinear fibre-section model (`benchmarks/melo_slab_joint.py`) landed
+2026-12-12, but the pushover is §3.13-blocked, so a section-level
+moment-capacity check is the next step.  The standalone
 `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles 2021 / Melo 2021
 landed 2026-12-12.  All four production-path correctness gaps — P63 (reject a
 Pinching4-tier joint with no `joint_shear_panel` envelope), P64 (`tier="rigid"`
@@ -1427,7 +1429,9 @@ provisional 25 % `Fmax` tolerance resolved to a documented **1.275×** factor
 2) ✅ the standalone `papers/melo_joint.qmd` + `references.bib` entries for
 Pohoryles 2021 / Melo 2021 — landed 2026-12-12; 3) the joint + slab specimens
 (C1, C-EC8) — the six-face build-and-run (`benchmarks/melo_slab_joint.py`)
-landed 2026-12-12; the member-flexure `Fmax` match (63.1 / 123.9 kN) is next.
+landed 2026-12-12 and the nonlinear fibre-section model builds, but its
+pushover is §3.13-blocked (near-singular tangent); the member-flexure `Fmax`
+match (63.1 / 123.9 kN) is pending a section-level moment-capacity check.
 
 **Remaining (production path).**  A 2026-12-11 review of the four-face split and
 joint preprocessing found four open correctness gaps, recorded as **P63** (gate

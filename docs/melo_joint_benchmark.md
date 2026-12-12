@@ -138,5 +138,8 @@ same convention as `lowes_altoontash_cruciform.py`).
 3. 🚧 The **joint + slab** specimens (C1, C-EC8) are the follow-on, exercising the
    slab/transverse-beam faces that C-noSLT leaves empty.  The six-face
    build-and-run (`benchmarks/melo_slab_joint.py` → `tests/test_melo_slab_joint.py`)
-   landed 2026-12-12; the member-flexure `Fmax` match (C1 = 63.1 kN,
-   C-EC8 = 123.9 kN) is the next increment.
+   landed 2026-12-12; the nonlinear fibre-section model (`build_nonlinear_joint`)
+   builds but its lateral pushover does not converge (the `Joint3D` rigid links +
+   fibre sections make the tangent near-singular — §3.13), so the member-flexure
+   `Fmax` match (C1 = 63.1 kN, C-EC8 = 123.9 kN) is pending a section-level
+   moment-capacity check.
