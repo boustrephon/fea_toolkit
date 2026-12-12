@@ -672,6 +672,85 @@ def test_rigid_tier_applies_end_zones_at_selected_joint():
     assert beam.end_j == pytest.approx(0.5 * 0.4)  # 0.2 (column depth)
 
 
+# ── Cruciform → four tiers (end-to-end) ────────────────────────────────
+
+#: The four joint tiers one cruciform can be modelled with, and the joint
+#: element each emits (``None`` = no joint element — rigid end zones only).
+_JOINT_TIERS = [
+    ("rigid", None),
+    ("joint3d", "Joint3D"),
+    ("shear_panel", "zeroLength"),
+    ("lowes_altoontash", "beamColumnJoint"),
+]
+
+
+def _tier_model(tier: str) -> SAPModelData:
+    """The one-joint cruciform scoped to one tier (rigid needs an override)."""
+    md = _rc_frame()
+    if tier == "rigid":
+        from fea_toolkit.model.sap_data import OVERRIDE_JOINT_MODEL, ModellingOverride
+
+        md.modelling_overrides = [
+            ModellingOverride(
+                kind=OVERRIDE_JOINT_MODEL,
+                params={"tier": "rigid", "bond": "strong", "bars": {}},
+                selection="node=2",
+            )
+        ]
+    return md
+
+
+def _tier_config(tier: str) -> dict:
+    cfg: dict = {"split_elements": False}
+    if tier != "rigid":
+        cfg["joint_model"] = tier
+    if tier in ("shear_panel", "lowes_altoontash"):
+        cfg["joint_shear_panel"] = _SHEAR_PANEL
+    return cfg
+
+
+@pytest.mark.parametrize("tier, joint_elem", _JOINT_TIERS)
+def test_cruciform_to_joint_tier(tier, joint_elem):
+    """One cruciform preprocesses and builds to each joint tier's OpenSees model."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    mm = preprocess_model(_tier_model(tier), _tier_config(tier))
+
+    # Preprocess: the tier's spec (or the rigid end zones for the rigid tier).
+    if tier == "rigid":
+        assert mm.rc_joints == {}
+        assert mm.frame_end_offsets  # Level-1 end zones applied
+    else:
+        spec = mm.rc_joints["2"]
+        assert spec.tier == tier
+        assert spec.bottom_column_node and spec.top_column_node
+        assert spec.left_beam_node and spec.right_beam_node
+
+    # Build: the tier's joint element (or none for the rigid tier).
+    joint_calls = []
+    _orig = ops.element
+
+    def _rec(*args):
+        if args and args[0] in ("Joint3D", "zeroLength", "beamColumnJoint"):
+            joint_calls.append(args[0])
+        _orig(*args)
+
+    ops.element = _rec
+    ops.wipe()
+    try:
+        build_cfg = {"create_fiber_sections": True, "verbose": False}
+        if tier in ("shear_panel", "lowes_altoontash"):
+            build_cfg["joint_shear_panel"] = _SHEAR_PANEL
+        AnalysisBuilder(mm, build_cfg).build_domain()
+    finally:
+        ops.element = _orig
+        ops.wipe()
+
+    assert joint_calls == ([] if joint_elem is None else [joint_elem])
+
+
 def test_fiber_section_zero_torsion_warns():
     """A fiber section without a torsion constant warns instead of failing opaquely.
 
