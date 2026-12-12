@@ -1,0 +1,241 @@
+---
+title: "Validation of the bidirectional Joint3D element against the Melo–Pohoryles C-noSLT joint-shear experiment"
+subtitle: "The joint-shear-governed cruciform closes the Altoontash–Deierlein 3D joint against a measured lateral strength"
+author:
+  - name: "Andrew Mole"
+    affiliation: "Gainbridge Limited (HK)"
+date: "2026-12-12"
+abstract: |
+  The Altoontash–Deierlein `Joint3D` element is the only OpenSees joint
+  element able to represent a genuinely three-dimensional beam-column joint —
+  six member faces and three rotational springs carrying the joint block's
+  three shear-deformation modes. We validate it against the first
+  *experimental* lateral strength: the **C-noSLT** cruciform of the
+  Melo–Pohoryles full-scale interior RC beam-column joint campaign — a planar
+  interior joint with no slab, no transverse beam and no joint transverse
+  reinforcement (the pre-1970 REBA deficiency), which fails in joint shear at a
+  measured peak lateral force `Fmax = 45.2 kN`. The three springs are seeded
+  from the experimental peak shear-equivalent moment (`τ_jh,exp · V_joint`,
+  derived from `Fmax` via the reported MethodsX equilibrium), and the model
+  recovers the seeded spring moment exactly but produces a lateral force
+  `F = M_joint/(H_col − h_b) = 57.6 kN` — 1.275× the measured value. The
+  mismatch is the element's documented shear-equivalent-moment lever arm,
+  quantified here for the first time against an experiment. The Kim–LaFave–Song
+  simplified peak (`τ_max = 2.97 MPa`) under-predicts `τ_jh,exp = 3.63 MPa` by
+  18 % (ratio 0.82), consistent with C-noSLT sitting below the KLS calibration
+  range and carrying no joint transverse reinforcement. All numbers are
+  regenerated from a committed metrics manifest.
+format:
+  html:
+    code-fold: true
+    toc: true
+  pdf:
+    execute:
+      echo: false
+number-sections: true
+bibliography: references.bib
+---
+
+# Introduction
+
+The Kim–LaFave–Song (KLS) note validated the bidirectional `Joint3D` element
+against a *formula*: the springs were seeded from the KLS peak and read back
+unchanged, so the recovered strength equalled `τ_max` by construction. That
+closes the element's build-and-run behaviour and its two-plane response, but it
+does not answer the question a production model actually asks — **does the
+element reproduce a measured lateral strength?** This note answers it against
+the first experimental anchor: the **C-noSLT** cruciform of the Melo / Pohoryles
+full-scale interior RC beam-column joint campaign [@pohoryles2021; @melo2021].
+
+C-noSLT is the ideal first experiment for the element:
+
+- **planar cruciform** (two beams, two columns, no slab, no transverse beam) —
+  a `Joint3D` with the two ±Y faces empty is exactly its topology;
+- **joint-shear governed** — it carries the pre-1970 REBA deficiency (no joint
+  transverse reinforcement, light beam steel), so it fails in *joint shear*
+  rather than in the beams or columns;
+- **fully documented** geometry, reinforcement and material strengths
+  [@pohoryles2021; @melo2021].
+
+# Model
+
+## The bidirectional Joint3D element
+
+`Joint3D` is a 3D-only element (`ndm=3`, `ndf=6`): six external nodes (the six
+faces of the joint block), an auto-generated central node, and three rotational
+springs — `MatX` in the y′z′ plane, `MatY` in the x′z′ plane and `MatZ` in the
+x′y′ plane. Each spring's strain is the central node's rotation about its axis,
+and its force is a **shear-equivalent moment** `M = τ · V_joint` (the joint
+shear stress times the joint block volume — the element's documented Appendix B
+convention) [@altoontash2004]. The element builds six `MP_Joint3D` multi-point
+constraints and therefore requires the `Transformation` (or `Penalty`)
+constraint handler.
+
+The cruciform is built in `benchmarks/melo_joint.py` as a planar 3D model: two
+elastic columns spanning ±Z and two elastic beams spanning ±X, a
+`0.300 × 0.450 × 0.300 m` joint block (`V_joint = 0.0405 m³`). Members are
+elastic, so the joint is the only nonlinear element; the three springs are
+elastic-perfectly-plastic, each yielding at a seeded peak shear-equivalent
+moment. The column base is pinned and the beam tips rollered (matching the
+reported rig); the column top is pushed laterally [@melo2021].
+
+## The C-noSLT specimen
+
+| quantity | value |
+|---|---|
+| column | 300 × 300 mm |
+| beam | 300 × 450 mm |
+| joint block volume `V_joint = b_c·h_b·h_c` | 0.0405 m³ |
+| column half-height / beam half-span | 1.50 m / 2.00 m |
+| concrete `f′c` | 29.6 MPa |
+| beam longitudinal steel | 7 Ø12, `f_yb = 450 MPa` |
+| measured peak lateral force `Fmax` | 45.2 kN |
+
+# Peak-strength comparison
+
+The comparison separates the element's mechanics from the strength model, so a
+mismatch is attributed to the right layer.
+
+## Element mechanics — the seed→force round-trip
+
+The experimental joint shear stress is derived from the measured lateral force
+via the reported MethodsX equilibrium (Eqs. 8–11) [@melo2021]: beam reactions
+`R_br = ¾F_l − N2/2`, `R_bl = −¾F_l − N2/2` (with `N2 = 25 kN`), the joint
+shear force `V_jh = (M_b1 + M_b2)/jd − V_col` with `jd = 0.75·h_b`, and
+`τ_jh = V_jh/(b_c·h_c)`:
+
+$$
+\tau_{jh,\mathrm{exp}} = 3.63\ \mathrm{MPa} \quad(\text{from } F_{\max} = 45.2\ \mathrm{kN})
+$$
+
+$$
+M_{\mathrm{peak}} = \tau_{jh,\mathrm{exp}} \cdot V_{\mathrm{joint}} = 146.9\ \mathrm{kN{\cdot}m}
+$$
+
+Seeding each spring with `M_peak` and pushing +X recovers the seeded spring
+moment exactly (the element's seed→recover property) but produces a lateral
+force `F = M_peak/(H_col − h_b) = 57.6 kN`, which is **1.275×** the measured
+`Fmax = 45.2 kN`. The over-prediction is the element's shear-equivalent-moment
+lever arm: `M = τ·V_joint` carries the joint-depth lever `h_b`, which in this
+cruciform maps to a lateral-force lever of `H_col − h_b = 2.55 m`, whereas the
+MethodsX equilibrium's effective lever is `2·L_b − h_c − h_b = 3.25 m` (ratio
+1.275). The `τ·V_joint` convention therefore over-predicts the cruciform's
+lateral strength — the first time this convention has been quantified against an
+experiment rather than asserted.
+
+## Strength model — KLS vs experiment
+
+The Kim–LaFave–Song simplified peak [@kim2009joint] is compared against
+`τ_jh,exp`:
+
+$$
+\tau_{\max} = 0.483 \cdot BI^{\,0.3} \cdot {f'_c}^{\,0.75}
+$$
+
+The beam reinforcement index uses the NSEL Report 020 §4.3.1.3 definition —
+`ρ_b` is the *total* beam bar area over the **gross** beam section,
+`BI = ρ_b·f_yb/f′c` [@kim2007joint]:
+
+$$
+\rho_b = 7 \cdot 113.1\ \mathrm{mm}^2 / (300 \cdot 450\ \mathrm{mm}^2) = 0.00586
+$$
+
+$$
+BI = 0.00586 \cdot 450 / 29.6 = 0.089
+$$
+
+$$
+\tau_{\max} = 0.483 \cdot 0.089^{0.3} \cdot 29.6^{0.75} = 2.97\ \mathrm{MPa}
+$$
+
+C-noSLT sits **below** the KLS calibration range (database `BI` 0.17–1.08) and
+carries **no** joint transverse reinforcement, so the simplified model is
+expected to under-predict:
+
+$$
+\tau_{\max} / \tau_{jh,\mathrm{exp}} = 0.82
+$$
+
+```{python}
+#| label: load-manifest
+#| echo: false
+#| warning: false
+import json
+from pathlib import Path
+
+MANIFEST = json.loads(
+    Path("../docs/assets/melo_joint/melo_joint_metrics.json").read_text()
+)
+```
+
+```{python}
+#| label: tbl-strength
+#| output: asis
+#| warning: false
+exp = MANIFEST["experimental"]
+k = MANIFEST["strength_model"]
+print("| quantity | value |")
+print("|---|---|")
+print(f"| specimen | {MANIFEST['specimen']} |")
+print(f"| concrete f′c | {exp['fc_mpa']:.1f} MPa |")
+print(f"| beam steel f_yb | {exp['fy_beam_mpa']:.1f} MPa |")
+print(f"| joint block volume V_joint | {MANIFEST['joint_volume_m3']:.4f} m³ |")
+print(f"| measured peak lateral force Fmax | {exp['fmax_kn']:.1f} kN |")
+print(f"| experimental joint shear τ_jh,exp | {exp['tau_jh_mpa']:.2f} MPa |")
+print(f"| beam reinforcement index BI | {k['bi']:.3f} |")
+print(f"| KLS simplified peak τ_max | {k['tau_max_mpa']:.2f} MPa |")
+print(f"| τ_max / τ_jh,exp | {k['ratio_to_experiment']:.2f} |")
+```
+
+```{python}
+#| label: tbl-roundtrip
+#| output: asis
+#| warning: false
+m = MANIFEST["models"]
+print("| seeded spring | seed (kN·m) | recovered (kN·m) | base shear (kN) |")
+print("|---|---|---|---|")
+for label, d in (("experimental", m["experimental"]), ("KLS", m["kls"])):
+    print(
+        f"| {label} | {d['seed_moment_nm'] / 1e3:.1f} | "
+        f"{d['recovered_spring_moment_nm'] / 1e3:.1f} | {d['base_shear_kn']:.1f} |"
+    )
+```
+
+# Discussion
+
+Two caveats bound this comparison:
+
+1. **Element mechanics and strength model are reported separately.** The
+   seed→recover round-trip confirms the element transmits a seeded
+   shear-equivalent moment to its resisting force, and the 1.275× lever-arm
+   over-prediction quantifies the `τ·V_joint` convention against a real
+   experiment. The *strength* question — whether the KLS simplified peak
+   reproduces the measured `τ_jh,exp` — is answered independently, and the
+   18 % under-prediction is expected (out-of-range `BI`, unconfined joint); the
+   full NSEL Report 020 model (Eq. 5.21, with the "virtual" `JI = 0.0139` for
+   unconfined joints) is the documented refinement [@kim2007joint].
+2. **Peak only.** The elastic-perfectly-plastic spring captures the peak
+   strength but no post-peak degradation, and the C-noSLT cruciform leaves the
+   ±Y faces empty — the joint + slab specimens (C1, C-EC8) exercise those
+   faces and are the follow-on comparison.
+
+# Reproducibility
+
+The comparison reads the committed metrics manifest
+`docs/assets/melo_joint/melo_joint_metrics.json`. The manifest is regenerated
+by `fea_toolkit.benchmarks.melo_joint`:
+
+```{python}
+#| eval: false
+from fea_toolkit.benchmarks.melo_joint import write_manifest
+
+write_manifest()  # → docs/assets/melo_joint/melo_joint_metrics.json
+```
+
+The element's no-damage constructor requires the OpenSeesPy `OPS_Joint3D`
+binding fix (a one-line `== 12 → == 0` correction, upstream OpenSees/OpenSees PR
+#1882 pending); the benchmark test `tests/test_melo_joint.py` probes the binding
+at import and *xfails* on a stock wheel.
+
+# References {.unnumbered}
+

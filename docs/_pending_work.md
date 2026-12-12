@@ -104,10 +104,10 @@ committed and the base-shear convention validated, quantifying the element's
 `Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
-in priority order: 1) the standalone `papers/melo_joint.qmd` + `references.bib`
-entries for Pohoryles 2021 / Melo 2021; 2) the joint + slab specimens (C1,
-C-EC8) — the follow-on that exercises the slab/transverse-beam faces C-noSLT
-leaves empty.  All four production-path correctness gaps — P63 (reject a
+in priority order: the joint + slab specimens (C1, C-EC8) — the follow-on that
+exercises the slab/transverse-beam faces C-noSLT leaves empty.  The standalone
+`papers/melo_joint.qmd` + `references.bib` entries for Pohoryles 2021 / Melo 2021
+landed 2026-12-12.  All four production-path correctness gaps — P63 (reject a
 Pinching4-tier joint with no `joint_shear_panel` envelope), P64 (`tier="rigid"`
 rigid end zones), P65 (panel extent + carried end offsets exactly once) and P66
 (joint-load retention) — landed 2026-12-12, closing the joint path before the
@@ -1423,9 +1423,10 @@ element-mechanics recovery rows gated on the same upstream binding fix.
 commit the manifest, validate the base-shear convention — landed 2026-12-11: the
 provisional 25 % `Fmax` tolerance resolved to a documented **1.275×** factor
 (`V = M_joint/(H_col − h_b)` vs the MethodsX lever `2·L_b − h_c − h_b`);
-2) the standalone `papers/melo_joint.qmd` + `references.bib` entries for
-Pohoryles 2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the
-follow-on that exercises the slab/transverse-beam faces C-noSLT leaves empty.
+2) ✅ the standalone `papers/melo_joint.qmd` + `references.bib` entries for
+Pohoryles 2021 / Melo 2021 — landed 2026-12-12; 3) the joint + slab specimens
+(C1, C-EC8) — the follow-on that exercises the slab/transverse-beam faces
+C-noSLT leaves empty.
 
 **Remaining (production path).**  A 2026-12-11 review of the four-face split and
 joint preprocessing found four open correctness gaps, recorded as **P63** (gate

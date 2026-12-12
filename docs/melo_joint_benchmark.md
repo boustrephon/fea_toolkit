@@ -132,7 +132,8 @@ same convention as `lowes_altoontash_cruciform.py`).
    the `Fmax` tolerance, validate the base-shear convention~~ — landed
    2026-12-11: the provisional 25 % tolerance resolved to a documented **1.275×**
    factor rather than a tighter band.
-2. 🚧 Standalone `papers/melo_joint.qmd` + `references.bib` entries for
-   Pohoryles 2021 (*Eng. Struct.* 234:111991) / Melo 2021 (*MethodsX* 8:101409).
+2. ✅ Standalone `papers/melo_joint.qmd` + `references.bib` entries for
+   Pohoryles 2021 (*Eng. Struct.* 234:111991) / Melo 2021 (*MethodsX* 8:101409) —
+   landed 2026-12-12.
 3. 🚧 The **joint + slab** specimens (C1, C-EC8) are the follow-on, exercising the
    slab/transverse-beam faces that C-noSLT leaves empty.
