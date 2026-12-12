@@ -173,6 +173,7 @@ def _preprocessed():
         {
             "split_elements": False,
             "joint_model": "lowes_altoontash",
+            "joint_shear_panel": SHEAR_PANEL,
             # The per-material ``hardening_ratio`` on COLBAR/BMBAR drives the
             # inferred ``BarSlipGroup.esh`` (``esh = hardening_ratio × Es``) — the
             # column 0.004216 and beam 0.002322 both match PR1 exactly now.
@@ -444,7 +445,10 @@ def test_member_steel02_b_reads_per_material_hardening_ratio():
 
 
 def _preprocessed_shear_panel():
-    return preprocess_model(_pr1_model(), {"split_elements": False, "joint_model": "shear_panel"})
+    return preprocess_model(
+        _pr1_model(),
+        {"split_elements": False, "joint_model": "shear_panel", "joint_shear_panel": SHEAR_PANEL},
+    )
 
 
 def test_shear_panel_tier_sets_spec_tier():

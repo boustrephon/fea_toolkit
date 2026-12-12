@@ -24,6 +24,13 @@ from fea_toolkit.opensees.preprocessor import preprocess_model
 
 UNITS = {"F": "N", "L": "m", "T": "C"}
 
+#: A minimal MCFT shear-panel envelope (SI Pa / distortion) for the Pinching4
+#: tiers — the production scales it to model units internally.
+_SHEAR_PANEL = {
+    "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+    "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+}
+
 
 def _rc_frame(beam_material="REBAR", rebar_fu=660.0e6) -> SAPModelData:
     """A one-joint RC frame: two columns and two beams meeting at node 2."""
@@ -91,7 +98,15 @@ def _rc_frame(beam_material="REBAR", rebar_fu=660.0e6) -> SAPModelData:
 
 
 def _spec(md: SAPModelData, **cfg):
-    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash", **cfg})
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+            **cfg,
+        },
+    )
     return mm.rc_joints.get("2")
 
 
@@ -121,7 +136,14 @@ def test_joint_split_creates_four_face_nodes():
     (bottom column, right beam, top column, left beam) at the panel faces, each
     offset from the joint centre by half the panel dimension.
     """
-    mm = preprocess_model(_rc_frame(), {"split_elements": False, "joint_model": "lowes_altoontash"})
+    mm = preprocess_model(
+        _rc_frame(),
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
     spec = mm.rc_joints["2"]
 
     # The four face nodes exist, at the expected panel-face coordinates.
@@ -195,7 +217,14 @@ def test_asymmetric_beams_use_their_own_bars():
         rebar_material="REBAR",
     )
     md.frame_assignments["b2"] = "RC_BM2"
-    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
     spec = mm.rc_joints["2"]
     by_id = {b.element_id: b for b in spec.beams}
     left, right = by_id["b1"], by_id["b2"]
@@ -229,7 +258,7 @@ def test_joint_panel_zone_defaults_to_shear_panel_tier():
     """
     md = _rc_frame()
     md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
-    mm = preprocess_model(md, {"split_elements": False})
+    mm = preprocess_model(md, {"split_elements": False, "joint_shear_panel": _SHEAR_PANEL})
     spec = mm.rc_joints["2"]
     assert spec.tier == "shear_panel"
 
@@ -238,7 +267,14 @@ def test_joint_panel_zone_overridden_by_global_config():
     """The global ``joint_model`` config wins over the parsed panel-zone signal."""
     md = _rc_frame()
     md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
-    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
     assert mm.rc_joints["2"].tier == "lowes_altoontash"
 
 
@@ -301,13 +337,17 @@ def test_builder_emits_native_joint():
     from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 
     md = _rc_frame()
-    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
     spec = mm.rc_joints["2"]
 
-    env = {
-        "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
-        "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
-    }
+    env = _SHEAR_PANEL
 
     tag_to_name = {}
     joint_calls = []
@@ -461,7 +501,14 @@ def test_face_nodes_inherit_joint_restraint():
     """
     md = _rc_frame()
     md.restraints = {"2": Restraint([0, 1, 0, 1, 0, 1])}
-    mm = preprocess_model(md, {"split_elements": False, "joint_model": "lowes_altoontash"})
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
     spec = mm.rc_joints["2"]
     for nid in (
         spec.bottom_column_node,
@@ -470,6 +517,25 @@ def test_face_nodes_inherit_joint_restraint():
         spec.right_beam_node,
     ):
         assert mm.restraints[nid].dofs == [0, 1, 0, 1, 0, 1]
+
+
+def test_missing_envelope_rejects_lowes_altoontash():
+    """A Pinching4-tier joint without a ``joint_shear_panel`` envelope is rejected.
+
+    Splitting the joint without an envelope would re-point the members onto face
+    nodes that no joint element then connects (a singular matrix), so the
+    Preprocessor rejects it with an actionable error instead.
+    """
+    with pytest.raises(ValueError, match="joint_shear_panel envelope"):
+        preprocess_model(_rc_frame(), {"split_elements": False, "joint_model": "lowes_altoontash"})
+
+
+def test_missing_envelope_rejects_shear_panel():
+    """A panel-zone-assigned (``shear_panel``) joint without an envelope is rejected too."""
+    md = _rc_frame()
+    md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
+    with pytest.raises(ValueError, match="joint_shear_panel envelope"):
+        preprocess_model(md, {"split_elements": False})
 
 
 def test_fiber_section_zero_torsion_warns():

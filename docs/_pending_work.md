@@ -104,11 +104,12 @@ committed and the base-shear convention validated, quantifying the element's
 `Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
-in priority order: 1) the four production-path correctness gaps **P63 → P66 →
-P65 → P64** (gate the joint split on a resolved shear-panel envelope; keep a
-joint load connected through the split; apply panel extent + carried end
-offsets exactly once; wire `tier="rigid"` rigid end zones) — these close the
-joint path before the DesignSafe RC-frame anchors (AC3) build on it; 2) the
+in priority order: 1) the three remaining production-path correctness gaps
+**P66 → P65 → P64** (keep a joint load connected through the split; apply panel
+extent + carried end offsets exactly once; wire `tier="rigid"` rigid end zones)
+— P63 (reject a Pinching4-tier joint with no `joint_shear_panel` envelope)
+landed 2026-12-12; these close the joint path before the DesignSafe RC-frame
+anchors (AC3) build on it; 2) the
 standalone `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles
 2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the follow-on
 that exercises the slab/transverse-beam faces C-noSLT leaves empty.
@@ -344,11 +345,15 @@ needs per-member fiber sections — a later increment.
 
 Source: review finding (2026-12-11) — `docs/rc_joint_model.md` + `tests/test_rc_joint_pr1.py`.
 
-**Status: ⚠️ Partial.**  The Preprocessor now validates a *malformed*
-`joint_shear_panel` envelope (raises before the joint split), but a **missing**
-envelope still lets `_split_rc_joint` re-point members onto face nodes that no
-joint element then connects — the builder skips a joint with no envelope, leaving
-the frame disconnected and the stiffness matrix singular.
+**Status: ✅ Landed (2026-12-12).**  The envelope is resolved in the Preprocessor
+*after* the joint is confirmed RC (a non-concrete / rebar-less joint is skipped
+first) and *before* the split: a **missing** `joint_shear_panel` envelope for a
+`lowes_altoontash` / `shear_panel` joint raises an actionable ``ValueError``, and
+a malformed one still raises.  The ``joint3d`` tier needs no envelope (it
+calibrates from the KLS peak).  The override fallback tier is now ``joint3d``.
+Tests: ``test_missing_envelope_rejects_lowes_altoontash`` /
+``test_missing_envelope_rejects_shear_panel``; the existing RC-joint tests carry
+a minimal envelope.
 
 **What.**  Resolve the envelope in the Preprocessor and gate the split on it: when the
 tier is `lowes_altoontash` / `shear_panel` and `joint_shear_panel` is absent, either

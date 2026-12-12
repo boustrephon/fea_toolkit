@@ -32,6 +32,12 @@ from fea_toolkit.workflow.verbs.set_models import (
 
 UNITS = {"F": "N", "L": "m", "T": "C"}
 
+#: A minimal MCFT shear-panel envelope (SI Pa / distortion) for the Pinching4 tiers.
+_SHEAR_PANEL = {
+    "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+    "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+}
+
 
 def _rc_frame() -> SAPModelData:
     """A one-joint RC frame: two columns and two beams meeting at node 2."""
@@ -200,7 +206,9 @@ def test_set_joint_model_shear_panel_tier_sets_spec_tier():
             "set_joint_model", selection=Selection(node_ids=["2"]), params={"tier": "shear_panel"}
         ),
     )
-    mm = preprocess_model(ctx.model_data, {"split_elements": False})
+    mm = preprocess_model(
+        ctx.model_data, {"split_elements": False, "joint_shear_panel": _SHEAR_PANEL}
+    )
     assert mm.rc_joints["2"].tier == "shear_panel"
 
 

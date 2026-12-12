@@ -1713,7 +1713,7 @@ class Preprocessor:
         for nid in joints:
             override = joint_overrides.get(nid)
             if override is not None:
-                tier = override.get("tier", "lowes_altoontash")
+                tier = override.get("tier", "joint3d")
             elif global_model:
                 tier = global_tier
             elif nid in panel_zones:
@@ -1732,23 +1732,6 @@ class Preprocessor:
                     f"  ⚠ RC joint '{nid}': unknown tier '{tier}' — skipping.",
                 )
                 continue
-            # Resolve and validate the shear-panel envelope before the joint
-            # split changes connectivity: a malformed envelope would otherwise
-            # re-point the members onto face nodes that no joint element then
-            # connects.  The Pinching4-based tiers consume it; the ``joint3d``
-            # tier calibrates from the Kim–LaFave–Song peak instead, so it
-            # needs no envelope.
-            if tier in ("lowes_altoontash", "shear_panel"):
-                env = self.config.get("joint_shear_panel")
-                if env:
-                    _stress = env.get("stress")
-                    _distortion = env.get("distortion")
-                    if not _stress or not _distortion or len(_stress) != len(_distortion):
-                        raise ValueError(
-                            "joint_shear_panel envelope is malformed: 'stress' and "
-                            "'distortion' must be non-empty, equal-length lists "
-                            f"(got {_stress!r} / {_distortion!r})."
-                        )
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
             col_sec = sections.get(assignments.get(col_eids[0]))
@@ -1758,6 +1741,29 @@ class Preprocessor:
             )
             if spec is None:
                 continue
+            # Resolve and validate the shear-panel envelope *after* the joint is
+            # confirmed RC (a non-concrete / rebar-less joint is skipped above),
+            # and before the split re-points the members: a missing or malformed
+            # envelope would otherwise leave the face nodes disconnected.  The
+            # Pinching4-based tiers consume it; the ``joint3d`` tier calibrates
+            # from the Kim–LaFave–Song peak instead, so it needs no envelope.
+            if tier in ("lowes_altoontash", "shear_panel"):
+                env = self.config.get("joint_shear_panel")
+                if not env:
+                    raise ValueError(
+                        f"RC joint '{nid}': tier '{tier}' requires the "
+                        "joint_shear_panel envelope — supply "
+                        "config['joint_shear_panel'] = {'stress': [...], "
+                        "'distortion': [...]}."
+                    )
+                _stress = env.get("stress")
+                _distortion = env.get("distortion")
+                if not _stress or not _distortion or len(_stress) != len(_distortion):
+                    raise ValueError(
+                        "joint_shear_panel envelope is malformed: 'stress' and "
+                        "'distortion' must be non-empty, equal-length lists "
+                        f"(got {_stress!r} / {_distortion!r})."
+                    )
             spec.tier = tier
             if override:
                 if override.get("bond"):
