@@ -324,6 +324,10 @@ class BeamColumnJointSpec:
     # spec, so the AnalysisBuilder can emit the native joint from the mesh
     # alone without the caller re-supplying the builder config key.
     joint_shear_panel: Optional[dict] = None
+    # The joint-panel centre (the original joint node's coordinates), recorded
+    # by the split so the viewer can draw the joint block even after the centre
+    # node is dropped by the orphan pass.  ``(x, y, z)`` in model length units.
+    centre: tuple[float, float, float] = (0.0, 0.0, 0.0)
 
 
 @dataclass

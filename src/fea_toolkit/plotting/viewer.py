@@ -45,6 +45,7 @@ from .renderers import (
     AnnotationDef,
     FrameGeom,
     HighlightDef,
+    JointGeom,
     LinkGeom,
     NodeGeom,
     RenderBackend,
@@ -325,6 +326,7 @@ class ModelViewer:
         self._nodes: list[NodeGeom] = []
         self._links: list[LinkGeom] = []
         self._springs: list[SpringGeom] = []
+        self._joints: list[JointGeom] = []
         self._restraints: list[RestraintGeom] = []
         self._loads: list = []
         self._section_colors: dict[str, tuple[float, float, float]] = {}
@@ -490,6 +492,27 @@ class ModelViewer:
                     node_id=nid,
                     position=np.array([nd.x, nd.y, nd.z], dtype=float),
                     dofs=dofs,
+                )
+            )
+
+        # RC joint blocks — the panel prism each joint spec describes, so a split
+        # joint reads as a block in the gap the members were re-pointed around
+        # (the native element is emitted in place, so no line skeleton covers it).
+        for joint_id, spec in (getattr(md, "rc_joints", None) or {}).items():
+            width = float(getattr(spec, "width", 0.0))
+            height = float(getattr(spec, "height", 0.0))
+            depth = float(getattr(spec, "depth", 0.0))
+            if width <= 0.0 or height <= 0.0 or depth <= 0.0:
+                continue
+            centre = getattr(spec, "centre", None) or (0.0, 0.0, 0.0)
+            self._joints.append(
+                JointGeom(
+                    joint_id=joint_id,
+                    centre=np.asarray(centre, dtype=float),
+                    width=width,
+                    height=height,
+                    depth=depth,
+                    tier=str(getattr(spec, "tier", "joint3d")),
                 )
             )
 
@@ -702,6 +725,7 @@ class ModelViewer:
         *,
         show_links: bool = True,
         show_springs: bool = True,
+        show_joints: bool = True,
         spring_style: str = "coil",
         show_load_values: bool = False,
         frame_colors: Optional[dict[str, tuple[float, float, float]]] = None,
@@ -767,6 +791,8 @@ class ModelViewer:
             show_springs: If True, draw soil/foundation support springs as
                 support glyphs sized from their directional stiffnesses.
                 Keyword-only.
+            show_joints: If True, draw RC beam-column joint blocks as
+                translucent panel prisms.  Keyword-only.
             spring_style: Spring glyph — ``"coil"`` (default) or ``"box"``.
                 Keyword-only.
             frame_colors: Optional ``{frame_elem_id: (r, g, b)}`` recolouring
@@ -842,6 +868,9 @@ class ModelViewer:
             self._backend.render_springs(
                 self._springs, style=spring_style, opacity=opacity, node_size=node_size
             )
+
+        if show_joints and self._joints:
+            self._backend.render_joints(self._joints, opacity=0.5, shrink=shrink)
 
         if show_nodes:
             # The full cloud first — it is the *pickable* one, and a pick reports

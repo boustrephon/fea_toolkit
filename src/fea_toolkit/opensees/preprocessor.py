@@ -2334,6 +2334,7 @@ class Preprocessor:
         spec.right_beam_node = right_node
         spec.neg_y_face_node = neg_y_node
         spec.pos_y_face_node = pos_y_node
+        spec.centre = (joint.x, joint.y, joint.z)
         return next_node_tag
 
     @staticmethod

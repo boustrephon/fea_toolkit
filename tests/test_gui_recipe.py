@@ -255,12 +255,16 @@ class TestExampleChooser:
         recipe = window._recipe_controller.panel.recipe
         assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
         assert recipe.steps[0].params["builder"] == "generic_frame"
+        # Opening now auto-runs the recipe; the generic-frame builder needs its
+        # ``code`` parameter first, so the run fails — await it to settle.
+        _await(window)
 
     def test_open_builder_presets_a_fema355c_recipe(self, window):
         window._open_example("builder:fema355c")
         recipe = window._recipe_controller.panel.recipe
         assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
         assert recipe.steps[0].params == {"builder": "fema355c"}
+        _await(window)
 
     def test_open_emits_the_catalogue_id(self, window):
         from qtpy.QtCore import Qt
@@ -284,6 +288,7 @@ class TestExampleChooser:
         recipe = window._recipe_controller.panel.recipe
         assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
         assert recipe.steps[0].params["builder"] == "melo_joint"
+        _await(window)
 
     def test_open_presets_the_pr1_envelope_recipe(self, window):
         window._open_example("lowes_altoontash_joint")
@@ -293,6 +298,7 @@ class TestExampleChooser:
         # The PR1 MCFT envelope the catalogue bakes in reaches the mesh step, so
         # the Level 3 native joint is emitted without the user supplying it.
         assert recipe.steps[1].params.get("joint_shear_panel") is not None
+        _await(window)
 
     def test_open_runs_a_joint_recipe_to_the_meshed_view(self, window):
         window._open_example("melo_joint")
@@ -303,6 +309,28 @@ class TestExampleChooser:
         assert "meshed" in views
         mesh = window._session.store.preprocessed()
         assert mesh.rc_joints["joint"].tier == "joint3d"
+        # The joint block was extracted for rendering (the panel prism, centred
+        # on the joint, so the gap the members were re-pointed around reads as a
+        # joint rather than empty space).
+        assert window._viewer._joints
+        assert window._viewer._joints[0].joint_id == "joint"
+
+    def test_joint_face_node_reports_its_inherited_restraint(self, window):
+        window._open_example("melo_joint")
+        _await(window)
+
+        mesh = window._session.store.preprocessed()
+        face = mesh.rc_joints["joint"].bottom_column_node
+        # The face node exists only in the preprocessed mesh; its out-of-plane
+        # restraint was inherited from the joint node during the split, and the
+        # Inspector must report it from the processed model (not the raw source,
+        # which has no such node).
+        window._inspector.show_object(mesh.nodes[face])
+        table = window._inspector._table
+        rows = {
+            table.item(row, 0).text(): table.item(row, 1).text() for row in range(table.rowCount())
+        }
+        assert "Restraints" in rows
 
 
 class TestModelPresets:

@@ -2672,35 +2672,31 @@ class MainWindow(QMainWindow):
         self._example_dialog.activateWindow()
 
     def _open_example(self, example_id: str) -> None:
-        """Preset the chosen example's ``build_model`` + ``mesh`` recipe.
+        """Preset the chosen example's ``build_model`` + ``mesh`` recipe and run it.
 
         One spelling of "open an example" (anti-pattern 17): a builder id
         (``builder:<name>``) presets through
         :func:`~fea_toolkit.benchmarks.catalogue.builder_recipe`, a catalogue id
         through :func:`~fea_toolkit.benchmarks.catalogue.benchmark_recipe`.  The
-        user-choice ``build_model`` parameters (e.g. the frame code) are edited
-        in the step dialog, not re-picked in a bespoke dialog.
+        recipe is then run immediately, so the example appears in the viewport
+        and the Model Tree (the user-choice ``build_model`` parameters — e.g.
+        the frame code — are edited in the step dialog, then re-run).
         """
         from ..benchmarks.catalogue import benchmark_recipe, builder_recipe
 
         if example_id.startswith("builder:"):
             builder = example_id[len("builder:") :]
             self._recipe_controller.panel.set_recipe(builder_recipe(builder))
-            self.log(
-                f"Preset recipe for {builder!r} (build_model + mesh). "
-                "Edit the step's parameters, then run."
-            )
-            return
-        try:
-            recipe = benchmark_recipe(example_id)
-        except (KeyError, ValueError) as exc:
-            self.log(f"Could not open benchmark {example_id!r}: {exc}", "error")
-            return
-        self._recipe_controller.panel.set_recipe(recipe)
-        self.log(
-            f"Preset recipe for benchmark {example_id!r} (build_model + mesh). "
-            "Edit the step's parameters, then run."
-        )
+            self.log(f"Building example {builder!r} …")
+        else:
+            try:
+                recipe = benchmark_recipe(example_id)
+            except (KeyError, ValueError) as exc:
+                self.log(f"Could not open benchmark {example_id!r}: {exc}", "error")
+                return
+            self._recipe_controller.panel.set_recipe(recipe)
+            self.log(f"Building benchmark {example_id!r} …")
+        self._recipe_controller.run()
 
     def _size_bottom_docks(self) -> None:
         """Keep the Messages and Recipe docks to a fifth of the window height.

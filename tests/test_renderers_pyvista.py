@@ -282,6 +282,50 @@ class TestRenderSprings:
         assert renderer._actors == []
 
 
+def _joint(joint_id="j1", centre=(0.0, 0.0, 0.0)):
+    """Build a minimal :class:`JointGeom` for renderer tests."""
+    from fea_toolkit.plotting.renderers.base import JointGeom
+
+    return JointGeom(
+        joint_id=joint_id,
+        centre=np.array(centre, dtype=float),
+        width=0.3,
+        height=0.45,
+        depth=0.3,
+    )
+
+
+class TestRenderJoints:
+    """``PyVistaRenderer.render_joints`` draws one non-pickable block per joint."""
+
+    def test_render_joints_builds_one_nonpickable_box_per_joint(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_joints([_joint("j1"), _joint("j2", (1.0, 0.0, 0.0))])
+            actors = renderer.actors("joints")
+            assert len(actors) == 2
+            assert all(not a.GetPickable() for a in actors)  # decoration only
+            # A box prism is a six-face solid.
+            assert all(a.mapper.dataset.n_cells == 6 for a in actors)
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+        assert renderer._actors == []
+
+    def test_render_joints_empty_is_a_noop(self):
+        from fea_toolkit.plotting.renderers.pyvista import PyVistaRenderer
+
+        renderer = PyVistaRenderer(off_screen=True)
+        try:
+            renderer.render_joints([])
+            assert renderer.actors("joints") == []
+        finally:
+            renderer.clear()
+            renderer.plotter.close()
+
+
 class TestRenderRigidLinks:
     """A fully-Fixed link draws a thin rigid tie, not a stiffness box."""
 

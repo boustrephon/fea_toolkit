@@ -69,19 +69,31 @@ def object_title(obj: Any) -> str:
     return type(obj).__name__
 
 
-def _support_rows(obj: Any, model: Any) -> list:
+def _support_rows(obj: Any, source_model: Any, processed_model: Any = None) -> list:
     """A node's support rows — restraints and its joint constraint.
 
     Only nodes have them, and a node's conditions live on the *model* rather than
-    on the node, so both the object and the context have to agree.  Anything else,
+    on the node, so both the object and the context have to agree.  The rows are
+    read from the raw source first, then from the preprocessed ``MeshModel``:
+    a panel-face node created by the joint split exists only in the processed
+    model, whose inherited restraint must still be reported.  Anything else,
     and any model that carries none (a results archive), reports nothing.
     """
     from ...model.sap_data import Node
     from ...model.supports import support_rows
 
-    if model is None or not isinstance(obj, Node):
+    if not isinstance(obj, Node):
         return []
-    return support_rows(model, obj.node_id)
+    rows: list = []
+    seen: set = set()
+    for model in (source_model, processed_model):
+        if model is None:
+            continue
+        for name, value in support_rows(model, obj.node_id):
+            if name not in seen:
+                seen.add(name)
+                rows.append((name, value))
+    return rows
 
 
 def _context_rows(obj: Any, model: Any) -> list:
@@ -211,7 +223,7 @@ class PropertyInspector(QWidget):
         self._title.setEnabled(obj is not None)
         rows = (
             describe(obj)
-            + _support_rows(obj, self._source_model)
+            + _support_rows(obj, self._source_model, self._processed_model)
             + _spring_rows(obj, self._source_model, self._processed_model)
             + _meshing_rows(obj, self._source_model)
             + _context_rows(obj, self._source_model)

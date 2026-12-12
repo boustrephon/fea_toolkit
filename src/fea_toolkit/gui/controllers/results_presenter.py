@@ -689,6 +689,14 @@ class ResultsPresenter:
             f"Preprocessed: {len(mesh_model.frame_elements)} frame elements ({detail}), "
             f"{len(mesh_model.area_elements)} area elements."
         )
+        # A joint benchmark ends here with the geometry meshed but no analysis
+        # run yet — point at the next step so the pushover is discoverable
+        # rather than the user having to guess which Analysis-menu entry to use.
+        if getattr(mesh_model, "rc_joints", None):
+            self._log(
+                "This model has RC joint(s). To run the pushover analysis, use "
+                "Analysis \u25b8 Pushover (a modal step is added automatically)."
+            )
         # Record the preprocessed model on the store, so Analysis ▸ Run uses the
         # topology just displayed rather than preprocessing again (P27,
         # refinement 1: preprocessing is a user action, never silent).

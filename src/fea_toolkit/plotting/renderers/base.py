@@ -82,6 +82,24 @@ class SpringGeom:
 
 
 @dataclass
+class JointGeom:
+    """One RC beam-column joint block (``joint3d`` / ``shear_panel`` / ``lowes_altoontash``).
+
+    Drawn as a translucent box of the joint-panel dimensions (``width`` ×
+    ``height`` × ``depth``) centred on ``centre``, so a split joint is visible
+    as a block even though the native element is emitted in place (no line
+    skeleton covers the joint panel).
+    """
+
+    joint_id: str
+    centre: np.ndarray  # shape (3,) — the joint-panel centre
+    width: float  # joint extent along the beam axis (column in-plane depth)
+    height: float  # joint extent along the column axis (beam in-plane depth)
+    depth: float  # joint extent out-of-plane (column width)
+    tier: str = "joint3d"
+
+
+@dataclass
 class NodeGeom:
     """A single node ready for rendering."""
 
@@ -287,6 +305,30 @@ class RenderBackend(ABC):
             opacity: Opacity (0 = transparent, 1 = opaque).
             shrink: Display shrink factor toward each link's midpoint — ``1.0``
                 draws true geometry.
+        """
+        ...
+
+    @abstractmethod
+    def render_joints(
+        self,
+        joints: list[JointGeom],
+        color: tuple[float, float, float] = (0.6, 0.4, 0.7),
+        opacity: float = 0.5,
+        shrink: float = 1.0,
+    ) -> None:
+        """Draw RC beam-column joint blocks as translucent boxes.
+
+        Each box is the joint-panel prism (``width`` × ``height`` × ``depth``)
+        centred on its ``centre``, sized and scaled like the frame skeleton so
+        it sits between the re-pointed members and reads as the joint the split
+        opened up.
+
+        Args:
+            joints: List of joint geometries.
+            color: Box colour, RGB in 0..1.
+            opacity: Box opacity (0 = transparent, 1 = opaque).
+            shrink: Display shrink factor toward each box's centre — ``1.0``
+                draws true panel size.
         """
         ...
 

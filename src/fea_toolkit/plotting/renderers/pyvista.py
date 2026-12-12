@@ -11,6 +11,7 @@ from .base import (
     AnnotationDef,
     FrameGeom,
     HighlightDef,
+    JointGeom,
     LinkGeom,
     NodeGeom,
     RenderBackend,
@@ -874,6 +875,46 @@ class PyVistaRenderer(RenderBackend):
             show_scalar_bar=False,
         )
         self._add_actor(centre_actor, "links")
+
+    # ── RC joints ─────────────────────────────────────────────────────
+
+    def render_joints(
+        self,
+        joints: list[JointGeom],
+        color: tuple[float, float, float] = (0.6, 0.4, 0.7),
+        opacity: float = 0.5,
+        shrink: float = 1.0,
+    ) -> None:
+        """Draw RC beam-column joint blocks as translucent boxes (decoration).
+
+        Each box is the joint-panel prism — ``width`` along the beam axis (X for
+        the standard cruciform), ``height`` along the column axis (Z) and
+        ``depth`` out-of-plane (Y) — centred on the joint ``centre``, scaled by
+        ``shrink`` so a shrunken frame opens up the joint too.  Non-pickable:
+        a joint is a modelling block, not an element a user selects.
+        """
+        if not joints:
+            return
+        p = self.plotter
+        import pyvista as pv
+
+        for joint in joints:
+            cx, cy, cz = joint.centre
+            hw = 0.5 * joint.width * shrink
+            hh = 0.5 * joint.height * shrink
+            hd = 0.5 * joint.depth * shrink
+            box = pv.Box(bounds=(cx - hw, cx + hw, cy - hd, cy + hd, cz - hh, cz + hh))
+            actor = p.add_mesh(
+                box,
+                color=color,
+                opacity=opacity,
+                lighting=False,
+                show_edges=True,
+                edge_color=(0.5, 0.35, 0.55),
+                show_scalar_bar=False,
+            )
+            actor.SetPickable(False)
+            self._add_actor(actor, "joints")
 
     # ── Springs ───────────────────────────────────────────────────────
 
