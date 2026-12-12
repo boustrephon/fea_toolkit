@@ -1,0 +1,121 @@
+"""Melo/Pohoryles C1 / C-EC8 six-face ``Joint3D`` (slab + transverse beams).
+
+The follow-on to ``test_melo_joint.py``: exercises the two ±Y (transverse-beam)
+faces that C-noSLT leaves empty, with the slab modelled as a T-beam effective
+flange on the ±X beams.  This first increment is a build-and-run smoke test of
+the six-face topology — the member-flexure ``Fmax`` comparison (C1 = 63.1 kN,
+C-EC8 = 123.9 kN) is the next increment.
+
+Gated on ``_joint3d_binding_works()`` (the OpenSeesPy 3.8.0
+``element("Joint3D", …)`` no-damage binding is broken on a stock wheel; a local
+rebuild with the ``== 12 → == 0`` fix constructs it).  On a stock wheel the
+build test *xfails* so CI stays green; the section-helper tests always run.
+"""
+
+import openseespy.opensees as ops
+import pytest
+
+from fea_toolkit.benchmarks.melo_slab_joint import (
+    SPECIMENS,
+    build_joint,
+    pushover,
+    t_section_props,
+)
+
+
+def _joint3d_binding_works() -> bool:
+    """Return True if the wheel constructs the ``Joint3D`` no-damage form."""
+    try:
+        ops.wipe()
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i, (x, y, z) in enumerate(
+            [
+                (-1.0, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (0.0, -1.0, 0.0),
+                (0.0, 1.0, 0.0),
+                (0.0, 0.0, -1.0),
+                (0.0, 0.0, 1.0),
+            ]
+        ):
+            ops.node(i + 1, x, y, z)
+        for tag in (20, 21, 22):
+            ops.uniaxialMaterial("Elastic", tag, 1.0e9)
+        ops.element("Joint3D", 100, 1, 2, 3, 4, 5, 6, 1000, 20, 21, 22, 0)
+        return True
+    except Exception:
+        return False
+    finally:
+        ops.wipe()
+
+
+_JOINT3D_BINDING_REASON = (
+    "OpenSeesPy element('Joint3D') no-damage form is broken (routes to the "
+    "unimplemented -damage branch); fixed by a local rebuild, upstream "
+    "OpenSees/OpenSees PR #1882 pending"
+)
+
+joint3d_build = pytest.mark.xfail(
+    not _joint3d_binding_works(), reason=_JOINT3D_BINDING_REASON, strict=True
+)
+
+
+@pytest.fixture(autouse=True)
+def _wipe():
+    ops.wipe()
+    yield
+    ops.wipe()
+
+
+# ═══════════════════════════════════════════════════════════════
+# Section helper (OpenSees-free — always run)
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_t_section_full_flange_area_and_strong_axis():
+    """The full-width flange (1.95 m) adds ~0.2925 m² and dominates the strong axis."""
+    area, iz, iy = t_section_props(1.95)
+    assert area == pytest.approx(0.4275, rel=1e-6)  # 0.135 web + 0.2925 flange
+    # Strong axis (Iy) exceeds the bare 450×300 rectangle (2.278e-3 m⁴).
+    assert iy > 2.278e-3
+    # Weak axis (Iz) exceeds the bare rectangle (1.0125e-3 m⁴).
+    assert iz > 1.0125e-3
+
+
+def test_t_section_web_width_collapses_to_rectangle():
+    """b_eff = beam width (0.30 m) reduces to a 0.30 × 0.60 rectangle."""
+    area, iz, iy = t_section_props(0.30)
+    assert area == pytest.approx(0.18, rel=1e-6)
+    assert iy == pytest.approx(0.30 * 0.60**3 / 12.0, rel=1e-6)  # 0.0054
+    assert iz == pytest.approx(0.60 * 0.30**3 / 12.0, rel=1e-6)  # 0.00135
+
+
+def test_specimens_have_expected_targets():
+    """The two follow-on targets are recorded (Tables 1–2 + results)."""
+    assert SPECIMENS["c1"]["fmax_kn"] == pytest.approx(63.1)
+    assert SPECIMENS["c_ec8"]["fmax_kn"] == pytest.approx(123.9)
+    assert SPECIMENS["c1"]["fc_mpa"] == pytest.approx(23.4)
+    assert SPECIMENS["c_ec8"]["fc_mpa"] == pytest.approx(32.7)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Build-and-run smoke test (xfail on a stock wheel)
+# ═══════════════════════════════════════════════════════════════
+
+
+@joint3d_build
+def test_six_face_joint3d_builds_and_pushes():
+    """The six-face Joint3D (T-beams ±X, transverse beams ±Y) builds and runs.
+
+    Seeding a peak moment and pushing +X recovers that spring moment (the
+    seed→recover property, now with all six faces active), confirming the
+    transverse-beam faces transmit their members' forces without breaking the
+    build or the pushover.
+    """
+    m_peak = 146900.0  # reuse the C-noSLT experimental peak moment as a seed
+    build_joint(ops, m_peak)
+    moments, disp, base_shear = pushover(ops)
+    # push +X drives the x′z′-plane spring (index 1); it plateaus at m_peak.
+    assert moments[1] == pytest.approx(m_peak, rel=0.02)
+    assert disp > 0.0
+    assert abs(base_shear) > 0.0

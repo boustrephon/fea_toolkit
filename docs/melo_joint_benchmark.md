@@ -136,4 +136,7 @@ same convention as `lowes_altoontash_cruciform.py`).
    Pohoryles 2021 (*Eng. Struct.* 234:111991) / Melo 2021 (*MethodsX* 8:101409) —
    landed 2026-12-12.
 3. 🚧 The **joint + slab** specimens (C1, C-EC8) are the follow-on, exercising the
-   slab/transverse-beam faces that C-noSLT leaves empty.
+   slab/transverse-beam faces that C-noSLT leaves empty.  The six-face
+   build-and-run (`benchmarks/melo_slab_joint.py` → `tests/test_melo_slab_joint.py`)
+   landed 2026-12-12; the member-flexure `Fmax` match (C1 = 63.1 kN,
+   C-EC8 = 123.9 kN) is the next increment.
