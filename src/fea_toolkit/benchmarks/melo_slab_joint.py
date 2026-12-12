@@ -306,6 +306,50 @@ def section_fmax_kn(sp: dict, *, b_eff: float = SLAB_WIDTH) -> float:
     return beam_fmax_kn(sp, b_eff=b_eff)
 
 
+def section_manifest_path() -> Path:
+    """Return the committed section-level metrics-manifest path."""
+    return _ASSETS / "melo_slab_joint_section_metrics.json"
+
+
+def write_section_manifest(*, b_eff: float = SLAB_WIDTH) -> dict:
+    """Compute and write the section-level ``Fmax`` manifest (pure Python, no OpenSees).
+
+    For each specimen, sweeps the governing member's neutral axis (column P-M at
+    ``N1`` for C1, T-beam flexure for C-EC8) and compares the resulting lateral
+    force to the experimental peak.  This is the committed metrics manifest
+    consumed by ``papers/melo_slab_joint.qmd`` — it does not require the
+    ``Joint3D`` binding fix (unlike the build-and-run ``write_manifest``).
+
+    Returns:
+        The manifest dict.
+    """
+    manifest = {
+        "lever_m": _LEVER_M,
+        "cover_m": _COVER,
+        "effective_flange_m": b_eff,
+        "equivalent_stress_block": {"alpha1": _ALPHA1, "beta1": _BETA1, "ecu": _ECU},
+        "axial_n": AXIAL_N,
+        "specimens": {},
+    }
+    for key, sp in SPECIMENS.items():
+        col = column_fmax_kn(sp)
+        beam = beam_fmax_kn(sp, b_eff=b_eff)
+        governing = "column" if col < beam else "beam"
+        sec = col if governing == "column" else beam
+        manifest["specimens"][key] = {
+            "label": sp["label"],
+            "fmax_exp_kn": sp["fmax_kn"],
+            "column_fmax_kn": col,
+            "beam_fmax_kn": beam,
+            "section_fmax_kn": sec,
+            "governing_member": governing,
+            "ratio_to_experiment": sec / sp["fmax_kn"],
+        }
+    _ASSETS.mkdir(parents=True, exist_ok=True)
+    section_manifest_path().write_text(json.dumps(manifest, indent=2))
+    return manifest
+
+
 # ═══════════════════════════════════════════════════════════════
 # Model construction
 # ═══════════════════════════════════════════════════════════════
@@ -810,6 +854,8 @@ __all__ = [
     "pushover",
     "pushover_peak",
     "section_fmax_kn",
+    "section_manifest_path",
     "t_section_props",
     "write_manifest",
+    "write_section_manifest",
 ]

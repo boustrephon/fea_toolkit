@@ -1,0 +1,31 @@
+{
+  "lever_m": 1.275,
+  "cover_m": 0.03,
+  "effective_flange_m": 1.95,
+  "equivalent_stress_block": {
+    "alpha1": 0.85,
+    "beta1": 0.8,
+    "ecu": 0.0035
+  },
+  "axial_n": 425000.0,
+  "specimens": {
+    "c1": {
+      "label": "C1",
+      "fmax_exp_kn": 63.1,
+      "column_fmax_kn": 70.89736214180414,
+      "beam_fmax_kn": 71.76430838930713,
+      "section_fmax_kn": 70.89736214180414,
+      "governing_member": "column",
+      "ratio_to_experiment": 1.1235715077940434
+    },
+    "c_ec8": {
+      "label": "C-EC8",
+      "fmax_exp_kn": 123.9,
+      "column_fmax_kn": 216.16767974525632,
+      "beam_fmax_kn": 109.10074833139232,
+      "section_fmax_kn": 109.10074833139232,
+      "governing_member": "beam",
+      "ratio_to_experiment": 0.8805548695027628
+    }
+  }
+}

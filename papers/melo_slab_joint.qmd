@@ -1,0 +1,171 @@
+---
+title: "Validation of the six-face Joint3D against the Melo–Pohoryles C1 / C-EC8 joint+slab specimens"
+subtitle: "The slab and transverse-beam faces close against a measured lateral strength via a section-level capacity check"
+author:
+  - name: "Andrew Mole"
+    affiliation: "Gainbridge Limited (HK)"
+date: "2026-12-12"
+abstract: |
+  The C-noSLT note validated the bidirectional `Joint3D` element against a
+  planar cruciform whose two ±Y (transverse-beam) faces were empty.  This
+  follow-on exercises those faces and the slab: the **C1** (pre-1970 REBA
+  deficiency) and **C-EC8** (Eurocode 8 capacity-designed) joint + slab
+  specimens of the Melo–Pohoryles full-scale campaign.  The six-face `Joint3D`
+  — columns ±Z, T-beams ±X, transverse beams ±Y, the slab a T-beam effective
+  flange — builds and runs.  The nonlinear fibre-section pushover builds but
+  does not converge (the joint's rigid links + fibre sections make the lateral
+  tangent near-singular, §3.13), so the peak lateral force is recovered from a
+  **section-level moment-capacity check**: a single neutral-axis sweep of the
+  governing member.  C1 (column hinging) predicts 70.9 kN against the measured
+  63.1 kN (1.12×); C-EC8 (beam hinging) predicts 109.1 kN against 123.9 kN
+  (0.88× — the gap is the untabulated slab reinforcement).  All numbers are
+  regenerated from a committed metrics manifest.
+format:
+  html:
+    code-fold: true
+    toc: true
+  pdf:
+    execute:
+      echo: false
+number-sections: true
+bibliography: references.bib
+---
+
+# Introduction
+
+The C-noSLT note validated the bidirectional `Joint3D` element against a
+**planar** cruciform — two beams, two columns, and two empty ±Y faces.  That is
+the element's topology for a joint with no transverse beam and no slab, and it
+closed the element's build-and-run behaviour and its joint-shear strength.  It
+did **not** exercise the two faces where a real building's transverse beams and
+slab frame into the joint.  This note does, against the two **joint + slab**
+specimens of the same Melo–Pohoryles campaign [@pohoryles2018]:
+
+- **C1** — the pre-1970 REBA control with slab and transverse beams: a
+  *column-hinging* (weak-column/strong-beam) failure at `Fmax = 63.1 kN`;
+- **C-EC8** — the Eurocode 8 capacity-designed control: a *beam-hinging*
+  (strong-column/weak-beam) failure at `Fmax = 123.9 kN`.
+
+Because both specimens fail in the **members** rather than the joint, this note
+validates the six-face topology and the *member-flexure* strength — the joint
+element's role is to tie all six faces together, not to govern the peak.
+
+# Model
+
+## The six-face Joint3D with slab and transverse beams
+
+The C1/C-EC8 sub-assemblage is built in `benchmarks/melo_slab_joint.py` as a
+planar 3D model (`ndm=3`, `ndf=6`): elastic columns ±Z, T-beams ±X, and
+**transverse beams on the ±Y faces** (825 mm stubs, 450×300 mm, free tips) —
+the faces C-noSLT left empty.  The **slab** is modelled as a **T-beam effective
+flange** on the ±X beams: a `b_eff × 150 mm` flange on top of the 300×450 mm
+web, with `A, Iz, Iy` computed analytically (`t_section_props`).  The full
+monolithic width (`b_eff = 1.95 m`) is the upper bound; the EC2/EC8 §5.3.2.1
+limit (~0.88 m) is the lower.  The three rotational springs are
+elastic-perfectly-plastic; the column base is pinned, the beam tips rollered,
+and the transverse-beam tips are free, matching the reported rig
+[@pohoryles2018; @melo2021].
+
+A **nonlinear** variant (`build_nonlinear_joint`) replaces the columns and
+T-beams with displacement-based fibre sections (Kent–Park confined concrete +
+`Steel02` reinforcement from the paper's Tables 1–4) and holds the column axial
+load `N1 = 425 kN`.  It builds correctly but its lateral pushover does **not**
+converge — see Discussion.
+
+## The specimens
+
+| quantity | C1 | C-EC8 |
+|---|---|---|
+| column | 300 × 300 mm, 8Ø12 | 300 × 300 mm, 8Ø25 |
+| beam | 300 × 450 mm, 4Ø12 top + 3Ø12 bot | 300 × 450 mm, 2Ø16 top + 2Ø16 bot |
+| f′c | 23.4 MPa | 32.7 MPa |
+| rebar fy | 450 MPa | 585 / 595 MPa |
+| slab / transverse beam | 1.95 m × 150 mm / 825 mm | 1.95 m × 150 mm / 825 mm |
+| measured `Fmax` | 63.1 kN | 123.9 kN |
+| failure mode | column hinging | beam hinging |
+
+# Peak-strength comparison
+
+The nonlinear pushover being unavailable, the peak lateral force is recovered
+from a **section-level moment-capacity check**: a single neutral-axis **sweep**
+(bisection over the compression-zone depth) of the governing member, with the
+ACI-style equivalent stress block (`α1 = 0.85`, `β1 = 0.8`, `εcu = 0.0035`) and
+**mean** material strengths (no safety factors — the comparison is against the
+measured peak, not a design capacity).  The member's joint-face moment capacity
+`M` converts to a lateral force through the lever arm
+`L = COLUMN_HALF_HEIGHT − BEAM_DEPTH/2 = 1.275 m` (joint equilibrium, the same
+convention validated in the C-noSLT note).
+
+- **C1** — the column's P-M capacity at `N1 = 425 kN` governs (weak column).
+- **C-EC8** — the T-beam's flexural capacity governs (weak beam), the slab
+  reinforcement being untabulated in Table 1 and therefore omitted.
+
+```{python}
+#| label: load-manifest
+#| echo: false
+#| warning: false
+import json
+from pathlib import Path
+
+MANIFEST = json.loads(
+    Path("../docs/assets/melo_slab_joint/melo_slab_joint_section_metrics.json").read_text()
+)
+```
+
+```{python}
+#| label: tbl-section-fmax
+#| output: asis
+#| warning: false
+print("| specimen | governing member | predicted Fmax (kN) | measured Fmax (kN) | ratio |")
+print("|---|---|---|---|---|")
+for key in ("c1", "c_ec8"):
+    s = MANIFEST["specimens"][key]
+    print(
+        f"| {s['label']} | {s['governing_member']} | "
+        f"{s['section_fmax_kn']:.1f} | {s['fmax_exp_kn']:.1f} | "
+        f"{s['ratio_to_experiment']:.2f} |"
+    )
+```
+
+The governing member flips exactly as the experiments report: C1's **column** is
+the weaker member (weak-column/strong-beam), C-EC8's **beam** is much weaker
+(strong-column/weak-beam).  Both predictions land within ~12 % of the measured
+peak.
+
+# Discussion
+
+Two findings bound this note:
+
+1. **The nonlinear pushover is §3.13-blocked.**  The displacement-based fibre
+   sections build, and the lateral push converges *without* the axial load, but
+   diverges *with* `N1 = 425 kN` (the joint's rigid links + fibre sections make
+   the lateral tangent near-singular).  This is the distributed-plasticity
+   ill-conditioning the toolkit's modelling guidance flags — the displacement-based
+   lumped hinge is the documented robust alternative, and the section-level check
+   is the quick closed-form substitute for the peak.
+2. **C-EC8's 0.88× is the slab reinforcement.**  Table 1 lists only the beam/column
+   bars; the slab's own reinforcement (visible in the paper's Fig. 1, not
+   machine-readable in the text) is omitted, so the T-beam capacity is a lower
+   bound.  The paper itself notes the slab's "stronger contribution … than
+   anticipated" [@pohoryles2018].
+
+# Reproducibility
+
+The comparison reads the committed metrics manifest
+`docs/assets/melo_slab_joint/melo_slab_joint_section_metrics.json`, regenerated
+by `fea_toolkit.benchmarks.melo_slab_joint` (pure Python, no OpenSees — the
+section check does not need the `Joint3D` binding fix):
+
+```{python}
+#| eval: false
+from fea_toolkit.benchmarks.melo_slab_joint import write_section_manifest
+
+write_section_manifest()  # → docs/assets/melo_slab_joint/melo_slab_joint_section_metrics.json
+```
+
+The six-face build-and-run and the nonlinear fibre-section build are covered by
+`tests/test_melo_slab_joint.py` (the build tests *xfail* on a stock wheel
+pending the upstream OpenSees/OpenSees PR #1882 `OPS_Joint3D` fix).
+
+# References {.unnumbered}
+
