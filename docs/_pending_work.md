@@ -104,10 +104,10 @@ committed and the base-shear convention validated, quantifying the element's
 `Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
-in priority order: 1) the two remaining production-path correctness gaps
-**P65 → P64** (apply panel extent + carried end offsets exactly once; wire
-`tier="rigid"` rigid end zones) — P63 (reject a Pinching4-tier joint with no
-`joint_shear_panel` envelope) and P66 (keep a joint load connected through the
+in priority order: 1) the one remaining production-path correctness gap
+**P64** (wire `tier="rigid"` rigid end zones) — P63 (reject a Pinching4-tier
+joint with no `joint_shear_panel` envelope), P65 (apply panel extent + carried
+end offsets exactly once) and P66 (keep a joint load connected through the
 split) landed 2026-12-12; these close the joint path before the DesignSafe
 RC-frame anchors (AC3) build on it; 2) the
 standalone `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles
@@ -389,10 +389,13 @@ generate offsets for only those joints' member ends (a targeted variant of
 Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint` /
 `add_face`.
 
-**Status: 🚧 Not started.**  Each face node is placed at `joint ± half` along the
-member's axis, ignoring a carried longitudinal end offset; the panel extent and the
-member's end offset must each apply once (not twice), offsets on ends the joint does not
-replace preserved, and transverse offsets handled separately.
+**Status: ✅ Landed (2026-12-12).**  `_split_rc_joint` now threads the carried
+offsets through and reduces each member's longitudinal end offset at the joint by
+the panel extent (clamped at zero) so the panel and the rigid zone each apply once.
+The far end's offset and the transverse (`off_y`/`off_z`) offsets are untouched; the
+"beam"/"mpc" offset methods are a no-op (their offsets are already baked into the
+topology).  Tests: `test_joint_split_folds_carried_end_offset` /
+`test_joint_split_subsumes_small_carried_offset`.
 
 **What.**  Pass the carried/effective offsets into `_split_rc_joint` and compute each face
 position from `joint.x/y/z` + the member unit `ux/uy/uz`, offsetting by the member's

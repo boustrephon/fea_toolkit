@@ -1218,7 +1218,7 @@ class Preprocessor:
         # (no topology split — the native ``beamColumnJoint`` element is
         # emitted in place by the builder).
         rc_joints: dict[str, BeamColumnJointSpec] = self._prepare_rc_joints(
-            md, new_elems, new_assigns
+            md, new_elems, new_assigns, carried_offsets
         )
 
         # ── 9. Remove orphan nodes (not referenced by any element) ──
@@ -1645,6 +1645,7 @@ class Preprocessor:
         md: SAPModelData,
         frame_elements: dict[str, FrameElement],
         frame_assignments: dict[str, str],
+        carried_offsets: dict[str, FrameEndOffset],
     ) -> dict[str, BeamColumnJointSpec]:
         """Infer RC beam-column joint specs at RC beam-column joints.
 
@@ -1813,6 +1814,7 @@ class Preprocessor:
                 elements,
                 restraints,
                 next_node_tag,
+                carried_offsets,
             )
             rc_joints[nid] = spec
         return rc_joints
@@ -2075,6 +2077,7 @@ class Preprocessor:
         elements: dict[str, FrameElement],
         restraints: dict[str, Restraint],
         next_node_tag: int,
+        carried_offsets: dict[str, FrameEndOffset],
     ) -> int:
         """Create the panel-face nodes and re-point the members onto them.
 
@@ -2140,6 +2143,21 @@ class Preprocessor:
             joint_restraint = restraints.get(nid)
             if joint_restraint is not None:
                 restraints[node_id] = Restraint(dofs=list(joint_restraint.dofs))
+            # Fold the member's carried longitudinal end offset into the panel
+            # extent: the face already sits half a panel from the centre, so
+            # reduce the carried offset by that half (never below zero) so the
+            # panel and the rigid zone each apply once, not twice (P65).  The
+            # far end's offset and the transverse (off_y/off_z) offsets are
+            # left untouched.  No-op for the "beam"/"mpc" offset methods (their
+            # offsets are already baked into the topology).
+            off = carried_offsets.get(eid)
+            if off is not None:
+                elem = elements[eid]
+                if elem.node_i == nid:
+                    off = replace(off, end_i=max(off.end_i - half, 0.0))
+                else:
+                    off = replace(off, end_j=max(off.end_j - half, 0.0))
+                carried_offsets[eid] = off
             next_node_tag += 1
             return node_id
 

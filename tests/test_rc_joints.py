@@ -12,6 +12,7 @@ import pytest
 from fea_toolkit.model.sap_data import (
     ConcreteRectangularSection,
     FrameElement,
+    FrameEndOffset,
     ISection,
     JointLoad,
     JointPanelZone,
@@ -620,6 +621,32 @@ def test_joint_load_reaches_frame_reactions_balance():
         assert total_fz == pytest.approx(1000.0, rel=1e-5)
     finally:
         ops.wipe()
+
+
+def test_joint_split_folds_carried_end_offset():
+    """A carried member end offset is reduced by the panel extent (P65)."""
+    md = _rc_frame()
+    # The bottom column's J-end (at the joint) carries a 0.3 rigid end offset.
+    md.frame_end_offsets = {"c1": FrameEndOffset(end_j=0.3)}
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+    # The face still sits half the panel (0.25) from the joint centre.
+    assert mm.nodes[spec.bottom_column_node].z == pytest.approx(2.75)
+    # The carried offset is reduced by the panel extent (0.3 - 0.25 = 0.05),
+    # so the panel and the rigid zone each apply once.  The far end is untouched.
+    off = mm.frame_end_offsets["c1"]
+    assert off.end_j == pytest.approx(0.05)
+    assert off.end_i == 0.0
+
+
+def test_joint_split_subsumes_small_carried_offset():
+    """A carried offset smaller than the panel is subsumed (reduced to zero)."""
+    md = _rc_frame()
+    md.frame_end_offsets = {"c1": FrameEndOffset(end_j=0.1)}
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+    assert mm.nodes[spec.bottom_column_node].z == pytest.approx(2.75)
+    assert mm.frame_end_offsets["c1"].end_j == pytest.approx(0.0)
 
 
 def test_fiber_section_zero_torsion_warns():
