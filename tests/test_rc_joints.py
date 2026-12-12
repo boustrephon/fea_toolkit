@@ -13,6 +13,7 @@ from fea_toolkit.model.sap_data import (
     ConcreteRectangularSection,
     FrameElement,
     ISection,
+    JointLoad,
     JointPanelZone,
     LoadPattern,
     Material,
@@ -536,6 +537,89 @@ def test_missing_envelope_rejects_shear_panel():
     md.joint_panel_zones = {"2": JointPanelZone(pz_from="elastic")}
     with pytest.raises(ValueError, match="joint_shear_panel envelope"):
         preprocess_model(md, {"split_elements": False})
+
+
+def test_joint_with_load_keeps_joint_node():
+    """A joint node carrying a load survives the split (it is not orphaned)."""
+    md = _rc_frame()
+    md.joint_loads = [JointLoad(pattern="P1", node_id="2", fx=1000.0)]
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    # Retained by the joint-load retention in the orphan-node pass.
+    assert "2" in mm.nodes
+
+
+def test_builder_ties_joint_node_to_bottom_face():
+    """A retained joint node is tied to the bottom column face via a stiff link."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    md = _rc_frame()
+    md.joint_loads = [JointLoad(pattern="P1", node_id="2", fx=1000.0)]
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+
+    elem_calls = []
+    _orig = ops.element
+
+    def _rec(*args):
+        if args and args[0] == "elasticBeamColumn":
+            elem_calls.append(args)
+        _orig(*args)
+
+    ops.element = _rec
+    try:
+        AnalysisBuilder(mm, {"create_fiber_sections": False, "verbose": False}).build_domain()
+    finally:
+        ops.element = _orig
+        ops.wipe()
+
+    j_tag = mm.nodes["2"].node_tag
+    face_tag = mm.nodes[spec.bottom_column_node].node_tag
+    # One elasticBeamColumn tie links the joint node to the bottom face.
+    tie = [c for c in elem_calls if (c[2], c[3]) == (j_tag, face_tag)]
+    assert len(tie) == 1
+
+
+def test_joint_load_reaches_frame_reactions_balance():
+    """A joint load applied at the split joint reaches the frame (reactions balance)."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    md = _rc_frame()
+    # Planar X-Z frame: out-of-plane (uy, rx, rz) fixed everywhere; base pinned;
+    # beam tips roller (uz + out-of-plane).
+    for nid in ("1", "2", "3", "4", "5"):
+        md.restraints[nid] = Restraint(dofs=[0, 1, 0, 1, 0, 1])
+    md.restraints["1"] = Restraint(dofs=[1, 1, 1, 1, 0, 1])
+    md.restraints["4"] = Restraint(dofs=[0, 1, 1, 1, 0, 1])
+    md.restraints["5"] = Restraint(dofs=[0, 1, 1, 1, 0, 1])
+    # The joint load also *retains* the joint node through the orphan pass.
+    md.joint_loads = [JointLoad(pattern="P1", node_id="2", fz=-1000.0)]
+
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    # Fiber sections (not elastic): the elastic GJ=0 members are singular in 3D.
+    ops.wipe()
+    AnalysisBuilder(mm, {"create_fiber_sections": True, "verbose": False}).build_domain()
+    try:
+        j_tag = mm.nodes["2"].node_tag
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(j_tag, 0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+        ops.constraints("Transformation")
+        ops.numberer("Plain")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1e-6, 50)
+        ops.algorithm("Newton")
+        ops.integrator("LoadControl", 1.0)
+        ops.analysis("Static")
+        assert ops.analyze(1) == 0
+        ops.reactions()
+        total_fz = sum(ops.nodeReaction(t, 3) for t in ops.getNodeTags())
+        assert total_fz == pytest.approx(1000.0, rel=1e-5)
+    finally:
+        ops.wipe()
 
 
 def test_fiber_section_zero_torsion_warns():

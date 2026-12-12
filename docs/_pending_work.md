@@ -104,12 +104,12 @@ committed and the base-shear convention validated, quantifying the element's
 `Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
-in priority order: 1) the three remaining production-path correctness gaps
-**P66 → P65 → P64** (keep a joint load connected through the split; apply panel
-extent + carried end offsets exactly once; wire `tier="rigid"` rigid end zones)
-— P63 (reject a Pinching4-tier joint with no `joint_shear_panel` envelope)
-landed 2026-12-12; these close the joint path before the DesignSafe RC-frame
-anchors (AC3) build on it; 2) the
+in priority order: 1) the two remaining production-path correctness gaps
+**P65 → P64** (apply panel extent + carried end offsets exactly once; wire
+`tier="rigid"` rigid end zones) — P63 (reject a Pinching4-tier joint with no
+`joint_shear_panel` envelope) and P66 (keep a joint load connected through the
+split) landed 2026-12-12; these close the joint path before the DesignSafe
+RC-frame anchors (AC3) build on it; 2) the
 standalone `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles
 2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the follow-on
 that exercises the slab/transverse-beam faces C-noSLT leaves empty.
@@ -406,9 +406,12 @@ offset member at a joint.
 Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint`
 (the four `repoint` calls).
 
-**Status: 🚧 Not started.**  A joint load on the interior joint J is lost when J is split
-into four face nodes and J itself is orphaned — support reactions then fail to balance
-the applied load.
+**Status: ✅ Landed (2026-12-12).**  A joint load retains the joint node J through the
+orphan pass, and the builder ties J to the bottom column face via a **stiff elastic
+link** (not a rigidLink MPC — a Z-axis ``rigidLink("beam")`` has a degenerate geometric
+transformation, and the face is already a slave of the ``Joint3D`` centre node).  The
+joint node keeps its own out-of-plane restraint (the link supplies the in-plane tie),
+and a loaded joint's reactions now balance the applied load.
 
 **What.**  Either provide a connected load-transfer point for J (keep J as a master node
 tied to the face nodes, or re-point the joint load onto a face node) or reject joints with

@@ -2451,6 +2451,47 @@ class ElementMixin:
             ops.element("beamColumnJoint", next_tag, i_tag, j_tag, k_tag, l_tag, *mats)
             next_tag += 1
 
+        # Tie each retained joint node (it carries a joint load / mass) to the
+        # bottom column face so its load transfers through the joint element
+        # rather than sitting on an orphaned node (P66).  A stiff elastic link
+        # is used instead of a rigidLink MPC: a Z-axis rigidLink("beam") MPC has
+        # a degenerate geometric transformation (its local x is colinear with
+        # the default vecxz), and the bottom face is already a slave of the
+        # Joint3D centre node, so an MPC chain would not transfer the load.  A
+        # stiff beam with a get_SAP_vecxz orientation transfers all six DOFs
+        # with the correct offset.  A joint node with no load was already
+        # dropped by the orphan-node pass.
+        ties = [
+            s
+            for s in rc_joints.values()
+            if nodes.get(s.node_id) is not None and s.bottom_column_node
+        ]
+        if ties:
+            all_sec_tags = set(self.section_tags.values())
+            all_sec_tags.update(getattr(self, "_shell_sec_tags", {}).values())
+            all_sec_tags.update(getattr(self, "_shell_sec_variants", {}).values())
+            sec_tag = max(all_sec_tags, default=0) + 1
+            _E, _A, _I, _G, _J = self._rigid_section_properties()
+            ops.section("Elastic", sec_tag, _E, _A, _I, _I, _G, _J)
+            for spec in ties:
+                j_nd = nodes[spec.node_id]
+                face = nodes[spec.bottom_column_node]
+                vecxz = get_SAP_vecxz(
+                    np.array([j_nd.x - face.x, j_nd.y - face.y, j_nd.z - face.z]), 0.0
+                )
+                ops.geomTransf("Linear", next_tag, *vecxz)
+                ops.element(
+                    "elasticBeamColumn",
+                    next_tag,
+                    j_nd.node_tag,
+                    face.node_tag,
+                    sec_tag,
+                    next_tag,
+                    "-mass",
+                    0.0,
+                )
+                next_tag += 1
+
     def _emit_shear_panel_joint(
         self,
         spec,
