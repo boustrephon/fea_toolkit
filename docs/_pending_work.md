@@ -10,7 +10,7 @@ category: [planning]
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-11).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-12).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -100,10 +100,15 @@ the Kim–LaFave–Song strength benchmark (formula-first, 2026-12-10) plus the
 `Joint3D` (`τ_jh,exp = 3.63 MPa` from `Fmax = 45.2 kN` vs the KLS `τ_max = 2.97
 MPa`, ratio 0.82).  The fixed-wheel run landed 2026-12-11: the manifest is
 committed and the base-shear convention validated, quantifying the element's
-`τ·V_joint` lever as a **1.275×** over-prediction of `Fmax`.  Two items remain:
-1) the standalone `papers/melo_joint.qmd` + `references.bib` entries for
-Pohoryles 2021 / Melo 2021; 2) the joint + slab specimens (C1, C-EC8) — the
-follow-on that exercises the slab/transverse-beam faces C-noSLT leaves empty.
+`τ·V_joint` lever as a **1.275×** over-prediction of `Fmax`.  The remaining work,
+in priority order: 1) the four production-path correctness gaps **P63 → P66 →
+P65 → P64** (gate the joint split on a resolved shear-panel envelope; keep a
+joint load connected through the split; apply panel extent + carried end
+offsets exactly once; wire `tier="rigid"` rigid end zones) — these close the
+joint path before the DesignSafe RC-frame anchors (AC3) build on it; 2) the
+standalone `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles
+2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the follow-on
+that exercises the slab/transverse-beam faces C-noSLT leaves empty.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
