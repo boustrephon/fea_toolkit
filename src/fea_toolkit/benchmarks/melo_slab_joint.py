@@ -167,6 +167,145 @@ def t_section_props(b_eff: float) -> tuple[float, float, float]:
     return area, iz, iy
 
 
+#: Lateral-force lever arm (m) from a member's joint-face moment capacity to the
+#: applied lateral force.  Joint equilibrium gives M_member = V·L with
+#: L = COLUMN_HALF_HEIGHT − BEAM_DEPTH/2 = 1.275 m (each column/beam carries half
+#: the joint's total moment V·(H_col − h_b); validated in the C-noSLT benchmark's
+#: base-shear convention, V = M_joint/(H_col − h_b) with M_joint = 2·M_member).
+_LEVER_M = COLUMN_HALF_HEIGHT - BEAM_DEPTH / 2.0
+
+# Equivalent-stress-block constants (ACI-style, mean values — no safety factors,
+# since the comparison is against the experimental peak, not a design capacity).
+_ALPHA1 = 0.85
+_BETA1 = 0.8
+_ECU = 0.0035  # ultimate concrete compressive strain
+
+
+def _rect_moment_capacity_nm(
+    b: float,
+    h: float,
+    bars: list[tuple[float, float]],
+    fc_pa: float,
+    fy_pa: float,
+    n_ax_n: float,
+) -> float:
+    """Mean moment capacity (N·m) of a rectangular section at axial load ``n_ax_n``.
+
+    A single neutral-axis **sweep** (bisection over the compression-zone depth
+    ``c``) — the quick equivalent-stress-block path, in place of a full N-M-M
+    surface.  Concrete is ``α1·fc`` over ``β1·c``; reinforcement is
+    elasto-plastic at ``fy``.
+
+    Args:
+        b: Section width (m).
+        h: Section depth (m), compression face at ``y=0``.
+        bars: ``(area_m², y_m)`` point-areas, ``y`` from the compression face.
+        fc_pa: Concrete strength (Pa).
+        fy_pa: Reinforcement yield (Pa).
+        n_ax_n: Axial force (N), compression positive.
+
+    Returns:
+        The moment capacity (N·m) about the section centroid.
+    """
+    es = _ES_STEEL
+
+    def axial(c: float) -> float:
+        a = min(_BETA1 * c, h)
+        conc = _ALPHA1 * fc_pa * b * a
+        steel = 0.0
+        for area, y in bars:
+            e = _ECU * (c - y) / c
+            steel += area * max(-fy_pa, min(fy_pa, es * e))
+        return conc + steel
+
+    # Bisect c in (0, 4h) to satisfy axial equilibrium.
+    lo, hi = 0.0, 4.0 * h
+    for _ in range(80):
+        mid = 0.5 * (lo + hi)
+        if axial(mid) > n_ax_n:
+            hi = mid
+        else:
+            lo = mid
+    c = 0.5 * (lo + hi)
+
+    # Moment about the centroid (h/2), compression positive.
+    a = min(_BETA1 * c, h)
+    m = _ALPHA1 * fc_pa * b * a * (h / 2.0 - a / 2.0)
+    for area, y in bars:
+        e = _ECU * (c - y) / c
+        m += area * max(-fy_pa, min(fy_pa, es * e)) * (h / 2.0 - y)
+    return abs(m)
+
+
+def _column_bars(sp: dict) -> list[tuple[float, float]]:
+    """Column 8-bar layout (3+2+3): ``(area, y_from_compression_face)``."""
+    area = _bar_area(sp["col_dbl_m"])
+    d = COL_DEPTH  # 0.30 m, square
+    return [
+        (area, _COVER),  # 3 top bars (compression face)
+        (area, _COVER),
+        (area, _COVER),
+        (area, d / 2.0),  # 2 middle bars
+        (area, d / 2.0),
+        (area, d - _COVER),  # 3 bottom bars (tension face)
+        (area, d - _COVER),
+        (area, d - _COVER),
+    ]
+
+
+def _beam_bars(sp: dict) -> list[tuple[float, float]]:
+    """Beam bars (top compression + bottom tension): ``(area, y)`` for the T-beam.
+
+    The T-beam is treated as a rectangle of width ``b_eff`` and total depth
+    ``BEAM_DEPTH + SLAB_DEPTH`` (the neutral axis is within the 150 mm flange for
+    these lightly-reinforced beams, so the rectangular approximation is exact).
+    The slab *reinforcement* is not tabulated in Table 1, so it is omitted.
+    """
+    area = _bar_area(sp["beam_dbl_m"])
+    h = BEAM_DEPTH + SLAB_DEPTH  # 0.60 m
+    top = [(area, _COVER) for _ in range(sp["beam_top_n"])]
+    bot = [(area, h - _COVER) for _ in range(sp["beam_bot_n"])]
+    return top + bot
+
+
+def column_fmax_kn(sp: dict) -> float:
+    """C1 column-hinging ``Fmax`` (kN): column moment capacity at N1 ÷ lever.
+
+    The column's moment capacity is the P-M point at the 425 kN axial load
+    (the pre-stress ``N1``), converted to a lateral force by the lever arm
+    ``_LEVER_M`` (joint equilibrium, validated in the C-noSLT benchmark).
+    """
+    fc = sp["fc_mpa"] * 1e6
+    m_col = _rect_moment_capacity_nm(
+        COL_DEPTH, COL_DEPTH, _column_bars(sp), fc, sp["col_fy_pa"], AXIAL_N
+    )
+    return m_col / _LEVER_M / 1000.0
+
+
+def beam_fmax_kn(sp: dict, *, b_eff: float = SLAB_WIDTH) -> float:
+    """C-EC8 beam-hinging ``Fmax`` (kN): T-beam moment capacity ÷ lever.
+
+    The T-beam is treated as a rectangle of width ``b_eff`` and total depth
+    ``BEAM_DEPTH + SLAB_DEPTH`` (neutral axis within the flange); the slab
+    reinforcement is not tabulated in Table 1, so the result is a lower bound.
+    """
+    fc = sp["fc_mpa"] * 1e6
+    h = BEAM_DEPTH + SLAB_DEPTH
+    m_beam = _rect_moment_capacity_nm(b_eff, h, _beam_bars(sp), fc, sp["beam_fy_pa"], 0.0)
+    return m_beam / _LEVER_M / 1000.0
+
+
+def section_fmax_kn(sp: dict, *, b_eff: float = SLAB_WIDTH) -> float:
+    """Member-flexure ``Fmax`` (kN) for a specimen — column (C1) or beam (C-EC8).
+
+    C1 fails by column hinging, C-EC8 by beam hinging, so the governing member
+    differs; both convert to a lateral force through ``_LEVER_M``.
+    """
+    if sp["label"] == "C1":
+        return column_fmax_kn(sp)
+    return beam_fmax_kn(sp, b_eff=b_eff)
+
+
 # ═══════════════════════════════════════════════════════════════
 # Model construction
 # ═══════════════════════════════════════════════════════════════
@@ -663,11 +802,14 @@ __all__ = [
     "SLAB_WIDTH",
     "SPECIMENS",
     "TRANS_BEAM_LENGTH",
+    "beam_fmax_kn",
     "build_joint",
     "build_nonlinear_joint",
+    "column_fmax_kn",
     "manifest_path",
     "pushover",
     "pushover_peak",
+    "section_fmax_kn",
     "t_section_props",
     "write_manifest",
 ]

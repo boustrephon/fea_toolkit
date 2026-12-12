@@ -17,9 +17,12 @@ import pytest
 
 from fea_toolkit.benchmarks.melo_slab_joint import (
     SPECIMENS,
+    beam_fmax_kn,
     build_joint,
     build_nonlinear_joint,
+    column_fmax_kn,
     pushover,
+    section_fmax_kn,
     t_section_props,
 )
 
@@ -97,6 +100,39 @@ def test_specimens_have_expected_targets():
     assert SPECIMENS["c_ec8"]["fmax_kn"] == pytest.approx(123.9)
     assert SPECIMENS["c1"]["fc_mpa"] == pytest.approx(23.4)
     assert SPECIMENS["c_ec8"]["fc_mpa"] == pytest.approx(32.7)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Section-level moment-capacity check (OpenSees-free — always run)
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_section_fmax_reproduces_experiment_within_15pct():
+    """The member-flexure section sweep reproduces Fmax to ~15 % for both.
+
+    C1 (column hinging) comes in ~12 % high (the axial-load P-M enhancement is
+    approximate); C-EC8 (beam hinging) comes in ~12 % low (the slab
+    reinforcement is not tabulated in Table 1, so the beam capacity is a lower
+    bound).
+    """
+    assert section_fmax_kn(SPECIMENS["c1"]) == pytest.approx(63.1, rel=0.15)
+    assert section_fmax_kn(SPECIMENS["c_ec8"]) == pytest.approx(123.9, rel=0.15)
+
+
+def test_c1_is_column_governed():
+    """C1 fails by column hinging — the column, not the beam, is the weaker member."""
+    assert column_fmax_kn(SPECIMENS["c1"]) < beam_fmax_kn(SPECIMENS["c1"])
+
+
+def test_cec8_is_beam_governed():
+    """C-EC8 is capacity-designed (strong-column/weak-beam) — the beam is much weaker."""
+    assert beam_fmax_kn(SPECIMENS["c_ec8"]) < 0.6 * column_fmax_kn(SPECIMENS["c_ec8"])
+
+
+def test_section_fmax_dispatches_to_governing_member():
+    """The dispatch picks the governing member for each specimen."""
+    assert section_fmax_kn(SPECIMENS["c1"]) == pytest.approx(column_fmax_kn(SPECIMENS["c1"]))
+    assert section_fmax_kn(SPECIMENS["c_ec8"]) == pytest.approx(beam_fmax_kn(SPECIMENS["c_ec8"]))
 
 
 # ═══════════════════════════════════════════════════════════════

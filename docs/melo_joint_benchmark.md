@@ -135,11 +135,11 @@ same convention as `lowes_altoontash_cruciform.py`).
 2. ✅ Standalone `papers/melo_joint.qmd` + `references.bib` entries for
    Pohoryles 2021 (*Eng. Struct.* 234:111991) / Melo 2021 (*MethodsX* 8:101409) —
    landed 2026-12-12.
-3. 🚧 The **joint + slab** specimens (C1, C-EC8) are the follow-on, exercising the
-   slab/transverse-beam faces that C-noSLT leaves empty.  The six-face
-   build-and-run (`benchmarks/melo_slab_joint.py` → `tests/test_melo_slab_joint.py`)
-   landed 2026-12-12; the nonlinear fibre-section model (`build_nonlinear_joint`)
-   builds but its lateral pushover does not converge (the `Joint3D` rigid links +
-   fibre sections make the tangent near-singular — §3.13), so the member-flexure
-   `Fmax` match (C1 = 63.1 kN, C-EC8 = 123.9 kN) is pending a section-level
-   moment-capacity check.
+3. ✅ The **joint + slab** specimens (C1, C-EC8) — exercising the slab/transverse-beam
+   faces that C-noSLT leaves empty.  The six-face build-and-run landed 2026-12-12;
+   the nonlinear fibre-section model (`build_nonlinear_joint`) builds but its
+   pushover is §3.13-blocked (near-singular tangent).  The section-level
+   moment-capacity check (`section_fmax_kn`, the quick neutral-axis sweep) landed
+   2026-12-12: **C1 = 70.9 kN** (column-hinging, 1.12× the measured 63.1 kN) and
+   **C-EC8 = 109.1 kN** (beam-hinging, 0.88× the measured 123.9 kN — the gap is
+   the untabulated slab reinforcement).
