@@ -104,15 +104,14 @@ committed and the base-shear convention validated, quantifying the element's
 `Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
 panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
 The remaining work,
-in priority order: 1) the one remaining production-path correctness gap
-**P64** (wire `tier="rigid"` rigid end zones) — P63 (reject a Pinching4-tier
-joint with no `joint_shear_panel` envelope), P65 (apply panel extent + carried
-end offsets exactly once) and P66 (keep a joint load connected through the
-split) landed 2026-12-12; these close the joint path before the DesignSafe
-RC-frame anchors (AC3) build on it; 2) the
-standalone `papers/melo_joint.qmd` + `references.bib` entries for Pohoryles
-2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the follow-on
-that exercises the slab/transverse-beam faces C-noSLT leaves empty.
+in priority order: 1) the standalone `papers/melo_joint.qmd` + `references.bib`
+entries for Pohoryles 2021 / Melo 2021; 2) the joint + slab specimens (C1,
+C-EC8) — the follow-on that exercises the slab/transverse-beam faces C-noSLT
+leaves empty.  All four production-path correctness gaps — P63 (reject a
+Pinching4-tier joint with no `joint_shear_panel` envelope), P64 (`tier="rigid"`
+rigid end zones), P65 (panel extent + carried end offsets exactly once) and P66
+(joint-load retention) — landed 2026-12-12, closing the joint path before the
+DesignSafe RC-frame anchors (AC3) build on it.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -370,10 +369,14 @@ config, and updates `test_rc_joints.py` / `test_set_model_verbs.py` /
 Source: review finding (2026-12-11) — `docs/rc_joint_model.md` (Level 1) + the
 `set_joint_model` verb.
 
-**Status: 🚧 Not started.**  `set_joint_model` with `tier="rigid"` currently just
-`continue`s in `_prepare_rc_joints`; the Level-1 semantics — rigid end zones on the
-members at only the selected joints, even when `rigid_end_zones=False` and no offsets
-are authored — are not wired.
+**Status: ✅ Landed (2026-12-12).**  `run()` step 3 now resolves the rigid-tier
+joints (``set_joint_model(tier="rigid")``) via ``_rigid_tier_joint_nodes`` *before*
+offset generation, derives their end zones (a ``derive_rigid_end_offsets`` result
+filtered to the joint ends) and merges them into ``effective_offsets`` so the
+members shorten at only the selected joints, even when ``rigid_end_zones=False``;
+unselected ends and explicit offsets stay unchanged.  Tests:
+``test_rigid_tier_applies_end_zones_at_selected_joint`` /
+``test_set_joint_model_rigid_tier_applies_end_zones``.
 
 **What.**  Resolve rigid-tier joints *before* offset generation (step 3 of `run()`), then
 generate offsets for only those joints' member ends (a targeted variant of

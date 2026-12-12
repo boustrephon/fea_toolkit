@@ -187,14 +187,18 @@ def test_set_joint_model_scoped_to_selected_joint():
     assert set(mm.rc_joints) == {"2"}  # node 3 is not selected, not modelled
 
 
-def test_set_joint_model_rigid_tier_emits_no_joint():
+def test_set_joint_model_rigid_tier_applies_end_zones():
     md = _rc_frame()
     ctx = StepContext(md)
     run_set_joint_model(
         ctx, Step("set_joint_model", selection=Selection(node_ids=["2"]), params={"tier": "rigid"})
     )
     mm = preprocess_model(ctx.model_data, {"split_elements": False})
+    # The rigid tier emits no joint element, but applies Level-1 end zones at
+    # the selected joint (0.5 factor × the 0.5 m beam depth).
     assert mm.rc_joints == {}
+    assert mm.frame_end_offsets["c1"].end_j == pytest.approx(0.25)
+    assert mm.frame_end_offsets["c1"].end_i == 0.0
 
 
 def test_set_joint_model_shear_panel_tier_sets_spec_tier():

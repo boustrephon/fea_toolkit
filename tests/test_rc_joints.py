@@ -649,6 +649,29 @@ def test_joint_split_subsumes_small_carried_offset():
     assert mm.frame_end_offsets["c1"].end_j == pytest.approx(0.0)
 
 
+def test_rigid_tier_applies_end_zones_at_selected_joint():
+    """``set_joint_model(tier="rigid")`` applies Level-1 end zones at the joint (P64)."""
+    from fea_toolkit.model.sap_data import OVERRIDE_JOINT_MODEL, ModellingOverride
+
+    md = _rc_frame()
+    md.modelling_overrides = [
+        ModellingOverride(
+            kind=OVERRIDE_JOINT_MODEL,
+            params={"tier": "rigid", "bond": "strong", "bars": {}},
+            selection="node=2",
+        )
+    ]
+    mm = preprocess_model(md, {"split_elements": False})
+    # The rigid tier emits no joint element, but the joint's members carry
+    # rigid end zones (0.5 factor × the intersecting member's depth).
+    assert mm.rc_joints == {}
+    col = mm.frame_end_offsets["c1"]
+    assert col.end_j == pytest.approx(0.5 * 0.5)  # 0.25 (beam depth)
+    assert col.end_i == 0.0  # far (base) end untouched
+    beam = mm.frame_end_offsets["b1"]
+    assert beam.end_j == pytest.approx(0.5 * 0.4)  # 0.2 (column depth)
+
+
 def test_fiber_section_zero_torsion_warns():
     """A fiber section without a torsion constant warns instead of failing opaquely.
 

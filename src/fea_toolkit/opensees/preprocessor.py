@@ -878,6 +878,45 @@ class Preprocessor:
             auto.update(effective_offsets)
             effective_offsets = auto
 
+        # P64: rigid-tier joints (``set_joint_model(tier="rigid")``) apply
+        # Level-1 end zones at only those joints' member ends, even when
+        # ``rigid_end_zones`` is off.  The full auto derivation is filtered to
+        # the rigid-tier joints; explicit offsets still win per end.
+        rigid_joints = self._rigid_tier_joint_nodes(md, new_elems)
+        if rigid_joints:
+            auto = derive_rigid_end_offsets(
+                new_elems,
+                new_assigns,
+                md.nodes,
+                md.sections,
+                factor=float(self.config.get("rigid_offset_factor", 0.5)),
+                absolute=self.config.get("rigid_offset_absolute"),
+                verbose=self.config.get("verbose", False),
+            )
+            for eid, elem in new_elems.items():
+                if getattr(elem, "inactive", False):
+                    continue
+                off = auto.get(eid)
+                if off is None:
+                    continue
+                ni_in = elem.node_i in rigid_joints
+                nj_in = elem.node_j in rigid_joints
+                if not ni_in and not nj_in:
+                    continue
+                rigid_off = FrameEndOffset(
+                    end_i=off.end_i if ni_in else 0.0,
+                    end_j=off.end_j if nj_in else 0.0,
+                )
+                existing = effective_offsets.get(eid)
+                if existing is None:
+                    effective_offsets[eid] = rigid_off
+                else:
+                    effective_offsets[eid] = replace(
+                        existing,
+                        end_i=existing.end_i or rigid_off.end_i,
+                        end_j=existing.end_j or rigid_off.end_j,
+                    )
+
         if effective_offsets:
             method = self._rigid_offset_method()
             if method == "jntOffset":
@@ -1639,6 +1678,39 @@ class Preprocessor:
         for beam in spec.beams:
             _apply(beam.top, bars.get("beam_top") or {})
             _apply(beam.bottom, bars.get("beam_bottom") or {})
+
+    def _rigid_tier_joint_nodes(
+        self,
+        md: SAPModelData,
+        elements: dict[str, FrameElement],
+    ) -> set[str]:
+        """Return the RC beam-column joint nodes scoped to the rigid tier.
+
+        ``set_joint_model(tier="rigid")`` selects Level-1 rigid end zones at the
+        selected joints (no joint element).  This resolves those overrides to the
+        nodes that are actually RC beam-column joints (shared by ≥1 column and
+        ≥1 beam) so ``run()`` step 3 can generate their end zones before the
+        offset application.
+        """
+        overrides = self._resolve_joint_model_overrides(md)
+        rigid = {nid for nid, p in overrides.items() if p.get("tier") == "rigid"}
+        if not rigid:
+            return set()
+        nodes = md.nodes
+        cols: set[str] = set()
+        beams: set[str] = set()
+        for eid, elem in elements.items():
+            if getattr(elem, "inactive", False):
+                continue
+            ni = nodes.get(elem.node_i)
+            nj = nodes.get(elem.node_j)
+            if ni is None or nj is None:
+                continue
+            dx, dy, dz = nj.x - ni.x, nj.y - ni.y, nj.z - ni.z
+            vert = abs(dz) >= abs(dx) and abs(dz) >= abs(dy)
+            (cols if vert else beams).add(elem.node_i)
+            (cols if vert else beams).add(elem.node_j)
+        return rigid & cols & beams
 
     def _prepare_rc_joints(
         self,
