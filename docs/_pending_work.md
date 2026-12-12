@@ -1405,6 +1405,12 @@ provisional 25 % `Fmax` tolerance resolved to a documented **1.275×** factor
 Pohoryles 2021 / Melo 2021; 3) the joint + slab specimens (C1, C-EC8) — the
 follow-on that exercises the slab/transverse-beam faces C-noSLT leaves empty.
 
+**Remaining (production path).**  A 2026-12-11 review of the four-face split and
+joint preprocessing found four open correctness gaps, recorded as **P63** (gate
+the split on a resolved shear-panel envelope), **P64** (`tier="rigid"` rigid end
+zones), **P65** (apply panel extent + carried end offsets exactly once) and
+**P66** (keep a joint load connected through the split).
+
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
 `beamColumnJoint` element matches the digitised ratio (0.47 vs 0.48), closing
