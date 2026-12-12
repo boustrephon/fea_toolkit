@@ -93,6 +93,50 @@ parameters) rather than stress-distortion.  The `joint_shear_panel` config
 envelope (already consumed by the `shear_panel` / `lowes_altoontash` tiers) is
 the natural source of those parameters once a post-peak law is calibrated.
 
+### Joint-node load retention — a stiff link, not an MPC
+
+A joint load (a `JOINT LOADS - FORCE`, or the `MASS SOURCE → JOINT LOADS`
+seismic-mass lump) applied at the *interior joint node* J must survive the
+face split.  The split re-points the members onto the face nodes, leaving J
+itself with no element — so without a fix the load sits on an orphaned node and
+the support reactions never balance (P66).
+
+The fix keeps J as a **load-application node** and ties it back to the joint:
+
+1. The Preprocessor's orphan-node pass already **retains** a joint node that
+   carries a load (it is added to the `referenced` set), so J survives the
+   split.  J keeps its own out-of-plane restraint; the face nodes inherit it.
+2. The builder ties J to the **bottom column face** with a **stiff elastic
+   `elasticBeamColumn`** (the same ≈1000×-member-stiffness section the
+   `offset_rigid_links` "beam" fallback uses, oriented with `get_SAP_vecxz`).
+
+**Why a stiff link, not a `rigidLink("beam")` MPC.**  Two concrete OpenSees
+blockers ruled out the MPC, discovered empirically while implementing P66:
+
+1. **Degenerate orientation.**  A `rigidLink("beam")` between J and the bottom
+   column face is a *vertical* (Z-axis) link, and its default geometric
+   transformation is colinear with the default `vecxz` — the local axes are
+   undefined, the link does not transfer the load (the reaction appears at J
+   itself, not at the support).
+2. **MPC chain.**  The bottom face is *already* a slave of the `Joint3D`
+   element's internal centre node (the element ties its six faces to a centre
+   node it creates).  A second MPC also referencing the face would make it both
+   a slave (of the centre) and a master (of J), which the `Transformation`
+   handler does not resolve — the load again fails to transfer.
+
+A stiff *element* avoids both: it has a proper (non-degenerate) orientation via
+`get_SAP_vecxz`, and it is an ordinary element with no constraint ordering, so
+the face being an MPC slave elsewhere is irrelevant.  The link transfers all six
+DOFs with the correct offset (a lateral load at J produces the right moment
+about the face), and J's own out-of-plane restraint closes the torsional DOF
+that the link's `GJ` does not carry.
+
+**Limitation.**  The tie is to the bottom column face, so J follows that face's
+rigid motion rather than the joint block's average; for a planar interior joint
+this is the natural choice (the column passes through the joint).  The
+alternative — re-pointing the load onto a face — was rejected for fidelity: it
+would move the load's application point off the joint centre.
+
 ## Data model — `BeamColumnJointSpec`
 
 Follow the existing **declarative pattern**: the Preprocessor computes the spec
