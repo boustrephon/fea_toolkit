@@ -352,6 +352,105 @@ def test_builder_emits_native_joint():
     assert names.count("Pinching4") == 1
 
 
+def test_joint3d_tier_creates_six_faces_and_peak_moment():
+    """The ``joint3d`` tier splits the joint into six faces and resolves the KLS peak.
+
+    The bidirectional ``Joint3D`` element needs the four in-plane face nodes plus
+    the two empty ±Y (out-of-plane) faces, and carries a positive Kim–LaFave–Song
+    peak moment (no ``joint_shear_panel`` envelope is required).
+    """
+    mm = preprocess_model(_rc_frame(), {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+    assert spec.tier == "joint3d"
+
+    # The two ±Y faces sit at ±depth/2 (0.4/2 = 0.2) along the out-of-plane axis.
+    assert spec.neg_y_face_node and spec.pos_y_face_node
+    ny = mm.nodes[spec.neg_y_face_node]
+    py = mm.nodes[spec.pos_y_face_node]
+    assert (ny.x, ny.y, ny.z) == pytest.approx((0.0, -0.2, 3.0))
+    assert (py.x, py.y, py.z) == pytest.approx((0.0, 0.2, 3.0))
+
+    # The KLS peak moment is positive (beam rebar → BI → τ_max → M_peak).
+    assert spec.joint3d_peak_moment > 0
+
+
+def test_joint3d_peak_moment_matches_kls():
+    """The KLS peak moment is τ_max · V_joint for the inferred beam BI."""
+    import math
+
+    from fea_toolkit.capacity.kim_lafave_song import (
+        joint_shear_equivalent_moment,
+        joint_shear_stress_pa,
+    )
+
+    spec = _spec(_rc_frame(), joint_model="joint3d")
+
+    # Beam: 5 Ø16 (3 top + 2 bottom), gross 0.3 × 0.5, fy 500 MPa, fc 30 MPa.
+    a_s = 5 * math.pi / 4.0 * 0.016**2
+    bi = (a_s / (0.3 * 0.5)) * (500.0e6 / 30.0e6)
+    tau = joint_shear_stress_pa(30.0e6, bi, "interior")
+    expected = joint_shear_equivalent_moment(tau, 0.4 * 0.5 * 0.4)
+    assert spec.joint3d_peak_moment == pytest.approx(expected, rel=1e-9)
+
+
+def test_builder_emits_joint3d():
+    """The builder emits the bidirectional ``Joint3D`` from the spec (3 EPP springs)."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    md = _rc_frame()
+    mm = preprocess_model(md, {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+
+    joint3d_calls = []
+    mat_calls = []
+    _orig_elem = ops.element
+    _orig_mat = ops.uniaxialMaterial
+
+    def _rec_mat(*args):
+        if args and isinstance(args[1], int):
+            mat_calls.append(args)
+        _orig_mat(*args)
+
+    def _rec_elem(*args):
+        if args and args[0] == "Joint3D":
+            # Record only — construction is gated on the upstream binding fix.
+            joint3d_calls.append(args)
+        else:
+            _orig_elem(*args)
+
+    ops.element = _rec_elem
+    ops.uniaxialMaterial = _rec_mat
+    try:
+        AnalysisBuilder(mm, {"create_fiber_sections": True, "verbose": False}).build_domain()
+    finally:
+        ops.element = _orig_elem
+        ops.uniaxialMaterial = _orig_mat
+        ops.wipe()
+
+    assert len(joint3d_calls) == 1
+    args = joint3d_calls[0]
+    # element("Joint3D", tag, n1..n6, centre_tag, mat1, mat2, mat3, LrgDsp)
+    assert args[2:8] == (
+        mm.nodes[spec.left_beam_node].node_tag,
+        mm.nodes[spec.right_beam_node].node_tag,
+        mm.nodes[spec.neg_y_face_node].node_tag,
+        mm.nodes[spec.pos_y_face_node].node_tag,
+        mm.nodes[spec.bottom_column_node].node_tag,
+        mm.nodes[spec.top_column_node].node_tag,
+    )
+    assert args[12] == 0  # no-damage flag
+    spring_mats = list(args[9:12])
+    assert len(spring_mats) == 3
+    steel01 = [m for m in mat_calls if m[0] == "Steel01" and m[1] in spring_mats]
+    assert len(steel01) == 3
+    # Each spring is EPP (b = 0), seeded at the KLS peak moment.
+    for _name, _tag, fy, _e0, b in steel01:
+        assert fy == pytest.approx(spec.joint3d_peak_moment)
+        assert b == 0.0
+
+
 def test_face_nodes_inherit_joint_restraint():
     """The four panel-face nodes inherit the joint node's restraint.
 

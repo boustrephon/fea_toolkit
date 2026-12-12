@@ -38,8 +38,9 @@ each a production role:
 | Level | Model | Springs | Role |
 |---|---|---|---|
 | 1 | rigid joint end zones (`rigid_end_zones`, `rigid_link_mpc`) ✅ | 0 | **default** — design of capacity-designed frames |
-| 2 | shear-panel spring (single nonlinear rotational spring) ✅ | 1 | **default nonlinear** — assessment where joint shear may matter |
-| 3 | native `beamColumnJoint` (Lowes–Altoontash) | 13 | **opt-in** — existing non-ductile joints, research |
+| — | bidirectional `Joint3D` (Altoontash–Deierlein) ✅ | 3 | **default nonlinear** — the priority production joint (KLS-calibrated) |
+| 2 | shear-panel spring (single nonlinear rotational spring) ✅ | 1 | simplified single-spring alternative |
+| 3 | native `beamColumnJoint` (Lowes–Altoontash) | 13 | **opt-in validator + assessment** of existing non-ductile joints |
 
 `joint_extents` already composes Level 1 with an explicit joint panel (it
 subtracts the panel dimension from the derived rigid offset), so Levels 2/3 do
@@ -62,11 +63,35 @@ evaluation* tool for the case where the joint **does** govern — existing
 non-ductile joints with little transverse reinforcement, where joint shear and
 bar-slip dominate (exactly the Park–Ruitong Unit 1 specimen).
 
-Consequence: ship **Level 1 as the default**, **Level 2 as the default
-nonlinear tier**, and **Level 3 as an opt-in assessment/research tier** (its
-calibration is also the benchmark/validation anchor).  This keeps routine frames
-cheap and robust while leaving the full model available for research — the
-"opt-in features enable continued research" position.
+Consequence: ship **Level 1 as the design default**, the **bidirectional
+`Joint3D` as the default nonlinear tier** (three KLS-calibrated rotational
+springs — cheap, robust, and closed against both the KLS formula and the
+Melo C-noSLT experimental anchor), the **single `shear_panel` spring** as a
+simpler alternative, and **Level 3 (`beamColumnJoint`) as the opt-in validator
+/ assessment tier** for existing non-ductile joints where bar-slip and joint
+shear govern (exactly the Park–Ruitong Unit 1 specimen).  This keeps routine
+frames cheap and robust while leaving the full model available for research —
+the "opt-in features enable continued research" position.
+
+### Joint3D springs — EPP now, Pinching4 pathway documented
+
+The `joint3d` tier ships **elastic-perfectly-plastic** (`Steel01`, zero
+hardening) springs, each seeded at the KLS peak moment `M_peak = τ_max · V_joint`
+with a near-rigid initial stiffness (yield rotation `_JOINT3D_YIELD_ROTATION =
+1e-5` rad — the benchmark's peak-only convention; only the peak is validated, so
+the elastic branch is effectively rigid until yield).
+
+**Pinching4 pathway (not yet implemented):** the KLS model supplies the *peak*
+but not the post-peak, reload or pinching behaviour, so a full hysteresis
+backbone is a later increment.  To upgrade, replace the three `Steel01` springs
+in `AnalysisBuilder._emit_joint3d` with moment-rotation `Pinching4` materials
+whose backbone is built from the MCFT shear-panel envelope — mirror the existing
+`_emit_shear_panel_joint` / `shear_panel_pinching4_args`
+(`capacity/lowes_altoontash.py`) plumbing, expressed in moment-rotation terms
+(peak `M_peak`, a documented post-peak slope, and the pinching/reload
+parameters) rather than stress-distortion.  The `joint_shear_panel` config
+envelope (already consumed by the `shear_panel` / `lowes_altoontash` tiers) is
+the natural source of those parameters once a post-peak law is calibrated.
 
 ## Data model — `BeamColumnJointSpec`
 

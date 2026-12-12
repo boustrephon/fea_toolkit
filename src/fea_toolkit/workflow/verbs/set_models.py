@@ -185,14 +185,17 @@ def run_set_hinge_model(context: StepContext, step: Step) -> list[StepResult]:
 
 SET_JOINT_MODEL_PARAMS: dict[str, ParamSpec] = {
     "tier": ParamSpec(
-        default="lowes_altoontash",
+        default="joint3d",
         type=str,
-        choices=("rigid", "shear_panel", "lowes_altoontash"),
+        choices=("rigid", "shear_panel", "joint3d", "lowes_altoontash"),
         help=(
             "Joint tier for the selected joints: 'rigid' (Level 1 — no joint "
-            "element, rigid end zones), 'shear_panel' (Level 2 — two cores + "
-            "one MCFT shear-panel rotational spring) or 'lowes_altoontash' "
-            "(Level 3 — the native 13-spring beamColumnJoint)."
+            "element, rigid end zones), 'joint3d' (the bidirectional Joint3D "
+            "element — three KLS-calibrated rotational springs; the default "
+            "nonlinear tier), 'shear_panel' (Level 2 — two cores + one MCFT "
+            "shear-panel rotational spring) or 'lowes_altoontash' (Level 3 — "
+            "the native 13-spring beamColumnJoint, the detailed validator / "
+            "assessment tier)."
         ),
     ),
     "bond": ParamSpec(

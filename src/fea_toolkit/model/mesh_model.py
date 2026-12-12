@@ -252,9 +252,14 @@ class BeamColumnJointSpec:
     springs and 1 MCFT shear-panel spring.  No topology is split — the native
     element is emitted in place.
 
-    One spec carries *two* emission tiers (``tier``), selected by the
+    One spec carries *three* emission tiers (``tier``), selected by the
     ``joint_model`` / ``set_joint_model`` tier:
 
+    * ``joint3d`` — the bidirectional ``Joint3D`` element (Altoontash–Deierlein):
+      six panel-face nodes (the four in-plane faces plus the two empty ±Y faces)
+      plus an element-internal centre node, and three rotational springs seeded
+      from the Kim–LaFave–Song peak (``joint3d_peak_moment``).  The default
+      nonlinear tier.
     * ``lowes_altoontash`` (Level 3) — the native 13-spring ``beamColumnJoint``.
     * ``shear_panel`` (Level 2) — two rigid cores (column / beam) coupled only
       by one MCFT shear-panel rotational spring; the 12 bar-slip /
@@ -282,9 +287,14 @@ class BeamColumnJointSpec:
         right_beam_node: The panel-face node of the right beam (jNode).
         top_column_node: The panel-face node of the top column (kNode).
         left_beam_node: The panel-face node of the left beam (lNode).
+        neg_y_face_node: The −Y (out-of-plane) panel-face node (``Joint3D``).
+        pos_y_face_node: The +Y (out-of-plane) panel-face node (``Joint3D``).
+        joint3d_peak_moment: The Kim–LaFave–Song peak shear-equivalent moment
+            (model moment units) seeding each of the three ``Joint3D`` springs.
         bond: ``BarSlip`` bond-strength flag (``"strong"`` | ``"weak"``).
-        tier: The joint tier — ``"lowes_altoontash"`` (Level 3, 13-spring
-            native element) or ``"shear_panel"`` (Level 2, shear-panel-only).
+        tier: The joint tier — ``"joint3d"`` (bidirectional ``Joint3D``),
+            ``"lowes_altoontash"`` (Level 3, 13-spring native element) or
+            ``"shear_panel"`` (Level 2, shear-panel-only).
     """
 
     node_id: str
@@ -303,6 +313,9 @@ class BeamColumnJointSpec:
     right_beam_node: str = ""
     top_column_node: str = ""
     left_beam_node: str = ""
+    neg_y_face_node: str = ""
+    pos_y_face_node: str = ""
+    joint3d_peak_moment: float = 0.0
     bond: str = "strong"
     tier: str = "lowes_altoontash"
 

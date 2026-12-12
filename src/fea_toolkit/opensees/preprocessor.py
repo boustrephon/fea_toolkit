@@ -18,6 +18,10 @@ from dataclasses import fields, replace
 from typing import Any, Optional
 
 from .._warnings import REPORT_URL, NotImplementedWarning
+from ..capacity.kim_lafave_song import (
+    joint_shear_equivalent_moment,
+    joint_shear_stress_pa,
+)
 from ..io.log import PipelineLog, coerce_log
 from ..model.frame_segments import segment_members
 from ..model.geometry import (
@@ -85,6 +89,7 @@ from ..utils import (
     g_from_units,
     scale_material_dict,
     stress_scale_factor,
+    stress_to_si_factor,
 )
 from .shell_families import SHELL_FAMILY_AUTO
 
@@ -1227,6 +1232,18 @@ class Preprocessor:
             if not getattr(fe, "inactive", False):
                 referenced.add(fe.node_i)
                 referenced.add(fe.node_j)
+        # RC joint face nodes — the empty ±Y faces of a ``Joint3D`` are not
+        # referenced by any frame element, but the joint element the builder
+        # emits consumes them, so they must be retained through orphan removal.
+        for _spec in rc_joints.values():
+            referenced.add(_spec.bottom_column_node)
+            referenced.add(_spec.top_column_node)
+            referenced.add(_spec.left_beam_node)
+            referenced.add(_spec.right_beam_node)
+            if _spec.neg_y_face_node:
+                referenced.add(_spec.neg_y_face_node)
+            if _spec.pos_y_face_node:
+                referenced.add(_spec.pos_y_face_node)
         for aid, ae in md.area_elements.items():
             if getattr(ae, "inactive", False):
                 continue
@@ -1654,7 +1671,7 @@ class Preprocessor:
         """
         joint_overrides = self._resolve_joint_model_overrides(md)
         global_tier = self.config.get("joint_model")
-        global_model = global_tier in ("lowes_altoontash", "shear_panel")
+        global_model = global_tier in ("lowes_altoontash", "shear_panel", "joint3d")
         panel_zones = getattr(md, "joint_panel_zones", {}) or {}
         if not joint_overrides and not global_model and not panel_zones:
             return {}
@@ -1709,7 +1726,7 @@ class Preprocessor:
             if tier == "rigid":
                 # Level 1 — rigid end zones already model the joint.
                 continue
-            if tier not in ("lowes_altoontash", "shear_panel"):
+            if tier not in ("lowes_altoontash", "shear_panel", "joint3d"):
                 self._log.warning(
                     "elements",
                     f"  ⚠ RC joint '{nid}': unknown tier '{tier}' — skipping.",
@@ -1718,17 +1735,20 @@ class Preprocessor:
             # Resolve and validate the shear-panel envelope before the joint
             # split changes connectivity: a malformed envelope would otherwise
             # re-point the members onto face nodes that no joint element then
-            # connects.  Both emission tiers consume it.
-            env = self.config.get("joint_shear_panel")
-            if env:
-                _stress = env.get("stress")
-                _distortion = env.get("distortion")
-                if not _stress or not _distortion or len(_stress) != len(_distortion):
-                    raise ValueError(
-                        "joint_shear_panel envelope is malformed: 'stress' and "
-                        "'distortion' must be non-empty, equal-length lists "
-                        f"(got {_stress!r} / {_distortion!r})."
-                    )
+            # connects.  The Pinching4-based tiers consume it; the ``joint3d``
+            # tier calibrates from the Kim–LaFave–Song peak instead, so it
+            # needs no envelope.
+            if tier in ("lowes_altoontash", "shear_panel"):
+                env = self.config.get("joint_shear_panel")
+                if env:
+                    _stress = env.get("stress")
+                    _distortion = env.get("distortion")
+                    if not _stress or not _distortion or len(_stress) != len(_distortion):
+                        raise ValueError(
+                            "joint_shear_panel envelope is malformed: 'stress' and "
+                            "'distortion' must be non-empty, equal-length lists "
+                            f"(got {_stress!r} / {_distortion!r})."
+                        )
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
             col_sec = sections.get(assignments.get(col_eids[0]))
@@ -1866,6 +1886,9 @@ class Preprocessor:
                 )
             )
 
+        joint3d_moment = self._joint3d_peak_moment(
+            width, height, depth, fc, beams, beam_secs, units
+        )
         return BeamColumnJointSpec(
             node_id=nid,
             column_element_id=col_eid,
@@ -1875,6 +1898,7 @@ class Preprocessor:
             depth=depth,
             column=BarSlipGroup("column", col_d, col_n, col_fy, col_fu, col_es, col_esh, height),
             beams=beams,
+            joint3d_peak_moment=joint3d_moment,
             bond=str(self.config.get("joint_bond", "strong")),
         )
 
@@ -1922,6 +1946,51 @@ class Preprocessor:
         if not fc or fc <= 0.0:
             fc = DEFAULT_FC_PA * stress_scale_factor(units)
         return fc
+
+    def _joint3d_peak_moment(
+        self,
+        width: float,
+        height: float,
+        depth: float,
+        fc_model: float,
+        beams: list[BeamJointBars],
+        beam_secs: list,
+        units: dict,
+    ) -> float:
+        """Kim–LaFave–Song peak shear-equivalent moment for the ``Joint3D`` springs.
+
+        ``BI = (ρ_b · f_yb) / f′c`` per beam, with ``ρ_b`` the beam's total
+        longitudinal bar area over its gross section (``bf × depth``); the
+        joint's ``BI`` is the largest across the framing beams (conservative).
+        The peak moment is ``τ_max · V_joint``
+        (``capacity/kim_lafave_song.py``) with ``V_joint = width·height·depth``,
+        returned in model moment units.  ``0.0`` when the beams carry no usable
+        reinforcement.
+        """
+        import math
+
+        bis: list[float] = []
+        for beam, sec in zip(beams, beam_secs):
+            a_s = (
+                beam.bottom.nbars * math.pi / 4.0 * beam.bottom.dbar**2
+                + beam.top.nbars * math.pi / 4.0 * beam.top.dbar**2
+            )
+            if isinstance(sec, ConcreteCircularSection):
+                a_g = math.pi / 4.0 * (getattr(sec, "diameter", 0.0) or 0.0) ** 2
+            else:
+                b = getattr(sec, "bf", 0.0) or 0.0
+                d = getattr(sec, "depth", 0.0) or 0.0
+                a_g = b * d
+            fy = beam.bottom.fy or beam.top.fy
+            if a_s <= 0.0 or a_g <= 0.0 or fc_model <= 0.0 or fy <= 0.0:
+                continue
+            bis.append((a_s / a_g) * (fy / fc_model))
+        if not bis:
+            return 0.0
+        bi = max(bis)
+        tau_max_si = joint_shear_stress_pa(fc_model * stress_to_si_factor(units), bi, "interior")
+        tau_max_model = tau_max_si * stress_scale_factor(units)
+        return joint_shear_equivalent_moment(tau_max_model, width * height * depth)
 
     @staticmethod
     def _section_bar_face(sec, location: str) -> tuple:
@@ -2001,15 +2070,16 @@ class Preprocessor:
         restraints: dict[str, Restraint],
         next_node_tag: int,
     ) -> int:
-        """Create four panel-face nodes and re-point the members onto them.
+        """Create the panel-face nodes and re-point the members onto them.
 
         Each face node sits half a panel dimension from the joint centre along
         its member's axis, so the native ``beamColumnJoint`` element (which the
-        builder emits from the four faces) spans exactly the panel.  Each face
-        node inherits the joint node's restraint (a planar model's out-of-plane
-        fixity, for instance) so the split never leaves the face nodes
-        un-restrained and the stiffness matrix singular.  Returns the next free
-        node tag.
+        builder emits from the four faces) spans exactly the panel.  For the
+        bidirectional ``Joint3D`` tier the two empty ±Y (out-of-plane) faces are
+        created as well.  Each face node inherits the joint node's restraint (a
+        planar model's out-of-plane fixity, for instance) so the split never
+        leaves the face nodes un-restrained and the stiffness matrix singular.
+        Returns the next free node tag.
         """
         joint = nodes[nid]
         half_h = spec.height / 2.0
@@ -2072,6 +2142,31 @@ class Preprocessor:
         left_node = add_face("jlb", left_eid, half_w)
         right_node = add_face("jrb", right_eid, half_w)
 
+        # The bidirectional ``Joint3D`` element needs the two ±Y (out-of-plane)
+        # faces too; they are empty (no transverse member) but inherit the
+        # joint's out-of-plane restraint so the split stays non-singular.
+        neg_y_node = ""
+        pos_y_node = ""
+        if spec.tier == "joint3d":
+            half_d = spec.depth / 2.0
+            for suffix, dy in (("jny", -half_d), ("jpy", half_d)):
+                node_id = self._next_rc_face_node_id(nid, suffix, nodes)
+                nodes[node_id] = Node(
+                    node_id=node_id,
+                    node_tag=next_node_tag,
+                    x=joint.x,
+                    y=joint.y + dy,
+                    z=joint.z,
+                )
+                joint_restraint = restraints.get(nid)
+                if joint_restraint is not None:
+                    restraints[node_id] = Restraint(dofs=list(joint_restraint.dofs))
+                if suffix == "jny":
+                    neg_y_node = node_id
+                else:
+                    pos_y_node = node_id
+                next_node_tag += 1
+
         def repoint(eid: str, node_id: str) -> None:
             elem = elements[eid]
             new_i = node_id if elem.node_i == nid else elem.node_i
@@ -2088,6 +2183,8 @@ class Preprocessor:
         spec.top_column_node = top_node
         spec.left_beam_node = left_node
         spec.right_beam_node = right_node
+        spec.neg_y_face_node = neg_y_node
+        spec.pos_y_face_node = pos_y_node
         return next_node_tag
 
     @staticmethod
