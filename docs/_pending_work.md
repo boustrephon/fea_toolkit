@@ -100,7 +100,10 @@ the Kim–LaFave–Song strength benchmark (formula-first, 2026-12-10) plus the
 `Joint3D` (`τ_jh,exp = 3.63 MPa` from `Fmax = 45.2 kN` vs the KLS `τ_max = 2.97
 MPa`, ratio 0.82).  The fixed-wheel run landed 2026-12-11: the manifest is
 committed and the base-shear convention validated, quantifying the element's
-`τ·V_joint` lever as a **1.275×** over-prediction of `Fmax`.  The remaining work,
+`τ·V_joint` lever as a **1.275×** over-prediction of `Fmax`.  The bidirectional
+`Joint3D` production tier (`joint_model="joint3d"`) landed 2026-12-12 — six
+panel faces + KLS-calibrated EPP springs, the Pinching4 pathway documented.
+The remaining work,
 in priority order: 1) the four production-path correctness gaps **P63 → P66 →
 P65 → P64** (gate the joint split on a resolved shear-panel envelope; keep a
 joint load connected through the split; apply panel extent + carried end
