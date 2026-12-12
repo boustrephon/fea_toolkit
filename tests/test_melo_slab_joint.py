@@ -18,6 +18,7 @@ import pytest
 from fea_toolkit.benchmarks.melo_slab_joint import (
     SPECIMENS,
     build_joint,
+    build_nonlinear_joint,
     pushover,
     t_section_props,
 )
@@ -119,3 +120,17 @@ def test_six_face_joint3d_builds_and_pushes():
     assert moments[1] == pytest.approx(m_peak, rel=0.02)
     assert disp > 0.0
     assert abs(base_shear) > 0.0
+
+
+@joint3d_build
+def test_nonlinear_six_face_builds():
+    """The nonlinear fibre-section six-face model constructs end-to-end.
+
+    The member-flexure pushover does not converge yet (the ``Joint3D`` rigid
+    links + fibre-section members make the lateral tangent near-singular —
+    §3.13), so this asserts only the build: all six members, the fibre
+    sections and the ``Joint3D`` element are created without error.
+    """
+    assert build_nonlinear_joint(ops, SPECIMENS["c1"]) == 100
+    ops.wipe()
+    assert build_nonlinear_joint(ops, SPECIMENS["c_ec8"]) == 100

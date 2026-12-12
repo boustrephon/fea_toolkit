@@ -18,14 +18,23 @@ Units: SI (m, N, Pa).  A benchmark generator under direct construction (the
 ``.clinerules`` §4.6 exception); the element requires the ``OPS_Joint3D``
 no-damage binding fix (upstream OpenSees/OpenSees PR #1882), so the build
 tests are gated on ``_joint3d_binding_works()`` and *xfail* on a stock wheel.
+
+The nonlinear fibre-section pushover (``pushover_peak``) builds but does not
+converge on the lateral step: the ``Joint3D`` rigid links + fibre-section
+members make the lateral tangent near-singular (§3.13), so the member-flexure
+``Fmax`` match (C1 = 63.1 kN, C-EC8 = 123.9 kN) is pending a section-level
+moment-capacity check.
 """
 
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import openseespy.opensees as ops
+
+from ..model.confinement import kent_park_confined
 
 # ═══════════════════════════════════════════════════════════════
 # Output paths
@@ -72,9 +81,53 @@ _DIRECTION_SPRING_INDEX = 1
 # ═══════════════════════════════════════════════════════════════
 
 SPECIMENS: dict[str, dict] = {
-    "c1": {"label": "C1", "fc_mpa": 23.4, "fmax_kn": 63.1},
-    "c_ec8": {"label": "C-EC8", "fc_mpa": 32.7, "fmax_kn": 123.9},
+    "c1": {
+        "label": "C1",
+        "fc_mpa": 23.4,
+        "fmax_kn": 63.1,
+        "beam_dbl_m": 12e-3,
+        "beam_top_n": 4,
+        "beam_bot_n": 3,
+        "beam_fy_pa": 450e6,
+        "beam_ts_d_m": 8e-3,
+        "beam_ts_space_m": 0.200,
+        "beam_ts_fy_pa": 540e6,
+        "col_dbl_m": 12e-3,
+        "col_n": 8,
+        "col_fy_pa": 450e6,
+        "col_ts_d_m": 6e-3,
+        "col_ts_space_m": 0.150,
+        "col_ts_fy_pa": 538e6,
+    },
+    "c_ec8": {
+        "label": "C-EC8",
+        "fc_mpa": 32.7,
+        "fmax_kn": 123.9,
+        "beam_dbl_m": 16e-3,
+        "beam_top_n": 2,
+        "beam_bot_n": 2,
+        "beam_fy_pa": 585e6,
+        "beam_ts_d_m": 6e-3,
+        "beam_ts_space_m": 0.100,
+        "beam_ts_fy_pa": 538e6,
+        "col_dbl_m": 25e-3,
+        "col_n": 8,
+        "col_fy_pa": 595e6,
+        "col_ts_d_m": 8e-3,
+        "col_ts_space_m": 0.080,
+        "col_ts_fy_pa": 540e6,
+    },
 }
+
+#: Clear cover to the longitudinal bar centreline (m) — a documented assumption
+#: (the JCC 2018 Fig. 1 detailing is not machine-readable; 30 mm is a typical
+#: value for these members, and it is a sensitivity for the Fmax match).
+_COVER = 0.030
+
+#: Column axial load N1 (N) — JCC 2018 §"Test set-up" (425 kN; the additional
+#: N2 = 25 kN inferior-column gravity term is already carried by the MethodsX
+#: equilibrium in the C-noSLT benchmark).
+AXIAL_N = 425e3
 
 
 # ═══════════════════════════════════════════════════════════════
@@ -261,6 +314,303 @@ def _base_shear(ops) -> float:
 
 
 # ═══════════════════════════════════════════════════════════════
+# Nonlinear member fibre sections (Kent–Park concrete + Steel02)
+# ═══════════════════════════════════════════════════════════════
+
+# Steel02 (Menegotto–Pinto) parameters — the standard OpenSees defaults, as
+# used by ``lowes_altoontash_cruciform`` (R0=18.5, cR1=0.925, cR2=0.15).
+_STEEL_B = 18.5  # R0
+_STEEL_R0 = 0.925  # cR1
+_STEEL_CR1 = 0.15  # cR2
+_STEEL_CR2 = 0.0  # a1
+_STEEL_A1 = 0.4  # a2
+_STEEL_A2 = 0.0  # a3
+_STEEL_A3 = 0.5  # a4
+_STEEL_HARDENING = 0.01  # b
+_ES_STEEL = 200e9  # steel modulus (Pa)
+_EC_UNCONF = 0.002  # strain at unconfined peak
+# Nominal torsional rigidity (N.m²) — torsion is fully restrained in the planar
+# 3D model, so this never participates in the in-plane response.
+_NOMINAL_GJ = 1.0e10
+
+
+def _bar_area(dbl_m: float) -> float:
+    """Cross-sectional area (m²) of a bar of diameter ``dbl_m``."""
+    return math.pi / 4.0 * dbl_m**2
+
+
+def _create_materials(ops, sp: dict) -> None:
+    """Concrete01 (unconf/conf) + Steel02 materials for one specimen's members.
+
+    Column and beam confinement are computed with the modified Kent–Park model
+    (``kent_park_confined``, ``stress_to_psi`` for a Pa model).  Material tags
+    mirror ``lowes_altoontash_cruciform``: Concrete01 40/50 (column unconf/conf),
+    10/20 (beam unconf/conf); Steel02 60 (column bars), 30 (beam bars).
+    """
+    fc = -sp["fc_mpa"] * 1e6  # compression negative, Pa
+    col = kent_park_confined(
+        fc,
+        -_EC_UNCONF,
+        COL_DEPTH,
+        COL_WIDTH,
+        _COVER,
+        sp["col_ts_space_m"],
+        2.0 * (COL_DEPTH - 2.0 * _COVER) + 2.0 * (COL_WIDTH - 2.0 * _COVER),
+        sp["col_ts_fy_pa"],
+        _bar_area(sp["col_ts_d_m"]),
+        stress_to_psi=145.0e-6,
+    )
+    bm = kent_park_confined(
+        fc,
+        -_EC_UNCONF,
+        BEAM_DEPTH,
+        BEAM_WIDTH,
+        _COVER,
+        sp["beam_ts_space_m"],
+        2.0 * (BEAM_DEPTH - 2.0 * _COVER) + 2.0 * (BEAM_WIDTH - 2.0 * _COVER),
+        sp["beam_ts_fy_pa"],
+        _bar_area(sp["beam_ts_d_m"]),
+        stress_to_psi=145.0e-6,
+    )
+    ops.uniaxialMaterial("Concrete01", 40, fc, -_EC_UNCONF, col["unconf_fcu"], col["unconf_ecu"])
+    ops.uniaxialMaterial(
+        "Concrete01", 50, col["conf_fc"], col["conf_ec"], col["conf_fcu"], col["conf_ecu"]
+    )
+    ops.uniaxialMaterial("Concrete01", 10, fc, -_EC_UNCONF, bm["unconf_fcu"], bm["unconf_ecu"])
+    ops.uniaxialMaterial(
+        "Concrete01", 20, bm["conf_fc"], bm["conf_ec"], bm["conf_fcu"], bm["conf_ecu"]
+    )
+    ops.uniaxialMaterial(
+        "Steel02",
+        60,
+        sp["col_fy_pa"],
+        _ES_STEEL,
+        _STEEL_HARDENING,
+        _STEEL_B,
+        _STEEL_R0,
+        _STEEL_CR1,
+        _STEEL_CR2,
+        _STEEL_A1,
+        _STEEL_A2,
+        _STEEL_A3,
+    )
+    ops.uniaxialMaterial(
+        "Steel02",
+        30,
+        sp["beam_fy_pa"],
+        _ES_STEEL,
+        _STEEL_HARDENING,
+        _STEEL_B,
+        _STEEL_R0,
+        _STEEL_CR1,
+        _STEEL_CR2,
+        _STEEL_A1,
+        _STEEL_A2,
+        _STEEL_A3,
+    )
+
+
+def _column_fiber_section(ops, sp: dict, tag: int = 1) -> None:
+    """Fiber section ``tag``: square column (300×300) with 8 bars (3+2+3).
+
+    ``y`` is the in-plane depth, ``z`` the out-of-plane width (both 0.30 m).
+    """
+    y = COL_DEPTH / 2.0
+    z = COL_WIDTH / 2.0
+    ops.section("Fiber", tag, "-GJ", _NOMINAL_GJ)
+    # Confined core.
+    ops.patch("rect", 50, 8, 8, _COVER - y, _COVER - z, y - _COVER, z - _COVER)
+    # Unconfined cover (four strips).
+    ops.patch("rect", 40, 2, 8, -y, _COVER - z, _COVER - y, z - _COVER)
+    ops.patch("rect", 40, 2, 8, y - _COVER, _COVER - z, y, z - _COVER)
+    ops.patch("rect", 40, 8, 2, -y, -z, y, _COVER - z)
+    ops.patch("rect", 40, 8, 2, -y, z - _COVER, y, z)
+    # 8 longitudinal bars: 3 on each in-plane face, 2 middle.
+    as_col = _bar_area(sp["col_dbl_m"])
+    ops.layer("straight", 60, 3, as_col, y - _COVER, _COVER - z, y - _COVER, z - _COVER)
+    ops.layer("straight", 60, 2, as_col, 0.0, _COVER - z, 0.0, z - _COVER)
+    ops.layer("straight", 60, 3, as_col, _COVER - y, _COVER - z, _COVER - y, z - _COVER)
+
+
+def _tbeam_fiber_section(ops, sp: dict, b_eff: float, tag: int = 2) -> None:
+    """Fiber section ``tag``: T-beam (web 300×450 + unconfined slab flange).
+
+    The web's top face (``+y``) carries the beam's top bars; the slab flange is
+    an unconfined-concrete patch ``b_eff`` wide × 150 mm deep on top.  The slab
+    *reinforcement* is not tabulated in Table 1, so it is omitted here — a
+    documented under-estimate of the beam capacity (noted for the Fmax match).
+    """
+    yw = BEAM_DEPTH / 2.0
+    zw = BEAM_WIDTH / 2.0
+    zf = b_eff / 2.0
+    tf = SLAB_DEPTH
+    ops.section("Fiber", tag, "-GJ", _NOMINAL_GJ)
+    # Web confined core.
+    ops.patch("rect", 20, 8, 8, _COVER - yw, _COVER - zw, yw - _COVER, zw - _COVER)
+    # Web unconfined cover (four strips).
+    ops.patch("rect", 10, 2, 8, -yw, _COVER - zw, _COVER - yw, zw - _COVER)
+    ops.patch("rect", 10, 2, 8, yw - _COVER, _COVER - zw, yw, zw - _COVER)
+    ops.patch("rect", 10, 8, 2, -yw, -zw, yw, _COVER - zw)
+    ops.patch("rect", 10, 8, 2, -yw, zw - _COVER, yw, zw)
+    # Slab flange (unconfined) on top of the web.
+    ops.patch("rect", 10, 4, 8, -zf, yw, zf, yw + tf)
+    # Longitudinal bars: top (compression) at +y face, bottom at −y face.
+    as_bm = _bar_area(sp["beam_dbl_m"])
+    ops.layer(
+        "straight", 30, sp["beam_top_n"], as_bm, yw - _COVER, _COVER - zw, yw - _COVER, zw - _COVER
+    )
+    ops.layer(
+        "straight", 30, sp["beam_bot_n"], as_bm, _COVER - yw, _COVER - zw, _COVER - yw, zw - _COVER
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Nonlinear build + pushover (member-flexure Fmax match)
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_nonlinear_joint(
+    ops,
+    sp: dict,
+    *,
+    b_eff: float = SLAB_WIDTH,
+    element_tag: int = 100,
+    center_node_tag: int = 1000,
+) -> int:
+    """Six-face ``Joint3D`` with nonlinear fibre-section columns and T-beams.
+
+    The governing members (columns ±Z, T-beams ±X) are ``dispBeamColumn``
+    (displacement-based fibre sections — the force-based ``nonlinearBeamColumn``
+    fails its section state determination here, §3.13); the transverse beams
+    (±Y) stay elastic (they are short stubs that do not carry the lateral
+    load).  The
+    joint springs are stiff (``Steel01``, ``m_peak = 1e9`` N.m) so the members —
+    not the joint — govern the peak lateral force, matching the observed C1 /
+    C-EC8 failure modes.
+
+    Returns:
+        The ``Joint3D`` element tag.
+    """
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
+    _create_materials(ops, sp)
+    _column_fiber_section(ops, sp, tag=1)
+    _tbeam_fiber_section(ops, sp, b_eff, tag=2)
+    # Elastic transverse-beam section (450×300 rectangle; not load-bearing).
+    ops.uniaxialMaterial("Elastic", 70, E_MEMBER)
+    ops.section("Elastic", 3, E_MEMBER, 0.135, 1.0125e-3, 2.278e-3, G_MEMBER, 2.0e-3)
+    ops.geomTransf("Linear", 1, 0.0, 0.0, 1.0)  # beams + transverse beams (vecxz vertical)
+    ops.geomTransf("Linear", 2, 1.0, 0.0, 0.0)  # columns (vecxz horizontal X)
+    # Beam integration (dispBeamColumn takes an integration tag, not npts).
+    ops.beamIntegration("Lobatto", 1, 2, 5)  # T-beam section 2, 5 Lobatto points
+    ops.beamIntegration("Lobatto", 2, 1, 5)  # column section 1, 5 Lobatto points
+
+    # Joint rotational springs — stiff so the members govern.
+    for tag in (80, 81, 82):
+        ops.uniaxialMaterial("Steel01", tag, 1.0e9, JOINT_K, 0.0)
+
+    # ── Joint face nodes + member far ends (identical to build_joint) ──
+    hx = COL_DEPTH / 2.0
+    hy = COL_WIDTH / 2.0
+    hz = BEAM_DEPTH / 2.0
+    ops.node(1, -hx, 0.0, 0.0)  # −x′ beam face
+    ops.node(2, hx, 0.0, 0.0)  # +x′ beam face
+    ops.node(3, 0.0, -hy, 0.0)  # −y′ transverse-beam face
+    ops.node(4, 0.0, hy, 0.0)  # +y′ transverse-beam face
+    ops.node(5, 0.0, 0.0, -hz)  # −z′ column face
+    ops.node(6, 0.0, 0.0, hz)  # +z′ column face
+    lb = BEAM_HALF_SPAN
+    lc = COLUMN_HALF_HEIGHT
+    lt = TRANS_BEAM_LENGTH
+    ops.node(7, -lb, 0.0, 0.0)  # −x′ beam tip (roller)
+    ops.node(8, lb, 0.0, 0.0)  # +x′ beam tip (roller)
+    ops.node(9, 0.0, -hy - lt, 0.0)  # −y′ transverse-beam tip (free)
+    ops.node(10, 0.0, hy + lt, 0.0)  # +y′ transverse-beam tip (free)
+    ops.node(11, 0.0, 0.0, -lc)  # column base (pinned)
+    ops.node(12, 0.0, 0.0, lc)  # column top (lateral load)
+
+    # ── Members: displacement-based columns + T-beams, elastic transverse beams ──
+    ops.element("dispBeamColumn", 1, 1, 7, 1, 1)  # −x′ T-beam (transf 1, int 1)
+    ops.element("dispBeamColumn", 2, 2, 8, 1, 1)  # +x′ T-beam (transf 1, int 1)
+    ops.element("elasticBeamColumn", 3, 3, 9, 3, 1)  # −y′ transverse beam
+    ops.element("elasticBeamColumn", 4, 4, 10, 3, 1)  # +y′ transverse beam
+    ops.element("dispBeamColumn", 5, 5, 11, 2, 2)  # −z′ column (transf 2, int 2)
+    ops.element("dispBeamColumn", 6, 6, 12, 2, 2)  # +z′ column (transf 2, int 2)
+
+    ops.element("Joint3D", element_tag, 1, 2, 3, 4, 5, 6, center_node_tag, 80, 81, 82, 0)
+
+    # ── Restraints (planar 3D: XZ in-plane, Y out-of-plane) ──
+    for tag in (1, 2, 3, 4, 5, 6, 12):
+        ops.fix(tag, 0, 1, 0, 1, 0, 1)  # uy, rx, rz fixed (out-of-plane)
+    ops.fix(11, 1, 1, 1, 1, 0, 1)  # column base pinned (ux, uz fixed, ry free)
+    for tip in (7, 8):
+        ops.fix(tip, 0, 1, 1, 1, 0, 1)  # beam-tip rollers (uz fixed, ux free)
+
+    return element_tag
+
+
+def _apply_axial(ops) -> None:
+    """Apply and hold the column axial load N1 (425 kN) at the column top."""
+    ops.timeSeries("Linear", 2)
+    ops.pattern("Plain", 2, 2)
+    ops.load(12, 0.0, 0.0, -AXIAL_N, 0.0, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("Plain")
+    ops.system("BandGeneral")
+    ops.test("NormUnbalance", 1.0e3, 200)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 0.1)
+    ops.analysis("Static")
+    if ops.analyze(10) != 0:
+        raise RuntimeError("axial-load analysis failed to converge")
+    ops.loadConst("-time", 0.0)
+
+
+def _base_shear_reactions(ops) -> float:
+    """Base shear (N) from the ±X beam-tip vertical *reactions* (``nodeReaction``).
+
+    ``nodeReaction`` works for both elastic and ``nonlinearBeamColumn`` members
+    (the element-force vector format differs between the two), so this is used
+    for the nonlinear model in place of ``_base_shear``.
+    """
+    r7 = ops.nodeReaction(7)[2]  # −x beam tip vertical reaction (Fz)
+    r8 = ops.nodeReaction(8)[2]  # +x beam tip vertical reaction (Fz)
+    return (r7 - r8) * BEAM_HALF_SPAN / (2.0 * COLUMN_HALF_HEIGHT)
+
+
+def pushover_peak(
+    ops,
+    sp: dict,
+    *,
+    b_eff: float = SLAB_WIDTH,
+    n_steps: int = 200,
+    dstep: float = 0.0005,
+) -> float:
+    """Nonlinear pushover to the member-flexure peak; return the peak base shear (kN).
+
+    Builds the nonlinear six-face model, holds the axial load, and pushes the
+    column top +X in displacement control (small steps, relative force
+    tolerance), tracking the peak base shear.
+    """
+    build_nonlinear_joint(ops, sp, b_eff=b_eff)
+    _apply_axial(ops)
+
+    ops.timeSeries("Linear", 1)
+    ops.pattern("Plain", 1, 1)
+    ops.load(12, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    ops.test("NormDispIncr", 1.0e-4, 200)
+    ops.algorithm("Newton")
+    ops.integrator("DisplacementControl", 12, 1, dstep)
+    ops.analysis("Static")
+
+    peak = 0.0
+    for _ in range(n_steps):
+        if ops.analyze(1) != 0:
+            break
+        peak = max(peak, abs(_base_shear_reactions(ops)) / 1000.0)
+    return peak
+
+
+# ═══════════════════════════════════════════════════════════════
 # Manifest
 # ═══════════════════════════════════════════════════════════════
 
@@ -301,6 +651,7 @@ def write_manifest(
 
 
 __all__ = [
+    "AXIAL_N",
     "BEAM_DEPTH",
     "BEAM_HALF_SPAN",
     "BEAM_WIDTH",
@@ -313,8 +664,10 @@ __all__ = [
     "SPECIMENS",
     "TRANS_BEAM_LENGTH",
     "build_joint",
+    "build_nonlinear_joint",
     "manifest_path",
     "pushover",
+    "pushover_peak",
     "t_section_props",
     "write_manifest",
 ]
