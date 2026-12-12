@@ -100,3 +100,52 @@ def test_peak_shear_stress_matches_kls_formula():
     m_peak = kls_peak_moment()
     recovered = m_peak / JOINT_VOLUME
     assert recovered == pytest.approx(tau, rel=1e-9)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling — OpenSees-free)
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_build_model_meshes_to_six_face_joint3d_spec():
+    """The production builder meshes to a six-face ``joint3d`` joint with the ±Y members re-pointed."""
+    from fea_toolkit.benchmarks.kim_lafave_song_joint import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(build_model(), {"split_elements": False})
+    spec = mm.rc_joints.get("joint")
+    assert spec is not None
+    assert spec.tier == "joint3d"
+    assert spec.left_beam_node and spec.right_beam_node
+    assert spec.bottom_column_node and spec.top_column_node
+    assert spec.neg_y_face_node and spec.pos_y_face_node
+    # The transverse beams frame into the ±Y faces.
+    assert mm.frame_elements["t1"].node_j == spec.neg_y_face_node
+    assert mm.frame_elements["t2"].node_i == spec.pos_y_face_node
+
+
+def test_benchmark_recipe_opens_the_kls_joint():
+    """``benchmark_recipe('kim_lafave_song_joint')`` (build_model → mesh) yields the joint."""
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.benchmarks.catalogue import benchmark_recipe
+    from fea_toolkit.workflow import run_recipe
+
+    recipe = benchmark_recipe("kim_lafave_song_joint")
+    run = run_recipe(recipe, make_sample_model())
+    assert run.results[0].kind == "model"
+    assert run.results[1].kind == "geometry"
+    assert run.document.model.rc_joints["joint"].tier == "joint3d"
+
+
+@joint3d_build
+def test_build_model_runs_modal_analysis():
+    """The six-face 3D production model is non-singular: modal analysis converges."""
+    from fea_toolkit.analysis.modal import run_modal_analysis
+    from fea_toolkit.benchmarks.kim_lafave_song_joint import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(build_model(), {"split_elements": False})
+    modal = run_modal_analysis(mm, n_modes=4)
+    periods = modal.data["modal"]["periods"]
+    assert len(periods) >= 1
+    assert all(t > 0.0 for t in periods)

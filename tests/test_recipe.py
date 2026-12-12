@@ -1959,6 +1959,10 @@ class TestBuildModelVerb:
             "generic_frame",
             "e_defense_lrb",
             "e_defense_tpb",
+            "melo_joint",
+            "melo_slab_joint",
+            "kim_lafave_song_joint",
+            "lowes_altoontash",
         )
         assert BUILD_MODEL_PARAMS["region"].choices == ("LA", "SE", "BO")
         assert BUILD_MODEL_PARAMS["n_stories"].choices == (3, 9, 20)

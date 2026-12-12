@@ -40,6 +40,19 @@ from ..capacity.kim_lafave_song import (
     joint_shear_equivalent_moment,
     joint_shear_stress_pa,
 )
+from ..model.sap_data import (
+    OVERRIDE_JOINT_MODEL,
+    ConcreteRectangularSection,
+    FrameElement,
+    JointLoad,
+    LoadPattern,
+    Material,
+    ModellingOverride,
+    Node,
+    Restraint,
+    SAPModelData,
+)
+from ..model.section_properties import rect_props
 
 # ═══════════════════════════════════════════════════════════════
 # Output paths
@@ -60,7 +73,11 @@ def manifest_path() -> Path:
 COL_DEPTH = 0.40  # column in-plane depth (X)
 COL_WIDTH = 0.40  # column out-of-plane width (Y)
 BEAM_DEPTH = 0.40  # beam depth (Z)
+BEAM_WIDTH = 0.30  # beam out-of-plane width (Y)
 JOINT_VOLUME = COL_DEPTH * BEAM_DEPTH * COL_WIDTH  # m^3 (0.064)
+
+#: SI unit system the specimen is built in (N, m, Pa).
+UNITS: dict[str, str] = {"F": "N", "L": "m", "T": "C"}
 
 # Member elastic properties (a stiff elastic stand-in; the joint is the only
 # nonlinear element, so the members never govern the comparison).
@@ -235,6 +252,148 @@ def _recovered_peak_tau_mpa(m_peak: float, joint_volume: float) -> float:
     return m_peak / joint_volume / 1.0e6
 
 
+# ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling of the 3D interior joint)
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_model() -> SAPModelData:
+    """Build the KLS 3D interior joint sub-assemblage as a ``SAPModelData``.
+
+    The *production* spelling of the same study :func:`build_joint` validates:
+    two columns ±Z and four orthogonal beams ±X / ±Y, all framing into the six
+    faces of the joint block — a genuinely 3D interior joint (no out-of-plane
+    restraint; the ±Y faces carry real beams).  Wired to the bidirectional
+    ``joint3d`` tier through a ``set_joint_model`` override, so a
+    ``build_model → mesh`` recipe produces the six-face topology the GUI can
+    open, render and analyse.  The builder describes the study; it imports no
+    OpenSees and performs no analysis.
+
+    The beam rebar (3 top + 3 bottom Ø16 over the 0.30 × 0.40 gross section,
+    ``fy = 450 MPa``, ``f′c = 30 MPa``) yields a beam reinforcement index
+    ``BI ≈ 0.15`` — the benchmark's fixed KLS input — so the seeded
+    ``joint3d_peak_moment`` matches the KLS peak of the manifest.
+
+    Returns:
+        The six-face joint as ``SAPModelData``, carrying one
+        :class:`~fea_toolkit.model.sap_data.ModellingOverride` scoping the joint
+        to the ``joint3d`` tier and reference lateral loads (``PUSHX`` / ``PUSHY``)
+        at the column top.
+    """
+    materials = {
+        "CONC": Material("CONC", "Concrete", Fc=FC_PA, E_mod=E_MEMBER, G_mod=G_MEMBER),
+        "REBAR": Material("REBAR", "Rebar", Fy=450.0e6, E_mod=2.0e11),
+    }
+    # Elastic section properties (A, I33, I22, J) derived from the rectangle so
+    # the members have stiffness — the six-face joint is genuinely 3D, so the
+    # torsional constant participates and must be non-zero.
+    col_props = rect_props(COL_DEPTH, COL_WIDTH)
+    bm_props = rect_props(BEAM_DEPTH, BEAM_WIDTH)
+    sections = {
+        "COL": ConcreteRectangularSection(
+            name="COL",
+            shape="Rectangular",
+            material="CONC",
+            A=col_props["A"],
+            I33=col_props["I33"],
+            I22=col_props["I22"],
+            J=col_props["J"],
+            depth=COL_DEPTH,
+            bf=COL_WIDTH,
+            cover=0.03,
+            top_bars=4,
+            bot_bars=4,
+            top_bar_dia=0.016,
+            bot_bar_dia=0.016,
+            rebar_material="REBAR",
+        ),
+        "BM": ConcreteRectangularSection(
+            name="BM",
+            shape="Rectangular",
+            material="CONC",
+            A=bm_props["A"],
+            I33=bm_props["I33"],
+            I22=bm_props["I22"],
+            J=bm_props["J"],
+            depth=BEAM_DEPTH,
+            bf=BEAM_WIDTH,
+            cover=0.03,
+            top_bars=3,
+            bot_bars=3,
+            top_bar_dia=0.016,
+            bot_bar_dia=0.016,
+            rebar_material="REBAR",
+        ),
+    }
+
+    # ── Nodes (the joint at the origin; members frame its far ends) ──
+    nodes = {
+        "joint": Node("joint", 1, 0.0, 0.0, 0.0),
+        "cbase": Node("cbase", 2, 0.0, 0.0, -MEMBER_LENGTH),
+        "ctop": Node("ctop", 3, 0.0, 0.0, MEMBER_LENGTH),
+        "bl": Node("bl", 4, -MEMBER_LENGTH, 0.0, 0.0),
+        "br": Node("br", 5, MEMBER_LENGTH, 0.0, 0.0),
+        "ty-": Node("ty-", 6, 0.0, -MEMBER_LENGTH, 0.0),
+        "ty+": Node("ty+", 7, 0.0, MEMBER_LENGTH, 0.0),
+    }
+
+    # ── Frame elements (one member per side; the joint split re-points them) ──
+    frame_elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="cbase", node_j="joint"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="joint", node_j="ctop"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="bl", node_j="joint"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="joint", node_j="br"),
+        "t1": FrameElement(elem_id="t1", elem_tag=5, node_i="ty-", node_j="joint"),
+        "t2": FrameElement(elem_id="t2", elem_tag=6, node_i="joint", node_j="ty+"),
+    }
+
+    # ── Restraints (per the benchmark: fixed base, pinned beam tips; a
+    #    genuinely 3D joint, so no out-of-plane restraint on the joint node) ──
+    restraints = {
+        "cbase": Restraint([1, 1, 1, 1, 1, 1]),  # fixed column base
+        "bl": Restraint([1, 1, 1, 0, 0, 0]),  # pinned beam tip
+        "br": Restraint([1, 1, 1, 0, 0, 0]),  # pinned beam tip
+        "ty-": Restraint([1, 1, 1, 0, 0, 0]),  # pinned beam tip
+        "ty+": Restraint([1, 1, 1, 0, 0, 0]),  # pinned beam tip
+    }
+
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=frame_elements,
+        area_elements={},
+        frame_assignments={
+            "c1": "COL",
+            "c2": "COL",
+            "b1": "BM",
+            "b2": "BM",
+            "t1": "BM",
+            "t2": "BM",
+        },
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={
+            "PUSHX": LoadPattern(name="PUSHX", pattern_type="Other"),
+            "PUSHY": LoadPattern(name="PUSHY", pattern_type="Other"),
+        },
+        joint_loads=[
+            JointLoad(pattern="PUSHX", node_id="ctop", fx=1.0),
+            JointLoad(pattern="PUSHY", node_id="ctop", fy=1.0),
+        ],
+        # Nominal seismic mass (kg) at the column top — a review aid so the
+        # modal / pushover paths have a mass matrix; the exact value affects
+        # only the ADRS conversion, never the backbone.
+        added_masses={"ctop": 20000.0},
+        units=UNITS,
+        modelling_overrides=[
+            ModellingOverride(kind=OVERRIDE_JOINT_MODEL, params={"tier": "joint3d"}),
+        ],
+    )
+
+
 def write_manifest(
     fc_pa: float = FC_PA,
     bi: float = BI,
@@ -301,10 +460,12 @@ def write_manifest(
 
 
 __all__ = [
+    "BEAM_WIDTH",
     "BI",
     "FC_PA",
     "JOINT_VOLUME",
     "build_joint",
+    "build_model",
     "kls_peak_moment",
     "manifest_path",
     "pushover",

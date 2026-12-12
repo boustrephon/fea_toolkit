@@ -17,6 +17,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from ..model.confinement import kent_park_confined
+from ..model.sap_data import (
+    OVERRIDE_JOINT_MODEL,
+    ConcreteRectangularSection,
+    FrameElement,
+    JointLoad,
+    LoadPattern,
+    Material,
+    ModellingOverride,
+    Node,
+    Restraint,
+    SAPModelData,
+)
 from .lowes_altoontash_joint import (
     JointModel,
     build_composed_joint,
@@ -106,6 +118,139 @@ BASE_SHEAR_H_COL = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y  # 2473 mm
 # the in-plane response; it only satisfies the FiberSection3d requirement that a
 # torsional stiffness be present.
 _NOMINAL_GJ = 1.0e13
+
+#: SI-equivalent unit system the PR1 specimen is authored in (N, mm, MPa).
+UNITS: dict[str, str] = {"F": "N", "L": "mm", "T": "C"}
+
+
+# ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling of the PR1 cruciform)
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_model() -> SAPModelData:
+    """Build the PR1 cruciform as a planar X-Z ``SAPModelData`` (mm / MPa / N).
+
+    The *production* spelling of the same cruciform :func:`build_frame` builds
+    directly: two columns and two beams framing into one beam-column joint,
+    wired to the **Level 3** ``lowes_altoontash`` tier (the native 13-spring
+    ``beamColumnJoint`` element) through a ``set_joint_model`` override, so a
+    ``build_model → mesh`` recipe reproduces the benchmark's joint.  The builder
+    describes the study; it imports no OpenSees and performs no analysis.
+
+    The MCFT shear-panel envelope the Level 3 joint consumes is **not** part of
+    the model — it is the ``joint_shear_panel`` *mesh config* (a fixed PR1 fact,
+    ``PR1_SHEAR_PANEL_STRESS`` / ``PR1_SHEAR_PANEL_DISTORTION``), baked into the
+    ``mesh`` step by the catalogue's ``builder_mesh_params``.  Units stay
+    mm / MPa / N (the benchmark's direct-construction convention, §4.6); the
+    production scales the SI-Pa envelope to these units internally.
+
+    Returns:
+        The PR1 cruciform as ``SAPModelData``, carrying one
+        :class:`~fea_toolkit.model.sap_data.ModellingOverride` scoping the joint
+        to the ``lowes_altoontash`` tier and a reference lateral load (``PUSH``,
+        +X at the column top).
+    """
+    beam_y = COLUMN_LENGTH_CLEAR + BM_Y / 2.0  # beam axis elevation
+    h_col = 2.0 * COLUMN_LENGTH_CLEAR + BM_Y  # column top
+    jw2 = COL_Y / 2.0  # joint half-width
+
+    nodes = {
+        "1": Node("1", 1, 0.0, 0.0, 0.0),  # column base
+        "2": Node("2", 2, 0.0, 0.0, beam_y),  # joint centre
+        "3": Node("3", 3, 0.0, 0.0, h_col),  # column top
+        "4": Node("4", 4, -(BEAM_LENGTH_IN + BEAM_LENGTH_OUT + jw2), 0.0, beam_y),
+        "5": Node("5", 5, BEAM_LENGTH_IN + BEAM_LENGTH_OUT + jw2, 0.0, beam_y),
+    }
+    materials = {
+        "CONC": Material("CONC", "Concrete", E_mod=30000.0, Fc=45.9, nu=0.2),
+        "COLBAR": Material(
+            "COLBAR", "Rebar", E_mod=COL_ES, Fy=COL_FY, Fu=660.0, hardening_ratio=COL_SH_RATIO
+        ),
+        "BMBAR": Material(
+            "BMBAR", "Rebar", E_mod=BM_ES, Fy=BM_FY, Fu=434.0, hardening_ratio=BM_SH_RATIO
+        ),
+    }
+    sections = {
+        "COL": ConcreteRectangularSection(
+            name="COL",
+            shape="Concrete Rectangular",
+            material="CONC",
+            rebar_material="COLBAR",
+            A=123830.0,
+            I33=1.7e9,
+            I22=9.6e8,
+            J=1e13,
+            depth=COL_Y,
+            bf=COL_Z,
+            cover=COL_COV,
+            top_bars=3,
+            bot_bars=3,
+            top_bar_dia=16.0,
+            bot_bar_dia=16.0,
+            tie_diameter=6.0,
+            tie_spacing=COL_TS_SPACE,
+            tie_length=COL_TS_LENGTH,
+            tie_fy=COL_TS_FY,
+        ),
+        "BM": ConcreteRectangularSection(
+            name="BM",
+            shape="Concrete Rectangular",
+            material="CONC",
+            rebar_material="BMBAR",
+            A=104653.0,
+            I33=1.0e9,
+            I22=1.0e9,
+            J=1e13,
+            depth=BM_Y,
+            bf=BM_Z,
+            cover=BM_COV1,
+            top_bars=5,
+            bot_bars=2,
+            top_bar_dia=16.0,
+            bot_bar_dia=16.0,
+            tie_diameter=6.0,
+            tie_spacing=BM_TS_SPACE,
+            tie_length=BM_TS_LENGTH,
+            tie_fy=BM_TS_FY,
+        ),
+    }
+    elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="1", node_j="2"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="2", node_j="3"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="4", node_j="2"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="2", node_j="5"),
+    }
+    restraints = {
+        "1": Restraint([1, 1, 1, 1, 0, 1]),  # pinned base (RY free)
+        "2": Restraint([0, 1, 0, 1, 0, 1]),  # joint: out-of-plane only
+        "3": Restraint([0, 1, 0, 1, 0, 1]),  # top: out-of-plane only
+        "4": Restraint([0, 1, 1, 1, 0, 1]),  # left beam-tip roller
+        "5": Restraint([0, 1, 1, 1, 0, 1]),  # right beam-tip roller
+    }
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=elements,
+        area_elements={},
+        frame_assignments={"c1": "COL", "c2": "COL", "b1": "BM", "b2": "BM"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"PUSH": LoadPattern(name="PUSH", pattern_type="Other")},
+        joint_loads=[JointLoad(pattern="PUSH", node_id="3", fx=1.0)],
+        # Nominal seismic mass at the column top — the PR1 model is in N·mm, so
+        # the mass unit is the tonne; 20 t is a review aid so the modal /
+        # pushover paths have a mass matrix (the exact value affects only the
+        # ADRS conversion, never the backbone).
+        added_masses={"3": 20.0},
+        units=UNITS,
+        modelling_overrides=[
+            ModellingOverride(kind=OVERRIDE_JOINT_MODEL, params={"tier": "lowes_altoontash"}),
+        ],
+    )
 
 
 def _begin_fiber_section(ops, tag, ndm):

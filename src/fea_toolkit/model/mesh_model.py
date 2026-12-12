@@ -318,6 +318,12 @@ class BeamColumnJointSpec:
     joint3d_peak_moment: float = 0.0
     bond: str = "strong"
     tier: str = "lowes_altoontash"
+    # The user-supplied MCFT shear-panel envelope (``{'stress': [Pa…],
+    # 'distortion': […]}``) resolved by the Preprocessor for the
+    # ``lowes_altoontash`` / ``shear_panel`` tiers and carried on the frozen
+    # spec, so the AnalysisBuilder can emit the native joint from the mesh
+    # alone without the caller re-supplying the builder config key.
+    joint_shear_panel: Optional[dict] = None
 
 
 @dataclass

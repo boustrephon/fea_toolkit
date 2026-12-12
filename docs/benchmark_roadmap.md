@@ -512,10 +512,20 @@ strut, so any residual is attributable to the strut alone.
   `τ_max = 2.97 MPa`, ratio 0.82).  **Fixed-wheel run (2026-12-11):** the
   manifest is committed and the base-shear convention validated — the element's
   `τ·V_joint` lever over-predicts `Fmax` by **1.275×** (57.6 vs 45.2 kN).
-  **Remaining (Melo anchor):** author the standalone `papers/melo_joint.qmd` +
-  `references.bib` entries for Pohoryles 2021 / Melo 2021; then the joint + slab
-  specimens (C1, C-EC8) — the follow-on exercising the slab/transverse-beam
-  faces C-noSLT leaves empty.
+  **Remaining (Melo anchor):** ✅ author the standalone `papers/melo_joint.qmd` +
+  `references.bib` entries for Pohoryles 2021 / Melo 2021 (landed 2026-12-12);
+  ✅ the joint + slab specimens (C1, C-EC8) — the follow-on exercising the
+  slab/transverse-beam faces C-noSLT leaves empty — landed 2026-12-12
+  (`benchmarks/melo_slab_joint.py` six-face build-and-run; the nonlinear
+  fibre-section pushover is §3.13-blocked, closed by the section-level
+  `section_fmax_kn` check: C1 1.12×, C-EC8 0.88×).  ✅ **GUI review landed
+  2026-12-12**: all four joint benchmarks (`melo_joint`, `melo_slab_joint`,
+  `kim_lafave_song_joint`, `lowes_altoontash_joint`) expose production
+  `build_model()` builders in the Open example… chooser; the builders derive the
+  members' elastic `A`/`I33`/`I22`/`J` (was 0.0 → a mechanism) and carry a
+  nominal seismic mass, so `build_model → mesh → modal → pushover` completes on
+  all four and the GUI renders the deformed shape / summary / ADRS.  The
+  `joint_shear_panel` envelope now flows on the frozen `BeamColumnJointSpec`.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

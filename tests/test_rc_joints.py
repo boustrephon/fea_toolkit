@@ -416,6 +416,32 @@ def test_joint3d_tier_creates_six_faces_and_peak_moment():
     assert spec.joint3d_peak_moment > 0
 
 
+def _six_face_frame() -> SAPModelData:
+    """The one-joint :func:`_rc_frame` with two ±Y transverse beams added (six faces)."""
+    md = _rc_frame()
+    md.nodes["6"] = Node("6", 6, 0.0, -1.0, 3.0)
+    md.nodes["7"] = Node("7", 7, 0.0, 1.0, 3.0)
+    md.frame_elements["t1"] = FrameElement(elem_id="t1", elem_tag=5, node_i="6", node_j="2")
+    md.frame_elements["t2"] = FrameElement(elem_id="t2", elem_tag=6, node_i="2", node_j="7")
+    md.frame_assignments["t1"] = "RC_BM"
+    md.frame_assignments["t2"] = "RC_BM"
+    return md
+
+
+def test_joint3d_tier_repoints_transverse_beams_onto_the_y_faces():
+    """A six-face cruciform (2 columns + 2 beams + 2 transverse beams) re-points the ±Y members."""
+    mm = preprocess_model(_six_face_frame(), {"split_elements": False, "joint_model": "joint3d"})
+    spec = mm.rc_joints["2"]
+    assert spec.tier == "joint3d"
+    # The ±Y faces exist and the transverse members frame into them.
+    assert spec.neg_y_face_node and spec.pos_y_face_node
+    assert mm.frame_elements["t1"].node_j == spec.neg_y_face_node
+    assert mm.frame_elements["t2"].node_i == spec.pos_y_face_node
+    # The in-plane members are untouched (still the left/right beam faces).
+    assert mm.frame_elements["b1"].node_j == spec.left_beam_node
+    assert mm.frame_elements["b2"].node_i == spec.right_beam_node
+
+
 def test_joint3d_peak_moment_matches_kls():
     """The KLS peak moment is τ_max · V_joint for the inferred beam BI."""
     import math

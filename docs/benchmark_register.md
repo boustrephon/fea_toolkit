@@ -33,7 +33,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Type | Static grav | Static lateral | Modal | RS | Pushover | NLTHA | IDA |
 |---|---|---|---|---|---|---|---|
 | Vertical cantilever | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ○ |
-| Beam-column joint | ○ | ○ | ○ | ○ | ● L&A, KLS, Melo | ○ | ○ |
+| Beam-column joint | ○ | ○ | ○ | ○ | ● L&A, KLS, Melo, Melo-slab | ○ | ○ |
 | Steel moment frame | ○ | ○ | ● SAC | ○ | ○ | ● SAC | ● SAC, IK-2005 |
 | RC moment frame | ◐ | ◐ | ◐ | ◐ | ● V&E, Duong | ○ | ○ |
 | Shear wall | ◐ | ◐ | ○ | ○ | ◐ | ○ | ○ |
@@ -57,6 +57,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Lowes–Altoontash beam-column joint (PR1) | beam-column joint · pushover/cyclic | T3 | ✅ | [lowes_altoontash_benchmark.md](lowes_altoontash_benchmark.md) | `test_lowes_altoontash_joint.py`, `test_lowes_altoontash_cruciform.py` |
 | Kim–LaFave–Song joint shear strength (Joint3D) | beam-column joint · pushover/cyclic | T3 | ⚠️ | [kim_lafave_song_benchmark.md](kim_lafave_song_benchmark.md) | `test_kim_lafave_song_joint.py` |
 | Melo full-scale RC joint (C-noSLT, Joint3D) | beam-column joint · pushover | T3 | ⚠️ | [melo_joint_benchmark.md](melo_joint_benchmark.md) | `test_melo_joint.py` |
+| Melo full-scale RC joint + slab (C1/C-EC8, Joint3D) | beam-column joint · pushover | T3 | ⚠️ | [melo_slab_joint_benchmark.md](melo_slab_joint_benchmark.md) | `test_melo_slab_joint.py` |
 | RC wall pushover (LayeredShell + MVLEM) | shear wall · pushover | — | ✅ | [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [shell_support.md](shell_support.md) | `test_wall_pushover.py` |
 | E-Defense 5-storey base-isolated frame (LRB-CLB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md) | `test_e_defense_lrb.py` |
 | E-Defense 5-storey base-isolated frame (TPB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md) | `test_e_defense_tpb.py` |

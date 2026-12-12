@@ -1807,10 +1807,31 @@ class Preprocessor:
                 continue
             col_eids = cols_at[nid]
             beam_eids = beams_at[nid]
+            # Resolve the cruciform members first: two columns, two in-plane
+            # (±X) beams, and — for the six-face ``joint3d`` specimens — the two
+            # out-of-plane (±Y) transverse beams.  Only the in-plane beams feed
+            # the joint spec (they drive the joint shear); the transverse beams
+            # are re-pointed onto the ±Y faces by the split.
+            members = self._resolve_rc_joint_members(nid, col_eids, beam_eids, nodes, elements)
+            if members is None:
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{nid}': not a two-column/two-beam interior "
+                    "joint — skipping the joint split.",
+                )
+                continue
+            bottom_eid, top_eid, left_eid, right_eid, neg_y_eid, pos_y_eid = members
+            if (neg_y_eid or pos_y_eid) and tier != "joint3d":
+                self._log.warning(
+                    "elements",
+                    f"  ⚠ RC joint '{nid}': transverse (±Y) beams require the "
+                    "joint3d tier — skipping the joint split.",
+                )
+                continue
             col_sec = sections.get(assignments.get(col_eids[0]))
-            beam_secs = [sections.get(assignments.get(e)) for e in beam_eids]
+            beam_secs = [sections.get(assignments.get(e)) for e in (left_eid, right_eid)]
             spec = self._build_rc_joint_spec(
-                nid, col_eids[0], beam_eids, beam_secs, col_sec, materials, units
+                nid, col_eids[0], [left_eid, right_eid], beam_secs, col_sec, materials, units
             )
             if spec is None:
                 continue
@@ -1837,6 +1858,10 @@ class Preprocessor:
                         "'distortion' must be non-empty, equal-length lists "
                         f"(got {_stress!r} / {_distortion!r})."
                     )
+                # Carry the validated envelope on the frozen spec, so the
+                # AnalysisBuilder can emit the native joint from the mesh alone
+                # (an analysis step must not re-supply the builder config key).
+                spec.joint_shear_panel = dict(env)
             spec.tier = tier
             if override:
                 if override.get("bond"):
@@ -1864,15 +1889,6 @@ class Preprocessor:
                         "the native joint.",
                     )
                     continue
-            members = self._resolve_rc_joint_members(nid, col_eids, beam_eids, nodes, elements)
-            if members is None:
-                self._log.warning(
-                    "elements",
-                    f"  ⚠ RC joint '{nid}': not a two-column/two-beam interior "
-                    "joint — skipping the joint split.",
-                )
-                continue
-            bottom_eid, top_eid, left_eid, right_eid = members
             for beam in spec.beams:
                 beam.side = "left" if beam.element_id == left_eid else "right"
             next_node_tag = self._split_rc_joint(
@@ -1887,6 +1903,8 @@ class Preprocessor:
                 restraints,
                 next_node_tag,
                 carried_offsets,
+                neg_y_eid,
+                pos_y_eid,
             )
             rc_joints[nid] = spec
         return rc_joints
@@ -2105,17 +2123,21 @@ class Preprocessor:
         nodes: dict[str, Node],
         elements: dict[str, FrameElement],
     ) -> Optional[tuple]:
-        """Resolve bottom/top column and left/right beam at an interior joint.
+        """Resolve the members of an interior (cruciform) RC joint.
 
         Columns are ordered by the z of their far endpoint (bottom → top) and
-        beams by their x (left → right) — the planar X-Z frame convention.  An
-        arbitrary-3D orientation (beams at an angle to the global axes) is a
-        documented first-cut limitation.
+        the in-plane beams by their x (left → right) — the planar X-Z frame
+        convention.  The two out-of-plane (±Y) transverse beams of the six-face
+        ``joint3d`` specimens (C1/C-EC8) are resolved as well: a joint may carry
+        zero or two of them.  An arbitrary-3D orientation (beams at an angle to
+        the global axes) is a documented first-cut limitation.
 
-        Returns ``(bottom_eid, top_eid, left_eid, right_eid)`` or ``None`` when
-        the joint is not a two-column / two-beam interior joint.
+        Returns ``(bottom_eid, top_eid, left_eid, right_eid, neg_y_eid,
+        pos_y_eid)`` — the last two are ``""`` for a planar joint — or ``None``
+        when the joint is not a two-column / two-in-plane-beam interior joint
+        (or carries an asymmetric transverse-beam layout).
         """
-        if len(col_eids) != 2 or len(beam_eids) != 2:
+        if len(col_eids) != 2:
             return None
 
         def far_coord(eid, axis):
@@ -2124,18 +2146,41 @@ class Preprocessor:
             return (nodes[other].x, nodes[other].y, nodes[other].z)[axis]
 
         cols = sorted(col_eids, key=lambda e: far_coord(e, 2))  # z
-        beams = sorted(beam_eids, key=lambda e: far_coord(e, 0))  # x
+
+        # Split the beams into the in-plane (±X) flexural members and the
+        # out-of-plane (±Y) transverse members.  The former drive the joint
+        # shear; only the six-face ``joint3d`` tier connects the latter.
+        jx, jy, jz = nodes[nid].x, nodes[nid].y, nodes[nid].z
+        in_plane: list[str] = []
+        transverse: list[str] = []
+        for eid in beam_eids:
+            dx = far_coord(eid, 0) - jx
+            dy = far_coord(eid, 1) - jy
+            (in_plane if abs(dx) >= abs(dy) else transverse).append(eid)
+        if len(in_plane) != 2:
+            return None
+        if transverse and len(transverse) != 2:
+            return None
+
+        beams = sorted(in_plane, key=lambda e: far_coord(e, 0))  # x
         # Reject same-side members: a valid interior cruciform has the two
-        # columns on opposite sides of the joint (z) and the two beams on
-        # opposite sides (x).  Without this, two columns both below the joint
-        # (or two beams both on one side) would sort into a bogus
+        # columns on opposite sides of the joint (z) and the two in-plane beams
+        # on opposite sides (x).  Without this, two columns both below the
+        # joint (or two beams both on one side) would sort into a bogus
         # bottom/top or left/right pairing.
-        jx, jz = nodes[nid].x, nodes[nid].z
         if not (far_coord(cols[0], 2) < jz < far_coord(cols[1], 2)):
             return None
         if not (far_coord(beams[0], 0) < jx < far_coord(beams[1], 0)):
             return None
-        return cols[0], cols[1], beams[0], beams[1]
+
+        neg_y_eid = pos_y_eid = ""
+        if transverse:
+            tbeams = sorted(transverse, key=lambda e: far_coord(e, 1))  # y
+            if not (far_coord(tbeams[0], 1) < jy < far_coord(tbeams[1], 1)):
+                return None
+            neg_y_eid, pos_y_eid = tbeams[0], tbeams[1]
+
+        return cols[0], cols[1], beams[0], beams[1], neg_y_eid, pos_y_eid
 
     def _split_rc_joint(
         self,
@@ -2150,17 +2195,21 @@ class Preprocessor:
         restraints: dict[str, Restraint],
         next_node_tag: int,
         carried_offsets: dict[str, FrameEndOffset],
+        neg_y_eid: str = "",
+        pos_y_eid: str = "",
     ) -> int:
         """Create the panel-face nodes and re-point the members onto them.
 
         Each face node sits half a panel dimension from the joint centre along
         its member's axis, so the native ``beamColumnJoint`` element (which the
         builder emits from the four faces) spans exactly the panel.  For the
-        bidirectional ``Joint3D`` tier the two empty ±Y (out-of-plane) faces are
-        created as well.  Each face node inherits the joint node's restraint (a
-        planar model's out-of-plane fixity, for instance) so the split never
-        leaves the face nodes un-restrained and the stiffness matrix singular.
-        Returns the next free node tag.
+        bidirectional ``Joint3D`` tier the two ±Y (out-of-plane) faces are
+        created as well — empty for a planar joint, or carrying the transverse
+        beams (``neg_y_eid`` / ``pos_y_eid``) for a six-face specimen.  Each
+        face node inherits the joint node's restraint (a planar model's
+        out-of-plane fixity, for instance) so the split never leaves the face
+        nodes un-restrained and the stiffness matrix singular.  Returns the
+        next free node tag.
         """
         joint = nodes[nid]
         half_h = spec.height / 2.0
@@ -2274,6 +2323,10 @@ class Preprocessor:
         repoint(top_eid, top_node)
         repoint(left_eid, left_node)
         repoint(right_eid, right_node)
+        if neg_y_eid and neg_y_node:
+            repoint(neg_y_eid, neg_y_node)
+        if pos_y_eid and pos_y_node:
+            repoint(pos_y_eid, pos_y_node)
 
         spec.bottom_column_node = bottom_node
         spec.top_column_node = top_node

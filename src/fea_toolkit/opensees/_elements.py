@@ -2376,7 +2376,12 @@ class ElementMixin:
                 next_tag, mat_tag = self._emit_joint3d(spec, next_tag, mat_tag)
                 continue
 
-            env = self.config.get("joint_shear_panel") or {}
+            # The envelope the Preprocessor validated is carried on the frozen
+            # spec; the builder config may still override it (the direct-API
+            # path supplies it there).  Either source works — never require the
+            # caller to hand the config key to *both* the Preprocessor and the
+            # AnalysisBuilder.
+            env = self.config.get("joint_shear_panel") or spec.joint_shear_panel or {}
             stress_pa = env.get("stress")
             distortion = env.get("distortion")
             if not stress_pa or not distortion:

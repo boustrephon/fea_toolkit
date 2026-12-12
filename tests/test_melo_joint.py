@@ -163,3 +163,104 @@ def test_joint3d_base_shear_recovers_moment_over_clear_height():
     assert abs(base_shear) / 1000.0 == pytest.approx(
         FMAX_EXP_KN * methodsx_lever / clear_height, rel=0.01
     )
+
+
+# ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling — OpenSees-free)
+# ═══════════════════════════════════════════════════════════════
+
+
+def _manifest_kls_moment() -> float:
+    """The committed manifest's KLS ``seed_moment_nm`` (the ``joint3d`` peak)."""
+    import json
+
+    from fea_toolkit.benchmarks.melo_joint import manifest_path
+
+    return float(json.loads(manifest_path().read_text())["models"]["kls"]["seed_moment_nm"])
+
+
+def test_build_model_meshes_to_joint3d_spec():
+    """The production builder meshes to a six-face ``joint3d`` joint at the centre."""
+    from fea_toolkit.benchmarks.melo_joint import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(build_model(), {"split_elements": False})
+    spec = mm.rc_joints.get("joint")
+    assert spec is not None
+    assert spec.tier == "joint3d"
+    # Six faces: two ±X beams, two ±Z columns, two empty ±Y faces.
+    assert spec.left_beam_node and spec.right_beam_node
+    assert spec.bottom_column_node and spec.top_column_node
+    assert spec.neg_y_face_node and spec.pos_y_face_node
+
+
+def test_build_model_joint3d_peak_moment_matches_manifest():
+    """The KLS peak seeding each spring matches the committed manifest."""
+    from fea_toolkit.benchmarks.melo_joint import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(build_model(), {"split_elements": False})
+    spec = mm.rc_joints["joint"]
+    assert spec.joint3d_peak_moment == pytest.approx(_manifest_kls_moment(), rel=1e-6)
+
+
+def test_benchmark_recipe_opens_the_melo_joint():
+    """``benchmark_recipe('melo_joint')`` (build_model → mesh) yields the joint."""
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.benchmarks.catalogue import benchmark_recipe
+    from fea_toolkit.workflow import run_recipe
+
+    recipe = benchmark_recipe("melo_joint")
+    run = run_recipe(recipe, make_sample_model())
+    assert run.results[0].kind == "model"
+    assert run.results[1].kind == "geometry"
+    assert run.document.model.rc_joints["joint"].tier == "joint3d"
+
+
+@joint3d_build
+def test_build_model_runs_modal_analysis():
+    """The production cruciform is non-singular: modal analysis converges.
+
+    The builder derives the members' elastic section properties (A, I33, I22,
+    J) from the rectangle, so the stiffness matrix is not singular — a
+    prerequisite for the GUI's modal / pushover review paths.
+    """
+    from fea_toolkit.analysis.modal import run_modal_analysis
+    from fea_toolkit.benchmarks.melo_joint import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    mm = preprocess_model(build_model(), {"split_elements": False})
+    modal = run_modal_analysis(mm, n_modes=4)
+    periods = modal.data["modal"]["periods"]
+    assert len(periods) >= 1
+    assert all(t > 0.0 for t in periods)
+
+
+@joint3d_build
+def test_full_recipe_runs_modal_and_pushover():
+    """``build_model → mesh → modal → pushover`` runs end-to-end on the joint.
+
+    The GUI review path for the joint benchmark: after the geometry recipe, a
+    modal step and an RC pushover step complete, producing the deformed-shape /
+    summary / ADRS results the viewer renders.
+    """
+    from fea_toolkit.benchmarks.catalogue import benchmark_recipe
+    from fea_toolkit.workflow import Step, run_recipe
+
+    recipe = benchmark_recipe("melo_joint")
+    recipe.steps.append(Step("modal", params={"n_modes": 4}))
+    recipe.steps.append(
+        Step(
+            "pushover",
+            params={
+                "material_type": "rc",
+                "directions": "+X",
+                "max_disp_val": 0.03,
+                "num_steps": 12,
+            },
+        )
+    )
+    run = run_recipe(recipe, None)
+    kinds = [result.kind for result in run.results]
+    assert kinds == ["model", "geometry", "modal", "pushover"]
+    assert run.failures == []

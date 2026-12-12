@@ -150,3 +150,94 @@ def test_hysteresis_shape_ordering():
     # All ratios are sane (0 < pinching <= 1).
     for jt in m:
         assert 0.0 < m[jt]["pinching_ratio"] <= 1.0
+
+
+# ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling — OpenSees-free)
+# ═══════════════════════════════════════════════════════════════
+
+
+def test_build_model_meshes_to_lowes_altoontash_spec():
+    """The production builder meshes to a Level 3 ``lowes_altoontash`` joint."""
+    from fea_toolkit.benchmarks.lowes_altoontash_cruciform import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    shear_panel = {
+        "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+        "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+    }
+    mm = preprocess_model(
+        build_model(), {"split_elements": False, "joint_shear_panel": shear_panel}
+    )
+    spec = mm.rc_joints.get("2")
+    assert spec is not None
+    assert spec.tier == "lowes_altoontash"
+    assert spec.width == pytest.approx(406.0)
+    assert spec.height == pytest.approx(457.0)
+    assert spec.depth == pytest.approx(305.0)
+
+
+def test_benchmark_recipe_opens_the_pr1_joint():
+    """``benchmark_recipe('lowes_altoontash_joint')`` (build_model → mesh) yields the joint."""
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.benchmarks.catalogue import benchmark_recipe
+    from fea_toolkit.workflow import run_recipe
+
+    recipe = benchmark_recipe("lowes_altoontash_joint")
+    run = run_recipe(recipe, make_sample_model())
+    assert run.results[0].kind == "model"
+    assert run.results[1].kind == "geometry"
+    assert run.document.model.rc_joints["2"].tier == "lowes_altoontash"
+
+
+def test_build_model_runs_modal_analysis():
+    """The production cruciform is non-singular: modal analysis converges.
+
+    The builder carries the ``joint_shear_panel`` envelope on the frozen joint
+    spec, so the native ``beamColumnJoint`` element is emitted and the model
+    has no mechanism — a prerequisite for the GUI's modal / pushover review.
+    """
+    from fea_toolkit.analysis.modal import run_modal_analysis
+    from fea_toolkit.benchmarks.lowes_altoontash_cruciform import build_model
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    shear_panel = {
+        "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+        "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+    }
+    mm = preprocess_model(
+        build_model(), {"split_elements": False, "joint_shear_panel": shear_panel}
+    )
+    modal = run_modal_analysis(mm, n_modes=4)
+    periods = modal.data["modal"]["periods"]
+    assert len(periods) >= 1
+    assert all(t > 0.0 for t in periods)
+
+
+def test_full_recipe_runs_modal_and_pushover():
+    """``build_model → mesh → modal → pushover`` runs end-to-end on the PR1 joint.
+
+    The envelope the catalogue bakes into the ``mesh`` step flows onto the
+    frozen spec, so the native ``beamColumnJoint`` element is emitted by the
+    analysis steps without the builder config being re-supplied.
+    """
+    from fea_toolkit.benchmarks.catalogue import benchmark_recipe
+    from fea_toolkit.workflow import Step, run_recipe
+
+    recipe = benchmark_recipe("lowes_altoontash_joint")
+    recipe.steps.append(Step("modal", params={"n_modes": 4}))
+    recipe.steps.append(
+        Step(
+            "pushover",
+            params={
+                "material_type": "rc",
+                "directions": "+X",
+                "max_disp_val": 30.0,
+                "num_steps": 12,
+            },
+        )
+    )
+    run = run_recipe(recipe, None)
+    kinds = [result.kind for result in run.results]
+    assert kinds == ["model", "geometry", "modal", "pushover"]
+    assert run.failures == []

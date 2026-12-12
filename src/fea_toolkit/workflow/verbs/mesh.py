@@ -82,6 +82,16 @@ MESH_PARAMS: dict[str, ParamSpec] = {
         type=float,
         help="Post-yield hardening ratio of the panel-zone Steel01 spring.",
     ),
+    "joint_shear_panel": ParamSpec(
+        default=None,
+        type=dict,
+        allow_none=True,
+        help=(
+            "MCFT shear-panel envelope for the 'lowes_altoontash' / "
+            "'shear_panel' joint tiers — {'stress': [Pa…], 'distortion': […]}, "
+            "authored in SI and scaled to model units internally."
+        ),
+    ),
 }
 
 

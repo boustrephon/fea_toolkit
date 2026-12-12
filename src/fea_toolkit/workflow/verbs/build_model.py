@@ -24,6 +24,10 @@ BUILDER_TITLES: dict[str, str] = {
     "generic_frame": "IK-2005 generic frame",
     "e_defense_lrb": "E-Defense 5-storey base-isolated frame (LRB-CLB)",
     "e_defense_tpb": "E-Defense 5-storey base-isolated frame (TPB)",
+    "melo_joint": "Melo full-scale RC joint (C-noSLT)",
+    "melo_slab_joint": "Melo full-scale RC joint + slab (C1/C-EC8)",
+    "kim_lafave_song_joint": "Kim–LaFave–Song joint shear strength (Joint3D)",
+    "lowes_altoontash": "Lowes–Altoontash beam-column joint (PR1)",
 }
 #: The builder names ``build_model`` delegates to.
 _BUILDERS = tuple(BUILDER_TITLES)
@@ -47,7 +51,11 @@ BUILD_MODEL_PARAMS: dict[str, ParamSpec] = {
         default="fema355c",
         type=str,
         choices=_BUILDERS,
-        help="Which builder: 'fema355c', 'sac', 'generic_frame', 'e_defense_lrb' or 'e_defense_tpb'.",
+        help=(
+            "Which builder: 'fema355c', 'sac', 'generic_frame', 'e_defense_lrb', "
+            "'e_defense_tpb', 'melo_joint', 'melo_slab_joint', "
+            "'kim_lafave_song_joint' or 'lowes_altoontash'."
+        ),
     ),
     # FEMA 355C / SAC Phase 2
     "region": ParamSpec(
@@ -156,10 +164,28 @@ def run_build_model(context: StepContext, step: Step) -> list[StepResult]:
         from ...benchmarks.e_defense import build_model as _build_e_defense
 
         model = _build_e_defense(isolated=True, config="tpb")
+    elif builder == "melo_joint":
+        from ...benchmarks.melo_joint import build_model as _build_melo
+
+        model = _build_melo()
+    elif builder == "melo_slab_joint":
+        from ...benchmarks.melo_slab_joint import build_model as _build_melo_slab
+
+        model = _build_melo_slab()
+    elif builder == "kim_lafave_song_joint":
+        from ...benchmarks.kim_lafave_song_joint import build_model as _build_kls
+
+        model = _build_kls()
+    elif builder == "lowes_altoontash":
+        from ...benchmarks.lowes_altoontash_cruciform import build_model as _build_pr1
+
+        model = _build_pr1()
     else:
         raise ValueError(
             f"build_model: unknown builder {builder!r} "
-            "(expected 'fema355c', 'sac', 'generic_frame', 'e_defense_lrb' or 'e_defense_tpb')"
+            "(expected 'fema355c', 'sac', 'generic_frame', 'e_defense_lrb', "
+            "'e_defense_tpb', 'melo_joint', 'melo_slab_joint', "
+            "'kim_lafave_song_joint' or 'lowes_altoontash')"
         )
 
     context.model_data = model

@@ -10,6 +10,36 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-12 — P13: joint benchmarks GUI-reviewable — builders + analysis path)
+
+All four joint benchmarks are now reviewable in the GUI end-to-end.  Each
+exposes a production `build_model()` builder (catalogue `builder` /
+`builder_params` / `builder_mesh_params` → `benchmark_recipe`), listed in the
+Open example… chooser and preset as a `build_model → mesh` recipe.
+
+- `benchmarks/melo_joint.py`, `melo_slab_joint.py`, `kim_lafave_song_joint.py` —
+  the members' elastic section properties (`A`/`I33`/`I22`/`J`) are now derived
+  from the rectangle via `model/section_properties.rect_props()`; they were left
+  at the dataclass defaults (0.0), which made the stiffness matrix singular and
+  blocked modal / pushover ("mechanism").  All four builders carry a nominal
+  seismic mass (`added_masses`) at the column top so the modal → pushover path
+  has a mass matrix (the value affects only the ADRS conversion, never the
+  backbone).
+- `model/mesh_model.py` — `BeamColumnJointSpec` gained a `joint_shear_panel`
+  field; `opensees/preprocessor.py` stores the validated envelope on the frozen
+  spec, and `opensees/_elements.py::_create_rc_joints` reads it back, so an
+  analysis step no longer re-supplies the builder config key (this is what
+  skipped the native `beamColumnJoint` and left the PR1 joint a mechanism).
+- `opensees/preprocessor.py` — the `joint3d` tier resolves and re-points the ±Y
+  transverse beams onto the ±Y faces (was planar-only), so the six-face
+  `melo_slab_joint` / `kim_lafave_song_joint` specimens build.
+- Verified `build_model → mesh → modal → pushover` completes on **all four**
+  benchmarks (melo / melo-slab / KLS `joint3d`; PR1 `lowes_altoontash`), and the
+  GUI presenter renders the deformed shape, summary table and ADRS.
+- Tests: `test_build_model_runs_modal_analysis` + `test_full_recipe_runs_modal_and_pushover`
+  in the four joint test files; `TestExampleChooser` GUI preset + run-through
+  tests in `tests/test_gui_recipe.py`.
+
 ## DONE (2026-12-11 — P13: Melo C-noSLT fixed-wheel run — manifest + base-shear convention)
 
 The Melo benchmark's element-mechanics rows ran on the locally-fixed wheel

@@ -35,6 +35,19 @@ from pathlib import Path
 import openseespy.opensees as ops
 
 from ..model.confinement import kent_park_confined
+from ..model.sap_data import (
+    OVERRIDE_JOINT_MODEL,
+    ConcreteRectangularSection,
+    FrameElement,
+    JointLoad,
+    LoadPattern,
+    Material,
+    ModellingOverride,
+    Node,
+    Restraint,
+    SAPModelData,
+)
+from ..model.section_properties import rect_props
 
 # ═══════════════════════════════════════════════════════════════
 # Output paths
@@ -67,6 +80,9 @@ JOINT_VOLUME = COL_DEPTH * BEAM_DEPTH * COL_WIDTH  # m^3 (0.0405)
 # members never govern the comparison in this first increment).
 E_MEMBER = 3.0e10  # Pa
 G_MEMBER = 1.2e10  # Pa
+
+#: SI unit system the specimen is built in (N, m, Pa).
+UNITS: dict[str, str] = {"F": "N", "L": "m", "T": "C"}
 
 # Joint rotational-spring initial stiffness (N.m/rad).
 JOINT_K = 1.0e10
@@ -497,6 +513,153 @@ def _base_shear(ops) -> float:
 
 
 # ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling of the six-face sub-assemblage)
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_model() -> SAPModelData:
+    """Build the C1 six-face joint + slab sub-assemblage as a ``SAPModelData``.
+
+    The *production* spelling of the same study :func:`build_joint` validates:
+    two columns ±Z, two main beams ±X and two transverse beams ±Y, all framing
+    into one joint block — the six faces C-noSLT leaves half-empty.  Wired to
+    the bidirectional ``joint3d`` tier through a ``set_joint_model`` override,
+    so a ``build_model → mesh`` recipe produces the six-face topology the GUI
+    can open, render and analyse.  The builder describes the study; it imports
+    no OpenSees and performs no analysis.
+
+    The slab is the **T-beam effective flange** (``SLAB_WIDTH`` ×
+    ``SLAB_DEPTH``): it is folded into the main beams' section in the
+    section-level capacity check (:func:`section_fmax_kn` /
+    :func:`t_section_props`), while the frame sections here carry the *web*
+    (0.30 × 0.45 m) so the joint ``height`` — and therefore the column face
+    positions — stays the beam depth.  The C1 specimen's reinforcement
+    (``SPECIMENS["c1"]``) is the default; C-EC8 differs only in rebar and
+    ``f′c`` (a later increment).
+
+    Returns:
+        The six-face joint as ``SAPModelData``, carrying one
+        :class:`~fea_toolkit.model.sap_data.ModellingOverride` scoping the joint
+        to the ``joint3d`` tier and a reference lateral load (``PUSH``, +X at the
+        column top).
+    """
+    sp = SPECIMENS["c1"]
+
+    # Concrete + rebar (SI: Pa); members are concrete so the joint is RC.
+    materials = {
+        "CONC": Material("CONC", "Concrete", Fc=sp["fc_mpa"] * 1e6, E_mod=E_MEMBER, G_mod=G_MEMBER),
+        "REBAR": Material("REBAR", "Rebar", Fy=sp["beam_fy_pa"], E_mod=2.0e11),
+    }
+    # Column 0.30 × 0.30 m (8 Ø12 bars); main and transverse beams share the
+    # 0.45 deep × 0.30 wide web section (the slab flange is the T-beam flange
+    # captured by ``section_fmax_kn``, not the frame section).  The elastic
+    # section properties (A, I33, I22, J) are derived from the rectangle so the
+    # members have stiffness (the modal / pushover paths need a non-singular
+    # stiffness matrix).
+    col_props = rect_props(COL_DEPTH, COL_WIDTH)
+    bm_props = rect_props(BEAM_DEPTH, BEAM_WIDTH)
+    sections = {
+        "COL": ConcreteRectangularSection(
+            name="COL",
+            shape="Rectangular",
+            material="CONC",
+            A=col_props["A"],
+            I33=col_props["I33"],
+            I22=col_props["I22"],
+            J=col_props["J"],
+            depth=COL_DEPTH,
+            bf=COL_WIDTH,
+            cover=_COVER,
+            top_bars=4,
+            bot_bars=4,
+            top_bar_dia=sp["col_dbl_m"],
+            bot_bar_dia=sp["col_dbl_m"],
+            rebar_material="REBAR",
+        ),
+        "BM": ConcreteRectangularSection(
+            name="BM",
+            shape="Rectangular",
+            material="CONC",
+            A=bm_props["A"],
+            I33=bm_props["I33"],
+            I22=bm_props["I22"],
+            J=bm_props["J"],
+            depth=BEAM_DEPTH,
+            bf=BEAM_WIDTH,
+            cover=_COVER,
+            top_bars=sp["beam_top_n"],
+            bot_bars=sp["beam_bot_n"],
+            top_bar_dia=sp["beam_dbl_m"],
+            bot_bar_dia=sp["beam_dbl_m"],
+            rebar_material="REBAR",
+        ),
+    }
+
+    # ── Nodes (the joint at the origin; members frame its far ends) ──
+    hy = COL_WIDTH / 2.0  # transverse-beam face offset (Y), from the joint centre
+    nodes = {
+        "joint": Node("joint", 1, 0.0, 0.0, 0.0),
+        "cbase": Node("cbase", 2, 0.0, 0.0, -COLUMN_HALF_HEIGHT),
+        "ctop": Node("ctop", 3, 0.0, 0.0, COLUMN_HALF_HEIGHT),
+        "bl": Node("bl", 4, -BEAM_HALF_SPAN, 0.0, 0.0),
+        "br": Node("br", 5, BEAM_HALF_SPAN, 0.0, 0.0),
+        "ty-": Node("ty-", 6, 0.0, -hy - TRANS_BEAM_LENGTH, 0.0),
+        "ty+": Node("ty+", 7, 0.0, hy + TRANS_BEAM_LENGTH, 0.0),
+    }
+
+    # ── Frame elements (one member per side; the joint split re-points them) ──
+    frame_elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="cbase", node_j="joint"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="joint", node_j="ctop"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="bl", node_j="joint"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="joint", node_j="br"),
+        "t1": FrameElement(elem_id="t1", elem_tag=5, node_i="ty-", node_j="joint"),
+        "t2": FrameElement(elem_id="t2", elem_tag=6, node_i="joint", node_j="ty+"),
+    }
+
+    # ── Restraints (per the rig: the joint and column top out-of-plane fixed,
+    #    the base pinned, the ±X beam tips on rollers, the ±Y transverse-beam
+    #    tips free) ──
+    restraints = {
+        "joint": Restraint([0, 1, 0, 1, 0, 1]),  # uy, rx, rz fixed
+        "cbase": Restraint([1, 1, 1, 1, 0, 1]),  # pinned base
+        "ctop": Restraint([0, 1, 0, 1, 0, 1]),  # out-of-plane; lateral load point
+        "bl": Restraint([0, 1, 1, 1, 0, 1]),  # roller (vertical)
+        "br": Restraint([0, 1, 1, 1, 0, 1]),  # roller (vertical)
+    }
+
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=frame_elements,
+        area_elements={},
+        frame_assignments={
+            "c1": "COL",
+            "c2": "COL",
+            "b1": "BM",
+            "b2": "BM",
+            "t1": "BM",
+            "t2": "BM",
+        },
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"PUSH": LoadPattern(name="PUSH", pattern_type="Other")},
+        joint_loads=[JointLoad(pattern="PUSH", node_id="ctop", fx=1.0)],
+        # Nominal seismic mass (kg) of the half-storey tributary above the joint
+        # — a review aid so the modal / pushover paths have a mass matrix; the
+        # exact value affects only the ADRS conversion, never the backbone.
+        added_masses={"ctop": 20000.0},
+        units=UNITS,
+        modelling_overrides=[
+            ModellingOverride(kind=OVERRIDE_JOINT_MODEL, params={"tier": "joint3d"}),
+        ],
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
 # Nonlinear member fibre sections (Kent–Park concrete + Steel02)
 # ═══════════════════════════════════════════════════════════════
 
@@ -848,6 +1011,7 @@ __all__ = [
     "TRANS_BEAM_LENGTH",
     "beam_fmax_kn",
     "build_joint",
+    "build_model",
     "build_nonlinear_joint",
     "column_fmax_kn",
     "manifest_path",

@@ -68,6 +68,9 @@ class BenchmarkEntry:
     #: (``building`` / ``code`` / ``region`` / ``stories`` / ``design``) take
     #: their ``build_model`` defaults and are edited in the step dialog.
     builder_params: dict[str, Any] = field(default_factory=dict, hash=False)
+    #: Fixed ``mesh`` step defaults baked into the recipe for this builder — e.g.
+    #: the ``joint_shear_panel`` envelope a Level 2/3 joint tier consumes.
+    builder_mesh_params: dict[str, Any] = field(default_factory=dict, hash=False)
 
 
 BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
@@ -166,6 +169,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         status="validated",
         doc=("lowes_altoontash_benchmark.md",),
         test=("test_lowes_altoontash_joint.py", "test_lowes_altoontash_cruciform.py"),
+        builder="lowes_altoontash",
+        # The PR1 MCFT shear-panel envelope (SI Pa + distortion) the Level 3
+        # tier consumes — the MPa source is lowes_altoontash.PR1_SHEAR_PANEL_STRESS
+        # / PR1_SHEAR_PANEL_DISTORTION.
+        builder_mesh_params={
+            "joint_shear_panel": {
+                "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
+                "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
+            },
+        },
     ),
     BenchmarkEntry(
         id="kim_lafave_song_joint",
@@ -176,6 +189,7 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         status="partial",
         doc=("kim_lafave_song_benchmark.md",),
         test=("test_kim_lafave_song_joint.py",),
+        builder="kim_lafave_song_joint",
     ),
     BenchmarkEntry(
         id="melo_joint",
@@ -186,6 +200,18 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         status="partial",
         doc=("melo_joint_benchmark.md",),
         test=("test_melo_joint.py",),
+        builder="melo_joint",
+    ),
+    BenchmarkEntry(
+        id="melo_slab_joint",
+        title="Melo full-scale RC joint + slab (C1/C-EC8, Joint3D)",
+        structural_type="beam-column joint",
+        load_type="pushover",
+        tier="T3",
+        status="partial",
+        doc=("melo_slab_joint_benchmark.md",),
+        test=("test_melo_slab_joint.py",),
+        builder="melo_slab_joint",
     ),
     BenchmarkEntry(
         id="rc_wall_pushover",
@@ -230,13 +256,18 @@ def get_benchmark(benchmark_id: str) -> BenchmarkEntry:
 
 
 def builder_recipe(
-    builder: str, params: Optional[dict] = None, *, name: Optional[str] = None
+    builder: str,
+    params: Optional[dict] = None,
+    *,
+    mesh_params: Optional[dict] = None,
+    name: Optional[str] = None,
 ) -> Any:
     """Return a ``Recipe`` that builds *builder* and then meshes it.
 
     The first step is a ``build_model`` step preset with *builder* and any fixed
     *params* (the user-choice parameters take their ``build_model`` defaults and
-    are edited in the step dialog); the second prepares the topology.  This is
+    are edited in the step dialog); the second prepares the topology, carrying
+    any fixed *mesh_params* (e.g. the ``joint_shear_panel`` envelope).  This is
     the one spelling of "build an example model": the GUI library panel and the
     ``File ▸ Open example…`` shortcut both preset through it, and
     :func:`benchmark_recipe` delegates to it (anti-pattern 17).
@@ -245,6 +276,7 @@ def builder_recipe(
         builder: A ``build_model`` builder name (``"fema355c"``, ``"sac"`` or
             ``"generic_frame"``).
         params: Fixed ``build_model`` defaults to bake into the step.
+        mesh_params: Fixed ``mesh`` defaults to bake into the mesh step.
         name: Recipe name; defaults to *builder*.
 
     Returns:
@@ -254,12 +286,14 @@ def builder_recipe(
 
     step_params = dict(params or {})
     step_params["builder"] = builder
+    steps = [Step("build_model", params=step_params)]
+    if mesh_params:
+        steps.append(Step("mesh", params=dict(mesh_params)))
+    else:
+        steps.append(Step("mesh"))
     return Recipe(
         name=name or builder,
-        steps=[
-            Step("build_model", params=step_params),
-            Step("mesh"),
-        ],
+        steps=steps,
     )
 
 
@@ -287,4 +321,9 @@ def benchmark_recipe(benchmark_id: str) -> Any:
             f"benchmark {benchmark_id!r} has no GUI-openable builder — it is "
             f"validated in {', '.join(entry.test)}, not built interactively"
         )
-    return builder_recipe(entry.builder, entry.builder_params, name=entry.id)
+    return builder_recipe(
+        entry.builder,
+        entry.builder_params,
+        mesh_params=entry.builder_mesh_params,
+        name=entry.id,
+    )

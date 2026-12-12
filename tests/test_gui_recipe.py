@@ -279,6 +279,31 @@ class TestExampleChooser:
         window._open_example("nope")
         assert "Could not open benchmark" in window._message_log.toPlainText()
 
+    def test_open_presets_a_joint3d_benchmark_recipe(self, window):
+        window._open_example("melo_joint")
+        recipe = window._recipe_controller.panel.recipe
+        assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
+        assert recipe.steps[0].params["builder"] == "melo_joint"
+
+    def test_open_presets_the_pr1_envelope_recipe(self, window):
+        window._open_example("lowes_altoontash_joint")
+        recipe = window._recipe_controller.panel.recipe
+        assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
+        assert recipe.steps[0].params["builder"] == "lowes_altoontash"
+        # The PR1 MCFT envelope the catalogue bakes in reaches the mesh step, so
+        # the Level 3 native joint is emitted without the user supplying it.
+        assert recipe.steps[1].params.get("joint_shear_panel") is not None
+
+    def test_open_runs_a_joint_recipe_to_the_meshed_view(self, window):
+        window._open_example("melo_joint")
+        window._recipe_controller.run()
+        _await(window)
+
+        views = [view.key for view in window._session.views.views()]
+        assert "meshed" in views
+        mesh = window._session.store.preprocessed()
+        assert mesh.rc_joints["joint"].tier == "joint3d"
+
 
 class TestModelPresets:
     """The Model menu writes steps into the recipe rather than hiding the work."""

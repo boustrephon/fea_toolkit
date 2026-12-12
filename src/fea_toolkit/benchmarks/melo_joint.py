@@ -45,6 +45,19 @@ from ..capacity.kim_lafave_song import (
     joint_shear_equivalent_moment,
     joint_shear_stress_pa,
 )
+from ..model.sap_data import (
+    OVERRIDE_JOINT_MODEL,
+    ConcreteRectangularSection,
+    FrameElement,
+    JointLoad,
+    LoadPattern,
+    Material,
+    ModellingOverride,
+    Node,
+    Restraint,
+    SAPModelData,
+)
+from ..model.section_properties import rect_props
 
 # ═══════════════════════════════════════════════════════════════
 # Output paths
@@ -84,6 +97,9 @@ FMAX_EXP_KN = 45.2
 # members never govern the comparison).
 E_MEMBER = 3.0e10  # Pa
 G_MEMBER = 1.2e10  # Pa
+
+#: SI unit system the specimen is built in (N, m, Pa).
+UNITS: dict[str, str] = {"F": "N", "L": "m", "T": "C"}
 
 # Joint rotational-spring initial stiffness (N.m/rad) — near-rigid until the
 # seeded peak is reached; only the peak is validated.
@@ -322,6 +338,136 @@ def _base_shear(ops) -> float:
 
 
 # ═══════════════════════════════════════════════════════════════
+# Production builder (the GUI-openable spelling of the C-noSLT cruciform)
+# ═══════════════════════════════════════════════════════════════
+
+
+def build_model() -> SAPModelData:
+    """Build the C-noSLT cruciform as a :class:`SAPModelData` for the GUI.
+
+    The *production* spelling of the same study :func:`build_joint` validates:
+    a planar interior beam-column joint — two columns spanning ±Z and two beams
+    spanning ±X, all framing into a single joint block — wired to the
+    bidirectional ``joint3d`` tier through a ``set_joint_model`` override, so a
+    ``build_model → mesh`` recipe produces the same geometry the test script
+    builds directly and the GUI can open, render and analyse it.  The builder
+    describes the study; it imports no OpenSees and performs no analysis.
+
+    Geometry (SI: m) matches the reported rig: a 300 × 300 mm column (half
+    height 1.5 m either side of the joint), a 300 × 450 mm beam (half span
+    2.0 m), the column base pinned and the beam tips on rollers.  The members
+    are concrete sections (the joint's rebar is inferred from them); the beam's
+    7 Ø12 longitudinal bars yield the beam reinforcement index
+    ``BI ≈ 0.089`` that seeds the Kim–LaFave–Song peak
+    (``joint3d_peak_moment = 120.2 kN·m`` — the manifest's KLS row).
+
+    Returns:
+        The cruciform as ``SAPModelData``, carrying one
+        :class:`~fea_toolkit.model.sap_data.ModellingOverride` that scopes the
+        joint to the ``joint3d`` tier and a reference lateral load (``PUSH``,
+        +X at the column top).
+    """
+    # Concrete + rebar (SI: Pa); members are concrete so the joint is RC.
+    materials = {
+        "CONC": Material("CONC", "Concrete", Fc=FC_PA, E_mod=E_MEMBER, G_mod=G_MEMBER),
+        "REBAR": Material("REBAR", "Rebar", Fy=FY_BEAM_PA, E_mod=2.0e11),
+    }
+    # Column 0.30 × 0.30 m (square); beam 0.45 deep × 0.30 wide carrying the
+    # 7 Ø12 longitudinal bars (4 top + 3 bottom) — the total area whose ratio
+    # to the gross section defines BI.  The elastic section properties (A, I33,
+    # I22, J) are derived from the rectangle so the members have stiffness (the
+    # modal / pushover paths need a non-singular stiffness matrix).
+    col_props = rect_props(COL_DEPTH, COL_WIDTH)
+    bm_props = rect_props(BEAM_DEPTH, BEAM_WIDTH)
+    sections = {
+        "COL": ConcreteRectangularSection(
+            name="COL",
+            shape="Rectangular",
+            material="CONC",
+            A=col_props["A"],
+            I33=col_props["I33"],
+            I22=col_props["I22"],
+            J=col_props["J"],
+            depth=COL_DEPTH,
+            bf=COL_WIDTH,
+            cover=0.03,
+            top_bars=4,
+            bot_bars=4,
+            top_bar_dia=0.016,
+            bot_bar_dia=0.016,
+            rebar_material="REBAR",
+        ),
+        "BM": ConcreteRectangularSection(
+            name="BM",
+            shape="Rectangular",
+            material="CONC",
+            A=bm_props["A"],
+            I33=bm_props["I33"],
+            I22=bm_props["I22"],
+            J=bm_props["J"],
+            depth=BEAM_DEPTH,
+            bf=BEAM_WIDTH,
+            cover=0.03,
+            top_bars=4,
+            bot_bars=3,
+            top_bar_dia=BAR_DIAMETER,
+            bot_bar_dia=BAR_DIAMETER,
+            rebar_material="REBAR",
+        ),
+    }
+
+    # ── Nodes (the joint at the origin; members frame its far ends) ──
+    nodes = {
+        "joint": Node("joint", 1, 0.0, 0.0, 0.0),
+        "cbase": Node("cbase", 2, 0.0, 0.0, -COLUMN_HALF_HEIGHT),
+        "ctop": Node("ctop", 3, 0.0, 0.0, COLUMN_HALF_HEIGHT),
+        "bl": Node("bl", 4, -BEAM_HALF_SPAN, 0.0, 0.0),
+        "br": Node("br", 5, BEAM_HALF_SPAN, 0.0, 0.0),
+    }
+
+    # ── Frame elements (single member per side; the joint split re-points them) ──
+    frame_elements = {
+        "c1": FrameElement(elem_id="c1", elem_tag=1, node_i="cbase", node_j="joint"),
+        "c2": FrameElement(elem_id="c2", elem_tag=2, node_i="joint", node_j="ctop"),
+        "b1": FrameElement(elem_id="b1", elem_tag=3, node_i="bl", node_j="joint"),
+        "b2": FrameElement(elem_id="b2", elem_tag=4, node_i="joint", node_j="br"),
+    }
+
+    # ── Restraints (planar X-Z: the joint and column top are out-of-plane
+    #    fixed; the base pinned and the beam tips on rollers, per the rig) ──
+    restraints = {
+        "joint": Restraint([0, 1, 0, 1, 0, 1]),  # uy, rx, rz fixed
+        "cbase": Restraint([1, 1, 1, 1, 0, 1]),  # pinned base
+        "ctop": Restraint([0, 1, 0, 1, 0, 1]),  # out-of-plane; lateral load point
+        "bl": Restraint([0, 1, 1, 1, 0, 1]),  # roller (vertical)
+        "br": Restraint([0, 1, 1, 1, 0, 1]),  # roller (vertical)
+    }
+
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=frame_elements,
+        area_elements={},
+        frame_assignments={"c1": "COL", "c2": "COL", "b1": "BM", "b2": "BM"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns={"PUSH": LoadPattern(name="PUSH", pattern_type="Other")},
+        joint_loads=[JointLoad(pattern="PUSH", node_id="ctop", fx=1.0)],
+        # Nominal seismic mass (kg) of the half-storey tributary above the joint
+        # — a review aid so the modal / pushover paths have a mass matrix; the
+        # exact value affects only the ADRS conversion, never the backbone.
+        added_masses={"ctop": 20000.0},
+        units=UNITS,
+        modelling_overrides=[
+            ModellingOverride(kind=OVERRIDE_JOINT_MODEL, params={"tier": "joint3d"}),
+        ],
+    )
+
+
+# ═══════════════════════════════════════════════════════════════
 # Manifest
 # ═══════════════════════════════════════════════════════════════
 
@@ -401,6 +547,7 @@ __all__ = [
     "N_BEAM_BARS",
     "beam_reinforcement_index",
     "build_joint",
+    "build_model",
     "experimental_joint_shear_stress_pa",
     "experimental_peak_moment",
     "kls_tau_max_pa",

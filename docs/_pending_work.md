@@ -115,7 +115,18 @@ landed 2026-12-12.  All four production-path correctness gaps — P63 (reject a
 Pinching4-tier joint with no `joint_shear_panel` envelope), P64 (`tier="rigid"`
 rigid end zones), P65 (panel extent + carried end offsets exactly once) and P66
 (joint-load retention) — landed 2026-12-12, closing the joint path before the
-DesignSafe RC-frame anchors (AC3) build on it.
+DesignSafe RC-frame anchors (AC3) build on it.  The **GUI review** landed
+2026-12-12: all four joint benchmarks (`melo_joint`, `melo_slab_joint`,
+`kim_lafave_song_joint`, `lowes_altoontash_joint`) expose production
+`build_model()` builders in the Open example… chooser (each presets a
+`build_model → mesh` recipe; the PR1 recipe bakes in the `joint_shear_panel`
+envelope as a mesh param), and the analysis path is wired end-to-end — the
+builders derive the members' elastic section properties (A/I33/I22/J) from the
+rectangle (previously 0.0 → a mechanism) and carry a nominal seismic mass, so
+`build_model → mesh → modal → pushover` completes on all four and the viewer
+renders the deformed shape, summary table and ADRS.  The
+`joint_shear_panel` envelope now flows on the frozen `BeamColumnJointSpec`, so
+an analysis step no longer re-supplies the builder config key.
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -1439,7 +1450,17 @@ check (`section_fmax_kn`) closes the member-flexure `Fmax` match: C1 = 70.9 kN
 joint preprocessing found four open correctness gaps, recorded as **P63** (gate
 the split on a resolved shear-panel envelope), **P64** (`tier="rigid"` rigid end
 zones), **P65** (apply panel extent + carried end offsets exactly once) and
-**P66** (keep a joint load connected through the split).
+**P66** (keep a joint load connected through the split) — **all landed
+2026-12-12**.  The **GUI review** landed the same day: all four joint benchmarks
+expose production `build_model()` builders (catalogue `builder` / `builder_params`
+/ `builder_mesh_params` → `benchmark_recipe`), listed in the Open example…
+chooser; the builders derive the members' elastic `A`/`I33`/`I22`/`J` from the
+rectangle (previously 0.0, which made the model a mechanism) and carry a nominal
+seismic mass, so `build_model → mesh → modal → pushover` completes on all four
+and the viewer renders the deformed shape / summary table / ADRS.  The
+`joint_shear_panel` envelope now flows on the frozen `BeamColumnJointSpec`
+(`joint_shear_panel` field) so an analysis step need not re-supply the builder
+config key.
 
 **Outline steps.** 1) ✅ benchmark track — cruciform + 13-spring composition +
 manifest + report (peak ~8 %); 2) ✅ pinching reconciled — the native
@@ -1455,7 +1476,12 @@ verb cluster
 (`set_joint_model` + `set_material_model` / `set_element_formulation` /
 `set_hinge_model`), the Level 2 `shear_panel` tier and the panel-zone parser
 recognition (`JOINT PANEL ZONE ASSIGNMENTS` / `PANEL ZONE ASSIGNMENTS`) landed
-2026-12-09.
+2026-12-09; 6) ✅ the joint + slab specimens (C1, C-EC8) and the **GUI review**
+landed 2026-12-12 — four production `build_model()` builders (catalogue +
+`benchmark_recipe` + Open example… presets), the members' elastic
+`A`/`I33`/`I22`/`J` derived (was a mechanism), a nominal seismic mass, the
+envelope carried on the frozen spec, and `build_model → mesh → modal → pushover`
+running on all four benchmarks.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".
