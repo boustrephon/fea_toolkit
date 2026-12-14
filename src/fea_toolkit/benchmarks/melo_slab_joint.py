@@ -801,8 +801,11 @@ def _tbeam_fiber_section(ops, sp: dict, b_eff: float, tag: int = 2) -> None:
     ops.patch("rect", 10, 2, 8, yw - _COVER, _COVER - zw, yw, zw - _COVER)
     ops.patch("rect", 10, 8, 2, -yw, -zw, yw, _COVER - zw)
     ops.patch("rect", 10, 8, 2, -yw, zw - _COVER, yw, zw)
-    # Slab flange (unconfined) on top of the web.
-    ops.patch("rect", 10, 4, 8, -zf, yw, zf, yw + tf)
+    # Slab flange (unconfined) on top of the web — ``patch rect`` takes
+    # ``(yI, zI, yJ, zJ)``, so this spans the flange depth above the web top
+    # (``yw → yw + tf``) across the full width (``−zf → zf``), centred on the
+    # web's mid-width.
+    ops.patch("rect", 10, 4, 8, yw, -zf, yw + tf, zf)
     # Longitudinal bars: top (compression) at +y face, bottom at −y face.
     as_bm = _bar_area(sp["beam_dbl_m"])
     ops.layer(
@@ -921,6 +924,7 @@ def _base_shear_reactions(ops) -> float:
     (the element-force vector format differs between the two), so this is used
     for the nonlinear model in place of ``_base_shear``.
     """
+    ops.reactions()  # refresh reactions to the current converged state
     r7 = ops.nodeReaction(7)[2]  # −x beam tip vertical reaction (Fz)
     r8 = ops.nodeReaction(8)[2]  # +x beam tip vertical reaction (Fz)
     return (r7 - r8) * BEAM_HALF_SPAN / (2.0 * COLUMN_HALF_HEIGHT)
