@@ -680,7 +680,7 @@ class ElementMixin:
             end_off = self.config.get("brace_end_offset", 0.0)
             nodes = self.mesh_model.nodes
             max_elem_tag = max((e.elem_tag for e in elements.values()), default=0)
-            max_node_tag = max((nd.node_tag for nd in nodes.values()), default=0)
+            max_node_tag = max(self._created_node_tags, default=0)
             try:
                 max_ops_tag = max(ops.getEleTags(), default=0)
             except Exception:
@@ -758,25 +758,11 @@ class ElementMixin:
 
             self._add_beam_column(elem, tag, elements, assignments)
 
-        # Rigid link section — created once and reused for both brace
-        # subdivision links and frame-end offset links.
+        # Rigid link section — created once (shared with the retained-joint ties
+        # emitted by _create_rc_joints) and reused for both brace subdivision
+        # links and frame-end offset links.
         if rigid_links or self._offset_rigid_links:
-            all_sec_tags = set(self.section_tags.values())
-            all_sec_tags.update(self._shell_sec_tags.values())
-            all_sec_tags.update(self._shell_sec_variants.values())
-            rigid_section_tag = max(all_sec_tags, default=0) + 1
-            rigid_E, rigid_A, rigid_I, rigid_G, rigid_J = self._rigid_section_properties()
-            ops.section(
-                "Elastic",
-                rigid_section_tag,
-                rigid_E,
-                rigid_A,
-                rigid_I,
-                rigid_I,
-                rigid_G,
-                rigid_J,
-            )
-            self._rigid_section_tag = rigid_section_tag
+            self._ensure_rigid_section()
 
         # Rigid links from brace subdivision
         if rigid_links:
@@ -872,6 +858,27 @@ class ElementMixin:
         spelling.
         """
         return _resolve_rigid_offset_method(self.config)
+
+    def _ensure_rigid_section(self) -> int:
+        """Return the shared rigid-link section tag, creating it at most once.
+
+        Both the retained-joint ties (in ``_create_rc_joints``) and the elastic
+        frame-offset / brace-subdivision arms (in ``_create_elements``) reuse the
+        same stiff section, so a single allocation is shared between them; a
+        model that needs only one of the two still gets the section on first use.
+        ``build_domain`` resets ``self._rigid_section_tag`` to ``None`` on every
+        rebuild, so the tag is recomputed fresh each build.
+        """
+        if getattr(self, "_rigid_section_tag", None) is not None:
+            return self._rigid_section_tag
+        all_sec_tags = set(self.section_tags.values())
+        all_sec_tags.update(getattr(self, "_shell_sec_tags", {}).values())
+        all_sec_tags.update(getattr(self, "_shell_sec_variants", {}).values())
+        sec_tag = max(all_sec_tags, default=0) + 1
+        _E, _A, _I, _G, _J = self._rigid_section_properties()
+        ops.section("Elastic", sec_tag, _E, _A, _I, _I, _G, _J)
+        self._rigid_section_tag = sec_tag
+        return sec_tag
 
     def _rigid_section_properties(self) -> tuple[float, float, float, float, float]:
         """``(E, A, I, G, J)`` for the stiff-beam rigid-link fallback section.
@@ -1856,7 +1863,7 @@ class ElementMixin:
                 frame_releases=getattr(self.mesh_model, "frame_releases", None),
             )
 
-        next_node_tag = max((nd.node_tag for nd in nodes.values()), default=0) + 1
+        next_node_tag = max(self._created_node_tags, default=0) + 1
         # Consider existing OpenSees element tags (shells, rigid links already
         # created) and reserved offset-rigid-link tags to avoid collisions.
         try:
@@ -2156,13 +2163,7 @@ class ElementMixin:
         plan = plan_releases(
             self.mesh_model,
             self.config,
-            node_tag_base=(
-                max(
-                    max((nd.node_tag for nd in self.mesh_model.nodes.values()), default=0),
-                    max((nd.node_tag for nd in self._hinge_nodes.values()), default=0),
-                )
-                + 1
-            ),
+            node_tag_base=max(self._created_node_tags, default=0) + 1,
         )
         if not plan["ends"]:
             return
@@ -2472,12 +2473,7 @@ class ElementMixin:
             if nodes.get(s.node_id) is not None and s.bottom_column_node
         ]
         if ties:
-            all_sec_tags = set(self.section_tags.values())
-            all_sec_tags.update(getattr(self, "_shell_sec_tags", {}).values())
-            all_sec_tags.update(getattr(self, "_shell_sec_variants", {}).values())
-            sec_tag = max(all_sec_tags, default=0) + 1
-            _E, _A, _I, _G, _J = self._rigid_section_properties()
-            ops.section("Elastic", sec_tag, _E, _A, _I, _I, _G, _J)
+            sec_tag = self._ensure_rigid_section()
             for spec in ties:
                 j_nd = nodes[spec.node_id]
                 face = nodes[spec.bottom_column_node]
@@ -2549,6 +2545,7 @@ class ElementMixin:
         ob_tag = node_base + 1
         ops.node(oc_tag, cx, cy, cz)
         ops.node(ob_tag, cx, cy, cz)
+        self._created_node_tags.update([oc_tag, ob_tag])
 
         # Rigid member→core links: columns to the column core, beams to the beam core.
         ops.rigidLink("beam", oc_tag, i_tag)  # bottom column
@@ -2628,6 +2625,9 @@ class ElementMixin:
             centre_tag = max(ops.getNodeTags(), default=0) + 1
         except Exception:
             centre_tag = max((n.node_tag for n in nodes.values()), default=0) + 1
+        # The Joint3D constructor auto-generates its centre node at ``centre_tag``;
+        # reserve it so later generated-node allocators cannot reuse it.
+        self._created_node_tags.add(centre_tag)
 
         m_peak = spec.joint3d_peak_moment
         e0 = m_peak / _JOINT3D_YIELD_ROTATION
@@ -2701,7 +2701,7 @@ class ElementMixin:
         elements = self.mesh_model.frame_elements
         assignments = self.mesh_model.frame_assignments or {}
 
-        next_node_tag = max((nd.node_tag for nd in self.mesh_model.nodes.values()), default=0) + 1
+        next_node_tag = max(self._created_node_tags, default=0) + 1
         try:
             max_ops_tag = max(ops.getEleTags(), default=0)
         except Exception:
