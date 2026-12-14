@@ -441,3 +441,67 @@ def run_pushover_analysis(
         data=combined,
         metadata=capacity.metadata,
     )
+
+
+def run_cyclic_analysis(
+    mesh_model: "MeshModel",
+    protocol,
+    gravity_patterns: Optional[dict[str, float]] = None,
+    direction: str = "X",
+    control_node_id: Optional[str] = None,
+    control_node_tag: Optional[int] = None,
+    material_type: str = "steel",
+    name: str = "Cyclic",
+    config: Optional[dict] = None,
+    record_element_forces: bool = False,
+    log: Optional["PipelineLog"] = None,
+) -> AnalysisResult:
+    """Run a static cyclic analysis from a displacement protocol.
+
+    Thin facade over :meth:`AnalysisBuilder.run_cyclic_analysis` — the
+    ``SP`` + ``Path`` prescribed-displacement runner.  Returns the per-step
+    hysteresis (``control_disp`` vs ``base_shear``) as an ``AnalysisResult``.
+
+    Args:
+        mesh_model: Pre-processed topology from the Preprocessor.
+        protocol: A :class:`~fea_toolkit.model.load_protocol.DisplacementProtocol`.
+        gravity_patterns: Dict mapping pattern name → scale factor.
+        direction: Control DOF direction (``"X"`` / ``"Y"`` / ``"Z"``).
+        control_node_id: SAP node id of the control node.
+        control_node_tag: OpenSees node tag of the control node (alternative).
+        material_type: ``"steel"`` or ``"rc"``.
+        name: Result label.
+        config: Builder config overrides.
+        record_element_forces: Retain per-step frame end forces.
+        log: Optional pipeline log.
+
+    Returns:
+        :class:`AnalysisResult` (``analysis_type="CyclicAnalysis"``).
+    """
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    config = config or {}
+    builder_cfg = _build_rc_config(config) if material_type == "rc" else dict(config)
+
+    ab = AnalysisBuilder(mesh_model, builder_cfg, log=log)
+    result = ab.run_cyclic_analysis(
+        protocol,
+        gravity_patterns=gravity_patterns or {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5},
+        direction=direction,
+        control_node_tag=control_node_tag,
+        control_node_id=control_node_id,
+        print_progress=builder_cfg.get("verbose", False),
+        record_element_forces=record_element_forces,
+    )
+    return AnalysisResult(
+        name=name,
+        analysis_type="CyclicAnalysis",
+        data=result,
+        metadata={
+            "material_type": material_type,
+            "protocol": getattr(protocol, "name", ""),
+            "direction": direction,
+            "config": config,
+            "units": getattr(mesh_model, "units", {}),
+        },
+    )

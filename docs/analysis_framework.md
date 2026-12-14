@@ -145,11 +145,12 @@ distinct "controller / co-simulation" subsystem, not a verb or a `LoadProtocol`:
    (CSM/ADRS post-processing) and keeps `run_pushover_analysis` as the thin
    backward-compatible wrapper; `run_pushover_4dir` / `pushover_rc_openseespy`
    gained a `with_csm` flag.
-3. **P2 — verbs + registry** ⚠️ P2a landed: `pushover` is capacity-only
+3. **P2 — verbs + registry** ✅ landed (P2a + P2b): `pushover` is capacity-only
    (`run_pushover_capacity`, modal only for `mode1`, new `point`/`pattern`/
-   `control_node` params), a new `performance_point` verb (CSM/ADRS) and the
-   `chart` rewire (`csm` reads `performance_point`; `pushover` is capacity).
-   **P2b (the `cyclic_push` verb + its `SP`+`Path` runner) is next.**
+   `control_node` params), a new `performance_point` verb (CSM/ADRS), the
+   `chart` rewire, and a `cyclic_push` verb over the new `run_cyclic_analysis`
+   runner (`SP` + `Path` prescribed-displacement — the Joint3D hysteresis path,
+   smoke-tested to trace the ladder with no unload).
 4. **P3 — GUI/presenter + right-click member/node charts**.
 5. **P4 — damper material mapping** (passive) + a `LoadProtocol` source for wind
    force histories (IO, not engine).

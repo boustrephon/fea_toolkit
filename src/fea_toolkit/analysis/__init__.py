@@ -53,7 +53,12 @@ from .linear import (
 )
 from .modal import run_modal_analysis
 from .nonlinear_dynamic import run_nonlinear_dynamic_analysis
-from .pushover import run_performance_point_analysis, run_pushover_analysis, run_pushover_capacity
+from .pushover import (
+    run_cyclic_analysis,
+    run_performance_point_analysis,
+    run_pushover_analysis,
+    run_pushover_capacity,
+)
 from .rayleigh import (
     RayleighResult,
     joint_load_force_vector,
@@ -112,6 +117,7 @@ __all__ = [
     "render_load_reaction_rows",
     "report_shear_failure",
     "run_case_set",
+    "run_cyclic_analysis",
     "run_ida",
     "run_linear_cases",
     "run_modal_analysis",

@@ -447,7 +447,7 @@ balance the applied load.
 Source: `docs/analysis_framework.md` (2026-12-14) — the melo_slab_joint benchmark's
 cyclic path, separate from the building-oriented modal pushover + CSM workflow.
 
-**Status: 🚧 In progress — Phases 0–2a landed.**  Phase 0 (schema freeze,
+**Status: 🚧 In progress — Phases 0–2b landed.**  Phase 0 (schema freeze,
 2026-12-14): the `LoadProtocol` dataclass hierarchy (`ForceProtocol` /
 `DisplacementProtocol` / `AccelerationProtocol`) plus `CurveSegment`, the
 `analysis_kind` axis, and the split result types (`CapacityCurveResult` /
@@ -458,8 +458,11 @@ the pipeline.  Phase 1 (driver split): `analysis/pushover.py` now exposes
 `run_pushover_analysis` as the backward-compatible wrapper.  Phase 2a (verbs):
 `pushover` is capacity-only (modal only for `mode1`; `point`/`pattern`/
 `control_node` params), a new `performance_point` verb, and the `chart` rewire.
-Remaining: P2b (`cyclic_push` verb + its `SP`+`Path` runner + the Joint3D
-regression gate), then GUI/presenter (P3), damper mapping (P4), tests/docs (P5).
+Phase 2b (cyclic runner): `run_cyclic_analysis` (`SP` + `Path` prescribed
+displacement) + the `cyclic_push` verb — the Joint3D hysteresis path,
+smoke-tested to trace the cyclic ladder with no unload.  Remaining: wire the
+melo_slab_joint benchmark's cyclic protocol (multi-node beam-tip couple), then
+GUI/presenter (P3), damper mapping (P4), tests/docs (P5).
 
 **What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
 (B) a CSM/ADRS performance-point post-processing, and generalise the capacity side

@@ -1203,6 +1203,185 @@ class PushoverRunnerMixin:
             bilinearize_config=bilinearize_config,
         )
 
+    def run_cyclic_analysis(
+        self,
+        protocol,
+        gravity_patterns: dict[str, float],
+        direction: str = "X",
+        control_node_tag: Optional[int] = None,
+        control_node_id: Optional[str] = None,
+        print_progress: bool = True,
+        record_element_forces: bool = False,
+    ) -> dict[str, Any]:
+        """Run a static cyclic analysis driven by a displacement protocol.
+
+        Prescribes the control node's DOF through an ``sp`` + ``Path`` time
+        series (OpenSees's prescribed-displacement mechanism) and steps the
+        protocol's ``CurveSegment`` legs with ``LoadControl``.  This is the
+        cyclic companion to :meth:`run_pushover_analysis` and deliberately
+        **never re-creates** the ``DisplacementControl`` integrator — the
+        re-creation unload hazard documented on that method is avoided entirely
+        because ``sp`` is a hard constraint.
+
+        Args:
+            protocol: A ``DisplacementProtocol`` whose ``curve`` is the λ(t)
+                displacement history.
+            gravity_patterns: Dict mapping pattern name → scale factor.
+            direction: Push direction — ``"X"``, ``"Y"`` or ``"Z"``.
+            control_node_tag: OpenSees node tag for the control node.
+            control_node_id: SAP node id for the control node (alternative).
+            print_progress: Print a progress line per step.
+            record_element_forces: Capture per-step frame end forces.
+
+        Returns:
+            Dict with ``step``, ``control_disp``, ``base_shear``, ``status``,
+            ``control_node``, ``dof``, ``lateral_load_type`` (``"cyclic"``) and,
+            when requested, ``element_forces_history``.
+        """
+        if getattr(protocol, "kind", None) != "displacement":
+            raise ValueError(
+                "run_cyclic_analysis supports a DisplacementProtocol (SP + Path); "
+                f"got protocol kind {getattr(protocol, 'kind', None)!r}"
+            )
+        if not getattr(protocol, "curve", None):
+            raise ValueError("run_cyclic_analysis needs a protocol with a non-empty curve")
+
+        dof = {"X": 1, "Y": 2, "Z": 3}[direction]
+
+        # ── Resolve the control node ───────────────────────────────
+        if control_node_tag is None and control_node_id is not None:
+            node = self.mesh_model.nodes.get(str(control_node_id))
+            if node is None:
+                raise ValueError(f"control_node_id {control_node_id!r} not found")
+            control_node_tag = node.node_tag
+        if control_node_tag is None:
+            raise ValueError("run_cyclic_analysis needs an explicit control node (tag or id)")
+
+        # ── Rebuild with the nonlinear mechanism (as pushover does) ──
+        _hinge_lumped = self.config.get("hinge_model") == "lumped"
+        if not _hinge_lumped:
+            self.rebuild_with_fiber_sections(
+                brace_selection=self._brace_selection,
+                pushover_spring_scale=float(self.config.get("pushover_spring_scale", 1.0)),
+                link_model=self.config.get("link_model", "nonlinear"),
+            )
+        else:
+            self.build_domain(
+                config_overrides={
+                    "element_type": "elasticBeamColumn",
+                    "create_fiber_sections": False,
+                    "use_elastic_sections": True,
+                    "link_model": self.config.get("link_model", "nonlinear"),
+                }
+            )
+
+        # ── Gravity, then lock it ──────────────────────────────────
+        self.create_loads(pattern_scales=gravity_patterns)
+        self.run_static_analysis(extract_reactions=False)
+        ops.loadConst("-time", 0.0)
+
+        # ── Expand the curve to a Path time series ─────────────────
+        times: list[float] = [0.0]
+        values: list[float] = [0.0]
+        current = 0.0
+        for seg in protocol.curve:
+            for i in range(1, int(seg.n_steps) + 1):
+                frac = i / max(int(seg.n_steps), 1)
+                times.append(float(len(times)))
+                values.append(current + (float(seg.value) - current) * frac)
+            current = float(seg.value)
+
+        # ── Free tags + SP pattern ─────────────────────────────────
+        _ts_tag = 9101
+        _pat_tag = 9102
+        try:
+            existing = ops.getLoadPatternTags()
+            if existing:
+                _pat_tag = max(*existing, 9100) + 1
+        except Exception:
+            pass
+        ops.timeSeries("Path", _ts_tag, "-time", *times, "-values", *values)
+        ops.pattern("Plain", _pat_tag, _ts_tag)
+        ops.sp(int(control_node_tag), dof, 1.0, _pat_tag)
+
+        # ── Solver setup (Newton-only chain, as the static runner) ──
+        _algo = self.config.get("solver_algorithm", "Newton")
+        _test_type = self.config.get("solver_test_type", "NormDispIncr")
+        _test_tol = self.config.get("solver_test_tol", 1e-4)
+        _test_iter = self.config.get("solver_test_max_iter", 20)
+        _system = self.config.get("solver_system", "BandGen")
+
+        ops.wipeAnalysis()
+        _cs = self.config.get("solver_constraints", "Transformation")
+        if self._edge_constraint_method == "penalty":
+            _cs = "Penalty"
+            ops.constraints("Penalty", 1.0e12, 1.0e12)
+        else:
+            ops.constraints(_cs)
+        ops.numberer("RCM")
+        ops.system(_system)
+        if _test_type == "FixedNumIter":
+            ops.test("FixedNumIter", _test_iter)
+        else:
+            ops.test(_test_type, _test_tol, _test_iter, 0, 2)
+        ops.integrator("LoadControl", 1.0)
+        ops.algorithm(_algo)
+        ops.analysis("Static")
+
+        # ── Record per step ────────────────────────────────────────
+        steps: list[int] = [0]
+        ctrl_disps: list[float] = [0.0]
+        base_shears: list[float] = [0.0]
+        statuses: list[int] = [0]
+        element_forces_history: list[dict[int, dict[str, float]]] = []
+        if record_element_forces:
+            element_forces_history.append(self.extract_static_element_forces())
+
+        for step in range(1, len(times)):
+            ok = ops.analyze(1)
+            steps.append(step)
+            try:
+                ctrl_disps.append(float(ops.nodeDisp(int(control_node_tag))[dof - 1]))
+            except Exception:
+                ctrl_disps.append(values[step])
+            base_shears.append(self._base_shear_at(dof))
+            statuses.append(int(ok))
+            if record_element_forces:
+                element_forces_history.append(self.extract_static_element_forces())
+
+        return {
+            "step": steps,
+            "control_disp": ctrl_disps,
+            "base_shear": base_shears,
+            "status": statuses,
+            "control_node": int(control_node_tag),
+            "dof": dof,
+            "lateral_load_type": "cyclic",
+            "protocol": {"name": protocol.name, "analysis_kind": protocol.analysis_kind},
+            **({"element_forces_history": element_forces_history} if record_element_forces else {}),
+        }
+
+    def _base_shear_at(self, dof: int) -> float:
+        """Base shear (signed) at the current state — reaction sum in *dof*.
+
+        Mirrors :meth:`run_pushover_analysis`'s sign convention: negate
+        ``ops.nodeReaction`` so the structure's resistance is positive when
+        pushed in the positive DOF direction.
+        """
+        try:
+            ops.reactions()
+            total = 0.0
+            for nid, nd in self.mesh_model.nodes.items():
+                r = self.mesh_model.restraints.get(nid)
+                if r and len(r.dofs) > dof - 1 and r.dofs[dof - 1] == 1:
+                    rxn = ops.nodeReaction(nd.node_tag, dof)
+                    if isinstance(rxn, (list, tuple)):
+                        rxn = rxn[0] if rxn else 0.0
+                    total += float(rxn)
+            return -total
+        except Exception:
+            return 0.0
+
 
 # ── Module-level helper: per-step recording ──────────────────────
 

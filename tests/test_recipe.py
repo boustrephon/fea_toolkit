@@ -176,6 +176,7 @@ class TestManifest:
             "modal",
             "response_spectrum",
             "pushover",
+            "cyclic_push",
             "performance_point",
             "nonlinear_dynamic",
             "ida",
