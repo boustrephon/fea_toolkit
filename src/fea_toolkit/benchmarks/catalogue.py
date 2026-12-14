@@ -17,6 +17,7 @@ rest are validated in their test scripts and carry no builder.
 
 from __future__ import annotations
 
+import copy
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
@@ -288,7 +289,7 @@ def builder_recipe(
     step_params["builder"] = builder
     steps = [Step("build_model", params=step_params)]
     if mesh_params:
-        steps.append(Step("mesh", params=dict(mesh_params)))
+        steps.append(Step("mesh", params=copy.deepcopy(mesh_params)))
     else:
         steps.append(Step("mesh"))
     return Recipe(

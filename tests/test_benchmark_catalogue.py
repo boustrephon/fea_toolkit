@@ -81,6 +81,32 @@ def test_benchmark_recipe_presets_build_model_then_mesh() -> None:
     assert recipe.steps[0].params["builder"] == "generic_frame"
 
 
+def test_benchmark_recipe_mesh_params_are_isolated() -> None:
+    """A recipe's nested mesh params are deep-copied, so mutating one recipe's
+    step cannot leak into another recipe or the catalogue default."""
+    import copy
+
+    entry = get_benchmark("lowes_altoontash_joint")
+    original = copy.deepcopy(entry.builder_mesh_params)
+
+    recipe_a = benchmark_recipe("lowes_altoontash_joint")
+    recipe_b = benchmark_recipe("lowes_altoontash_joint")
+    mesh_step_a = recipe_a.steps[1]
+
+    # Mutate a nested list in recipe A's mesh step in place.
+    mesh_step_a.params["joint_shear_panel"]["stress"][0] = -1.0
+
+    # The catalogue default and a second recipe are untouched.
+    assert (
+        entry.builder_mesh_params["joint_shear_panel"]["stress"][0]
+        == (original["joint_shear_panel"]["stress"][0])
+    )
+    assert (
+        recipe_b.steps[1].params["joint_shear_panel"]["stress"][0]
+        == (original["joint_shear_panel"]["stress"][0])
+    )
+
+
 def test_builder_recipe_presets_build_model_then_mesh() -> None:
     recipe = builder_recipe("fema355c")
     assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
