@@ -84,16 +84,25 @@ class ForceProtocol(LoadProtocol):
     ``LoadCase``) whose loads form the reference vector; the curve's ``λ``
     scales it.  Under ``analysis_kind="transient"`` this is a dynamic force
     history (wind, machinery, impact) applied as a ``Plain`` pattern with a
-    ``Path`` series.
+    ``Path`` series — whose dense sample values are *force_history*.
 
     Attributes:
         pattern_name: ``LoadPattern`` name whose loads form ``P_ref``.
         load_case_name: Alternative — a static ``LoadCase`` whose pattern
             assignments form ``P_ref`` (supply one, not both).
+        force_history: Dense ``λ(t)`` force samples (model units) for a
+            transient force history — the ``Path`` series source.  Orthogonal to
+            ``curve`` (the coarse piecewise-linear legs used for static
+            pushover / quasi-static cyclic); empty for a static force protocol.
+            Populated by :func:`load_force_history` (wind / machinery IO).
+        dt: Uniform time step between consecutive ``force_history`` samples
+            (``0.0`` when there is no transient history).
     """
 
     pattern_name: str = ""
     load_case_name: str = ""
+    force_history: list[float] = field(default_factory=list)
+    dt: float = 0.0
 
     @property
     def kind(self) -> str:
@@ -149,3 +158,73 @@ PROTOCOL_KINDS: tuple[str, ...] = ("force", "displacement", "acceleration")
 
 #: Canonical analysis kinds (the governing-equation axis).
 ANALYSIS_KINDS: tuple[str, ...] = ("static", "transient")
+
+
+# ── Wind / machinery force-history IO (source, not engine) ─────────────────
+
+
+def load_force_history(
+    path: str,
+    *,
+    name: str = "Wind",
+    dt: float = 0.0,
+    scale: float = 1.0,
+    force_column: int = 1,
+) -> ForceProtocol:
+    """Read a wind / machinery force-history file into a :class:`ForceProtocol`.
+
+    The file is a plain-text time series — one sample per line, with the time
+    and force separated by whitespace or commas (``time force``).  Blank lines,
+    ``#`` comments and any non-numeric header line are skipped.  Each sample's
+    *force_column*-th value (0-based, default 1 — the second column) becomes the
+    protocol's ``force_history`` — a dense ``λ(t)`` in model units, optionally
+    scaled by *scale* — and ``dt`` is the uniform sample interval, taken from
+    the first two times unless overridden.
+
+    This is **IO, not engine**: the returned protocol is a data object for the
+    transient runner to turn into a ``Plain`` pattern + ``Path`` series, so the
+    reader is OpenSees-free and safe inside Rhino 8.
+
+    Args:
+        path: Path to the force-history file.
+        name: Protocol label (default ``"Wind"``).
+        dt: Uniform time step override (``0.0`` → inferred from the time column).
+        scale: Scale factor applied to every force sample.
+        force_column: Index (0-based) of the force column.
+
+    Returns:
+        A transient ``ForceProtocol`` whose ``force_history`` holds the scaled
+        force series and ``dt`` the sample interval.
+
+    Raises:
+        ValueError: When the file yields fewer than two samples, or no positive
+            ``dt`` can be determined (e.g. a single-column file without a
+            supplied *dt*).
+    """
+    from pathlib import Path
+
+    times: list[float] = []
+    forces: list[float] = []
+    with open(Path(path), encoding="utf-8") as handle:
+        for line in handle:
+            body = line.split("#", 1)[0]
+            tokens = body.replace(",", " ").split()
+            if len(tokens) < 2:
+                continue
+            try:
+                sample = [float(token) for token in tokens]
+            except ValueError:
+                continue  # header line / non-numeric cell
+            times.append(sample[0])
+            forces.append(sample[force_column] * scale)
+
+    if len(forces) < 2:
+        raise ValueError(f"load_force_history: '{path}' yielded no parseable (time, force) samples")
+    if dt <= 0.0:
+        dt = times[1] - times[0]
+    if dt <= 0.0:
+        raise ValueError(
+            f"load_force_history: cannot infer a positive time step from '{path}'; "
+            "supply dt= explicitly"
+        )
+    return ForceProtocol(name=name, analysis_kind="transient", force_history=forces, dt=dt)

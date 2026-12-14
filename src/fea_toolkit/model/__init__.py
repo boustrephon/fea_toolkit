@@ -108,6 +108,7 @@ from .load_protocol import (
     DisplacementProtocol,
     ForceProtocol,
     LoadProtocol,
+    load_force_history,
 )
 from .load_queries import load_rows
 from .mesh_model import MeshModel
@@ -422,6 +423,7 @@ __all__ = [
     # Confinement
     "kent_park_confined",
     "list_load_sources",
+    "load_force_history",
     "load_rows",
     "mander_confined",
     "merge_combination_sets",
