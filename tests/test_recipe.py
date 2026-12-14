@@ -520,6 +520,17 @@ class TestAnalysisVerbs:
         assert captured["record_element_forces"] is True
         assert results[0].kind == PUSHOVER
 
+    def test_cyclic_push_raises_without_opensees(self, monkeypatch):
+        """A valid curve with the out-of-process runner raises ``RuntimeError``."""
+        import fea_toolkit.opensees.runtime as runtime_module
+        from fea_toolkit.workflow.steps import StepContext
+
+        monkeypatch.setattr(runtime_module, "opensees_available", lambda: False)
+        context = StepContext(model_data=_slab_model(), model=object())
+        step = Step("cyclic_push", params={"curve": [[0.01, 4], [-0.01, 8]]})
+        with pytest.raises(RuntimeError):
+            STEP_SPECS["cyclic_push"].run(context, step)
+
     def test_performance_point_declares_its_parameters(self):
         """The CSM post-processing knobs are declared as parameters."""
         params = STEP_SPECS["performance_point"].params
@@ -734,7 +745,9 @@ class TestAnalysisChain:
         by_verb = {verb: ok for verb, _help, ok in rows}
         assert by_verb["modal"] is True
         assert by_verb["response_spectrum"] is False
-        assert by_verb["pushover"] is False
+        # ``pushover`` is capacity-only (no CSM) since the P67 split, so it needs
+        # only the geometry and is runnable without a modal precursor.
+        assert by_verb["pushover"] is True
         assert by_verb["nonlinear_dynamic"] is False
         assert by_verb["ida"] is False
 
@@ -747,9 +760,9 @@ class TestAnalysisChain:
         assert by_verb["ida"] is True
 
     def test_a_dependent_cannot_run_without_its_precursor(self):
-        rows = analysis_chain_rows({"geometry"}, wanted={"pushover"})
+        rows = analysis_chain_rows({"geometry"}, wanted={"response_spectrum"})
         by_verb = {verb: ok for verb, _help, ok in rows}
-        assert by_verb["pushover"] is False
+        assert by_verb["response_spectrum"] is False
 
     def test_an_already_solved_modal_unlocks_dependents(self):
         rows = analysis_chain_rows({"geometry", "modal"})

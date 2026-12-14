@@ -1380,6 +1380,7 @@ class TestStepDialog:
         widget.showPopup()
         center = widget.view().visualRect(widget.model().index(1, 0)).center()
         QTest.mouseClick(widget.view().viewport(), Qt.MouseButton.LeftButton, pos=center)
+        assert dialog._source_pattern_typed is False
         assert dialog.edited_step().params["source_pattern"] == "DEAD"
 
     def test_notional_loads_source_pattern_keyboard_commit_uses_itemdata(self, qapp):
