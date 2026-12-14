@@ -349,8 +349,6 @@ def test_builder_emits_native_joint():
     )
     spec = mm.rc_joints["2"]
 
-    env = _SHEAR_PANEL
-
     tag_to_name = {}
     joint_calls = []
     _orig_mat = ops.uniaxialMaterial
@@ -369,9 +367,11 @@ def test_builder_emits_native_joint():
     ops.uniaxialMaterial = _rec_mat
     ops.element = _rec_elem
     try:
+        # The envelope lives only in the preprocess config; the builder reads it
+        # off the frozen spec (mesh-only envelope handoff).
         AnalysisBuilder(
             mm,
-            {"create_fiber_sections": True, "joint_shear_panel": env, "verbose": False},
+            {"create_fiber_sections": True, "verbose": False},
         ).build_domain()
     finally:
         ops.uniaxialMaterial = _orig_mat
@@ -766,10 +766,9 @@ def test_cruciform_to_joint_tier(tier, joint_elem):
     ops.element = _rec
     ops.wipe()
     try:
-        build_cfg = {"create_fiber_sections": True, "verbose": False}
-        if tier in ("shear_panel", "lowes_altoontash"):
-            build_cfg["joint_shear_panel"] = _SHEAR_PANEL
-        AnalysisBuilder(mm, build_cfg).build_domain()
+        # The envelope lives only in the preprocess config; the builder reads it
+        # off the frozen spec (mesh-only envelope handoff).
+        AnalysisBuilder(mm, {"create_fiber_sections": True, "verbose": False}).build_domain()
     finally:
         ops.element = _orig
         ops.wipe()
@@ -803,3 +802,112 @@ def test_fiber_section_zero_torsion_warns():
         ops.wipe()
     warnings = [e["msg"] for e in log._entries if e["level"] == "WARN"]
     assert any("torsion" in w for w in warnings)
+
+
+# ── Clear-span guard on the joint-face split ───────────────────────────
+
+
+def _two_joint_frame(delta: float) -> SAPModelData:
+    """Two stacked RC joints sharing one column, *delta* apart along z.
+
+    Joint ``"2"`` (lower) and joint ``"B"`` (upper) are separated by *delta*;
+    column ``c2`` spans between them and is trimmed by half the beam depth
+    (0.25) at **both** ends, so a *delta* below 0.5 leaves it no clear span.
+    Each joint also carries two columns and two in-plane beams, so both resolve
+    as interior cruciforms.
+    """
+    md = _rc_frame()
+    zb = 3.0 + delta
+    md.nodes["B"] = Node("B", 6, 0.0, 0.0, zb)
+    md.nodes["3"] = Node("3", 3, 0.0, 0.0, zb + 3.0)  # top column tip
+    md.nodes["6"] = Node("6", 7, -3.0, 0.0, zb)  # left beam of joint B
+    md.nodes["7"] = Node("7", 8, 3.0, 0.0, zb)  # right beam of joint B
+    md.frame_elements["c2"] = FrameElement(elem_id="c2", elem_tag=2, node_i="2", node_j="B")
+    md.frame_elements["c3"] = FrameElement(elem_id="c3", elem_tag=3, node_i="B", node_j="3")
+    md.frame_elements["bB1"] = FrameElement(elem_id="bB1", elem_tag=6, node_i="6", node_j="B")
+    md.frame_elements["bB2"] = FrameElement(elem_id="bB2", elem_tag=7, node_i="B", node_j="7")
+    md.frame_assignments["c3"] = "RC_COL"
+    md.frame_assignments["bB1"] = "RC_BM"
+    md.frame_assignments["bB2"] = "RC_BM"
+    return md
+
+
+def test_joint_split_rejects_short_beam_no_clear_span():
+    """A beam shorter than the panel half-width is rejected before re-pointing.
+
+    The joint-face split trims half the column depth (0.2) from each in-plane
+    beam; a left beam only 0.15 long would re-point onto a face node *past* its
+    far endpoint, leaving a zero/negative clear span.  The Preprocessor rejects
+    the whole joint rather than emit a degenerate member.
+    """
+    md = _rc_frame()
+    md.nodes["4"] = Node("4", 4, -0.15, 0.0, 3.0)  # b1 far end, 0.15 from joint
+    with pytest.raises(ValueError, match=r"member 'b1'.*no clear span"):
+        preprocess_model(
+            md,
+            {
+                "split_elements": False,
+                "joint_model": "lowes_altoontash",
+                "joint_shear_panel": _SHEAR_PANEL,
+            },
+        )
+
+
+def test_joint_split_preserves_valid_single_end_trim():
+    """A beam longer than its single-end trim keeps its positive clear span."""
+    md = _rc_frame()
+    md.nodes["4"] = Node("4", 4, -0.25, 0.0, 3.0)  # b1 far end, 0.25 from joint
+    mm = preprocess_model(
+        md,
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
+    spec = mm.rc_joints["2"]
+    face = mm.nodes[spec.left_beam_node]
+    assert face.x == pytest.approx(-0.2)
+    # The re-pointed beam still spans a positive 0.05 clear span to its far end.
+    assert mm.frame_elements["b1"].node_j == spec.left_beam_node
+    assert face.x - mm.nodes["4"].x == pytest.approx(0.05)
+
+
+def test_joint_split_rejects_shared_member_consumed_by_two_joints():
+    """A member trimmed at *both* ends by two joints is rejected when it collapses.
+
+    The shared column ``c2`` is re-pointed at its lower end by joint ``"2"`` and
+    at its upper end by joint ``"B"`` — two face nodes with **distinct** IDs that
+    would land at the same coordinate when ``delta`` (0.4) is below the sum of the
+    two 0.25 trims.  The clear-span guard is coordinate-based, so it rejects the
+    collapse even though the two rewritten endpoints never share an ID.
+    """
+    with pytest.raises(ValueError, match=r"member 'c2'.*no clear span"):
+        preprocess_model(
+            _two_joint_frame(0.4),
+            {
+                "split_elements": False,
+                "joint_model": "lowes_altoontash",
+                "joint_shear_panel": _SHEAR_PANEL,
+            },
+        )
+
+
+def test_two_joint_split_preserves_valid_shared_clear_span():
+    """A shared column longer than the two trims keeps a positive clear span."""
+    mm = preprocess_model(
+        _two_joint_frame(0.6),
+        {
+            "split_elements": False,
+            "joint_model": "lowes_altoontash",
+            "joint_shear_panel": _SHEAR_PANEL,
+        },
+    )
+    assert set(mm.rc_joints) == {"2", "B"}
+    c2 = mm.frame_elements["c2"]
+    a_top = mm.rc_joints["2"].top_column_node
+    b_bot = mm.rc_joints["B"].bottom_column_node
+    assert c2.node_i == a_top
+    assert c2.node_j == b_bot
+    # The shared column spans 0.1 between the two joints' face nodes (0.6 − 0.5).
+    assert mm.nodes[b_bot].z - mm.nodes[a_top].z == pytest.approx(0.1)

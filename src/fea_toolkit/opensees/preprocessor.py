@@ -884,6 +884,13 @@ class Preprocessor:
         # the rigid-tier joints; explicit offsets still win per end.
         rigid_joints = self._rigid_tier_joint_nodes(md, new_elems)
         if rigid_joints:
+            # Resolve the authored offsets onto the active leaves before merging
+            # the derived rigid end zones: authored offsets are keyed by the
+            # original frame id, but ``split_elements`` (step 2) produced active
+            # children.  Resolving first preserves an authored end value and
+            # transverse offset on a split member — a derived rigid end never
+            # overwrites them.
+            effective_offsets = _remap_frame_end_offsets(effective_offsets, new_elems)
             auto = derive_rigid_end_offsets(
                 new_elems,
                 new_assigns,
@@ -1260,6 +1267,26 @@ class Preprocessor:
             md, new_elems, new_assigns, carried_offsets
         )
 
+        # A split RC joint re-points its members onto panel-face nodes, so the
+        # original joint node is no longer element-referenced and would be
+        # orphaned below.  When the joint was a diaphragm participant, re-point
+        # the diaphragm onto the in-plane face nodes (the ±X beam faces and,
+        # for the ``Joint3D`` tier, the ±Y faces) so the ``rigidDiaphragm`` MPC
+        # still ties the actual structural nodes — and orphan removal can never
+        # leave a stale joint id in ``diaphragm_components``.
+        if rc_joints:
+            for _z, _diaph_ids in diaphragm_components:
+                for _idx in range(len(_diaph_ids)):
+                    _spec = rc_joints.get(_diaph_ids[_idx])
+                    if _spec is None:
+                        continue
+                    _replacement = [_spec.left_beam_node, _spec.right_beam_node]
+                    if _spec.neg_y_face_node:
+                        _replacement.append(_spec.neg_y_face_node)
+                    if _spec.pos_y_face_node:
+                        _replacement.append(_spec.pos_y_face_node)
+                    _diaph_ids[_idx : _idx + 1] = _replacement
+
         # ── 9. Remove orphan nodes (not referenced by any element) ──
         # Nodes that carry joint loads are retained even when they are not
         # referenced by any frame/area element — the MASS SOURCE → JOINT
@@ -1406,8 +1433,15 @@ class Preprocessor:
         # Build the MeshModel first, then resolve properties directly
         # onto it using the mutated model_data (md) which contains
         # derived elements (split/meshed children).
+        # Point-load redistribution walks a split parent's node coordinates to
+        # locate the child that carries each load.  A member ending at a split
+        # RC joint has its parent's far endpoint on the (now-orphaned) joint
+        # node, so the redistribution needs those pre-orphan coordinates — but
+        # must not re-add the orphaned node to the analysis domain.
+        redistribution_nodes = dict(md.nodes)
+        redistribution_nodes.update(orphan_nodes)
         redistributed_point_loads = _redistribute_frame_point_loads(
-            getattr(md, "frame_point_loads", []), new_elems, md.nodes
+            getattr(md, "frame_point_loads", []), new_elems, redistribution_nodes
         )
         # Resolve SAFE soil/foundation springs to node-level supports (point
         # springs 1:1; line/area springs distributed to their nodes).
@@ -1698,10 +1732,20 @@ class Preprocessor:
         if not rigid:
             return set()
         nodes = md.nodes
+        sections = md.sections
+        assignments = md.frame_assignments
+        concrete = (ConcreteRectangularSection, ConcreteCircularSection)
         cols: set[str] = set()
         beams: set[str] = set()
         for eid, elem in elements.items():
             if getattr(elem, "inactive", False):
+                continue
+            # Only RC members participate in the RC rigid-tier override: a
+            # steel frame's vertical + horizontal members must not be mistaken
+            # for an RC joint (the separate global ``rigid_end_zones`` option
+            # serves steel frames).
+            sec = sections.get(assignments.get(eid)) if assignments.get(eid) else None
+            if not isinstance(sec, concrete):
                 continue
             ni = nodes.get(elem.node_i)
             nj = nodes.get(elem.node_j)
@@ -1829,10 +1873,11 @@ class Preprocessor:
                     "joint3d tier — skipping the joint split.",
                 )
                 continue
-            col_sec = sections.get(assignments.get(col_eids[0]))
+            col_eids = [bottom_eid, top_eid]
+            col_secs = [sections.get(assignments.get(e)) for e in col_eids]
             beam_secs = [sections.get(assignments.get(e)) for e in (left_eid, right_eid)]
             spec = self._build_rc_joint_spec(
-                nid, col_eids[0], [left_eid, right_eid], beam_secs, col_sec, materials, units
+                nid, col_eids, [left_eid, right_eid], beam_secs, col_secs, materials, units
             )
             if spec is None:
                 continue
@@ -1853,11 +1898,36 @@ class Preprocessor:
                     )
                 _stress = env.get("stress")
                 _distortion = env.get("distortion")
-                if not _stress or not _distortion or len(_stress) != len(_distortion):
+                if not _stress or not _distortion:
                     raise ValueError(
                         "joint_shear_panel envelope is malformed: 'stress' and "
-                        "'distortion' must be non-empty, equal-length lists "
+                        "'distortion' must both be present "
                         f"(got {_stress!r} / {_distortion!r})."
+                    )
+                if len(_stress) != 4 or len(_distortion) != 4:
+                    raise ValueError(
+                        "joint_shear_panel envelope must carry exactly four "
+                        "stresses and four distortions "
+                        f"(got {len(_stress)} / {len(_distortion)})."
+                    )
+                if not all(
+                    isinstance(v, (int, float)) and math.isfinite(v) and v > 0.0 for v in _stress
+                ):
+                    raise ValueError(
+                        f"joint_shear_panel stresses must be finite and positive (got {_stress!r})."
+                    )
+                if not all(
+                    isinstance(v, (int, float)) and math.isfinite(v) and v > 0.0
+                    for v in _distortion
+                ):
+                    raise ValueError(
+                        "joint_shear_panel distortions must be finite and positive "
+                        f"(got {_distortion!r})."
+                    )
+                if not all(a < b for a, b in zip(_distortion, _distortion[1:])):
+                    raise ValueError(
+                        "joint_shear_panel distortions must be strictly increasing "
+                        f"(got {_distortion!r})."
                     )
                 # Carry the validated envelope on the frozen spec, so the
                 # AnalysisBuilder can emit the native joint from the mesh alone
@@ -1890,6 +1960,20 @@ class Preprocessor:
                         "the native joint.",
                     )
                     continue
+            if tier == "joint3d":
+                # Recompute the peak moment from the final (post-override) bar
+                # groups, so a ``bars`` override that changes the bar counts is
+                # reflected in ``joint3d_peak_moment``.  With no override the
+                # inferred groups are unchanged and the peak is the inferred one.
+                spec.joint3d_peak_moment = self._joint3d_peak_moment(
+                    spec.width,
+                    spec.height,
+                    spec.depth,
+                    spec.fc,
+                    spec.beams,
+                    beam_secs,
+                    units,
+                )
             for beam in spec.beams:
                 beam.side = "left" if beam.element_id == left_eid else "right"
             next_node_tag = self._split_rc_joint(
@@ -1913,29 +1997,43 @@ class Preprocessor:
     def _build_rc_joint_spec(
         self,
         nid: str,
-        col_eid: str,
+        col_eids: list[str],
         beam_eids: list[str],
         beam_secs: list,
-        col_sec,
+        col_secs: list,
         materials: dict,
         units: dict,
     ) -> Optional[BeamColumnJointSpec]:
         """Build one :class:`BeamColumnJointSpec` from the connected sections.
 
-        Returns ``None`` when the column or any beam is not a concrete section,
-        or the joint geometry is degenerate (the joint is skipped with a
-        warning).  Each beam contributes its *own* bottom/top groups — the
+        Returns ``None`` when either column or any beam is not a concrete
+        section, or the joint geometry is degenerate (the joint is skipped with
+        a warning).  Each beam contributes its *own* bottom/top groups — the
         native element has per-face bar-slip springs, so a left and a right
         beam with different reinforcement each calibrate their own face.
+
+        Both columns are checked (RC eligibility does not depend on input
+        order); when the two columns have different sections the **deeper**
+        column governs the panel width / depth and the column bar group — an
+        explicit, order-independent rule.
         """
         concrete = (ConcreteRectangularSection, ConcreteCircularSection)
-        if not isinstance(col_sec, concrete) or not all(isinstance(s, concrete) for s in beam_secs):
+        if not all(isinstance(s, concrete) for s in col_secs) or not all(
+            isinstance(s, concrete) for s in beam_secs
+        ):
             self._log.warning(
                 "elements",
                 f"  ⚠ RC joint '{nid}': column/beam sections are not concrete "
                 "(Concrete Rectangular/Circular) — skipping joint.",
             )
             return None
+
+        # Governing column: the deeper one, so panel dimensions never depend on
+        # the order the two columns were listed in.
+        col_eid, col_sec = max(
+            zip(col_eids, col_secs),
+            key=lambda pair: getattr(pair[1], "depth", 0.0) or getattr(pair[1], "diameter", 0.0),
+        )
 
         # Joint extent: width = column in-plane depth (beam axis), height =
         # beam in-plane depth (column axis; deepest beam), depth = column
@@ -1985,9 +2083,9 @@ class Preprocessor:
                 )
             )
 
-        joint3d_moment = self._joint3d_peak_moment(
-            width, height, depth, fc, beams, beam_secs, units
-        )
+        # The ``joint3d_peak_moment`` is recomputed by :meth:`_prepare_rc_joints`
+        # *after* any ``bars`` override, so the peak reflects the final bar
+        # groups; the placeholder here is overwritten there.
         return BeamColumnJointSpec(
             node_id=nid,
             column_element_id=col_eid,
@@ -1997,7 +2095,7 @@ class Preprocessor:
             depth=depth,
             column=BarSlipGroup("column", col_d, col_n, col_fy, col_fu, col_es, col_esh, height),
             beams=beams,
-            joint3d_peak_moment=joint3d_moment,
+            joint3d_peak_moment=0.0,
             bond=str(self.config.get("joint_bond", "strong")),
         )
 
@@ -2215,6 +2313,7 @@ class Preprocessor:
         joint = nodes[nid]
         half_h = spec.height / 2.0
         half_w = spec.width / 2.0
+        half_d = spec.depth / 2.0 if spec.tier == "joint3d" else 0.0
 
         # Validate each member's remaining clear span before committing the
         # rewires.  The trim is half the panel dimension along the member's
@@ -2223,13 +2322,19 @@ class Preprocessor:
         # was already re-pointed by an earlier joint split its current
         # coordinates already carry that trim, so both end trims are checked
         # together; a single-end trim leaves the (positive) remaining span
-        # intact.
+        # intact.  The two ±Y transverse-beam faces are validated too (empty
+        # faces are skipped), so a generated face can never coincide with a
+        # transverse beam's far end.
         for _eid, _half in (
             (bottom_eid, half_h),
             (top_eid, half_h),
             (left_eid, half_w),
             (right_eid, half_w),
+            (neg_y_eid, half_d),
+            (pos_y_eid, half_d),
         ):
+            if not _eid:
+                continue
             _elem = elements[_eid]
             _other = _elem.node_j if _elem.node_i == nid else _elem.node_i
             _o = nodes[_other]
@@ -2294,7 +2399,6 @@ class Preprocessor:
         neg_y_node = ""
         pos_y_node = ""
         if spec.tier == "joint3d":
-            half_d = spec.depth / 2.0
             for suffix, dy in (("jny", -half_d), ("jpy", half_d)):
                 node_id = self._next_rc_face_node_id(nid, suffix, nodes)
                 nodes[node_id] = Node(
@@ -2312,6 +2416,24 @@ class Preprocessor:
                 else:
                     pos_y_node = node_id
                 next_node_tag += 1
+
+            # Fold each occupied (±Y) transverse member's carried longitudinal
+            # end offset into the panel extent, exactly as ``add_face`` does for
+            # the four in-plane faces (P65): the ±Y face sits half the panel
+            # depth from the centre, so the carried offset is reduced by that
+            # half (never below zero).  The far end and the transverse
+            # (off_y/off_z) offsets are left untouched.
+            for _eid in (neg_y_eid, pos_y_eid):
+                if not _eid:
+                    continue
+                _off = carried_offsets.get(_eid)
+                if _off is None:
+                    continue
+                _elem = elements[_eid]
+                if _elem.node_i == nid:
+                    carried_offsets[_eid] = replace(_off, end_i=max(_off.end_i - half_d, 0.0))
+                else:
+                    carried_offsets[_eid] = replace(_off, end_j=max(_off.end_j - half_d, 0.0))
 
         def repoint(eid: str, node_id: str) -> None:
             elem = elements[eid]
@@ -4144,39 +4266,9 @@ class Preprocessor:
             if getattr(elem, "inactive", False):
                 continue
 
-            # Level 1: per-ID override
-            if eid in frame_overrides:
-                od = frame_overrides[eid]
-                props = FrameElementProperties(
-                    element_type=od.get("element"),
-                    material_strategy=od.get("material"),
-                    integration_type=od.get("integration"),
-                    num_integration_points=od.get("num_int_pts", 0),
-                    hinge_params=od.get("hinge_params"),
-                )
-                mesh_model.frame_element_properties[eid] = props
-                _frame_group_matched_ids.add(eid)
-                continue
-
-            # Level 1.5: a subdivided child inherits its parent's per-ID
-            # override when it has no override of its own (an explicit child
-            # override already won above).
-            parent_id = getattr(elem, "parent_id", None)
-            if parent_id and parent_id in frame_overrides:
-                od = frame_overrides[parent_id]
-                props = FrameElementProperties(
-                    element_type=od.get("element"),
-                    material_strategy=od.get("material"),
-                    integration_type=od.get("integration"),
-                    num_integration_points=od.get("num_int_pts", 0),
-                    hinge_params=od.get("hinge_params"),
-                )
-                mesh_model.frame_element_properties[eid] = props
-                _frame_group_matched_ids.add(eid)
-                continue
-
             # Level 3 (base): the role default — the member's element type /
-            # material role, which any matching selection group overrides below.
+            # material role, which any matching selection group and any
+            # explicit per-ID override overlay below.
             etype = mesh_model.frame_element_types.get(eid, "")
             resolved: Optional[FrameElementProperties] = None
             if etype in role_defaults:
@@ -4203,6 +4295,33 @@ class Preprocessor:
                         resolved = copy.deepcopy(sel_props)
                     else:
                         _merge_frame_properties(resolved, sel_props)
+
+            # Level 1: per-ID override — overlay only the fields the ID entry
+            # explicitly supplies, preserving the role/group value for every
+            # omitted field (formulation, material strategy, …).
+            od = None
+            if eid in frame_overrides:
+                od = frame_overrides[eid]
+            else:
+                # Level 1.5: a subdivided child inherits its parent's per-ID
+                # override when it has no override of its own (an explicit child
+                # override already won above).
+                parent_id = getattr(elem, "parent_id", None)
+                if parent_id and parent_id in frame_overrides:
+                    od = frame_overrides[parent_id]
+            if od is not None:
+                _frame_group_matched_ids.add(eid)
+                override_props = FrameElementProperties(
+                    element_type=od.get("element"),
+                    material_strategy=od.get("material"),
+                    integration_type=od.get("integration"),
+                    num_integration_points=od.get("num_int_pts", 0),
+                    hinge_params=od.get("hinge_params"),
+                )
+                if resolved is None:
+                    resolved = override_props
+                else:
+                    _merge_frame_properties(resolved, override_props)
 
             mesh_model.frame_element_properties[eid] = (
                 resolved if resolved is not None else FrameElementProperties()
