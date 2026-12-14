@@ -1337,6 +1337,7 @@ def _get_joint_panel_zones(
     ):
         for groups in sections.get(section_name, []):
             nid: Optional[str] = None
+            storey = ""
             pz_from = "elastic"
             doubler = 0.0
             major = 0.0
@@ -1345,6 +1346,10 @@ def _get_joint_panel_zones(
             for kw, vals in groups:
                 if kw == "PANELZONE" and vals:
                     nid = str(vals[0])
+                    # A storey-qualified record ``PANELZONE "1" "STORY1"`` keys
+                    # under the composite ``name@storey`` id (matching the
+                    # materialised node); a bare record keeps the point name.
+                    storey = str(vals[1]) if len(vals) > 1 else ""
                 elif kw == "PZFROM" and vals:
                     pz_from = str(vals[0]).strip().lower() or "elastic"
                 elif kw == "DOUBLERPL" and vals:
@@ -1356,7 +1361,8 @@ def _get_joint_panel_zones(
                 elif kw == "PZLINK" and vals:
                     link = str(vals[0])
             if nid is not None:
-                panel_zones[nid] = JointPanelZone(
+                key = _compose_id(nid, storey) if storey else nid
+                panel_zones[key] = JointPanelZone(
                     pz_from=pz_from,
                     doubler_plate=doubler,
                     major_stiffness=major,
