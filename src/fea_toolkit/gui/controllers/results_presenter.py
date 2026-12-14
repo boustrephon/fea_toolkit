@@ -401,6 +401,11 @@ class ResultsPresenter:
         from ...workflow.steps import Table
 
         data = getattr(payload, "data", None) or {}
+        # A cyclic (protocol) payload is a flat per-step dict, not the
+        # per-direction pushover shape — delegate to the hysteresis presenter.
+        if isinstance(data, dict) and data.get("lateral_load_type") == "cyclic":
+            self.show_cyclic_result(label, payload)
+            return
         directions = sorted(data) if isinstance(data, dict) else []
         if not directions:
             self._log(f"{label}: the run produced no pushover directions.", "warn")
@@ -529,6 +534,134 @@ class ResultsPresenter:
                     )
                 self.show_results_archive(label, arrays, parent=table_key, show=False)
 
+        if views:
+            self._show_view(views[0])
+        self._log(f"{label}: added {len(views)} ADRS figure(s).")
+
+    def show_cyclic_result(self, label: str, payload: Any) -> None:
+        """Summarise a cyclic (protocol) run as a hysteresis figure.
+
+        The ``cyclic_push`` verb's payload is a flat per-step dict
+        (``control_disp`` vs ``base_shear``) — the imposed-displacement
+        hysteresis, plotted directly.
+        """
+        from ...workflow.steps import Table
+
+        data = getattr(payload, "data", None) or {}
+        ctrl = data.get("control_disp") or []
+        shear = data.get("base_shear") or []
+        if not ctrl or len(ctrl) != len(shear):
+            self._log(f"{label}: the cyclic run recorded no hysteresis.", "warn")
+            return
+        self._log(f"{label}: complete ({len(ctrl)} steps).")
+
+        self.show_table_result(
+            label,
+            Table(
+                title=label,
+                columns=("Control node", "DOF", "Steps"),
+                rows=(
+                    (
+                        str(data.get("control_node", "")),
+                        str(data.get("dof", "")),
+                        str(len(ctrl)),
+                    ),
+                ),
+            ),
+        )
+        table_key = _table_key(label)
+
+        from matplotlib.backends.backend_agg import FigureCanvasAgg
+        from matplotlib.figure import Figure
+
+        fig = Figure(figsize=(6, 5))
+        FigureCanvasAgg(fig)
+        ax = fig.add_subplot(111)
+        ax.plot(ctrl, shear, lw=1.2)
+        ax.set_xlabel("Control displacement")
+        ax.set_ylabel("Base shear")
+        ax.set_title(f"{label} — hysteresis")
+        ax.grid(True, alpha=0.3)
+        self._session.views.add_figure(
+            "figure:cyclic_hysteresis",
+            f"{label} — hysteresis",
+            fig,
+            source=f"Recipe: {label}",
+            parent=table_key,
+            activate=False,
+        )
+        self._log(f"{label}: added hysteresis figure.")
+
+    def show_performance_point_result(self, label: str, payload: Any) -> None:
+        """Summarise a CSM performance-point run as a pp table + ADRS figures.
+
+        The ``performance_point`` verb's payload maps each direction to its
+        ``adrs`` / ``pp`` / ``spectrum`` (plus the copied capacity ``results``).
+        Each direction becomes an ADRS figure; a summary table lists the
+        performance points.
+        """
+        from ...plotting.viz_pushover import plot_capacity_spectrum
+        from ...workflow.steps import Table
+        from ..project import figure_identity
+
+        data = getattr(payload, "data", None) or {}
+        directions = sorted(data) if isinstance(data, dict) else []
+        if not directions:
+            self._log(f"{label}: the run produced no performance-point directions.", "warn")
+            return
+        self._log(f"{label}: complete ({', '.join(directions)}).")
+
+        rows = []
+        for direction in directions:
+            entry = data.get(direction) or {}
+            pp = entry.get("pp") or {}
+            rows.append(
+                (
+                    str(direction),
+                    f"{float(pp.get('D_roof', 0.0)):.4f}",
+                    f"{float(pp.get('V_base', 0.0)):.2f}",
+                    f"{float(pp.get('mu', 0.0)):.2f}",
+                    str(bool(pp.get("converged", False))),
+                )
+            )
+        self.show_table_result(
+            label,
+            Table(
+                title=label,
+                columns=("Direction", "PP D_roof", "PP V_base", "Ductility", "Converged"),
+                rows=tuple(rows),
+            ),
+        )
+        table_key = _table_key(label)
+
+        views = []
+        for direction in directions:
+            entry = data.get(direction) or {}
+            adrs = entry.get("adrs")
+            spectrum = entry.get("spectrum") or {}
+            periods = spectrum.get("T") or []
+            accels = spectrum.get("Sa") or []
+            if not adrs or not periods or len(periods) != len(accels):
+                continue
+            figure = plot_capacity_spectrum(
+                adrs,
+                periods,
+                accels,
+                performance_point=entry.get("pp"),
+                title=f"{label} — {direction}",
+            )
+            if figure is None:
+                continue
+            key, name = figure_identity(label, direction, "csm")
+            view = self._session.views.add_figure(
+                key,
+                name,
+                figure,
+                source=f"Recipe: {label}",
+                parent=table_key,
+                activate=False,
+            )
+            views.append(view)
         if views:
             self._show_view(views[0])
         self._log(f"{label}: added {len(views)} ADRS figure(s).")

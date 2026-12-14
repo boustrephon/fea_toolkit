@@ -1004,6 +1004,54 @@ class TestTableAndFigureViews:
         window._on_animate_toggled(False)
         assert not window._anim_timer.isActive()
 
+    def test_a_cyclic_result_registers_a_hysteresis_figure(self, window):
+        """A cyclic (protocol) payload becomes a hysteresis figure."""
+        from fea_toolkit.analysis.base import AnalysisResult
+
+        payload = AnalysisResult(
+            name="Cyclic",
+            analysis_type="CyclicAnalysis",
+            data={
+                "step": [0, 1, 2, 3],
+                "control_disp": [0.0, 0.01, -0.01, 0.02],
+                "base_shear": [0.0, 50.0, -50.0, 100.0],
+                "status": [0, 0, 0, 0],
+                "control_node": 12,
+                "dof": 1,
+                "lateral_load_type": "cyclic",
+            },
+        )
+        window._results_presenter.show_cyclic_result("Cyclic", payload)
+        assert window._session.views.get("table:cyclic") is not None
+        assert window._session.views.get("figure:cyclic_hysteresis") is not None
+
+    def test_a_performance_point_result_registers_a_pp_table(self, window):
+        """A performance-point payload becomes a pp table (and ADRS figures)."""
+        from fea_toolkit.analysis.base import AnalysisResult
+
+        payload = AnalysisResult(
+            name="Performance Point",
+            analysis_type="PerformancePoint",
+            data={
+                "+X": {
+                    "adrs": {"S_a": [0.0, 1.0], "S_d": [0.0, 0.1]},
+                    "pp": {
+                        "D_roof": 0.1,
+                        "V_base": 10.0,
+                        "mu": 2.0,
+                        "converged": True,
+                        "S_dp": 0.1,
+                        "S_ap": 1.0,
+                        "S_dy": 0.05,
+                        "S_ay": 0.9,
+                    },
+                    "spectrum": {"T": [0.0, 1.0], "Sa": [1.0, 1.0]},
+                },
+            },
+        )
+        window._results_presenter.show_performance_point_result("Performance Point", payload)
+        assert window._session.views.get("table:performance-point") is not None
+
 
 def test_the_config_editor_emits_only_the_keys_a_user_changes(qapp):
     """The structured config editor writes back a minimal override dict."""

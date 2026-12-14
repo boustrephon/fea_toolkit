@@ -341,7 +341,7 @@ class RecipeController:
             payload: ``(RecipeRun, [log lines])`` from the worker.
         """
         from ...workflow import CASES, FIGURE, TABLE
-        from ...workflow.steps import IDA, MODAL, NLD, PUSHOVER, RS, SESSION
+        from ...workflow.steps import IDA, MODAL, NLD, PERFORMANCE_POINT, PUSHOVER, RS, SESSION
 
         run, messages = payload
         # A run started for one document must not install its mesh, selections or
@@ -404,6 +404,8 @@ class RecipeController:
                 presenter.show_modal_result(result.label, result.payload)
             elif result.kind == PUSHOVER:
                 presenter.show_pushover_result(result.label, result.payload)
+            elif result.kind == PERFORMANCE_POINT:
+                presenter.show_performance_point_result(result.label, result.payload)
             elif result.kind == RS:
                 presenter.show_rs_result(result.label, result.payload)
             elif result.kind == NLD:
