@@ -21,6 +21,7 @@ from fea_toolkit.benchmarks.melo_slab_joint import (
     build_joint,
     build_nonlinear_joint,
     column_fmax_kn,
+    cyclic,
     pushover,
     section_fmax_kn,
     t_section_props,
@@ -156,6 +157,27 @@ def test_six_face_joint3d_builds_and_pushes():
     assert moments[1] == pytest.approx(m_peak, rel=0.02)
     assert disp > 0.0
     assert abs(base_shear) > 0.0
+
+
+@joint3d_build
+def test_six_face_joint3d_cyclic_hysteresis():
+    """The six-face Joint3D runs a cyclic (reversing) push without unloading.
+
+    The column top is prescribed a displacement ladder through an ``sp`` +
+    ``Path`` series; the imposed displacement traces the ladder exactly (the
+    regression gate for the SP + Path mechanism) and the base shear (beam-tip
+    couple) reverses sign across the zero crossing — the hysteresis loop.
+    """
+    m_peak = 146900.0
+    disp, shear = cyclic(ops, m_peak, curve=((0.005, 10), (-0.005, 20), (0.010, 20)))
+    assert len(disp) == 50
+    # Imposed displacement traces the requested peaks — no unload.
+    assert disp[-1] == pytest.approx(0.010, abs=1e-6)
+    assert min(disp) == pytest.approx(-0.005, abs=1e-6)
+    assert max(disp) == pytest.approx(0.010, abs=1e-6)
+    # Base shear reverses sign across the reversal (hysteresis).
+    assert max(shear) > 0.0
+    assert min(shear) < 0.0
 
 
 @joint3d_build

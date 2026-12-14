@@ -23,7 +23,10 @@ The nonlinear fibre-section pushover (``pushover_peak``) builds but does not
 converge on the lateral step: the ``Joint3D`` rigid links + fibre-section
 members make the lateral tangent near-singular (§3.13), so the member-flexure
 ``Fmax`` match (C1 = 63.1 kN, C-EC8 = 123.9 kN) is pending a section-level
-moment-capacity check.
+moment-capacity check.  The elastic ``Joint3D`` model *does* run cyclically
+(``cyclic``): an ``sp`` + ``Path`` prescribed-displacement ladder at the column
+top, recovered through the ±X beam-tip couple as the base shear — plain Newton
+diverges at the EPP spring's reversal corner, so ``cyclic`` uses ``KrylovNewton``.
 """
 
 from __future__ import annotations
@@ -954,6 +957,74 @@ def pushover_peak(
             break
         peak = max(peak, abs(_base_shear_reactions(ops)) / 1000.0)
     return peak
+
+
+def cyclic(
+    ops,
+    m_peak: float,
+    *,
+    b_eff: float = SLAB_WIDTH,
+    curve: tuple[tuple[float, int], ...] = ((0.005, 10), (-0.005, 20), (0.010, 20)),
+) -> tuple[list[float], list[float]]:
+    """Cyclic lateral push of the column top; return ``(disp, base_shear)``.
+
+    Prescribes the column-top X displacement through an ``sp`` + ``Path``
+    series — the prescribed-displacement mechanism, which avoids the
+    ``DisplacementControl`` re-creation unload hazard — and measures the ±X
+    beam-tip roller couple as the base shear (via :func:`_base_shear`).  The
+    ``Joint3D`` rotational springs are elastic-perfectly-plastic, so the
+    history is the seed→yield→reverse hysteresis loop.
+
+    Args:
+        ops: the OpenSeesPy module.
+        m_peak: Peak shear-equivalent moment (N.m) seeded on each spring.
+        b_eff: Effective flange width (m).
+        curve: ``((target, n_steps), ...)`` displacement ladder (m).
+
+    Returns:
+        ``(control_disp, base_shear)`` — per-step histories (m) and (N).
+    """
+    build_joint(ops, m_peak, b_eff=b_eff)
+
+    # Expand the (target, n_steps) ladder to a Path series.
+    times: list[float] = [0.0]
+    values: list[float] = [0.0]
+    current = 0.0
+    for target, n in curve:
+        for i in range(1, int(n) + 1):
+            frac = i / max(int(n), 1)
+            times.append(float(len(times)))
+            values.append(current + (float(target) - current) * frac)
+        current = float(target)
+
+    ops.timeSeries("Path", 1, "-time", *times, "-values", *values)
+    ops.pattern("Plain", 1, 1)
+    ops.sp(12, 1, 1.0, 1)
+
+    ops.constraints("Transformation")
+    ops.numberer("Plain")
+    ops.system("BandGeneral")
+    # A force-based convergence test: the SP constraint pins the control DOF
+    # exactly, so the meaningful residual is the out-of-balance force, not the
+    # displacement increment (which the EPP spring's zero post-yield tangent
+    # makes near-singular at reversal — the same tangent the monotonic
+    # NormDispIncr pushover sidesteps only by not reversing).
+    ops.test("NormUnbalance", 1.0e3, 200)
+    # KrylovNewton — plain Newton diverges at the EPP spring's reversal corner
+    # (its zero post-yield tangent makes the elastic/plastic branch ambiguous);
+    # the Krylov accelerator damps that corner and converges the full ladder.
+    ops.algorithm("KrylovNewton")
+    ops.integrator("LoadControl", 1.0)
+    ops.analysis("Static")
+
+    disp: list[float] = []
+    shear: list[float] = []
+    for _ in range(len(times) - 1):
+        if ops.analyze(1) != 0:
+            break
+        disp.append(float(ops.nodeDisp(12, 1)))
+        shear.append(_base_shear(ops))
+    return disp, shear
 
 
 # ═══════════════════════════════════════════════════════════════

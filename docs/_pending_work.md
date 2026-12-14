@@ -460,9 +460,10 @@ the pipeline.  Phase 1 (driver split): `analysis/pushover.py` now exposes
 `control_node` params), a new `performance_point` verb, and the `chart` rewire.
 Phase 2b (cyclic runner): `run_cyclic_analysis` (`SP` + `Path` prescribed
 displacement) + the `cyclic_push` verb — the Joint3D hysteresis path,
-smoke-tested to trace the cyclic ladder with no unload.  Remaining: wire the
-melo_slab_joint benchmark's cyclic protocol (multi-node beam-tip couple), then
-GUI/presenter (P3), damper mapping (P4), tests/docs (P5).
+smoke-tested to trace the cyclic ladder with no unload.  The melo_slab_joint
+benchmark's `cyclic()` (elastic `Joint3D`, column-top `sp`+`Path`, ±X beam-tip
+couple as base shear, `KrylovNewton` for the EPP reversal corner) is wired and
+tested.  Remaining: GUI/presenter (P3), damper mapping (P4), tests/docs (P5).
 
 **What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
 (B) a CSM/ADRS performance-point post-processing, and generalise the capacity side
