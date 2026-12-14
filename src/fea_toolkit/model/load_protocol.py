@@ -210,8 +210,10 @@ def load_force_history(
     ``#`` comments and any non-numeric header line are skipped.  Each sample's
     *force_column*-th value (0-based, default 1 — the second column) becomes the
     protocol's ``force_history`` — a dense ``λ(t)`` in model units, optionally
-    scaled by *scale* — and ``dt`` is the uniform sample interval, taken from
-    the first two times unless overridden.
+    scaled by *scale* — and ``dt`` is the uniform sample interval.  Unless *dt*
+    is supplied, the interval is inferred from the timestamp column and every
+    adjacent interval must match it (a non-uniform history is rejected so the
+    returned samples always align with their timestamps).
 
     This is **IO, not engine**: the returned protocol is a data object for the
     transient runner to turn into a ``Plain`` pattern + ``Path`` series, so the
@@ -229,9 +231,10 @@ def load_force_history(
         force series and ``dt`` the sample interval.
 
     Raises:
-        ValueError: When the file yields fewer than two samples, or no positive
-            ``dt`` can be determined (e.g. a single-column file without a
-            supplied *dt*).
+        ValueError: When the file yields fewer than two samples, when the
+            timestamp column is not uniformly spaced (and no ``dt`` override is
+            supplied), or when no positive ``dt`` can be determined (e.g. a
+            single-column file without a supplied *dt*).
     """
     from pathlib import Path
 
@@ -253,7 +256,19 @@ def load_force_history(
     if len(forces) < 2:
         raise ValueError(f"load_force_history: '{path}' yielded no parseable (time, force) samples")
     if dt <= 0.0:
+        # Infer dt from the timestamp column, but only accept a uniform history:
+        # a non-uniform sample spacing would desynchronise ``force_history`` from
+        # its timestamps.  Reject non-uniform timestamps (the caller may supply
+        # ``dt=`` to override an otherwise-irregular history).
         dt = times[1] - times[0]
+        if any(
+            abs((times[i + 1] - times[i]) - dt) > 1e-9 * max(abs(dt), 1.0)
+            for i in range(1, len(times) - 1)
+        ):
+            raise ValueError(
+                f"load_force_history: '{path}' has non-uniform time steps; "
+                "supply dt= explicitly or resample the history to a uniform grid"
+            )
     if dt <= 0.0:
         raise ValueError(
             f"load_force_history: cannot infer a positive time step from '{path}'; "
