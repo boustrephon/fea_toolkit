@@ -463,7 +463,10 @@ displacement) + the `cyclic_push` verb — the Joint3D hysteresis path,
 smoke-tested to trace the cyclic ladder with no unload.  The melo_slab_joint
 benchmark's `cyclic()` (elastic `Joint3D`, column-top `sp`+`Path`, ±X beam-tip
 couple as base shear, `KrylovNewton` for the EPP reversal corner) is wired and
-tested.  Remaining: GUI/presenter (P3), damper mapping (P4), tests/docs (P5).
+tested.  The GUI presenter split (P3) is landed — capacity / performance-point
+/ cyclic-hysteresis presenters with the recipe dispatch wired.  Remaining:
+right-click member/node hysteresis charts (P3b), damper mapping (P4),
+tests/docs (P5).
 
 **What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
 (B) a CSM/ADRS performance-point post-processing, and generalise the capacity side
