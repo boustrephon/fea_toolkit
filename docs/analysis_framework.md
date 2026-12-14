@@ -166,7 +166,16 @@ distinct "controller / co-simulation" subsystem, not a verb or a `LoadProtocol`:
    link path (`Viscous`/`Parallel`/Wen/`Hysteretic`/`BoucWen`/bearing
    elements), with TMD/TID inerters (`Inerter`/`InertiaTruss`) the noted
    remaining stretch.
-6. **P5 — tests + docs**, including the cyclic regression gate and the §7 note.
+6. **P5 — tests + docs** ✅: `expand_curve` (curve → `(times, values)` Path
+   series) extracted to `model/load_protocol.py` and reused by the cyclic
+   runner, giving a **deterministic OpenSees-free regression gate**
+   (`test_expand_curve_traces_the_ladder_peaks_with_no_unload` — each leg's
+   boundary lands exactly on its requested peak) beside the solve-side gate
+   (`test_melo_slab_joint.py::test_six_face_joint3d_cyclic_hysteresis` — the
+   imposed displacement traces the ladder and base shear reverses).  `cyclic_push`
+   and `performance_point` verb tests (`tests/test_recipe.py`) pin the
+   parameter surface and the capacity↔CSM merge.  The §7 note stands: active /
+   closed-loop control is a deferred co-simulation subsystem, not a verb.
 
 ## 9. Decisions settled
 

@@ -151,6 +151,38 @@ class AccelerationProtocol(LoadProtocol):
         return "acceleration"
 
 
+def expand_curve(curve: list[CurveSegment]) -> tuple[list[float], list[float]]:
+    """Expand a piecewise-linear curve to the ``(times, values)`` Path series.
+
+    ``times = [0, 1, 2, …, N]`` is the pseudo-time step index (one entry per
+    equal increment), and ``values`` traces the ladder linearly from ``0.0``
+    through each leg's terminal ``value``.  At every leg boundary ``values``
+    equals that leg's ``value`` exactly — the prescribed-displacement
+    **no-unload** property the ``SP`` + ``Path`` cyclic runner relies on (the
+    control DOF moves monotonically toward each requested peak, never snapping
+    back to an earlier integrator state).  A leg with ``n_steps <= 0`` is
+    clamped to a single increment (a zero-step leg would otherwise advance
+    ``current`` without producing a sample, desyncing the following leg).
+
+    Args:
+        curve: Ordered :class:`CurveSegment` legs defining ``λ(t)``.
+
+    Returns:
+        ``(times, values)`` of equal length ``1 + Σ max(n_steps, 1)``.
+    """
+    times: list[float] = [0.0]
+    values: list[float] = [0.0]
+    current = 0.0
+    for seg in curve:
+        n_steps = max(int(seg.n_steps), 1)
+        for i in range(1, n_steps + 1):
+            frac = i / n_steps
+            times.append(float(len(times)))
+            values.append(current + (float(seg.value) - current) * frac)
+        current = float(seg.value)
+    return times, values
+
+
 # ── Canonical kind labels (for validation and registry manifests) ──
 
 #: Canonical protocol kinds.

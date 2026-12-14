@@ -447,7 +447,7 @@ balance the applied load.
 Source: `docs/analysis_framework.md` (2026-12-14) — the melo_slab_joint benchmark's
 cyclic path, separate from the building-oriented modal pushover + CSM workflow.
 
-**Status: 🚧 In progress — Phases 0–2b landed.**  Phase 0 (schema freeze,
+**Status: ✅ Landed — Phases 0–5 (P0–P5).**  Phase 0 (schema freeze,
 2026-12-14): the `LoadProtocol` dataclass hierarchy (`ForceProtocol` /
 `DisplacementProtocol` / `AccelerationProtocol`) plus `CurveSegment`, the
 `analysis_kind` axis, and the split result types (`CapacityCurveResult` /
@@ -464,8 +464,12 @@ smoke-tested to trace the cyclic ladder with no unload.  The melo_slab_joint
 benchmark's `cyclic()` (elastic `Joint3D`, column-top `sp`+`Path`, ±X beam-tip
 couple as base shear, `KrylovNewton` for the EPP reversal corner) is wired and
 tested.  The GUI presenter split (P3), right-click member/node history
-charts (P3b) and the wind force-history IO (P4) are landed.  Remaining:
-tests/docs (P5).
+charts (P3b) and the wind force-history IO (P4) are landed.  P5 closes the
+plan: `expand_curve` (curve → `(times, values)` Path series) extracted to
+`model/load_protocol.py` and reused by the cyclic runner — an OpenSees-free
+regression gate beside the solve-side `test_six_face_joint3d_cyclic_hysteresis`
+— plus `cyclic_push` / `performance_point` verb tests in `tests/test_recipe.py`.
+All six phases are complete.
 
 **What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
 (B) a CSM/ADRS performance-point post-processing, and generalise the capacity side

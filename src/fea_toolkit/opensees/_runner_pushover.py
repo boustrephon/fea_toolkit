@@ -9,6 +9,7 @@ import numpy as np
 import openseespy.opensees as ops
 
 from ..model.geometry import beam_load_to_nodal_loads, beam_moment_to_nodal_moments, get_local_axes
+from ..model.load_protocol import expand_curve
 from ..model.sap_data import ShellSection
 from ..utils import g_from_units
 from ._runner_static import _normalise_frame_response
@@ -1281,15 +1282,7 @@ class PushoverRunnerMixin:
         ops.loadConst("-time", 0.0)
 
         # ── Expand the curve to a Path time series ─────────────────
-        times: list[float] = [0.0]
-        values: list[float] = [0.0]
-        current = 0.0
-        for seg in protocol.curve:
-            for i in range(1, int(seg.n_steps) + 1):
-                frac = i / max(int(seg.n_steps), 1)
-                times.append(float(len(times)))
-                values.append(current + (float(seg.value) - current) * frac)
-            current = float(seg.value)
+        times, values = expand_curve(protocol.curve)
 
         # ── Free tags + SP pattern ─────────────────────────────────
         _ts_tag = 9101

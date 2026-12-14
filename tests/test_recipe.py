@@ -462,6 +462,139 @@ class TestAnalysisVerbs:
         assert captured["gravity_patterns"] == {"DEAD": 1.0}
         assert captured["name"] == "NLD-1"
 
+    def test_cyclic_push_declares_its_parameters(self):
+        """The reversing runner's knobs are declared as parameters."""
+        params = STEP_SPECS["cyclic_push"].params
+        assert params["curve"].type is list
+        assert params["direction"].choices == ("X", "Y", "Z")
+        assert params["control_node_id"].type is str
+        assert params["material_type"].choices == ("steel", "rc")
+        assert params["record_element_forces"].type is bool
+
+    def test_cyclic_push_requires_a_nonempty_curve(self):
+        """A cyclic push is meaningless without a displacement ladder."""
+        from fea_toolkit.workflow.steps import StepContext
+
+        context = StepContext(model_data=_slab_model(), model=object())
+        with pytest.raises(ValueError, match="non-empty 'curve'"):
+            STEP_SPECS["cyclic_push"].run(context, Step("cyclic_push"))
+
+    def test_cyclic_push_passes_the_curve_through(self, monkeypatch):
+        """Every declared parameter reaches ``run_cyclic_analysis`` unchanged."""
+        import fea_toolkit.analysis.pushover as pushover_module
+        import fea_toolkit.opensees.runtime as runtime_module
+        from fea_toolkit.analysis.base import AnalysisResult
+        from fea_toolkit.workflow.steps import PUSHOVER, StepContext
+
+        captured: dict = {}
+
+        def fake_run_cyclic_analysis(_mesh, protocol, **kwargs):
+            captured.update(kwargs)
+            captured["protocol"] = protocol
+            return AnalysisResult(name="Cyclic", analysis_type="CyclicAnalysis", data={"step": [0]})
+
+        monkeypatch.setattr(pushover_module, "run_cyclic_analysis", fake_run_cyclic_analysis)
+        monkeypatch.setattr(runtime_module, "opensees_available", lambda: True)
+        context = StepContext(model_data=_slab_model(), model=object())
+        step = Step(
+            "cyclic_push",
+            params={
+                "curve": [[0.01, 4], [-0.01, 8]],
+                "direction": "Y",
+                "control_node_id": "5",
+                "material_type": "steel",
+                "name": "CY1",
+                "record_element_forces": True,
+            },
+        )
+        results = STEP_SPECS["cyclic_push"].run(context, step)
+
+        proto = captured["protocol"]
+        assert proto.analysis_kind == "static"
+        assert proto.kind == "displacement"
+        assert [(s.value, s.n_steps) for s in proto.curve] == [(0.01, 4), (-0.01, 8)]
+        assert captured["direction"] == "Y"
+        assert captured["control_node_id"] == "5"
+        assert captured["material_type"] == "steel"
+        assert captured["name"] == "CY1"
+        assert captured["record_element_forces"] is True
+        assert results[0].kind == PUSHOVER
+
+    def test_performance_point_declares_its_parameters(self):
+        """The CSM post-processing knobs are declared as parameters."""
+        params = STEP_SPECS["performance_point"].params
+        assert params["method"].choices == ("csm", "n2", "madrs", "coefficient")
+        assert params["method"].default == "csm"
+        assert params["bilinearize_method"].type is str
+        assert params["tg"].type is float
+        assert params["directions"].default == "4dir"
+
+    def test_performance_point_rejects_an_unimplemented_method(self):
+        """Only the ATC-40 capacity-spectrum method is implemented."""
+        from fea_toolkit.workflow.steps import StepContext
+
+        context = StepContext(
+            model_data=_slab_model(), model=object(), results={"pushover": object()}
+        )
+        with pytest.raises(ValueError, match="not implemented"):
+            STEP_SPECS["performance_point"].run(
+                context, Step("performance_point", params={"method": "n2"})
+            )
+
+    def test_performance_point_requires_a_capacity_result(self):
+        """The CSM step consumes the preceding pushover's capacity result."""
+        from fea_toolkit.workflow.steps import StepContext
+
+        context = StepContext(model_data=_slab_model(), model=object())
+        with pytest.raises(ValueError, match="preceding pushover"):
+            STEP_SPECS["performance_point"].run(context, Step("performance_point"))
+
+    def test_performance_point_merges_capacity_and_csm(self, monkeypatch):
+        """The CSM output is merged onto the capacity result per direction."""
+        from types import SimpleNamespace
+
+        import fea_toolkit.analysis.pushover as pushover_module
+        from fea_toolkit.analysis.base import AnalysisResult
+        from fea_toolkit.workflow.steps import PERFORMANCE_POINT, StepContext
+
+        capacity = AnalysisResult(
+            name="Cap",
+            analysis_type="PushoverAnalysis",
+            data={"+X": {"results": {"control_disp": [0.0, 0.01]}, "mode_index": 0}},
+        )
+        modal = SimpleNamespace(data={"modal": {"nodal_masses": {"1": 1.0}}, "shapes": {}})
+
+        captured: dict = {}
+
+        def fake_run_performance_point_analysis(capacity_result, modal_result, **kwargs):
+            captured.update(kwargs)
+            return AnalysisResult(
+                name="PP",
+                analysis_type="PerformancePoint",
+                data={"+X": {"adrs": {"S_d": [0.0]}, "pp": {"S_dp": 0.01}}},
+            )
+
+        monkeypatch.setattr(
+            pushover_module, "run_performance_point_analysis", fake_run_performance_point_analysis
+        )
+        context = StepContext(
+            model_data=_slab_model(),
+            model=object(),
+            results={"pushover": capacity, "modal": modal},
+        )
+        results = STEP_SPECS["performance_point"].run(
+            context, Step("performance_point", params={"tg": 0.3, "directions": "+X"})
+        )
+
+        merged = results[0].payload
+        assert results[0].kind == PERFORMANCE_POINT
+        assert merged.analysis_type == "PerformancePoint"
+        assert merged.data["+X"]["results"]["control_disp"] == [0.0, 0.01]
+        assert merged.data["+X"]["pp"]["S_dp"] == 0.01
+        assert merged.data["+X"]["adrs"]["S_d"] == [0.0]
+        assert captured["tg"] == 0.3
+        assert captured["directions"] == "+X"
+
     def test_ida_declares_its_parameters(self):
         """The collapse driver exposes the ladder and collapse knobs as parameters."""
         params = STEP_SPECS["ida"].params

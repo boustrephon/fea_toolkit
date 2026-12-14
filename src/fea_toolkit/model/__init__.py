@@ -108,6 +108,7 @@ from .load_protocol import (
     DisplacementProtocol,
     ForceProtocol,
     LoadProtocol,
+    expand_curve,
     load_force_history,
 )
 from .load_queries import load_rows
@@ -399,6 +400,7 @@ __all__ = [
     "connected_components",
     "convert_area_loads_to_edge_loads",
     "convert_mesh_units",
+    "expand_curve",
     "expand_linear_combination",
     "extract_load_glyphs",
     "find_constraint_edges",
