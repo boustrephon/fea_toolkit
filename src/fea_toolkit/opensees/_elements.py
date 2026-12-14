@@ -15,7 +15,6 @@ from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_ar
 from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
-    force_scale_factor,
     force_unit_label,
     g_from_units,
     length_scale_factor,
@@ -374,51 +373,47 @@ def _imk_end_params(elem: "FrameElement", sec, k: int, n: int) -> Optional[dict[
     return params
 
 
-def _bar_slip_unit(units: dict) -> tuple[str, float, float]:
-    """Map model units to a native ``BarSlip`` unit string, stress factor and force factor.
+def _bar_slip_unit(units: dict) -> str:
+    """Map model units to the native ``BarSlip`` ``unit`` string.
 
-    The OpenSees ``BarSlip`` ``unit`` flag encodes a (force, length) pair —
-    ``"Pa"`` (N/m), ``"MPa"`` (N/mm), ``"psi"`` (lb/in), ``"psf"`` (lb/ft),
-    ``"ksi"`` (kip/in), ``"ksf"`` (kip/ft).  Without an explicit unit the
-    material infers the system from the ``fc`` magnitude (>1000 → psi), which
-    misreads e.g. a kN-m model's kPa strengths (~30000) as psi.  When the
-    model's system has no native option the stress inputs are converted
-    consistently (kN-m → Pa ×1000; kN-mm → MPa ×1000) and the material's force
-    and tangent response is scaled back to model force units (N → kN);
-    unsupported systems are rejected rather than silently misread.
+    The OpenSees ``BarSlip`` ``unit`` flag encodes a (force, length, stress)
+    triple — ``"Pa"`` (N, m), ``"MPa"`` (N, mm), ``"psi"`` (lb, in), ``"psf"``
+    (lb, ft), ``"ksi"`` (kip, in), ``"ksf"`` (kip, ft) — and its empirical
+    bond-strength coefficients are fit to that specific system, with the
+    material's force/tangent output landing in that system's force unit (N, lb
+    or kip).  Only those six native systems are supported: the material's
+    response cannot be rescaled to a *different* force unit (e.g. kN) without
+    distorting the ``sqrt(fc)`` bond term, so systems such as kN-m / kN-mm are
+    rejected rather than silently misread.
 
     Args:
-        units: Model units dict, e.g. ``{"F": "kN", "L": "m", "T": "C"}``.
+        units: Model units dict, e.g. ``{"F": "N", "L": "mm", "T": "C"}``.
 
     Returns:
-        ``(unit_string, stress_factor, force_factor)`` — the ``BarSlip`` unit
-        flag, the multiplier that converts model-unit stress inputs into that
-        unit system, and the multiplier that scales the material's force and
-        tangent response back to model force units (``1.0`` for the native
-        N-based systems).  Geometry is already in the matching length basis for
-        every accepted system, so no length factor is needed.
+        The ``BarSlip`` unit flag for the model's native (force, length)
+        system.
+
+    Raises:
+        ValueError: For any system other than the six native ``BarSlip`` systems.
     """
     fu = force_unit_label(units)
     lu = length_unit_label(units)
     direct = {
-        ("N", "m"): ("Pa", 1.0),
-        ("N", "mm"): ("MPa", 1.0),
-        ("lb", "in"): ("psi", 1.0),
-        ("lb", "ft"): ("psf", 1.0),
-        ("kip", "in"): ("ksi", 1.0),
-        ("kip", "ft"): ("ksf", 1.0),
+        ("N", "m"): "Pa",
+        ("N", "mm"): "MPa",
+        ("lb", "in"): "psi",
+        ("lb", "ft"): "psf",
+        ("kip", "in"): "ksi",
+        ("kip", "ft"): "ksf",
     }.get((fu, lu))
-    if direct is not None:
-        return direct[0], direct[1], 1.0
-    if (fu, lu) == ("kN", "m"):
-        return "Pa", 1000.0, force_scale_factor(units)  # kPa → Pa stress, N → kN force
-    if (fu, lu) == ("kN", "mm"):
-        return "MPa", 1000.0, force_scale_factor(units)  # GPa → MPa stress, N → kN force
-    raise ValueError(
-        f"BarSlip does not support the model unit system ({fu}, {lu}); "
-        "supported systems: (N,m), (N,mm), (kN,m), (kN,mm), (lb,in), "
-        "(lb,ft), (kip,in), (kip,ft)."
-    )
+    if direct is None:
+        raise ValueError(
+            f"BarSlip does not support the model unit system ({fu}, {lu}); "
+            "the material's force/tangent response is produced in N (Pa/MPa), "
+            "lb (psi/psf) or kip (ksi/ksf) and cannot be rescaled to kN.  "
+            "Supported systems: (N,m), (N,mm), (lb,in), (lb,ft), (kip,in), (kip,ft)."
+        )
+    return direct
 
 
 def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str, units: dict) -> tuple:
@@ -426,19 +421,21 @@ def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str, units: d
 
     The trailing ``damage``/``unit`` pair is passed explicitly so OpenSees
     never infers the unit system from the ``fc`` magnitude.  The stress inputs
-    are converted to the native unit the ``BarSlip`` material is calibrated in
-    (see :func:`_bar_slip_unit`), then scaled by the model's force factor so the
-    material's force and tangent response land back in model force units (a
-    kN-m / kN-mm model's native N output is read as kN).
+    are passed through unchanged: every accepted model system (see
+    :func:`_bar_slip_unit`) is already a native ``BarSlip`` system, so the
+    model-unit stresses *are* the material's native stresses and the material's
+    force/tangent response lands in the model force unit directly.  No force
+    factor is applied to the inputs — scaling ``fc`` (whose square root drives
+    the bond strength) and ``fy``/``Es`` (whose ratio drives the confinement
+    term) by a common factor would distort the calibrated response.
     """
-    unit_str, stress_factor, force_factor = _bar_slip_unit(units)
-    scale = stress_factor * force_factor
+    unit_str = _bar_slip_unit(units)
     return (
-        fc * scale,
-        group.fy * scale,
-        group.es * scale,
-        group.fu * scale,
-        group.esh * scale,
+        fc,
+        group.fy,
+        group.es,
+        group.fu,
+        group.esh,
         group.dbar,
         group.ljoint,
         group.nbars,
@@ -1303,17 +1300,29 @@ class ElementMixin:
                 )
             self._add_elastic_timoshenko(tag, ni, nj, eff_sec_name, sec_tag, transf_tag)
         elif elem_type == "truss":
+            if has_native_offset:
+                # A truss carries no geometric transformation, so a native
+                # ``-jntOffset`` rigid offset (which lives on the CrdTransf)
+                # cannot be applied — reject the combination until explicit
+                # rigid arms are prepared in the Preprocessor.
+                raise ValueError(
+                    "element_type='truss' does not support native '-jntOffset' "
+                    "rigid offsets; use rigid_offset_method='beam' or 'mpc' "
+                    "(explicit rigid arms), or drop the member's end offsets."
+                )
             # A truss carries only an axial uniaxial material + area, not a
-            # section or geometric transformation.  Resolve the area from the
-            # section and the modulus from its material, then emit the element.
-            _sec = self.mesh_model.sections.get(sec_name)
-            _area = float(getattr(_sec, "A", 0.0) or 0.0) if _sec is not None else 0.0
+            # section or geometric transformation.  Resolve the area and the
+            # modulus from the *effective* section (the per-type variant when
+            # one exists), applying the section's axial stiffness modifier.
+            _sec = self.mesh_model.sections.get(eff_sec_name)
+            _mods = getattr(_sec, "modifiers", {}) or {}
+            _area = float(getattr(_sec, "A", 0.0) or 0.0) * _mods.get("AMod", 1.0)
             _mat = self.mesh_model.materials.get(_sec.material) if _sec is not None else None
             _E = float(getattr(_mat, "E_mod", 0.0) or 0.0) if _mat is not None else 0.0
             if _area <= 0.0 or _E <= 0.0:
                 raise ValueError(
                     f"element_type='truss' on '{elem.elem_id}' needs a positive "
-                    f"section area and material E_mod (section {sec_name!r}: "
+                    f"section area and material E_mod (section {eff_sec_name!r}: "
                     f"A={_area!r}, E={_E!r})"
                 )
             if not hasattr(self, "_truss_mat_counter"):
