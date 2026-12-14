@@ -1208,7 +1208,7 @@ class PushoverRunnerMixin:
         self,
         protocol,
         gravity_patterns: dict[str, float],
-        direction: str = "X",
+        direction: Optional[str] = None,
         control_node_tag: Optional[int] = None,
         control_node_id: Optional[str] = None,
         print_progress: bool = True,
@@ -1229,6 +1229,7 @@ class PushoverRunnerMixin:
                 displacement history.
             gravity_patterns: Dict mapping pattern name → scale factor.
             direction: Push direction — ``"X"``, ``"Y"`` or ``"Z"``.
+                ``None`` uses the protocol's authored ``dof``.
             control_node_tag: OpenSees node tag for the control node.
             control_node_id: SAP node id for the control node (alternative).
             print_progress: Print a progress line per step.
@@ -1238,16 +1239,28 @@ class PushoverRunnerMixin:
             Dict with ``step``, ``control_disp``, ``base_shear``, ``status``,
             ``control_node``, ``dof``, ``lateral_load_type`` (``"cyclic"``) and,
             when requested, ``element_forces_history``.
+
+        Raises:
+            ValueError: If the protocol's ``kind`` is not ``"displacement"``, its
+                ``analysis_kind`` is not ``"static"``, or its ``curve`` is empty.
         """
         if getattr(protocol, "kind", None) != "displacement":
             raise ValueError(
                 "run_cyclic_analysis supports a DisplacementProtocol (SP + Path); "
                 f"got protocol kind {getattr(protocol, 'kind', None)!r}"
             )
+        if getattr(protocol, "analysis_kind", "static") != "static":
+            raise ValueError(
+                "run_cyclic_analysis is a static analysis; "
+                f"got protocol analysis_kind {getattr(protocol, 'analysis_kind', None)!r}"
+            )
         if not getattr(protocol, "curve", None):
             raise ValueError("run_cyclic_analysis needs a protocol with a non-empty curve")
 
-        dof = {"X": 1, "Y": 2, "Z": 3}[direction]
+        if direction is None:
+            dof = int(getattr(protocol, "dof", 1) or 1)
+        else:
+            dof = {"X": 1, "Y": 2, "Z": 3}[direction]
 
         # ── Resolve the control node ───────────────────────────────
         if control_node_tag is None and control_node_id is not None:
@@ -1274,6 +1287,18 @@ class PushoverRunnerMixin:
                     "use_elastic_sections": True,
                     "link_model": self.config.get("link_model", "nonlinear"),
                 }
+            )
+
+        # The lumped route rebuilds via a direct build_domain(), which drops the
+        # saved manual edge constraints; restore them before gravity.  The fiber
+        # route's rebuild_with_fiber_sections already replays them.
+        if (
+            _hinge_lumped
+            and not self.config.get("auto_edge_constraints", False)
+            and self._saved_edge_constraints
+        ):
+            self._reapply_edge_constraints(
+                scale=float(self.config.get("pushover_spring_scale", 1.0))
             )
 
         # ── Gravity, then lock it ──────────────────────────────────
@@ -1332,6 +1357,18 @@ class PushoverRunnerMixin:
 
         for step in range(1, len(times)):
             ok = ops.analyze(1)
+            if ok != 0:
+                # A failed solve reverts the domain to the last converged state;
+                # do not record that reverted state as a new converged increment
+                # and do not consume further protocol steps.  Record the failure
+                # explicitly (with an empty force entry) and stop.
+                steps.append(step)
+                ctrl_disps.append(float(ctrl_disps[-1]))
+                base_shears.append(float(base_shears[-1]))
+                statuses.append(int(ok))
+                if record_element_forces:
+                    element_forces_history.append({})
+                break
             steps.append(step)
             try:
                 ctrl_disps.append(float(ops.nodeDisp(int(control_node_tag))[dof - 1]))

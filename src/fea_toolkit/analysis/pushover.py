@@ -337,21 +337,22 @@ def run_pushover_analysis(
     material_type: str = "steel",
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "mode1",
-    lateral_pattern_name: Optional[str] = None,
-    lateral_point_nodes: Optional[list[int]] = None,
     max_disp_val: float = 0.30,
     num_steps: int = 50,
     brace_type: str = "truss",
     brace_sections: Optional[list] = None,
     rs_modal_base_shear: Optional[dict[str, list[float]]] = None,
-    control_node_tag: Optional[int] = None,
-    control_node_id: Optional[str] = None,
     spectrum: Optional[ResponseSpectrum] = None,
     directions: str = "4dir",
     name: str = "Pushover",
     config: Optional[dict] = None,
     return_builders: bool = False,
     log: Optional["PipelineLog"] = None,
+    *,
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
+    control_node_tag: Optional[int] = None,
+    control_node_id: Optional[str] = None,
 ) -> AnalysisResult:
     """Run pushover with CSM evaluation (capacity + performance point).
 
@@ -361,8 +362,11 @@ def run_pushover_analysis(
     ``{direction: {"results": …, "adrs": …, "pp": …, "mode_index": …,
     "rs_warning": …, "spectrum": …}}``.
 
-    The signature and return shape are unchanged from the pre-split function;
-    use :func:`run_pushover_capacity` to get the capacity curve alone.
+    The positional parameters through ``log`` retain the historical pre-split
+    order; ``lateral_pattern_name``, ``lateral_point_nodes``,
+    ``control_node_tag`` and ``control_node_id`` were added after the split and
+    are **keyword-only**, so existing positional calls keep their original
+    meaning.  Use :func:`run_pushover_capacity` for the capacity curve alone.
     """
     config = config or {}
 
@@ -447,7 +451,7 @@ def run_cyclic_analysis(
     mesh_model: "MeshModel",
     protocol,
     gravity_patterns: Optional[dict[str, float]] = None,
-    direction: str = "X",
+    direction: Optional[str] = None,
     control_node_id: Optional[str] = None,
     control_node_tag: Optional[int] = None,
     material_type: str = "steel",
@@ -465,8 +469,11 @@ def run_cyclic_analysis(
     Args:
         mesh_model: Pre-processed topology from the Preprocessor.
         protocol: A :class:`~fea_toolkit.model.load_protocol.DisplacementProtocol`.
-        gravity_patterns: Dict mapping pattern name → scale factor.
+        gravity_patterns: Dict mapping pattern name → scale factor.  ``None``
+            applies the default gravity combination (``DEAD`` / ``DEAD SDL`` /
+            ``LL``); an explicitly empty mapping disables gravity preload.
         direction: Control DOF direction (``"X"`` / ``"Y"`` / ``"Z"``).
+            ``None`` uses the protocol's authored ``dof``.
         control_node_id: SAP node id of the control node.
         control_node_tag: OpenSees node tag of the control node (alternative).
         material_type: ``"steel"`` or ``"rc"``.
@@ -486,7 +493,11 @@ def run_cyclic_analysis(
     ab = AnalysisBuilder(mesh_model, builder_cfg, log=log)
     result = ab.run_cyclic_analysis(
         protocol,
-        gravity_patterns=gravity_patterns or {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5},
+        gravity_patterns=(
+            {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5}
+            if gravity_patterns is None
+            else gravity_patterns
+        ),
         direction=direction,
         control_node_tag=control_node_tag,
         control_node_id=control_node_id,
