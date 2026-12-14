@@ -251,7 +251,7 @@ def test_kent_park_confinement_reproduces_benchmark():
     )
 
     sec = _pr1_model().sections["COL"]
-    kp = sec.kent_park_confinement(45.9, 282.0)
+    kp = sec.kent_park_confinement(45.9, 282.0, stress_to_psi=145.0)
     assert kp is not None
     # The reference is the benchmark's own mm/MPa call (tie area 28.3 vs the
     # section's π·6²/4 derived from tie_diameter — a 0.1% rounding, hence rel=1e-3).

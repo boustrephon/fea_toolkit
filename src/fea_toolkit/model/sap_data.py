@@ -1563,7 +1563,7 @@ class ConcreteRectangularSection(Section):
         return {"fcc": res.fcc, "ecc": res.ecc, "ecu": res.ecu}
 
     def kent_park_confinement(
-        self, fc: float, tie_fy: float, *, stress_to_psi: float = 145.0
+        self, fc: float, tie_fy: float, *, stress_to_psi: float
     ) -> Optional[dict[str, float]]:
         """Compute modified Kent--Park (Scott et al. 1982) confined-concrete points.
 
@@ -1575,7 +1575,8 @@ class ConcreteRectangularSection(Section):
         Args:
             fc: Unconfined concrete compressive strength (model units).
             tie_fy: Transverse (tie) rebar yield strength (model units).
-            stress_to_psi: Model-stress → psi conversion factor.
+            stress_to_psi: Model-stress → psi conversion factor (required — no
+                default, so callers state their unit system explicitly).
 
         Returns:
             Dict with the ``Concrete01`` envelope points ``unconf_fcu``,
