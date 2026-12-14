@@ -311,6 +311,7 @@ def run_performance_point_analysis(
                 T_spec,
                 Sa_spec,
                 direction=direction,
+                damping_ratio=zeta,
                 bilinearize_method=bilinearize_method,
                 bilinearize_config=bilinearize_config,
             )

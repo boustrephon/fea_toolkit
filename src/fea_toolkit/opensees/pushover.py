@@ -67,8 +67,6 @@ def run_pushover_4dir(
     modal_result: Optional[dict] = None,
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "uniform",
-    lateral_pattern_name: Optional[str] = None,
-    lateral_point_nodes: Optional[list[int]] = None,
     max_disp_val: float = 0.30,
     num_steps: int = 50,
     tg: float = 0.25,
@@ -85,8 +83,11 @@ def run_pushover_4dir(
     control_node_id: Optional[str] = None,
     config: Optional[dict] = None,
     return_builders: bool = False,
-    with_csm: bool = True,  # False → capacity curve only (skip ADRS / performance point)
     log: Optional[PipelineLog] = None,
+    *,
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
+    with_csm: bool = True,  # False → capacity curve only (skip ADRS / performance point)
 ) -> dict:
     """Run pushover in all 4 directions with CSM (two-stage path).
 
