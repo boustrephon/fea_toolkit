@@ -39,6 +39,8 @@ imports no OpenSees.
 
 from __future__ import annotations
 
+import math
+
 __all__ = ["joint_shear_equivalent_moment", "joint_shear_stress_pa"]
 
 #: Kim & LaFave (2009) simplified-model coefficient (MPa), for f′c in MPa and
@@ -67,19 +69,20 @@ def joint_shear_stress_pa(
         The peak joint shear stress in Pa.
 
     Raises:
-        ValueError: If *joint_type* is unknown, ``fc_pa`` is not positive, or
-            *beam_reinforcement_index* is not positive.
+        ValueError: If *joint_type* is unknown, or ``fc_pa`` /
+            *beam_reinforcement_index* is not finite and strictly positive.
     """
     factor = JOINT_TYPE_FACTORS.get(joint_type)
     if factor is None:
         raise ValueError(
             f"unknown joint_type {joint_type!r} (expected {sorted(JOINT_TYPE_FACTORS)})"
         )
-    if fc_pa <= 0.0:
-        raise ValueError(f"fc_pa must be positive, got {fc_pa!r}")
-    if beam_reinforcement_index <= 0.0:
+    if not (math.isfinite(fc_pa) and fc_pa > 0.0):
+        raise ValueError(f"fc_pa must be finite and positive, got {fc_pa!r}")
+    if not (math.isfinite(beam_reinforcement_index) and beam_reinforcement_index > 0.0):
         raise ValueError(
-            f"beam_reinforcement_index must be positive, got {beam_reinforcement_index!r}"
+            f"beam_reinforcement_index must be finite and positive, "
+            f"got {beam_reinforcement_index!r}"
         )
     fc_mpa = fc_pa / 1.0e6
     tau_mpa = _KLS_COEFFICIENT * (beam_reinforcement_index**0.3) * (fc_mpa**0.75) * factor
