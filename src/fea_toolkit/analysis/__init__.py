@@ -30,6 +30,8 @@ from ..capacity.shear_capacity import (
 from .base import (
     AnalysisCaseSpec,
     AnalysisResult,
+    CapacityCurveResult,
+    PerformancePointResult,
 )
 from .case_listing import (
     CombinationSpec,
@@ -78,9 +80,11 @@ def __getattr__(name):
 __all__ = [
     "AnalysisCaseSpec",
     "AnalysisResult",
+    "CapacityCurveResult",
     "CombinationSpec",
     "ElwoodColumnGeometry",
     "ElwoodColumnParameters",
+    "PerformancePointResult",
     "RayleighResult",
     "ShearCapacityResult",
     "ShearFailureReport",

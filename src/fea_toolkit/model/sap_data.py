@@ -29,6 +29,7 @@ from ..utils import (
     weight_density_scale_factor,
     weight_density_to_si_factor,
 )
+from .load_protocol import LoadProtocol
 
 
 @dataclass
@@ -3363,6 +3364,11 @@ class SAPModelData:
     # Loads (to be expanded later)
     load_cases: dict[str, LoadCase] = field(default_factory=dict)
     load_patterns: dict[str, LoadPattern] = field(default_factory=dict)
+    # Authored load/excitation protocols — the ``P(t) = λ(t)·P_ref``
+    # abstraction (monotonic pushover, static cyclic, dynamic force /
+    # displacement, ground motion).  See ``model/load_protocol.py`` and
+    # ``docs/analysis_framework.md``.
+    load_protocols: list[LoadProtocol] = field(default_factory=list)
     # Response-spectrum functions ("FUNCTION - RESPONSE SPECTRUM" table), keyed
     # by name — a named demand spectrum the ``response_spectrum`` verb imports.
     response_spectrum_functions: dict[str, ResponseSpectrumFunction] = field(default_factory=dict)

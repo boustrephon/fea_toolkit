@@ -10,7 +10,7 @@ category: [planning]
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-12).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-14).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -441,6 +441,33 @@ balance the applied load.
 
 **Where.** `opensees/preprocessor.py` (`_split_rc_joint`, joint-load redistribution);
 `tests/test_rc_joints.py`.
+
+#### P67 — Unified load-protocol analysis framework (split pushover + static cyclic)
+
+Source: `docs/analysis_framework.md` (2026-12-14) — the melo_slab_joint benchmark's
+cyclic path, separate from the building-oriented modal pushover + CSM workflow.
+
+**Status: 🚧 In progress — Phase 0 (schema freeze) landed 2026-12-14.**  The
+`LoadProtocol` dataclass hierarchy (`ForceProtocol` / `DisplacementProtocol` /
+`AccelerationProtocol`) plus `CurveSegment`, the `analysis_kind` axis, and the
+split result types (`CapacityCurveResult` / `PerformancePointResult`) are added
+and codec-round-trip tested; `SAPModelData.load_protocols` / `MeshModel.load_protocols`
+carry them through the pipeline.  Phases 1–5 (runner split, verbs, GUI/presenter,
+damper mapping, tests/docs) remain.
+
+**What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
+(B) a CSM/ADRS performance-point post-processing, and generalise the capacity side
+into a single static runner + dynamic runner parameterised by a `LoadProtocol`
+(reference vector × curve = OpenSees's `P(t) = λ(t)·P_ref`).  This unifies monotonic
+pushover, static cyclic loading, dynamic force/displacement (wind, machinery) and
+ground-motion time-history under one abstraction.  Passive dampers are model content
+(`twoNodeLink` + damper materials); active/closed-loop control is explicitly deferred
+(`GenericClient` / a Python `analyze(1)` feedback loop).
+
+**Where.** `model/load_protocol.py` (landed); `analysis/pushover.py` +
+`opensees/_runner_pushover.py` (runner split, P1); `workflow/verbs/`
+(`pushover` capacity-only, new `cyclic_push` + `performance_point`, P2);
+`gui/` + `plotting/` (P3); `docs/analysis_framework.md`.
 
 #### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
 

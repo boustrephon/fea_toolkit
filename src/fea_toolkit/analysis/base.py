@@ -172,6 +172,79 @@ class AnalysisResult:
 
 
 # ────────────────────────────────────────────────────────────────────
+# Capacity / performance-point result types (the split pushover)
+# ────────────────────────────────────────────────────────────────────
+
+
+@dataclass
+class CapacityCurveResult:
+    """Capacity result of a static protocol run (monotonic pushover / cyclic).
+
+    This is the *capacity* half of the pushover split: the backbone
+    (``control_disp`` vs ``base_shear``) plus any per-step histories the
+    runner recorded.  It carries **no** spectrum, ADRS or performance point —
+    the CSM post-processing consumes it via
+    :func:`fea_toolkit.model.csm.pushover_to_adrs` and
+    :func:`fea_toolkit.model.csm.compute_performance_point`.
+
+    Attributes:
+        name: Result label.
+        data: The runner's raw result dict (backbone, hysteresis, per-step
+            forces and node histories for plotting).
+        control_node: SAP node id of the control node (empty for force-control).
+        dof: Global DOF of the control displacement (1..6).
+        protocol_kind: ``"force"`` or ``"displacement"``.
+        analysis_kind: ``"static"`` (protocol runs are static; transient
+            histories are the nonlinear-dynamic verb's concern).
+        units: Model unit dict (``{"F": ..., "L": ..., "T": ...}``).
+    """
+
+    name: str
+    data: dict[str, Any] = field(default_factory=dict)
+    control_node: str = ""
+    dof: int = 1
+    protocol_kind: str = "force"  # "force" | "displacement"
+    analysis_kind: str = "static"  # "static" | "transient"
+    units: dict[str, str] = field(default_factory=dict)
+
+    @property
+    def control_disp(self) -> list[float]:
+        """Backbone control-displacement history (model length units)."""
+        return list(self.data.get("control_disp", []))
+
+    @property
+    def base_shear(self) -> list[float]:
+        """Backbone base-shear history (model force units)."""
+        return list(self.data.get("base_shear", []))
+
+
+@dataclass
+class PerformancePointResult:
+    """CSM/ADRS performance point computed from a capacity curve.
+
+    The *post-processing* half of the pushover split: converts a
+    :class:`CapacityCurveResult` to ADRS and intersects it with a demand
+    spectrum via :func:`fea_toolkit.model.csm.compute_performance_point`.
+
+    Attributes:
+        name: Result label.
+        method: Performance-point method (``"csm"`` now; ``"n2"`` /
+            ``"madrs"`` / ``"coefficient"`` declared-but-pending).
+        data: The post-processing result dict (``S_dp`` / ``S_ap`` /
+            ``V_base`` / ``D_roof`` / ``T_eq`` / ``mu`` / ``converged`` /
+            ``capacity_adrs`` …).
+        direction: Push direction label (``"X"`` / ``"+X"`` …).
+        units: Model unit dict (``{"F": ..., "L": ..., "T": ...}``).
+    """
+
+    name: str
+    method: str = "csm"  # "csm" | "n2" | "madrs" | "coefficient"
+    data: dict[str, Any] = field(default_factory=dict)
+    direction: str = "X"
+    units: dict[str, str] = field(default_factory=dict)
+
+
+# ────────────────────────────────────────────────────────────────────
 # (Analysis ABC removed — the analysis subpackage now exposes
 # module-level functions returning AnalysisResult, composed explicitly
 # by the caller instead of via a dependency-graph manager.)

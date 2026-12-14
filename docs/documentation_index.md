@@ -402,6 +402,11 @@ for automated cross-referencing.
 
 ## 📋 Planning & Historical
 
+- [Analysis framework — load protocols and the split pushover](analysis_framework.md) — 🚧 Draft
+  > Design record for the unified P(t)=λ(t)·P_ref load-protocol analysis framework: the capacity/performance-point split, the static & transient runners, the LoadProtocol dataclass, and the damper/control boundary.
+  Tags: `analysis`, `pushover`, `cyclic`, `load-protocol`, `csm`, `design-record`
+  Related: [Analysis Helpers](analysis.md) · [Pushover (Non-linear Static) Analysis](pushover_analysis.md) · [Workflow Authoring — Steps and Recipes](workflow_authoring.md) · [Melo full-scale RC joint + slab benchmark (C1/C-EC8, Joint3D)](melo_slab_joint_benchmark.md)
+
 - [Benchmark & Validation Model Register](benchmark_register.md) — ⚠️ Partial
   > Master index of validation/benchmark models for fea_toolkit: benchmark tiers, the structural-type × load-type coverage matrix, the implemented-benchmark catalogue, reference collections, and acceptance criteria. Candidate sources and the ranked build order live in benchmark_roadmap.md.
   Tags: `validation`, `benchmark`, `planning`, `pushover`, `nonlinear-dynamic`, `modal`, `response-spectrum`, `shear-wall`, `beam-column-joint`, `ground-motion`, `masonry`, `infill`, `collapse`, `precast`, `braced-frame`, `composite`
@@ -620,7 +625,7 @@ Tags across all documentation files:
 - **`accessibility`** — [milestones.md](milestones.md)
 - **`aci-318`** — [stiffness_factors.md](stiffness_factors.md)
 - **`ai`** — [llm_guide.md](llm_guide.md)
-- **`analysis`** — [analysis.md](analysis.md), [dam_steel_frames.md](dam_steel_frames.md), [load_cases_and_combinations.md](load_cases_and_combinations.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
+- **`analysis`** — [analysis.md](analysis.md), [analysis_framework.md](analysis_framework.md), [dam_steel_frames.md](dam_steel_frames.md), [load_cases_and_combinations.md](load_cases_and_combinations.md), [philosophy.md](philosophy.md), [stability_element_formulations.md](stability_element_formulations.md)
 - **`analysis-builder`** — [builder_reference.md](builder_reference.md), [layered_analysis_workflow.md](layered_analysis_workflow.md)
 - **`analysis-type`** — [modal_analysis.md](modal_analysis.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [nonlinear_dynamic_analysis.md](nonlinear_dynamic_analysis.md), [pushover_analysis.md](pushover_analysis.md), [pynite_backend.md](pynite_backend.md), [storey_response.md](storey_response.md)
 - **`analysis-types`** — [opensees_gui_comparison.md](opensees_gui_comparison.md)
@@ -684,7 +689,8 @@ Tags across all documentation files:
 - **`cracked-section`** — [stiffness_factors.md](stiffness_factors.md)
 - **`cross-validation`** — [pynite_backend.md](pynite_backend.md)
 - **`csi`** — [shell_openings.md](shell_openings.md)
-- **`csm`** — [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [csm_bilinearization.md](csm_bilinearization.md), [pushover_analysis.md](pushover_analysis.md)
+- **`csm`** — [analysis_framework.md](analysis_framework.md), [archive/csm_test_model_plan.md](archive/csm_test_model_plan.md), [csm_bilinearization.md](csm_bilinearization.md), [pushover_analysis.md](pushover_analysis.md)
+- **`cyclic`** — [analysis_framework.md](analysis_framework.md)
 - **`dampers`** — [nonlinear_link_plan.md](nonlinear_link_plan.md)
 - **`damping`** — [modeling_guidance.md](modeling_guidance.md)
 - **`data-model`** — [parser_coverage.md](parser_coverage.md)
@@ -693,6 +699,7 @@ Tags across all documentation files:
 - **`deprecation`** — [archive/deprecation_plan.md](archive/deprecation_plan.md)
 - **`design`** — [capacity.md](capacity.md), [dam_steel_frames.md](dam_steel_frames.md), [workflow_palette.md](workflow_palette.md)
 - **`design-proposal`** — [report_generation.md](report_generation.md)
+- **`design-record`** — [analysis_framework.md](analysis_framework.md)
 - **`desktop`** — [gui.md](gui.md)
 - **`deterioration`** — [imk_deterioration_model.md](imk_deterioration_model.md), [imk_member_classification.md](imk_member_classification.md)
 - **`development`** — [dev_notes.md](dev_notes.md)
@@ -787,6 +794,7 @@ Tags across all documentation files:
 - **`linting`** — [archive/linting_fix_plan.md](archive/linting_fix_plan.md)
 - **`llm`** — [llm_guide.md](llm_guide.md), [modeling_guidance.md](modeling_guidance.md), [philosophy.md](philosophy.md)
 - **`load-case`** — [load_cases_and_combinations.md](load_cases_and_combinations.md)
+- **`load-protocol`** — [analysis_framework.md](analysis_framework.md)
 - **`load-redistribution`** — [element_splitting.md](element_splitting.md)
 - **`loads`** — [load_cases_and_combinations.md](load_cases_and_combinations.md), [load_combinations.md](load_combinations.md)
 - **`localization`** — [checklist/checklist_es.md](checklist/checklist_es.md), [milestones.md](milestones.md)
@@ -845,7 +853,7 @@ Tags across all documentation files:
 - **`preprocessor`** — [builder_reference.md](builder_reference.md), [layered_analysis_workflow.md](layered_analysis_workflow.md)
 - **`project`** — [project_bundle.md](project_bundle.md)
 - **`purpose`** — [philosophy.md](philosophy.md)
-- **`pushover`** — [benchmark_register.md](benchmark_register.md), [csm_bilinearization.md](csm_bilinearization.md), [duong_benchmark.md](duong_benchmark.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [pushover_analysis.md](pushover_analysis.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
+- **`pushover`** — [analysis_framework.md](analysis_framework.md), [benchmark_register.md](benchmark_register.md), [csm_bilinearization.md](csm_bilinearization.md), [duong_benchmark.md](duong_benchmark.md), [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [pushover_analysis.md](pushover_analysis.md), [pushover_results_storage_viz.md](pushover_results_storage_viz.md), [vecchio_emara_benchmark.md](vecchio_emara_benchmark.md), [xara_pushover_workflow.md](xara_pushover_workflow.md)
 - **`pynite`** — [pynite_backend.md](pynite_backend.md)
 - **`pyright`** — [archive/linting_fix_plan.md](archive/linting_fix_plan.md)
 - **`pyside6`** — [gui.md](gui.md), [gui_roadmap.md](gui_roadmap.md)

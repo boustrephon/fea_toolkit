@@ -1460,6 +1460,7 @@ class Preprocessor:
             area_gravity_loads=getattr(md, "area_gravity_loads", []),
             area_uniform_loads=getattr(md, "area_uniform_loads", []),
             load_patterns=getattr(md, "load_patterns", {}),
+            load_protocols=getattr(md, "load_protocols", []),
             mass_sources=getattr(md, "mass_sources", {}),
             load_cases=getattr(md, "load_cases", {}),
             load_combinations=getattr(md, "load_combinations", {}),

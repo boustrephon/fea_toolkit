@@ -30,6 +30,7 @@ from .sap_data import (
     LoadCase,
     LoadCombination,
     LoadPattern,
+    LoadProtocol,
     MassSource,
     Material,
     NDMaterial,
@@ -464,6 +465,10 @@ class MeshModel:
     area_gravity_loads: list[AreaGravityLoad] = field(default_factory=list)
     area_uniform_loads: list[AreaUniformLoad] = field(default_factory=list)
     load_patterns: dict[str, "LoadPattern"] = field(default_factory=dict)
+    # Authored load/excitation protocols carried through from the SAP model
+    # (monotonic pushover, static cyclic, dynamic force/displacement, ground
+    # motion).  See ``model/load_protocol.py`` and ``docs/analysis_framework.md``.
+    load_protocols: list[LoadProtocol] = field(default_factory=list)
     mass_sources: dict[str, MassSource] = field(default_factory=dict)
     # Load-case / combination / response-spectrum *definitions* — carried
     # through unchanged from the SAP model so the Model Tree (and the recipe

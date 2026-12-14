@@ -102,6 +102,13 @@ from .load_glyphs import (
     extract_load_glyphs,
     list_load_sources,
 )
+from .load_protocol import (
+    AccelerationProtocol,
+    CurveSegment,
+    DisplacementProtocol,
+    ForceProtocol,
+    LoadProtocol,
+)
 from .load_queries import load_rows
 from .mesh_model import MeshModel
 from .model_builder import ModelBuilder, new_model
@@ -269,6 +276,7 @@ from .section_display import (
 __all__ = [
     "BILINEARIZE_METHODS",
     "KIP_IN_UNITS",
+    "AccelerationProtocol",
     "AngleSection",
     "AreaEdgeConstraint",
     "AreaElement",
@@ -288,8 +296,11 @@ __all__ = [
     "ConcreteRectangularSection",
     "ConfinementData",
     "ConfinementResult",
+    "CurveSegment",
+    "DisplacementProtocol",
     "DoubleAngleSection",
     "EncasedSection",
+    "ForceProtocol",
     "FrameDistributedLoad",
     "FrameElement",
     "FrameElementProperties",
@@ -313,6 +324,7 @@ __all__ = [
     "LoadCombinationEntry",
     "LoadGeom",
     "LoadPattern",
+    "LoadProtocol",
     "LoadSource",
     "MassSource",
     # Materials & shells

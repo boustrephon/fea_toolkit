@@ -42,6 +42,7 @@ import warnings
 
 import numpy as np
 
+from ..model.load_protocol import LoadProtocol
 from ..model.mesh_model import MeshModel, WallElement
 from ..model.sap_data import LinkNonlinearParams, SAPModelData, Section
 
@@ -181,6 +182,7 @@ def _collect_dataclasses() -> dict[str, type]:
 
     _walk_subclasses(Section)
     _walk_subclasses(LinkNonlinearParams)
+    _walk_subclasses(LoadProtocol)
     return registry
 
 
