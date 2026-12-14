@@ -70,19 +70,21 @@ def _concrete_law(
 _PSI_PER_PA = 1.0 / 6894.757
 
 
-def _kent_park_envelope(sec, fc, materials, ssf):
+def _kent_park_envelope(sec, fc, materials, ssf, eps0):
     """Return the modified Kent--Park envelope for a section, or ``None``.
 
     The section's :meth:`kent_park_confinement` computes the points; missing tie
     data (``tie_length`` / ``tie_spacing`` / ``tie_fy`` / ``tie_diameter``)
     returns ``None`` so the caller falls back to Mander / the 1.25× heuristic.
+    *eps0* is the strain at the unconfined peak (``ss_curve.s_fc`` when the
+    material carries one, else the default 0.002).
     """
     method = getattr(sec, "kent_park_confinement", None)
     if not callable(method):
         return None
     tie_fy = sec.confinement_steel_fy(materials)
     try:
-        return method(fc, tie_fy, stress_to_psi=_PSI_PER_PA / ssf)
+        return method(fc, tie_fy, eps0=eps0, stress_to_psi=_PSI_PER_PA / ssf)
     except Exception:
         return None
 
@@ -146,9 +148,14 @@ def resolve_fiber_role_material(
             Fy = DEFAULT_FY_REBAR_PA * ssf
         if not Es:
             Es = DEFAULT_E_S_PA * ssf
-        b = config.get("rebar_b", 0.01)
-        if mat is not None and mat.hardening_ratio is not None:
+        # Priority: an explicitly supplied ``rebar_b`` config value wins over the
+        # backing material's hardening ratio, which is used only when the config
+        # omits the key; 0.01 is the fallback when neither source provides one.
+        b = config.get("rebar_b")
+        if b is None and mat is not None:
             b = mat.hardening_ratio
+        if b is None:
+            b = 0.01
         return "Steel02", (
             Fy,
             Es,
@@ -167,7 +174,7 @@ def resolve_fiber_role_material(
         Fc = Fc or DEFAULT_FC_PA * ssf
         epsc = resolve_concrete_epsc(mat)
         if config.get("concrete_confinement") == "kent_park":
-            kp = _kent_park_envelope(sec, Fc, materials, ssf)
+            kp = _kent_park_envelope(sec, Fc, materials, ssf, epsc)
             if kp is not None:
                 return _concrete_law(
                     config, ssf, Fc, epsc, abs(kp["unconf_fcu"]), abs(kp["unconf_ecu"])
@@ -182,7 +189,7 @@ def resolve_fiber_role_material(
         tie_fy = sec.confinement_steel_fy(materials)
 
         if config.get("concrete_confinement") == "kent_park":
-            kp = _kent_park_envelope(sec, Fc, materials, ssf)
+            kp = _kent_park_envelope(sec, Fc, materials, ssf, epsc)
             if kp is not None:
                 Fc_core = abs(kp["conf_fc"])
                 epsc_core = abs(kp["conf_ec"])

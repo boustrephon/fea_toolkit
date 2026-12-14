@@ -1446,6 +1446,12 @@ class CircularSection(Section):
         return (av, av)
 
 
+#: Default strain at the unconfined peak compressive stress (magnitude), used
+#: by :meth:`ConcreteRectangularSection.kent_park_confinement` when a caller
+#: does not supply ``eps0`` (e.g. from a stress–strain curve's ``s_fc``).
+_DEFAULT_EC_UNCONF = 0.002
+
+
 @dataclass
 class ConcreteRectangularSection(Section):
     """Reinforced concrete rectangular section.
@@ -1479,7 +1485,9 @@ class ConcreteRectangularSection(Section):
     # (``TieSizeL`` / ``TieSpacingT`` / ``RebarMatT``) when available.
     tie_diameter: Optional[float] = None  # tie bar diameter
     tie_spacing: Optional[float] = None  # centre-to-centre spacing
-    tie_length: Optional[float] = None  # total transverse steel length per hoop
+    tie_length: Optional[float] = (
+        None  # total transverse steel length per hoop (model length units)
+    )
     tie_fy: Optional[float] = None  # tie yield strength
     # SAP2000 transverse rebar material name (``RebarMatT``).  Used to
     # resolve ``tie_fy`` when not provided directly.  None → framework
@@ -1563,7 +1571,7 @@ class ConcreteRectangularSection(Section):
         return {"fcc": res.fcc, "ecc": res.ecc, "ecu": res.ecu}
 
     def kent_park_confinement(
-        self, fc: float, tie_fy: float, *, stress_to_psi: float
+        self, fc: float, tie_fy: float, *, eps0: float = _DEFAULT_EC_UNCONF, stress_to_psi: float
     ) -> Optional[dict[str, float]]:
         """Compute modified Kent--Park (Scott et al. 1982) confined-concrete points.
 
@@ -1575,6 +1583,9 @@ class ConcreteRectangularSection(Section):
         Args:
             fc: Unconfined concrete compressive strength (model units).
             tie_fy: Transverse (tie) rebar yield strength (model units).
+            eps0: Strain at the unconfined peak stress (magnitude).  Defaults to
+                :data:`_DEFAULT_EC_UNCONF` (0.002); callers may pass a
+                stress–strain curve's ``s_fc`` instead.
             stress_to_psi: Model-stress → psi conversion factor (required — no
                 default, so callers state their unit system explicitly).
 
@@ -1599,7 +1610,7 @@ class ConcreteRectangularSection(Section):
 
         return kent_park_confined(
             fc,
-            0.002,
+            eps0,
             self.depth,
             self.bf,
             self.cover,
