@@ -40,6 +40,7 @@ from fea_toolkit.benchmarks.rc_frames import (
     DUONG_EXP_PEAK as EXP_PEAK_K,
 )
 from fea_toolkit.benchmarks.rc_frames import (
+    duong_empirical_backbone,
     make_duong_frame,
 )
 from fea_toolkit.capacity.shear_capacity import (
@@ -288,30 +289,6 @@ class TestModeOfFailureReporter:
 # ═══════════════════════════════════════════════════════════════
 
 
-def _empirical_backbone(v_n: float = 200.0) -> dict:
-    """Explicit trilinear backbone with peak ``v_n`` (kN).
-
-    The default peak (200 kN) is the effective shear capacity implied by
-    the experimental stage-1 failure (≈ 220 kN lateral load on the
-    first-storey beam) — a Kotsovos-type capacity, deliberately lower than
-    the simplified-MCFT value (≈ 295 kN) so the beam's shear failure
-    engages during the push.  See ``docs/shear_failure_modelling.md``.
-    """
-    gav = 13.069e6 * (5.0 / 6.0) * 0.12
-    v_cr, v_r = 150.0, 40.0
-    g_cr = v_cr / gav
-    g_n = g_cr + (v_n - v_cr) / (0.03 * gav)
-    g_r = g_n + (v_n - v_r) / (0.05 * gav)
-    return {
-        "v_cr": v_cr,
-        "g_cr": g_cr,
-        "v_n": v_n,
-        "g_n": g_n,
-        "v_r": v_r,
-        "g_r": g_r,
-    }
-
-
 class TestDuongNonlinearShear:
     """Phase 2 — nonlinear shear reproduces the Duong shear failure."""
 
@@ -334,7 +311,7 @@ class TestDuongNonlinearShear:
         explicit = dict(
             _DUONG_CONFIG,
             aggregate_shear="nonlinear",
-            shear_backbone=_empirical_backbone(200.0),
+            shear_backbone=duong_empirical_backbone(200.0),
         )
         v_flex, _ = self._push_peak(flex)
         v_auto, _ = self._push_peak(auto)
@@ -354,7 +331,7 @@ class TestDuongNonlinearShear:
         cfg = dict(
             _DUONG_CONFIG,
             aggregate_shear="nonlinear",
-            shear_backbone=_empirical_backbone(200.0),
+            shear_backbone=duong_empirical_backbone(200.0),
         )
         v, disp = self._push_peak(cfg)
         peak = max(v)

@@ -17,6 +17,8 @@ acceptance tests, so the reports and the tests use one model definition.
 
 from __future__ import annotations
 
+import numpy as np
+
 from fea_toolkit.model.sap_data import (
     ConcreteRectangularSection,
     FrameElement,
@@ -309,3 +311,33 @@ def make_duong_frame() -> SAPModelData:
         joint_loads=joint_loads,
         units=units,
     )
+
+
+def duong_empirical_backbone(v_n: float = 200.0) -> dict:
+    """Explicit trilinear backbone with peak ``v_n`` (kN) for the Duong frame.
+
+    The default peak (200 kN) is the effective shear capacity implied by the
+    experimental stage-1 failure (≈ 220 kN lateral load on the first-storey
+    beam) — a Kotsovos-type capacity, deliberately lower than the
+    simplified-MCFT value (≈ 295 kN) so the beam's shear failure engages
+    during the push.  See ``docs/shear_failure_modelling.md``.
+    """
+    gav = 13.069e6 * (5.0 / 6.0) * 0.12
+    v_cr, v_r = 150.0, 40.0
+    g_cr = v_cr / gav
+    g_n = g_cr + (v_n - v_cr) / (0.03 * gav)
+    g_r = g_n + (v_n - v_r) / (0.05 * gav)
+    return {"v_cr": v_cr, "g_cr": g_cr, "v_n": v_n, "g_n": g_n, "v_r": v_r, "g_r": g_r}
+
+
+def check_pushover(results: dict, max_disp: float) -> None:
+    """Raise if a pushover did not converge and reach ``max_disp``.
+
+    A non-converged or truncated push must not feed its partial curve into the
+    metrics or the committed manifest.
+    """
+    if any(s != 0 for s in results["status"]):
+        raise RuntimeError("pushover failed to converge at every step")
+    d = np.asarray(results["control_disp"], dtype=float)
+    if d.size == 0 or abs(float(d[-1]) - max_disp) > 1e-6:
+        raise RuntimeError(f"pushover stopped at {float(d[-1]):.4f} m, expected {max_disp} m")

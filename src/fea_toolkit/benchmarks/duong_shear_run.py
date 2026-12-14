@@ -27,7 +27,13 @@ from fea_toolkit.capacity.shear_capacity import (
 from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 from fea_toolkit.opensees.preprocessor import preprocess_model
 
-from .rc_frames import DUONG_BENCH_CONFIG, DUONG_EXP_PEAK, make_duong_frame
+from .rc_frames import (
+    DUONG_BENCH_CONFIG,
+    DUONG_EXP_PEAK,
+    check_pushover,
+    duong_empirical_backbone,
+    make_duong_frame,
+)
 
 _ASSETS = Path(__file__).resolve().parents[3] / "docs" / "assets" / "duong_shear"
 
@@ -35,36 +41,6 @@ _ASSETS = Path(__file__).resolve().parents[3] / "docs" / "assets" / "duong_shear
 def manifest_path() -> Path:
     """Return the committed metrics-manifest path."""
     return _ASSETS / "duong_shear_metrics.json"
-
-
-def _empirical_backbone(v_n: float = 200.0) -> dict:
-    """Explicit trilinear backbone with peak ``v_n`` (kN).
-
-    The default peak (200 kN) is the effective shear capacity implied by the
-    experimental stage-1 failure (≈ 220 kN lateral load on the first-storey
-    beam) — a Kotsovos-type capacity, deliberately lower than the
-    simplified-MCFT value (≈ 295 kN) so the beam's shear failure engages
-    during the push.  See ``docs/shear_failure_modelling.md``.
-    """
-    gav = 13.069e6 * (5.0 / 6.0) * 0.12
-    v_cr, v_r = 150.0, 40.0
-    g_cr = v_cr / gav
-    g_n = g_cr + (v_n - v_cr) / (0.03 * gav)
-    g_r = g_n + (v_n - v_r) / (0.05 * gav)
-    return {"v_cr": v_cr, "g_cr": g_cr, "v_n": v_n, "g_n": g_n, "v_r": v_r, "g_r": g_r}
-
-
-def _check_pushover(results: dict, max_disp: float) -> None:
-    """Raise if a pushover did not converge and reach ``max_disp``.
-
-    A non-converged or truncated push must not feed its partial curve into the
-    metrics or the committed manifest.
-    """
-    if any(s != 0 for s in results["status"]):
-        raise RuntimeError("pushover failed to converge at every step")
-    d = np.asarray(results["control_disp"], dtype=float)
-    if d.size == 0 or abs(float(d[-1]) - max_disp) > 1e-6:
-        raise RuntimeError(f"pushover stopped at {float(d[-1]):.4f} m, expected {max_disp} m")
 
 
 def _run_pushover(
@@ -91,7 +67,7 @@ def _run_pushover(
             print_progress=False,
             record_element_forces=record_forces,
         )
-        _check_pushover(results, max_disp)
+        check_pushover(results, max_disp)
         return builder, results
     finally:
         ops.wipe()
@@ -147,7 +123,7 @@ def write_manifest() -> dict:
     explicit_cfg = dict(
         DUONG_BENCH_CONFIG,
         aggregate_shear="nonlinear",
-        shear_backbone=_empirical_backbone(200.0),
+        shear_backbone=duong_empirical_backbone(200.0),
     )
 
     peaks = {}

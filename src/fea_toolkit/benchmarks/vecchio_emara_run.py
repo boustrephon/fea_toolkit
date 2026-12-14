@@ -27,6 +27,7 @@ from .rc_frames import (
     VECCHIO_EMARA_EXP_PEAK_SHEAR,
     VECCHIO_EMARA_EXP_SECANT_AT_YIELD,
     VECCHIO_EMARA_HAND_FIRST_YIELD,
+    check_pushover,
     make_vecchio_emara_frame,
 )
 
@@ -58,19 +59,6 @@ def manifest_path() -> Path:
     return _ASSETS / "vecchio_emara_metrics.json"
 
 
-def _check_pushover(results: dict, max_disp: float) -> None:
-    """Raise if a pushover did not converge and reach ``max_disp``.
-
-    A non-converged or truncated push must not feed its partial curve into the
-    metrics or the committed manifest.
-    """
-    if any(s != 0 for s in results["status"]):
-        raise RuntimeError("pushover failed to converge at every step")
-    d = np.asarray(results["control_disp"], dtype=float)
-    if d.size == 0 or abs(float(d[-1]) - max_disp) > 1e-6:
-        raise RuntimeError(f"pushover stopped at {float(d[-1]):.4f} m, expected {max_disp} m")
-
-
 def _run_pushover(overrides: dict) -> dict:
     """Run the 62-step push to 155 mm at Level 2 and return the result dict.
 
@@ -91,7 +79,7 @@ def _run_pushover(overrides: dict) -> dict:
             num_steps=62,
             print_progress=False,
         )
-        _check_pushover(res, max_disp=0.155)
+        check_pushover(res, max_disp=0.155)
         return res
     finally:
         ops.wipe()
