@@ -151,11 +151,13 @@ distinct "controller / co-simulation" subsystem, not a verb or a `LoadProtocol`:
    `chart` rewire, and a `cyclic_push` verb over the new `run_cyclic_analysis`
    runner (`SP` + `Path` prescribed-displacement — the Joint3D hysteresis path,
    smoke-tested to trace the ladder with no unload).
-4. **P3 — GUI/presenter + right-click charts** ⚠️ presenter split landed:
+4. **P3 — GUI/presenter + right-click charts** ✅:
    `show_pushover_result` (capacity, with cyclic delegation to
    `show_cyclic_result`'s hysteresis figure) + `show_performance_point_result`
-   (pp table + ADRS figures), wired into the recipe dispatch.  The right-click
-   member/node hysteresis charts remain.
+   (pp table + ADRS figures), wired into the recipe dispatch.  Right-click
+   member/node history charts (`frame_hysteresis_figure` /
+   `node_history_figure`) are wired into the viewport context menu, read from
+   the per-step `pushover/<direction>/<load_type>/…` arrays.
 5. **P4 — damper material mapping** (passive) + a `LoadProtocol` source for wind
    force histories (IO, not engine).
 6. **P5 — tests + docs**, including the cyclic regression gate and the §7 note.
