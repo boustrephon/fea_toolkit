@@ -259,7 +259,9 @@ def build_composed_joint(
     interface_shear.append(spring(left_beam, ob_face_l, mat_iface, 2))  # f11
 
     # Shear panel: near-rigid translation tie (x, y) + rotational shear-panel
-    # spring (rotation) about the out-of-plane axis.
+    # spring (rotation) about the out-of-plane axis — that rotation is DOF 3 in
+    # a 2D domain (ndf=3) and DOF 6 in a planar-3D domain (ndf=6), and the
+    # ``-dir`` value must not exceed the domain's DOF count, so it is 3 in 2D.
     rot_dof = 6 if ndm == 3 else 3
     shear_panel = nxt()
     ops.element(
@@ -308,14 +310,20 @@ def build_rigid_joint(
     """Rigid panel zone -- the cheapest possible joint: zero joint flexibility.
 
     The four member ends keep their panel-zone offsets through ``rigidLink``
-    constraints to a single common centre node; no springs are created.  This is
-    the baseline against which the flexible joint models are compared.
+    constraints to a single common centre node; no springs are created.  In a
+    planar-3D domain (``ndf=6``) the centre node's out-of-plane DOFs (``uz``,
+    ``rx``, ``ry``) are restrained, matching :func:`build_composed_joint`.  This
+    is the baseline against which the flexible joint models are compared.
     """
     cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
     ndm = len(ops.nodeCoord(bottom_column))
     center = tag_base
     if ndm == 3:
         ops.node(center, cx, cy, 0.0)
+        # Planar 3D: restrain the out-of-plane DOFs (uz, rx, ry) so the rigid
+        # core carries no out-of-plane stiffness (the in-plane rigid links and
+        # in-plane rotation rz stay free) — matching build_composed_joint.
+        ops.fix(center, 0, 0, 1, 1, 1, 0)
     else:
         ops.node(center, cx, cy)
     for face in (bottom_column, right_beam, top_column, left_beam):
@@ -348,7 +356,9 @@ def build_rotational_joint(
     The low-cost alternative that keeps the joint's shear-panel (the dominant
     inelastic mechanism) but drops the 8 bar-slip and 4 interface-shear springs:
     members connect *rigidly* to their core, and the two cores are coupled only
-    through the shear-panel rotational spring.  One spring instead of 13.
+    through the shear-panel rotational spring.  One spring instead of 13.  In a
+    planar-3D domain (``ndf=6``) each core's out-of-plane DOFs (``uz``, ``rx``,
+    ``ry``) are restrained, matching :func:`build_composed_joint`.
     """
     if shear_panel_args is None:
         shear_panel_args = shear_panel_pinching4_args()
@@ -367,6 +377,11 @@ def build_rotational_joint(
     if ndm == 3:
         ops.node(oc, cx, cy, 0.0)  # column core
         ops.node(ob, cx, cy, 0.0)  # beam core
+        # Planar 3D: restrain the out-of-plane DOFs (uz, rx, ry) at both cores
+        # so only the in-plane shear-panel rotation (rz) is free — matching
+        # build_composed_joint.
+        ops.fix(oc, 0, 0, 1, 1, 1, 0)
+        ops.fix(ob, 0, 0, 1, 1, 1, 0)
     else:
         ops.node(oc, cx, cy)  # column core
         ops.node(ob, cx, cy)  # beam core
@@ -382,6 +397,8 @@ def build_rotational_joint(
     mat_sp = nxt()
     ops.uniaxialMaterial("Pinching4", mat_sp, *shear_panel_args)
 
+    # Out-of-plane rotation: DOF 3 in a 2D domain (ndf=3), DOF 6 in a planar-3D
+    # domain (ndf=6) — the ``-dir`` value must stay within the domain's DOF count.
     rot_dof = 6 if ndm == 3 else 3
     shear_panel = nxt()
     ops.element(
