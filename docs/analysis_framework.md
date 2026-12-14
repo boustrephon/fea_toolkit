@@ -140,9 +140,11 @@ distinct "controller / co-simulation" subsystem, not a verb or a `LoadProtocol`:
 
 1. **P0 — schema freeze** ✅ landed: `LoadProtocol` + `analysis_kind` +
    `CapacityCurveResult`/`PerformancePointResult` + `MeshModel`/codec plumbing.
-2. **P1 — split the driver**: `analysis/pushover.py` returns capacity only; new
-   `run_performance_point_analysis`; keep the combined function as a thin
-   backward-compat wrapper.
+2. **P1 — split the driver** ✅ landed: `analysis/pushover.py` now exposes
+   `run_pushover_capacity` (capacity only), `run_performance_point_analysis`
+   (CSM/ADRS post-processing) and keeps `run_pushover_analysis` as the thin
+   backward-compatible wrapper; `run_pushover_4dir` / `pushover_rc_openseespy`
+   gained a `with_csm` flag.
 3. **P2 — verbs + registry**: capacity `pushover` (+ point/pattern/control-node
    params), `cyclic_push`, `performance_point`; update `chart`/`steps`.
 4. **P3 — GUI/presenter + right-click member/node charts**.

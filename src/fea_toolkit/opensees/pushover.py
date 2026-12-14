@@ -83,6 +83,7 @@ def run_pushover_4dir(
     control_node_id: Optional[str] = None,
     config: Optional[dict] = None,
     return_builders: bool = False,
+    with_csm: bool = True,  # False → capacity curve only (skip ADRS / performance point)
     log: Optional[PipelineLog] = None,
 ) -> dict:
     """Run pushover in all 4 directions with CSM (two-stage path).
@@ -248,21 +249,24 @@ def run_pushover_4dir(
         # A degenerate capacity curve (e.g. gravity produced too few valid
         # steps) must skip the direction, not abort the whole 4-direction
         # run — mirrors the gravity-failure skip above.
-        try:
-            adrs = ab.pushover_to_adrs(results, modal, shapes, direction=cfg["dir"])
-            pp = ab.compute_performance_point(
-                results,
-                modal,
-                shapes,
-                T_spec,
-                Sa_spec,
-                direction=cfg["dir"],
-                bilinearize_method=bilinearize_method,
-                bilinearize_config=bilinearize_config,
-            )
-        except ValueError as e:
-            logger.warning("Pushover %s skipped — no valid capacity spectrum: %s", label, e)
-            continue
+        adrs = None
+        pp = None
+        if with_csm:
+            try:
+                adrs = ab.pushover_to_adrs(results, modal, shapes, direction=cfg["dir"])
+                pp = ab.compute_performance_point(
+                    results,
+                    modal,
+                    shapes,
+                    T_spec,
+                    Sa_spec,
+                    direction=cfg["dir"],
+                    bilinearize_method=bilinearize_method,
+                    bilinearize_config=bilinearize_config,
+                )
+            except ValueError as e:
+                logger.warning("Pushover %s skipped — no valid capacity spectrum: %s", label, e)
+                continue
 
         # Validate mode selection against RS
         rs_warning = None
@@ -277,14 +281,16 @@ def run_pushover_4dir(
                 if rs_warning:
                     log.warning("pushover", str(rs_warning))
 
-        all_out[label] = {
+        entry = {
             "results": results,
-            "adrs": adrs,
-            "pp": pp,
             "mode_index": best_mode_idx,
             "rs_warning": rs_warning,
-            "spectrum": {"T": T_spec, "Sa": Sa_spec},
         }
+        if with_csm:
+            entry["adrs"] = adrs
+            entry["pp"] = pp
+            entry["spectrum"] = {"T": T_spec, "Sa": Sa_spec}
+        all_out[label] = entry
         if return_builders:
             all_out[label]["builder"] = ab
 
@@ -311,6 +317,7 @@ def pushover_rc_openseespy(
     return_builders: bool = False,
     control_node_tag: Optional[int] = None,
     control_node_id: Optional[str] = None,
+    with_csm: bool = True,  # False → capacity curve only (skip ADRS / performance point)
     log: Optional[PipelineLog] = None,
 ) -> dict:
     """Run RC pushover in one or all 4 directions (OpenSeesPy path).
@@ -469,21 +476,24 @@ def pushover_rc_openseespy(
         # A degenerate capacity curve (e.g. gravity produced too few valid
         # steps) must skip the direction, not abort the whole 4-direction
         # run — mirrors the gravity-failure skip above.
-        try:
-            adrs = ab.pushover_to_adrs(results, modal, shapes, direction=cfg["dir"])
-            pp = ab.compute_performance_point(
-                results,
-                modal,
-                shapes,
-                T_spec,
-                Sa_spec,
-                direction=cfg["dir"],
-                bilinearize_method=(config or {}).get("bilinearize_method", "composite"),
-                bilinearize_config=(config or {}).get("bilinearize_config"),
-            )
-        except ValueError as e:
-            logger.warning("Pushover %s skipped — no valid capacity spectrum: %s", label, e)
-            continue
+        adrs = None
+        pp = None
+        if with_csm:
+            try:
+                adrs = ab.pushover_to_adrs(results, modal, shapes, direction=cfg["dir"])
+                pp = ab.compute_performance_point(
+                    results,
+                    modal,
+                    shapes,
+                    T_spec,
+                    Sa_spec,
+                    direction=cfg["dir"],
+                    bilinearize_method=(config or {}).get("bilinearize_method", "composite"),
+                    bilinearize_config=(config or {}).get("bilinearize_config"),
+                )
+            except ValueError as e:
+                logger.warning("Pushover %s skipped — no valid capacity spectrum: %s", label, e)
+                continue
 
         # Validate mode selection against RS
         rs_warning = None
@@ -498,14 +508,16 @@ def pushover_rc_openseespy(
                 if rs_warning:
                     log.warning("pushover", str(rs_warning))
 
-        all_out[label] = {
+        entry = {
             "results": results,
-            "adrs": adrs,
-            "pp": pp,
             "mode_index": best_mode_idx,
             "rs_warning": rs_warning,
-            "spectrum": {"T": T_spec, "Sa": Sa_spec},
         }
+        if with_csm:
+            entry["adrs"] = adrs
+            entry["pp"] = pp
+            entry["spectrum"] = {"T": T_spec, "Sa": Sa_spec}
+        all_out[label] = entry
         if return_builders:
             all_out[label]["builder"] = ab
 

@@ -447,13 +447,16 @@ balance the applied load.
 Source: `docs/analysis_framework.md` (2026-12-14) — the melo_slab_joint benchmark's
 cyclic path, separate from the building-oriented modal pushover + CSM workflow.
 
-**Status: 🚧 In progress — Phase 0 (schema freeze) landed 2026-12-14.**  The
-`LoadProtocol` dataclass hierarchy (`ForceProtocol` / `DisplacementProtocol` /
-`AccelerationProtocol`) plus `CurveSegment`, the `analysis_kind` axis, and the
-split result types (`CapacityCurveResult` / `PerformancePointResult`) are added
-and codec-round-trip tested; `SAPModelData.load_protocols` / `MeshModel.load_protocols`
-carry them through the pipeline.  Phases 1–5 (runner split, verbs, GUI/presenter,
-damper mapping, tests/docs) remain.
+**Status: 🚧 In progress — Phases 0–1 landed.**  Phase 0 (schema freeze,
+2026-12-14): the `LoadProtocol` dataclass hierarchy (`ForceProtocol` /
+`DisplacementProtocol` / `AccelerationProtocol`) plus `CurveSegment`, the
+`analysis_kind` axis, and the split result types (`CapacityCurveResult` /
+`PerformancePointResult`) are added and codec-round-trip tested;
+`SAPModelData.load_protocols` / `MeshModel.load_protocols` carry them through
+the pipeline.  Phase 1 (driver split): `analysis/pushover.py` now exposes
+`run_pushover_capacity` / `run_performance_point_analysis` and keeps
+`run_pushover_analysis` as the backward-compatible wrapper.  Phases 2–5
+(verbs, GUI/presenter, damper mapping, tests/docs) remain.
 
 **What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
 (B) a CSM/ADRS performance-point post-processing, and generalise the capacity side
