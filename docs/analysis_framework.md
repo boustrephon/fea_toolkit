@@ -46,7 +46,9 @@ Governing equations: static `R(U) = λ·P_ref`; transient
 * `CurveSegment(value, n_steps)` — one leg of a piecewise-linear `λ(t)`: ramp
   from the previous leg's terminal value to `value` over `n_steps` increments.
 * `LoadProtocol(name, curve, analysis_kind)` — the base; `kind` is a property.
-* `ForceProtocol(pattern_name, load_case_name)` — `P_ref` from authored loads.
+* `ForceProtocol(pattern_name, load_case_name, force_history, dt)` — `P_ref` from
+  authored loads; `force_history` / `dt` carry a dense transient force series
+  (wind / machinery) populated by `load_force_history` (IO, not engine).
 * `DisplacementProtocol(control_node_id, dof)` — `P_ref` via an `sp` at a node.
 * `AccelerationProtocol(direction, gm_file)` — `P_ref = -m·ι` (UniformExcitation).
 
@@ -158,8 +160,12 @@ distinct "controller / co-simulation" subsystem, not a verb or a `LoadProtocol`:
    member/node history charts (`frame_hysteresis_figure` /
    `node_history_figure`) are wired into the viewport context menu, read from
    the per-step `pushover/<direction>/<load_type>/…` arrays.
-5. **P4 — damper material mapping** (passive) + a `LoadProtocol` source for wind
-   force histories (IO, not engine).
+5. **P4 — wind force-history IO + damper mapping** ✅: `load_force_history`
+   (plain-text time/force → transient `ForceProtocol` with `force_history` +
+   `dt`); the passive-damper material mapping is already satisfied by the P49
+   link path (`Viscous`/`Parallel`/Wen/`Hysteretic`/`BoucWen`/bearing
+   elements), with TMD/TID inerters (`Inerter`/`InertiaTruss`) the noted
+   remaining stretch.
 6. **P5 — tests + docs**, including the cyclic regression gate and the §7 note.
 
 ## 9. Decisions settled
