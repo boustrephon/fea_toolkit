@@ -16,14 +16,16 @@ shear-equivalent moment exactly but over-predicts `Fmax` by 27.5 % (the
 
 ## Scope
 
-This benchmark validates the **bidirectional `Joint3D`** element
+This benchmark compares the **bidirectional `Joint3D`** element
 (Altoontash & Deierlein 2004) against a **real joint-shear-failing experiment**:
 the **C-noSLT** control specimen of the Melo / Pohoryles full-scale interior RC
 beam-column joint campaign (Pohoryles et al. 2018, *J. Compos. Constr.*
 22:04018027; Pohoryles et al. 2021, *Eng. Struct.* 234:111991; Melo et al. 2021,
-*MethodsX* 8:101409).  It is the first benchmark to close `Joint3D` against an
+*MethodsX* 8:101409).  It is the first benchmark to compare `Joint3D` against an
 **experimental lateral strength** (`Fmax = 45.2 kN`) rather than the circular
-seed-and-read used in `kim_lafave_song_benchmark.md`.
+seed-and-read used in `kim_lafave_song_benchmark.md`: the element predicts
+57.6 kN versus the measured 45.2 kN, an overprediction of 27.5 %, so this is an
+experimental *comparison*, not a validation of the measured strength.
 
 C-noSLT is the ideal first experimental anchor for the element:
 

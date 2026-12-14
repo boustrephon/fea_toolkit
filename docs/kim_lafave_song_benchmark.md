@@ -106,6 +106,8 @@ Two caveats bound this first row:
   The prepared image and its axis scaling remain under
   `docs/assets/kim_lafave_song/`.
 - ✅ **Experimental anchor landed** — the Melo/Pohoryles C-noSLT benchmark
-  (`melo_joint_benchmark.md`) closes `Joint3D` against a measured lateral
-  strength (`Fmax = 45.2 kN`), replacing the deferred scatter as the
-  experimental cross-check.
+  (`melo_joint_benchmark.md`) compares `Joint3D` against the measured lateral
+  strength: the element predicts 57.6 kN versus the measured `Fmax = 45.2 kN`,
+  an overprediction of 27.5 %.  This is an experimental *comparison*, not a
+  validation — the measured strength is not closed against or reproduced, so
+  the deferred database scatter remains the validation target.

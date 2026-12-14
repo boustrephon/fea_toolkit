@@ -9,20 +9,22 @@ category: benchmark
 # Melo full-scale RC joint + slab benchmark (C1/C-EC8, Joint3D)
 
 ⚠️ Partial — the six-face `Joint3D` builds and runs, and a section-level
-moment-capacity check closes the measured lateral strength to 1.12× / 0.88×,
-but the full nonlinear fibre-section pushover is §3.13-blocked (near-singular
-lateral tangent), so the member-flexure `Fmax` comparison is recovered from the
-section check rather than the pushover.
+moment-capacity check (`section_fmax_kn`) compares the measured lateral
+strength to 1.12× / 0.88×, but the full nonlinear fibre-section pushover is
+§3.13-blocked (near-singular lateral tangent), so the member-flexure `Fmax`
+comparison is recovered from the section check rather than the pushover.
 
 ## Scope
 
 This benchmark is the **follow-on** to `melo_joint_benchmark.md`: it exercises
 the two ±Y (transverse-beam) faces that the C-noSLT cruciform leaves empty, and
 models the slab as a T-beam effective flange on the main ±X beams.  It
-validates the **six-face `Joint3D` topology** against the **C1** (pre-1970 REBA
-deficiency) and **C-EC8** (Eurocode 8 capacity-designed) joint + slab specimens
-of the Melo / Pohoryles full-scale interior RC beam-column joint campaign
-(Pohoryles et al. 2018, *J. Compos. Constr.* 22:04018027).  Both specimens fail
+checks that the **six-face `Joint3D` topology** builds and runs against the
+**C1** (pre-1970 REBA deficiency) and **C-EC8** (Eurocode 8 capacity-designed)
+joint + slab specimens of the Melo / Pohoryles full-scale interior RC
+beam-column joint campaign (Pohoryles et al. 2018, *J. Compos. Constr.*
+22:04018027) — a build-and-run check, not a validation against them.  Both
+specimens fail
 in the *members* — C1 by column hinging, C-EC8 by beam hinging — so this is a
 member-flexure strength comparison, not a repeat of the C-noSLT joint-shear one.
 

@@ -1541,6 +1541,10 @@ Temperature loads are closed (no current demand).
 Note: the pushover `lateral_load_type='point'` is a synthetic unit point
 load for benchmark pushes — distinct from parsing user-supplied
 `FRAME LOADS - POINT` data.
+Note: point-load redistribution onto split children is by the relative
+``rdist`` station only — it does not yet re-project a load onto a member whose
+rigid end zones trim the flexible span, nor flag a station that falls inside a
+removed panel (see ``_redistribute_frame_point_loads``).
 
 **Outline steps.** 1) ✅ **done 2026-10-16** — `FRAME LOADS - POINT` parsing into
 a new `frame_point_loads` field (carried through the Preprocessor and
