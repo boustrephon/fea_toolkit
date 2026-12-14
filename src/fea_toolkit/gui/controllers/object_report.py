@@ -18,6 +18,7 @@ from typing import Any, Optional
 import numpy as np
 
 from ..._unit_scaling import force_scale_factor, length_scale_factor
+from ...i18n import translate
 from ...model.geometry import sample_member_forces
 from ...workflow.steps import Table
 
@@ -396,10 +397,10 @@ def frame_hysteresis_figure(
     ctrl = raw.get(prefix + "control_disp")
     if ctrl is None:
         x = np.arange(i_hist.shape[0], dtype=float)
-        xlabel = "Recorded step"
+        xlabel = translate("Recorded step")
     else:
         x = np.asarray(ctrl, dtype=float)
-        xlabel = "Control displacement"
+        xlabel = translate("Control displacement")
 
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -407,11 +408,11 @@ def frame_hysteresis_figure(
     fig = Figure(figsize=(6, 5))
     FigureCanvasAgg(fig)
     ax = fig.add_subplot(111)
-    ax.plot(x, i_hist[:, index], lw=1.2, label=f"{quantity.upper()} I-end")
-    ax.plot(x, j_hist[:, index], lw=1.2, label=f"{quantity.upper()} J-end")
+    ax.plot(x, i_hist[:, index], lw=1.2, label=f"{quantity.upper()} {translate('I-end')}")
+    ax.plot(x, j_hist[:, index], lw=1.2, label=f"{quantity.upper()} {translate('J-end')}")
     ax.axhline(0.0, color="0.6", lw=0.8)
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(f"{quantity.upper()} (model units)")
+    ax.set_ylabel(f"{quantity.upper()} {translate('(model units)')}")
     ax.set_title(f"{case} — {elem_id} {quantity.upper()}")
     ax.grid(True, alpha=0.3)
     ax.legend()
@@ -460,10 +461,10 @@ def node_history_figure(repository: Any, case: str, node_id: str, *, component: 
     ctrl = raw.get(prefix + "control_disp")
     if ctrl is None:
         x = np.arange(comp.shape[0], dtype=float)
-        xlabel = "Recorded step"
+        xlabel = translate("Recorded step")
     else:
         x = np.asarray(ctrl, dtype=float)
-        xlabel = "Control displacement"
+        xlabel = translate("Control displacement")
 
     from matplotlib.backends.backend_agg import FigureCanvasAgg
     from matplotlib.figure import Figure
@@ -474,7 +475,7 @@ def node_history_figure(repository: Any, case: str, node_id: str, *, component: 
     ax.plot(x, comp[:, index], lw=1.2)
     ax.axhline(0.0, color="0.6", lw=0.8)
     ax.set_xlabel(xlabel)
-    ax.set_ylabel(f"{component.upper()} (model units)")
+    ax.set_ylabel(f"{component.upper()} {translate('(model units)')}")
     ax.set_title(f"{case} — {node_id} {component.upper()}")
     ax.grid(True, alpha=0.3)
     return fig

@@ -12,6 +12,7 @@ callbacks the window injects, so it is unit-testable without a running GUI.
 
 from typing import Any, Callable, Optional
 
+from ...i18n import translate
 from .view_registry import _RESULTS_KEY_PREFIX, View, _case_view_name, _table_key
 
 __all__ = ["ResultsPresenter"]
@@ -559,7 +560,7 @@ class ResultsPresenter:
             label,
             Table(
                 title=label,
-                columns=("Control node", "DOF", "Steps"),
+                columns=(translate("Control node"), translate("DOF"), translate("Steps")),
                 rows=(
                     (
                         str(data.get("control_node", "")),
@@ -578,13 +579,13 @@ class ResultsPresenter:
         FigureCanvasAgg(fig)
         ax = fig.add_subplot(111)
         ax.plot(ctrl, shear, lw=1.2)
-        ax.set_xlabel("Control displacement")
-        ax.set_ylabel("Base shear")
-        ax.set_title(f"{label} — hysteresis")
+        ax.set_xlabel(translate("Control displacement"))
+        ax.set_ylabel(translate("Base shear"))
+        ax.set_title(f"{label} — {translate('hysteresis')}")
         ax.grid(True, alpha=0.3)
         self._session.views.add_figure(
             "figure:cyclic_hysteresis",
-            f"{label} — hysteresis",
+            f"{label} — {translate('hysteresis')}",
             fig,
             source=f"Recipe: {label}",
             parent=table_key,
@@ -628,7 +629,13 @@ class ResultsPresenter:
             label,
             Table(
                 title=label,
-                columns=("Direction", "PP D_roof", "PP V_base", "Ductility", "Converged"),
+                columns=(
+                    translate("Direction"),
+                    "PP D_roof",
+                    "PP V_base",
+                    translate("Ductility"),
+                    translate("Converged"),
+                ),
                 rows=tuple(rows),
             ),
         )
