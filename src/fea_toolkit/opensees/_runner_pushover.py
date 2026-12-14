@@ -1271,6 +1271,21 @@ class PushoverRunnerMixin:
         if control_node_tag is None:
             raise ValueError("run_cyclic_analysis needs an explicit control node (tag or id)")
 
+        # Prescribed displacement (``sp``) needs a constraint handler that can
+        # enforce single-point constraints — ``Plain`` cannot.  Reject it before
+        # the rebuild (and before the first step fails opaquely) rather than let
+        # the solver silently ignore the prescribed displacement.  The penalty
+        # edge-constraint route substitutes ``Penalty``, which is compatible.
+        if self.config.get("solver_constraints", "Transformation") == "Plain" and (
+            self._edge_constraint_method != "penalty"
+        ):
+            raise ValueError(
+                "run_cyclic_analysis prescribes displacement through an sp "
+                "constraint, which the Plain constraint handler cannot enforce; "
+                "use solver_constraints='Transformation' (or Penalty edge "
+                "constraints)."
+            )
+
         # ── Rebuild with the nonlinear mechanism (as pushover does) ──
         _hinge_lumped = self.config.get("hinge_model") == "lumped"
         if not _hinge_lumped:
