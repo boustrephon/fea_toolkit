@@ -51,12 +51,33 @@ def _downsample(xs, ys, step):
 
 
 def _digitised_metrics() -> dict[str, float]:
-    """Peak and pinching ratio from the committed digitised Unit 1 points."""
+    """Peak and pinching ratio from the committed digitised Unit 1 points.
+
+    The pinching ratio uses the same rule as :func:`hysteresis_metrics`: the
+    strength at the reloading zero-drift crossing of the *maximum-amplitude*
+    cycle, interpolated between the two samples that bracket zero (or the exact
+    zero-drift sample when one exists) — not the smallest near-zero force across
+    the full history.
+    """
     arr = np.load(_DIGITISED_NPZ)
     drift, load = arr["drift"], arr["load"]
     peak = float(np.abs(load).max())
-    near_zero = np.abs(drift) < 0.10
-    pinching = float(np.abs(load[near_zero]).min() / peak)
+
+    n = len(drift)
+    max_amp = float(np.abs(drift).max())
+    last_pos = max(i for i in range(n) if drift[i] > 0.98 * max_amp)
+    neg = max(i for i in range(last_pos) if drift[i] < -0.98 * max_amp)
+
+    pinch_force = 0.0
+    for i in range(neg, last_pos):
+        if drift[i] == 0.0:
+            pinch_force = abs(load[i])
+            break
+        if drift[i - 1] < 0 < drift[i]:
+            t = -drift[i - 1] / (drift[i] - drift[i - 1])
+            pinch_force = abs(load[i - 1] + t * (load[i] - load[i - 1]))
+            break
+    pinching = float(pinch_force / peak) if peak else float("nan")
     return {"peak_kN": peak, "pinching_ratio": pinching}
 
 

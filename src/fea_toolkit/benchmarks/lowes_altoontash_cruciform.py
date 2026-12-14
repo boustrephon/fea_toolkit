@@ -29,6 +29,7 @@ from ..model.sap_data import (
     Restraint,
     SAPModelData,
 )
+from ..model.section_properties import rect_props
 from .lowes_altoontash_joint import (
     JointModel,
     build_composed_joint,
@@ -171,16 +172,18 @@ def build_model() -> SAPModelData:
             "BMBAR", "Rebar", E_mod=BM_ES, Fy=BM_FY, Fu=434.0, hardening_ratio=BM_SH_RATIO
         ),
     }
+    col_props = rect_props(COL_Y, COL_Z)
+    bm_props = rect_props(BM_Y, BM_Z)
     sections = {
         "COL": ConcreteRectangularSection(
             name="COL",
             shape="Concrete Rectangular",
             material="CONC",
             rebar_material="COLBAR",
-            A=123830.0,
-            I33=1.7e9,
-            I22=9.6e8,
-            J=1e13,
+            A=col_props["A"],
+            I33=col_props["I33"],
+            I22=col_props["I22"],
+            J=col_props["J"],
             depth=COL_Y,
             bf=COL_Z,
             cover=COL_COV,
@@ -198,10 +201,10 @@ def build_model() -> SAPModelData:
             shape="Concrete Rectangular",
             material="CONC",
             rebar_material="BMBAR",
-            A=104653.0,
-            I33=1.0e9,
-            I22=1.0e9,
-            J=1e13,
+            A=bm_props["A"],
+            I33=bm_props["I33"],
+            I22=bm_props["I22"],
+            J=bm_props["J"],
             depth=BM_Y,
             bf=BM_Z,
             cover=BM_COV1,
@@ -498,6 +501,10 @@ def pushover_backbone(ops, joint_type: str = "composed", dmax: float = 100.0, ds
     Returns ``(drifts, base_shears_kN, peak_kN)`` where ``drifts`` is the column
     top displacement normalised by the total column height and ``base_shears_kN``
     the matching base-shear magnitude.
+
+    Raises:
+        RuntimeError: If a push step fails to converge — a stalled run never
+            returns the already-completed prefix as a normal result.
     """
     build_frame(ops, joint_type)
     ops.fix(1, 1, 1, 0)  # pinned column base
@@ -509,9 +516,12 @@ def pushover_backbone(ops, joint_type: str = "composed", dmax: float = 100.0, ds
 
     drifts = []
     shears = []
-    for _ in range(int(dmax / dstep) + 1):
+    for step in range(int(dmax / dstep) + 1):
         if ops.analyze(1) != 0:
-            break
+            raise RuntimeError(
+                f"pushover_backbone ({joint_type}) stalled at step {step + 1}: "
+                f"last converged drift = {drifts[-1] if drifts else 0.0}"
+            )
         drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
         shears.append(abs(_base_shear(ops)) / 1000.0)
     peak = max(shears) if shears else 0.0
@@ -620,6 +630,11 @@ def hysteresis_metrics(drifts, shears):
     # Pinching ratio: strength at the reloading zero-drift crossing.
     pinch_force = 0.0
     for i in range(neg, last_pos):
+        if drifts[i] == 0.0:
+            # An exact zero-drift sample: use its recorded force directly, rather
+            # than interpolating (zero is not strictly between two samples).
+            pinch_force = abs(v[i])
+            break
         if drifts[i - 1] < 0 < drifts[i]:
             t = -drifts[i - 1] / (drifts[i] - drifts[i - 1])
             pinch_force = abs(v[i - 1] + t * (v[i] - v[i - 1]))
@@ -738,6 +753,10 @@ def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
 
     Returns ``(drifts, base_shears_kN, peak_kN)`` exactly like
     :func:`pushover_backbone`, for the native ``BeamColumnJoint3d`` joint.
+
+    Raises:
+        RuntimeError: If a push step fails to converge — a stalled run never
+            returns the already-completed prefix as a normal result.
     """
     build_frame_3d(ops)
     _fix_planar_3d(ops)
@@ -769,9 +788,12 @@ def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
 
     drifts = []
     shears = []
-    for _ in range(int(dmax / dstep) + 1):
+    for step in range(int(dmax / dstep) + 1):
         if ops.analyze(1) != 0:
-            break
+            raise RuntimeError(
+                f"pushover_backbone_3d stalled at step {step + 1}: "
+                f"last converged drift = {drifts[-1] if drifts else 0.0}"
+            )
         drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
         shears.append(abs(_base_shear_3d(ops)) / 1000.0)
     peak = max(shears) if shears else 0.0

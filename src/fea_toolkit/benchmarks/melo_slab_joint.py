@@ -193,6 +193,14 @@ def t_section_props(b_eff: float) -> tuple[float, float, float]:
 #: base-shear convention, V = M_joint/(H_col − h_b) with M_joint = 2·M_member).
 _LEVER_M = COLUMN_HALF_HEIGHT - BEAM_DEPTH / 2.0
 
+#: Beam-face lever (m) for the beam-hinging check, distinct from the column's
+#: :data:`_LEVER_M`.  The beam moment is recovered from the ±X beam-tip roller
+#: couple (the benchmark's :func:`_base_shear` convention): each roller reaction
+#: is ``M_beam / (BEAM_HALF_SPAN − COL_DEPTH/2)`` (the clear span from the beam
+#: face to the roller), so ``V = 2·M_beam/(BEAM_HALF_SPAN − COL_DEPTH/2) ·
+#: BEAM_HALF_SPAN / (2·COLUMN_HALF_HEIGHT)`` — a lever of ~1.390 m.
+_BEAM_LEVER_M = (BEAM_HALF_SPAN - COL_DEPTH / 2.0) * COLUMN_HALF_HEIGHT / BEAM_HALF_SPAN
+
 # Equivalent-stress-block constants (ACI-style, mean values — no safety factors,
 # since the comparison is against the experimental peak, not a design capacity).
 _ALPHA1 = 0.85
@@ -278,11 +286,14 @@ def _beam_bars(sp: dict) -> list[tuple[float, float]]:
     The T-beam is treated as a rectangle of width ``b_eff`` and total depth
     ``BEAM_DEPTH + SLAB_DEPTH`` (the neutral axis is within the 150 mm flange for
     these lightly-reinforced beams, so the rectangular approximation is exact).
-    The slab *reinforcement* is not tabulated in Table 1, so it is omitted.
+    ``y`` is measured from the compression face (the slab top, ``y = 0``): the
+    beam's top bars sit ``_COVER`` below the web top — ``SLAB_DEPTH`` below the
+    slab top — matching the fiber model's measurement from the slab top.  The
+    slab *reinforcement* is not tabulated in Table 1, so it is omitted.
     """
     area = _bar_area(sp["beam_dbl_m"])
     h = BEAM_DEPTH + SLAB_DEPTH  # 0.60 m
-    top = [(area, _COVER) for _ in range(sp["beam_top_n"])]
+    top = [(area, SLAB_DEPTH + _COVER) for _ in range(sp["beam_top_n"])]
     bot = [(area, h - _COVER) for _ in range(sp["beam_bot_n"])]
     return top + bot
 
@@ -311,7 +322,7 @@ def beam_fmax_kn(sp: dict, *, b_eff: float = SLAB_WIDTH) -> float:
     fc = sp["fc_mpa"] * 1e6
     h = BEAM_DEPTH + SLAB_DEPTH
     m_beam = _rect_moment_capacity_nm(b_eff, h, _beam_bars(sp), fc, sp["beam_fy_pa"], 0.0)
-    return m_beam / _LEVER_M / 1000.0
+    return m_beam / _BEAM_LEVER_M / 1000.0
 
 
 def section_fmax_kn(sp: dict, *, b_eff: float = SLAB_WIDTH) -> float:
@@ -784,14 +795,18 @@ def _column_fiber_section(ops, sp: dict, tag: int = 1) -> None:
 def _tbeam_fiber_section(ops, sp: dict, b_eff: float, tag: int = 2) -> None:
     """Fiber section ``tag``: T-beam (web 300×450 + unconfined slab flange).
 
-    The web's top face (``+y``) carries the beam's top bars; the slab flange is
-    an unconfined-concrete patch ``b_eff`` wide × 150 mm deep on top.  The slab
-    *reinforcement* is not tabulated in Table 1, so it is omitted here — a
-    documented under-estimate of the beam capacity (noted for the Fmax match).
+    The section uses **local z for depth** and **local y for width**, matching
+    the beam's geometric transformation (``vecxz`` vertical → local z is global
+    Z, the beam's depth axis; local y is the out-of-plane width axis).  The web
+    spans ``±BEAM_DEPTH/2`` in z and ``±BEAM_WIDTH/2`` in y; the slab flange is
+    an unconfined-concrete patch ``b_eff`` wide × 150 mm deep on top of the web
+    (``+z``).  The slab *reinforcement* is not tabulated in Table 1, so it is
+    omitted here — a documented under-estimate of the beam capacity (noted for
+    the Fmax match).
     """
-    yw = BEAM_DEPTH / 2.0
-    zw = BEAM_WIDTH / 2.0
-    zf = b_eff / 2.0
+    yw = BEAM_WIDTH / 2.0  # half web width (local y)
+    zw = BEAM_DEPTH / 2.0  # half web depth (local z)
+    yf = b_eff / 2.0  # half flange width (local y)
     tf = SLAB_DEPTH
     ops.section("Fiber", tag, "-GJ", _NOMINAL_GJ)
     # Web confined core.
@@ -801,18 +816,17 @@ def _tbeam_fiber_section(ops, sp: dict, b_eff: float, tag: int = 2) -> None:
     ops.patch("rect", 10, 2, 8, yw - _COVER, _COVER - zw, yw, zw - _COVER)
     ops.patch("rect", 10, 8, 2, -yw, -zw, yw, _COVER - zw)
     ops.patch("rect", 10, 8, 2, -yw, zw - _COVER, yw, zw)
-    # Slab flange (unconfined) on top of the web — ``patch rect`` takes
-    # ``(yI, zI, yJ, zJ)``, so this spans the flange depth above the web top
-    # (``yw → yw + tf``) across the full width (``−zf → zf``), centred on the
-    # web's mid-width.
-    ops.patch("rect", 10, 4, 8, yw, -zf, yw + tf, zf)
-    # Longitudinal bars: top (compression) at +y face, bottom at −y face.
+    # Slab flange (unconfined) on top of the web — spans the flange thickness
+    # above the web top (``zw → zw + tf``) across the full width (``−yf → yf``).
+    ops.patch("rect", 10, 8, 4, -yf, zw, yf, zw + tf)
+    # Longitudinal bars: top (compression) near the web top (+z), bottom
+    # (tension) near the web bottom (−z), spanning the web width.
     as_bm = _bar_area(sp["beam_dbl_m"])
     ops.layer(
-        "straight", 30, sp["beam_top_n"], as_bm, yw - _COVER, _COVER - zw, yw - _COVER, zw - _COVER
+        "straight", 30, sp["beam_top_n"], as_bm, _COVER - yw, zw - _COVER, yw - _COVER, zw - _COVER
     )
     ops.layer(
-        "straight", 30, sp["beam_bot_n"], as_bm, _COVER - yw, _COVER - zw, _COVER - yw, zw - _COVER
+        "straight", 30, sp["beam_bot_n"], as_bm, _COVER - yw, _COVER - zw, yw - _COVER, _COVER - zw
     )
 
 
@@ -943,6 +957,11 @@ def pushover_peak(
     Builds the nonlinear six-face model, holds the axial load, and pushes the
     column top +X in displacement control (small steps, relative force
     tolerance), tracking the peak base shear.
+
+    Raises:
+        RuntimeError: If a lateral step fails to converge — the documented
+            nonlinear convergence limitation is surfaced, never presented as a
+            completed peak.
     """
     build_nonlinear_joint(ops, sp, b_eff=b_eff)
     _apply_axial(ops)
@@ -956,9 +975,12 @@ def pushover_peak(
     ops.analysis("Static")
 
     peak = 0.0
-    for _ in range(n_steps):
+    for step in range(n_steps):
         if ops.analyze(1) != 0:
-            break
+            raise RuntimeError(
+                f"pushover_peak ({sp['label']}) stalled at lateral step {step + 1}: "
+                f"last converged displacement = {ops.nodeDisp(12, 1)}"
+            )
         peak = max(peak, abs(_base_shear_reactions(ops)) / 1000.0)
     return peak
 
@@ -987,6 +1009,10 @@ def cyclic(
 
     Returns:
         ``(control_disp, base_shear)`` — per-step histories (m) and (N).
+
+    Raises:
+        RuntimeError: If a step fails to converge — a stalled run never returns
+            a partial history as a completed result.
     """
     build_joint(ops, m_peak, b_eff=b_eff)
 
@@ -1023,9 +1049,12 @@ def cyclic(
 
     disp: list[float] = []
     shear: list[float] = []
-    for _ in range(len(times) - 1):
+    for step in range(len(times) - 1):
         if ops.analyze(1) != 0:
-            break
+            raise RuntimeError(
+                f"cyclic stalled at step {step + 1}: "
+                f"last converged displacement = {disp[-1] if disp else 0.0}"
+            )
         disp.append(float(ops.nodeDisp(12, 1)))
         shear.append(_base_shear(ops))
     return disp, shear

@@ -217,13 +217,16 @@ def build_composed_joint(
     bar_slip = []
     interface_shear = []
 
-    # Bar-slip springs, in the reference order (f0..f11 interleaved):
+    # Bar-slip springs, in the reference order (f0..f11 interleaved).  The
+    # endpoint order matches the native element's deformation sign: the bottom
+    # column and left beam run member→core, while the top column and right beam
+    # run core→member.
     bar_slip.append(spring(bl[0], bl[2], mat_col, 2))  # bottom column L (f0)
     bar_slip.append(spring(br[0], br[2], mat_col, 2))  # bottom column R (f1)
-    bar_slip.append(spring(br[1], br[3], mat_bb, 1))  # right beam bottom (f3)
-    bar_slip.append(spring(tr[1], tr[3], mat_bt, 1))  # right beam top (f4)
-    bar_slip.append(spring(tl[0], tl[2], mat_col, 2))  # top column L (f6)
-    bar_slip.append(spring(tr[0], tr[2], mat_col, 2))  # top column R (f7)
+    bar_slip.append(spring(br[3], br[1], mat_bb, 1))  # right beam bottom (f3)
+    bar_slip.append(spring(tr[3], tr[1], mat_bt, 1))  # right beam top (f4)
+    bar_slip.append(spring(tl[2], tl[0], mat_col, 2))  # top column L (f6)
+    bar_slip.append(spring(tr[2], tr[0], mat_col, 2))  # top column R (f7)
     bar_slip.append(spring(bl[1], bl[3], mat_bb, 1))  # left beam bottom (f9)
     bar_slip.append(spring(tl[1], tl[3], mat_bt, 1))  # left beam top (f10)
 

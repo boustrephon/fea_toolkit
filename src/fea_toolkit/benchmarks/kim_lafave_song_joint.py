@@ -435,11 +435,17 @@ def write_manifest(
             "peak_spring_moment_nm": peak_moment,
             "spring_index": idx,
             "top_disp_m": disp,
+            "reached_yield": peak_moment >= m_peak * (1.0 - 1e-9),
         }
 
+    # The recovered stress is derived from each direction's measured moment
+    # magnitude, not the seed ``m_peak``: a pushover that converges below yield
+    # reports the lower recovered stress instead of the seeded peak.
+    recovered_peak = max(d["peak_spring_moment_nm"] for d in directions.values())
     manifest = {
         "published": {
             "tau_max_mpa": tau_pa / 1.0e6,
+            "seed_moment_nm": m_peak,
             "coefficient": 0.483,
             "bi": bi,
             "fc_mpa": fc_pa / 1.0e6,
@@ -449,7 +455,7 @@ def write_manifest(
         "joint_volume_m3": joint_volume,
         "models": {
             "joint3d": {
-                "peak_shear_stress_mpa": _recovered_peak_tau_mpa(m_peak, joint_volume),
+                "peak_shear_stress_mpa": _recovered_peak_tau_mpa(recovered_peak, joint_volume),
                 "directions": directions,
             }
         },
