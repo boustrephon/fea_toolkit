@@ -15,6 +15,7 @@ from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_ar
 from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
+    force_scale_factor,
     force_unit_label,
     g_from_units,
     length_scale_factor,
@@ -373,8 +374,8 @@ def _imk_end_params(elem: "FrameElement", sec, k: int, n: int) -> Optional[dict[
     return params
 
 
-def _bar_slip_unit(units: dict) -> tuple[str, float]:
-    """Map model units to a native ``BarSlip`` ``unit`` string and stress factor.
+def _bar_slip_unit(units: dict) -> tuple[str, float, float]:
+    """Map model units to a native ``BarSlip`` unit string, stress factor and force factor.
 
     The OpenSees ``BarSlip`` ``unit`` flag encodes a (force, length) pair —
     ``"Pa"`` (N/m), ``"MPa"`` (N/mm), ``"psi"`` (lb/in), ``"psf"`` (lb/ft),
@@ -382,16 +383,19 @@ def _bar_slip_unit(units: dict) -> tuple[str, float]:
     material infers the system from the ``fc`` magnitude (>1000 → psi), which
     misreads e.g. a kN-m model's kPa strengths (~30000) as psi.  When the
     model's system has no native option the stress inputs are converted
-    consistently (kN-m → Pa ×1000; kN-mm → MPa ×1000); unsupported systems are
-    rejected rather than silently misread.
+    consistently (kN-m → Pa ×1000; kN-mm → MPa ×1000) and the material's force
+    and tangent response is scaled back to model force units (N → kN);
+    unsupported systems are rejected rather than silently misread.
 
     Args:
         units: Model units dict, e.g. ``{"F": "kN", "L": "m", "T": "C"}``.
 
     Returns:
-        ``(unit_string, stress_factor)`` — the ``BarSlip`` unit flag and the
-        multiplier applied to the model-unit stress inputs so they land in that
-        unit system.  Geometry is already in the matching length basis for
+        ``(unit_string, stress_factor, force_factor)`` — the ``BarSlip`` unit
+        flag, the multiplier that converts model-unit stress inputs into that
+        unit system, and the multiplier that scales the material's force and
+        tangent response back to model force units (``1.0`` for the native
+        N-based systems).  Geometry is already in the matching length basis for
         every accepted system, so no length factor is needed.
     """
     fu = force_unit_label(units)
@@ -405,11 +409,11 @@ def _bar_slip_unit(units: dict) -> tuple[str, float]:
         ("kip", "ft"): ("ksf", 1.0),
     }.get((fu, lu))
     if direct is not None:
-        return direct
+        return direct[0], direct[1], 1.0
     if (fu, lu) == ("kN", "m"):
-        return "Pa", 1000.0  # kPa → Pa
+        return "Pa", 1000.0, force_scale_factor(units)  # kPa → Pa stress, N → kN force
     if (fu, lu) == ("kN", "mm"):
-        return "MPa", 1000.0  # GPa → MPa
+        return "MPa", 1000.0, force_scale_factor(units)  # GPa → MPa stress, N → kN force
     raise ValueError(
         f"BarSlip does not support the model unit system ({fu}, {lu}); "
         "supported systems: (N,m), (N,mm), (kN,m), (kN,mm), (lb,in), "
@@ -421,17 +425,20 @@ def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str, units: d
     """The 14-argument ``BarSlip`` tuple for one bar group (model units).
 
     The trailing ``damage``/``unit`` pair is passed explicitly so OpenSees
-    never infers the unit system from the ``fc`` magnitude; the stress inputs
-    are converted when the model's system has no native option (see
-    :func:`_bar_slip_unit`).
+    never infers the unit system from the ``fc`` magnitude.  The stress inputs
+    are converted to the native unit the ``BarSlip`` material is calibrated in
+    (see :func:`_bar_slip_unit`), then scaled by the model's force factor so the
+    material's force and tangent response land back in model force units (a
+    kN-m / kN-mm model's native N output is read as kN).
     """
-    unit_str, stress_factor = _bar_slip_unit(units)
+    unit_str, stress_factor, force_factor = _bar_slip_unit(units)
+    scale = stress_factor * force_factor
     return (
-        fc * stress_factor,
-        group.fy * stress_factor,
-        group.es * stress_factor,
-        group.fu * stress_factor,
-        group.esh * stress_factor,
+        fc * scale,
+        group.fy * scale,
+        group.es * scale,
+        group.fu * scale,
+        group.esh * scale,
         group.dbar,
         group.ljoint,
         group.nbars,
@@ -1295,6 +1302,30 @@ class ElementMixin:
                     "'mpc' (explicit rigid arms), or drop the member's end offsets."
                 )
             self._add_elastic_timoshenko(tag, ni, nj, eff_sec_name, sec_tag, transf_tag)
+        elif elem_type == "truss":
+            # A truss carries only an axial uniaxial material + area, not a
+            # section or geometric transformation.  Resolve the area from the
+            # section and the modulus from its material, then emit the element.
+            _sec = self.mesh_model.sections.get(sec_name)
+            _area = float(getattr(_sec, "A", 0.0) or 0.0) if _sec is not None else 0.0
+            _mat = self.mesh_model.materials.get(_sec.material) if _sec is not None else None
+            _E = float(getattr(_mat, "E_mod", 0.0) or 0.0) if _mat is not None else 0.0
+            if _area <= 0.0 or _E <= 0.0:
+                raise ValueError(
+                    f"element_type='truss' on '{elem.elem_id}' needs a positive "
+                    f"section area and material E_mod (section {sec_name!r}: "
+                    f"A={_area!r}, E={_E!r})"
+                )
+            if not hasattr(self, "_truss_mat_counter"):
+                self._truss_mat_counter = (
+                    max((v for v in self.material_tags.values()), default=0) + 100000
+                )
+            mat_tag = self._truss_mat_counter
+            self._truss_mat_counter += 1
+            ops.uniaxialMaterial("Elastic", mat_tag, _E)
+            self.material_tags[f"truss_{sec_name}_{tag}"] = mat_tag
+            ops.element("Truss", tag, ni.node_tag, nj.node_tag, _area, mat_tag)
+            return
         else:
             integration = self.config.get("beam_integration", "Lobatto")
             if _props is not None and _props.integration_type:
