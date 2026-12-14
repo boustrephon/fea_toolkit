@@ -432,6 +432,15 @@ def _redistribute_frame_point_loads(
     (``inactive``) for audit and collapse, and a copy is re-keyed to the active
     child that contains its ``rdist`` position, recomputed relative to that
     child.  Point loads on unsplit frames are returned untouched.
+
+    Redistribution is by the *relative* station ``rdist`` only — a known
+    limitation (P14).  The re-keyed copy zeroes ``dist``, so the authored
+    *absolute* station is not preserved, and the walk does **not** re-project a
+    load onto a member whose rigid end zones trim the flexible span, nor does it
+    flag a load whose station falls inside a removed rigid end-zone panel — such
+    a load is relocated onto the remaining span.  A member with rigid end
+    offsets therefore needs the caller to account for the trim separately; the
+    distributed-load path has the same gap.
     """
     out: list[FramePointLoad] = []
     for idx, pl in enumerate(point_loads):
@@ -882,7 +891,7 @@ class Preprocessor:
         # Level-1 end zones at only those joints' member ends, even when
         # ``rigid_end_zones`` is off.  The full auto derivation is filtered to
         # the rigid-tier joints; explicit offsets still win per end.
-        rigid_joints = self._rigid_tier_joint_nodes(md, new_elems)
+        rigid_joints = self._rigid_tier_joint_nodes(md, new_elems, new_assigns)
         if rigid_joints:
             # Resolve the authored offsets onto the active leaves before merging
             # the derived rigid end zones: authored offsets are keyed by the
@@ -898,6 +907,7 @@ class Preprocessor:
                 md.sections,
                 factor=float(self.config.get("rigid_offset_factor", 0.5)),
                 absolute=self.config.get("rigid_offset_absolute"),
+                joint_extents=self.config.get("joint_extents"),
                 verbose=self.config.get("verbose", False),
             )
             for eid, elem in new_elems.items():
@@ -1276,16 +1286,19 @@ class Preprocessor:
         # leave a stale joint id in ``diaphragm_components``.
         if rc_joints:
             for _z, _diaph_ids in diaphragm_components:
-                for _idx in range(len(_diaph_ids)):
-                    _spec = rc_joints.get(_diaph_ids[_idx])
+                _replaced = []
+                for _nid in _diaph_ids:
+                    _spec = rc_joints.get(_nid)
                     if _spec is None:
+                        _replaced.append(_nid)
                         continue
-                    _replacement = [_spec.left_beam_node, _spec.right_beam_node]
+                    _replaced.append(_spec.left_beam_node)
+                    _replaced.append(_spec.right_beam_node)
                     if _spec.neg_y_face_node:
-                        _replacement.append(_spec.neg_y_face_node)
+                        _replaced.append(_spec.neg_y_face_node)
                     if _spec.pos_y_face_node:
-                        _replacement.append(_spec.pos_y_face_node)
-                    _diaph_ids[_idx : _idx + 1] = _replacement
+                        _replaced.append(_spec.pos_y_face_node)
+                _diaph_ids[:] = _replaced
 
         # ── 9. Remove orphan nodes (not referenced by any element) ──
         # Nodes that carry joint loads are retained even when they are not
@@ -1718,6 +1731,7 @@ class Preprocessor:
         self,
         md: SAPModelData,
         elements: dict[str, FrameElement],
+        assignments: dict[str, str],
     ) -> set[str]:
         """Return the RC beam-column joint nodes scoped to the rigid tier.
 
@@ -1726,6 +1740,12 @@ class Preprocessor:
         nodes that are actually RC beam-column joints (shared by ≥1 column and
         ≥1 beam) so ``run()`` step 3 can generate their end zones before the
         offset application.
+
+        ``assignments`` is the post-split frame→section map (``run()``'s
+        ``new_assigns``), not ``md.frame_assignments`` — the latter is keyed by
+        the original frame ids and would not resolve a split beam's active
+        children, so a concrete member whose parent split would be mis-read as
+        non-RC and excluded from the rigid-tier override.
         """
         overrides = self._resolve_joint_model_overrides(md)
         rigid = {nid for nid, p in overrides.items() if p.get("tier") == "rigid"}
@@ -1733,7 +1753,6 @@ class Preprocessor:
             return set()
         nodes = md.nodes
         sections = md.sections
-        assignments = md.frame_assignments
         concrete = (ConcreteRectangularSection, ConcreteCircularSection)
         cols: set[str] = set()
         beams: set[str] = set()
@@ -1938,26 +1957,41 @@ class Preprocessor:
                 if override.get("bond"):
                     spec.bond = str(override["bond"])
                 self._apply_joint_bars_override(spec, override.get("bars") or {})
-            if tier == "lowes_altoontash":
-                # Re-validate every bar group the native BarSlip path needs now
-                # that the ``bars`` override has been applied: an override such
-                # as ``nbars: 0`` (or a zeroed diameter) can invalidate a group
-                # that passed the inferred-section validation in
-                # ``_build_rc_joint_spec``.  The shear-panel tier drops the bar
-                # groups, so it is exempt.
-                bad = [
-                    g.location
-                    for g in [spec.column]
-                    + [b.bottom for b in spec.beams]
-                    + [b.top for b in spec.beams]
-                    if g.nbars <= 0 or g.dbar <= 0.0
-                ]
-                if bad:
+            # Re-validate the bar groups the tier consumes now that the ``bars``
+            # override has been applied: an override can zero a count or set a
+            # non-finite diameter that passed the inferred-section validation in
+            # ``_build_rc_joint_spec``.  A group with bars (``nbars > 0``) must
+            # carry a finite, positive diameter; a zero-count group is a
+            # distinct state (only the Lowes–Altoontash tier needs every group —
+            # the ``joint3d`` peak uses the beam groups only).  The shear-panel
+            # tier drops the bar groups, so it is exempt.
+            if tier in ("lowes_altoontash", "joint3d"):
+                if tier == "lowes_altoontash":
+                    groups = (
+                        [spec.column] + [b.bottom for b in spec.beams] + [b.top for b in spec.beams]
+                    )
+                else:
+                    groups = [b.bottom for b in spec.beams] + [b.top for b in spec.beams]
+                missing = [g.location for g in groups if g.nbars <= 0]
+                if tier == "lowes_altoontash" and missing:
                     self._log.warning(
                         "elements",
                         f"  ⚠ RC joint '{nid}': bars override left group(s) "
-                        f"{bad} with no bars (nbars<=0 or dbar<=0) — skipping "
-                        "the native joint.",
+                        f"{missing} with no bars (nbars<=0) — skipping the "
+                        "native joint.",
+                    )
+                    continue
+                bad_dbar = [
+                    g.location
+                    for g in groups
+                    if g.nbars > 0 and not (math.isfinite(g.dbar) and g.dbar > 0.0)
+                ]
+                if bad_dbar:
+                    self._log.warning(
+                        "elements",
+                        f"  ⚠ RC joint '{nid}': bars override left group(s) "
+                        f"{bad_dbar} with a non-finite/non-positive diameter "
+                        "(nbars>0) — skipping the joint.",
                     )
                     continue
             if tier == "joint3d":
@@ -2041,11 +2075,11 @@ class Preprocessor:
         width = getattr(col_sec, "depth", 0.0) or getattr(col_sec, "diameter", 0.0)
         depth = getattr(col_sec, "bf", 0.0) or getattr(col_sec, "diameter", 0.0)
         height = max((getattr(s, "depth", 0.0) or getattr(s, "diameter", 0.0)) for s in beam_secs)
-        if width <= 0.0 or height <= 0.0:
+        if not all(math.isfinite(v) and v > 0.0 for v in (width, height, depth)):
             self._log.warning(
                 "elements",
-                f"  ⚠ RC joint '{nid}': non-positive joint dimensions "
-                f"(width={width}, height={height}) — skipping joint.",
+                f"  ⚠ RC joint '{nid}': non-positive/non-finite joint dimensions "
+                f"(width={width}, height={height}, depth={depth}) — skipping joint.",
             )
             return None
 
