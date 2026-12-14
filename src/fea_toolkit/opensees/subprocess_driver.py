@@ -114,7 +114,8 @@ def _run_analysis(analysis: str, mesh: Any, params: dict) -> Any:
     params = dict(params)
     modal = None
     if analysis in ("rs", "pushover"):
-        modal = analysis_result_from_jsonable(params.pop("modal"))
+        raw_modal = params.pop("modal")
+        modal = analysis_result_from_jsonable(raw_modal) if raw_modal is not None else None
     # The remaining params (T_spec / Sa_spec, config, …) may carry encoded
     # ndarray markers written by :func:`nested_to_jsonable`.
     params = nested_from_jsonable(params)
@@ -128,11 +129,17 @@ def _run_analysis(analysis: str, mesh: Any, params: dict) -> Any:
 
         return run_response_spectrum_analysis(mesh, modal, **params)
     if analysis == "pushover":
-        from ..analysis.pushover import run_pushover_analysis
-
         # A live AnalysisBuilder cannot cross the process boundary; the caller's
         # ``return_builders`` flag is deliberately dropped here.
         params["return_builders"] = False
+        if modal is None:
+            # A capacity-only push (uniform / triangular / pattern / point)
+            # carries no modal result; run the capacity solve directly.
+            from ..analysis.pushover import run_pushover_capacity
+
+            return run_pushover_capacity(mesh, modal, **params)
+        from ..analysis.pushover import run_pushover_analysis
+
         return run_pushover_analysis(mesh, modal, **params)
     raise ValueError(f"unknown analysis type {analysis!r}")
 

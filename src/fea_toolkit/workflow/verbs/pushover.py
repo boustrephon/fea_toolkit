@@ -226,10 +226,10 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     else:
         from ...opensees.delegate import run_pushover_out_of_process
 
-        # The out-of-process path still runs the combined run_pushover_analysis
-        # (capacity + CSM), which always needs the modal result for the ADRS
-        # conversion — resolve it here regardless of the lateral pattern.
-        modal_result = resolve_modal_result(context, params["modal_case"])
+        # ``modal_result`` was resolved above only for the mode1 lateral
+        # pattern; uniform / triangular / pattern / point pushes are
+        # capacity-only and carry no modal result (the out-of-process driver
+        # runs the capacity solve directly in that case).
         result = run_pushover_out_of_process(
             context,
             modal_result,

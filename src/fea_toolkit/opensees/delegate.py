@@ -306,7 +306,9 @@ def run_pushover_out_of_process(context: Any, modal_result: Any, params: dict) -
     from ._exchange import analysis_result_to_jsonable
 
     payload = dict(params)
-    payload["modal"] = analysis_result_to_jsonable(modal_result)
+    payload["modal"] = (
+        analysis_result_to_jsonable(modal_result) if modal_result is not None else None
+    )
     return _run_analysis_out_of_process(context, "pushover", payload)
 
 

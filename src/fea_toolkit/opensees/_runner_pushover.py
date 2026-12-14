@@ -1269,6 +1269,13 @@ class PushoverRunnerMixin:
                 raise ValueError(f"control_node_id {control_node_id!r} not found")
             control_node_tag = node.node_tag
         if control_node_tag is None:
+            proto_id = getattr(protocol, "control_node_id", None)
+            if proto_id:
+                node = self.mesh_model.nodes.get(str(proto_id))
+                if node is None:
+                    raise ValueError(f"protocol.control_node_id {proto_id!r} not found in the mesh")
+                control_node_tag = node.node_tag
+        if control_node_tag is None:
             raise ValueError("run_cyclic_analysis needs an explicit control node (tag or id)")
 
         # Prescribed displacement (``sp``) needs a constraint handler that can
