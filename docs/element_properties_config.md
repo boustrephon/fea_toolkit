@@ -147,11 +147,19 @@ config = {
 
 ## 3. Resolution Order
 
-For each frame element:
-1. Check `frame_overrides` for a direct element ID match → use that
-2. Check `frame_groups` selections in order → first match wins
-3. Check `element_strategies` for the element's role (`beam`, `column`, `brace`)
-4. Fall back to `elasticBeamColumn` + `elastic`
+For each frame element (a role default is the base, then overlays are applied
+in increasing priority):
+
+1. Start from `element_strategies` for the element's role (`beam`, `column`,
+   `brace`) — the base value.
+2. Compose **every** matching `frame_groups` selection (and the
+   `set_element_formulation` / `set_material_model` / `set_hinge_model` verbs):
+   a later group wins per field; a field a group leaves unset (`None`)
+   preserves the lower-precedence value.
+3. Overlay `frame_overrides` (or a subdivided child's inherited parent
+   override) with only the fields the ID entry explicitly supplies.
+4. Fields still `None` fall back to the builder's global `element_type` /
+   `material_strategy` config keys (default `elasticBeamColumn` / `elastic`).
 
 For each area element:
 1. Check `shell_layers` for an area ID key → use that

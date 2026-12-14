@@ -214,10 +214,12 @@ silently zeroed.
 The verb presets the `joint_model` config; the Preprocessor resolves the
 selection against the frame connectivity and emits the per-joint
 `BeamColumnJointSpec`s on `mesh.rc_joints`; the builder only emits.  This is the
-same Selection-scoped shape the other nonlinear choices should take
-(`set_material_model`, `set_element_formulation`, `set_hinge_model`) — they are
-currently global builder-config keys (`concrete_material`, `fiber_element_type`,
-`bond_slip`, …) awaiting the same treatment.
+same Selection-scoped shape the member choices now take
+(`set_material_model`, `set_element_formulation`, `set_hinge_model` — landed,
+each recording a `ModellingOverride` the Preprocessor resolves like a
+`frame_groups` selection).  The finer-grained per-member material keys
+(`concrete_material`, `fiber_element_type`, `bond_slip`, …) remain global
+builder-config keys awaiting the same treatment.
 
 ## Calibration
 
