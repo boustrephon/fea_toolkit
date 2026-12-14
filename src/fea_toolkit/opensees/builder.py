@@ -151,6 +151,16 @@ def export_model_to_tcl(
             ``"Corotational"``, the corresponding geometric
             transformation is used for frame elements.
     """
+    rc_joints = getattr(model_data, "rc_joints", None)
+    if rc_joints:
+        raise ValueError(
+            "export_model_to_tcl does not export RC-joint models: the direct "
+            "SAPModelData path omits the beamColumnJoint / Joint3D elements "
+            f"carried in MeshModel.rc_joints ({', '.join(sorted(rc_joints))}).  "
+            "Build such a model with the in-process AnalysisBuilder "
+            "(AnalysisBuilder.build_domain) instead of the direct Tcl export."
+        )
+
     if not lib_path:
         try:
             import os as _os
