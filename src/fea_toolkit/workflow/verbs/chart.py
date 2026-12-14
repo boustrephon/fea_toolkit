@@ -41,6 +41,12 @@ CHART_PARAMS: dict[str, ParamSpec] = {
         type=str,
         help="Solved case to plot.  Empty plots every case the run solved.",
     ),
+    "modal_case": ParamSpec(
+        default="",
+        type=str,
+        help="Name of the modal result whose data drives the 'csm' chart "
+        "(empty uses the sole modal result).",
+    ),
 }
 
 
@@ -99,14 +105,15 @@ def _run_pushover_chart(context: StepContext) -> list[StepResult]:
     return [StepResult(kind=FIGURE, label="Pushover curves", payload=figure)]
 
 
-def _run_csm_chart(context: StepContext) -> list[StepResult]:
+def _run_csm_chart(context: StepContext, params: dict[str, Any]) -> list[StepResult]:
     """Plot the CSM 4-panel ADRS chart from the performance-point + modal results."""
     from ...plotting.report import plot_csm_4panel
+    from .modal import resolve_modal_result
 
     perf = context.results.get("performance_point")
-    modal = context.results.get("modal")
-    if perf is None or modal is None:
+    if perf is None:
         raise ValueError("chart: 'csm' needs preceding performance_point and modal steps")
+    modal = resolve_modal_result(context, params.get("modal_case", ""))
     figure = plot_csm_4panel(perf.data, modal.data, units=context.model_data.units)
     context.log("Chart: capacity spectrum method (4 directions)")
     return [StepResult(kind=FIGURE, label="CSM", payload=figure)]
@@ -292,7 +299,7 @@ def run_chart(context: StepContext, step: Step) -> list[StepResult]:
     if params["chart"] == "pushover":
         return _run_pushover_chart(context)
     if params["chart"] == "csm":
-        return _run_csm_chart(context)
+        return _run_csm_chart(context, params)
     if params["chart"] == "ida":
         return _run_ida_chart(context)
 
