@@ -34,6 +34,7 @@ __all__ = [
     "MODAL",
     "MODEL",
     "NLD",
+    "PERFORMANCE_POINT",
     "PUSHOVER",
     "RS",
     "TABLE",
@@ -63,6 +64,9 @@ RS = "response_spectrum"
 #: A step's output is a pushover (nonlinear static) result, stored on the
 #: context under ``"pushover"`` rather than as solved cases.
 PUSHOVER = "pushover"
+#: A step's output is a CSM/ADRS performance point computed from a capacity
+#: result, stored on the context under ``"performance_point"``.
+PERFORMANCE_POINT = "performance_point"
 #: A step's output is a nonlinear-dynamic (time-history) result, stored on the
 #: context under ``"nonlinear_dynamic"``.
 NLD = "nonlinear_dynamic"

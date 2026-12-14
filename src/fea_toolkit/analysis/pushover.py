@@ -68,15 +68,19 @@ def _resolve_modal_data(modal_result: AnalysisResult) -> dict:
 
 def run_pushover_capacity(
     mesh_model: "MeshModel",
-    modal_result: AnalysisResult,
+    modal_result: Optional[AnalysisResult] = None,
     material_type: str = "steel",
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "mode1",
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
     max_disp_val: float = 0.30,
     num_steps: int = 50,
     brace_type: str = "truss",
     brace_sections: Optional[list] = None,
     rs_modal_base_shear: Optional[dict[str, list[float]]] = None,
+    control_node_tag: Optional[int] = None,
+    control_node_id: Optional[str] = None,
     directions: str = "4dir",
     name: str = "Pushover",
     config: Optional[dict] = None,
@@ -127,7 +131,7 @@ def run_pushover_capacity(
 
             data, metadata = run_rc_pushover_tcl(
                 mesh_model,
-                _resolve_modal_data(modal_result),
+                _resolve_modal_data(modal_result) if modal_result is not None else {},
                 _build_rc_config(config),
                 lateral_load_type=lateral_load_type,
                 max_disp_val=max_disp_val,
@@ -141,7 +145,7 @@ def run_pushover_capacity(
 
         from fea_toolkit.opensees.pushover import pushover_rc_openseespy
 
-        modal_data = _resolve_modal_data(modal_result)
+        modal_data = _resolve_modal_data(modal_result) if modal_result is not None else None
         rc_config = _build_rc_config(config)
         # The explicit *directions* argument takes precedence over any
         # ``directions`` value inside *config*; fall back to config (then
@@ -154,10 +158,14 @@ def run_pushover_capacity(
             directions=dirs,
             gravity_patterns=gravity_patterns,
             lateral_load_type=lateral_load_type,
+            lateral_pattern_name=lateral_pattern_name,
+            lateral_point_nodes=lateral_point_nodes,
             max_disp=max_disp_val,
             num_steps=num_steps,
             config=rc_config,
             rs_modal_base_shear=rs_modal_base_shear,
+            control_node_tag=control_node_tag,
+            control_node_id=control_node_id,
             verbose=rc_config.get("verbose", False),
             node_mass_overrides=rc_config.get("node_mass_overrides"),
             return_builders=return_builders,
@@ -183,18 +191,22 @@ def run_pushover_capacity(
     # ── Steel path (OpenSeesPy) ─────────────────────────────────────
     from fea_toolkit.opensees.pushover import run_pushover_4dir
 
-    modal_data = _resolve_modal_data(modal_result)
+    modal_data = _resolve_modal_data(modal_result) if modal_result is not None else None
 
     result = run_pushover_4dir(
         mesh_model,
         modal_result=modal_data,
         gravity_patterns=gravity_patterns,
         lateral_load_type=lateral_load_type,
+        lateral_pattern_name=lateral_pattern_name,
+        lateral_point_nodes=lateral_point_nodes,
         max_disp_val=max_disp_val,
         num_steps=num_steps,
         brace_type=brace_type,
         brace_sections=brace_sections,
         rs_modal_base_shear=rs_modal_base_shear,
+        control_node_tag=control_node_tag,
+        control_node_id=control_node_id,
         verbose=config.get("verbose", False),
         config=config,
         return_builders=return_builders,
@@ -325,11 +337,15 @@ def run_pushover_analysis(
     material_type: str = "steel",
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "mode1",
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
     max_disp_val: float = 0.30,
     num_steps: int = 50,
     brace_type: str = "truss",
     brace_sections: Optional[list] = None,
     rs_modal_base_shear: Optional[dict[str, list[float]]] = None,
+    control_node_tag: Optional[int] = None,
+    control_node_id: Optional[str] = None,
     spectrum: Optional[ResponseSpectrum] = None,
     directions: str = "4dir",
     name: str = "Pushover",
@@ -359,11 +375,15 @@ def run_pushover_analysis(
             material_type=material_type,
             gravity_patterns=gravity_patterns,
             lateral_load_type=lateral_load_type,
+            lateral_pattern_name=lateral_pattern_name,
+            lateral_point_nodes=lateral_point_nodes,
             max_disp_val=max_disp_val,
             num_steps=num_steps,
             brace_type=brace_type,
             brace_sections=brace_sections,
             rs_modal_base_shear=rs_modal_base_shear,
+            control_node_tag=control_node_tag,
+            control_node_id=control_node_id,
             directions=directions,
             name=name,
             config=config,
@@ -383,11 +403,15 @@ def run_pushover_analysis(
         material_type=material_type,
         gravity_patterns=gravity_patterns,
         lateral_load_type=lateral_load_type,
+        lateral_pattern_name=lateral_pattern_name,
+        lateral_point_nodes=lateral_point_nodes,
         max_disp_val=max_disp_val,
         num_steps=num_steps,
         brace_type=brace_type,
         brace_sections=brace_sections,
         rs_modal_base_shear=rs_modal_base_shear,
+        control_node_tag=control_node_tag,
+        control_node_id=control_node_id,
         directions=directions,
         name=name,
         config=config,

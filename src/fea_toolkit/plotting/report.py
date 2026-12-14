@@ -69,8 +69,8 @@ def plot_pushover_curves(
     for lb in ["+X", "-X", "+Y", "-Y"]:
         r = all_out[lb]["results"]
         ax.plot(r["control_disp"], r["base_shear"], label=lb, color=clr[lb], lw=1.5)
-        pp = all_out[lb]["pp"]
-        if pp["converged"] and pp["D_roof"] != 0:
+        pp = all_out[lb].get("pp")
+        if pp and pp.get("converged") and pp.get("D_roof") != 0:
             ax.plot(pp["D_roof"], pp["V_base"], "D", color=clr[lb], ms=10)
 
     force_unit = (units or {}).get("F", "?")

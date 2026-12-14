@@ -30,8 +30,29 @@ PUSHOVER_PARAMS: dict[str, ParamSpec] = {
     "lateral_load_type": ParamSpec(
         default="mode1",
         type=str,
-        choices=("uniform", "triangular", "mode1"),
-        help="Lateral load distribution shape.",
+        choices=("uniform", "triangular", "mode1", "pattern", "point"),
+        help="Lateral load distribution shape — 'pattern' reads a SAP load pattern, 'point' loads explicit node(s).",
+    ),
+    "lateral_pattern_name": ParamSpec(
+        default="",
+        type=str,
+        help="SAP load pattern name (required when lateral_load_type='pattern').",
+    ),
+    "lateral_point_nodes": ParamSpec(
+        default=[],
+        type=list,
+        help="OpenSees node tags loaded when lateral_load_type='point' (empty → the control node).",
+    ),
+    "control_node_id": ParamSpec(
+        default="",
+        type=str,
+        help="SAP node id for displacement control (empty → auto-select).",
+    ),
+    "control_node_tag": ParamSpec(
+        default=None,
+        type=int,
+        allow_none=True,
+        help="OpenSees node tag for displacement control (None → auto-select).",
     ),
     "max_disp_val": ParamSpec(
         default=0.30,
@@ -119,27 +140,6 @@ PUSHOVER_PARAMS: dict[str, ParamSpec] = {
 }
 
 
-def _require_nodal_masses(modal_result: Any) -> None:
-    """Refuse a modal result that lacks the ``nodal_masses`` map pushover needs.
-
-    The OpenSees modal backend emits ``nodal_masses`` (keyed by node tag) that
-    :func:`~fea_toolkit.model.csm.pushover_to_adrs` reads for the ADRS
-    conversion; the PyNite backend returns periods and shapes only.  Rejecting
-    here keeps that contract explicit instead of failing deep in the ADRS code.
-    """
-    data = getattr(modal_result, "data", modal_result)
-    if not isinstance(data, dict):
-        data = {"modal": data}
-    modal = data.get("modal", {})
-    if not isinstance(modal, dict) or not modal.get("nodal_masses"):
-        raise ValueError(
-            "pushover needs a modal result with 'nodal_masses' (produced by the "
-            "OpenSees modal backend); the PyNite backend returns periods and "
-            "shapes only.  Run the modal step with backend='opensees' (or "
-            "'auto' with OpenSees available) first."
-        )
-
-
 def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     """Run a pushover analysis against the prepared topology.
 
@@ -194,29 +194,29 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     config.setdefault("pushover_record_shell_forces", params["store_shell_forces"])
     config.setdefault("pushover_record_section_deformations", params["store_section_deformations"])
 
-    modal_result = resolve_modal_result(context, params["modal_case"])
-    # The RC Tcl fallback path (run_rc_pushover_tcl) performs no ADRS
-    # conversion, so it needs no ``nodal_masses``; only the ADRS paths (steel
-    # and RC OpenSeesPy) require them.
-    rc_tcl_fallback = params["material_type"] == "rc" and bool(
-        config.get("use_tcl_fallback", False)
-    )
-    if not rc_tcl_fallback:
-        _require_nodal_masses(modal_result)
+    # The capacity solve needs a modal result only for the mode1 lateral
+    # pattern (its shape and best-mode selection come from the modal run);
+    # uniform / triangular / pattern / point pushes need no modal step.
+    needs_modal = params["lateral_load_type"] == "mode1"
+    modal_result = resolve_modal_result(context, params["modal_case"]) if needs_modal else None
 
     if opensees_available():
-        from ...analysis.pushover import run_pushover_analysis
+        from ...analysis.pushover import run_pushover_capacity
 
-        result = run_pushover_analysis(
+        result = run_pushover_capacity(
             context.model,
             modal_result,
             material_type=params["material_type"],
             gravity_patterns=params["gravity_patterns"] or None,
             lateral_load_type=params["lateral_load_type"],
+            lateral_pattern_name=params["lateral_pattern_name"] or None,
+            lateral_point_nodes=params["lateral_point_nodes"] or None,
             max_disp_val=params["max_disp_val"],
             num_steps=params["num_steps"],
             brace_type=params["brace_type"],
             brace_sections=params["brace_sections"] or None,
+            control_node_tag=params["control_node_tag"],
+            control_node_id=params["control_node_id"] or None,
             directions=params["directions"],
             name=params["name"],
             config=config or None,
@@ -226,6 +226,10 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
     else:
         from ...opensees.delegate import run_pushover_out_of_process
 
+        # The out-of-process path still runs the combined run_pushover_analysis
+        # (capacity + CSM), which always needs the modal result for the ADRS
+        # conversion — resolve it here regardless of the lateral pattern.
+        modal_result = resolve_modal_result(context, params["modal_case"])
         result = run_pushover_out_of_process(
             context,
             modal_result,
@@ -233,10 +237,14 @@ def run_pushover(context: StepContext, step: Step) -> list[StepResult]:
                 "material_type": params["material_type"],
                 "gravity_patterns": params["gravity_patterns"] or None,
                 "lateral_load_type": params["lateral_load_type"],
+                "lateral_pattern_name": params["lateral_pattern_name"] or None,
+                "lateral_point_nodes": params["lateral_point_nodes"] or None,
                 "max_disp_val": params["max_disp_val"],
                 "num_steps": params["num_steps"],
                 "brace_type": params["brace_type"],
                 "brace_sections": params["brace_sections"] or None,
+                "control_node_tag": params["control_node_tag"],
+                "control_node_id": params["control_node_id"] or None,
                 "directions": params["directions"],
                 "name": params["name"],
                 "config": config or {},

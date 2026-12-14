@@ -62,6 +62,7 @@ from .nonlinear_dynamic import NLD_PARAMS, run_nonlinear_dynamic
 from .notional_loads import NOTIONAL_LOADS_PARAMS, run_notional_loads
 from .open import OPEN_PARAMS, run_open
 from .open_results import OPEN_RESULTS_PARAMS, run_open_results
+from .performance_point import PERFORMANCE_POINT_PARAMS, run_performance_point
 from .pushover import PUSHOVER_PARAMS, run_pushover
 from .report import REPORT_PARAMS, run_report
 from .response_spectrum import RS_PARAMS, run_response_spectrum
@@ -113,6 +114,7 @@ __all__ = [
     "NOTIONAL_LOADS_PARAMS",
     "OPEN_PARAMS",
     "OPEN_RESULTS_PARAMS",
+    "PERFORMANCE_POINT_PARAMS",
     "PUSHOVER_PARAMS",
     "REMOVE_FRAMES_PARAMS",
     "REPORT_PARAMS",
@@ -159,6 +161,7 @@ __all__ = [
     "run_notional_loads",
     "run_open",
     "run_open_results",
+    "run_performance_point",
     "run_pushover",
     "run_remove_frames",
     "run_report",

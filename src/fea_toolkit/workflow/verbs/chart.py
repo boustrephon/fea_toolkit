@@ -100,14 +100,14 @@ def _run_pushover_chart(context: StepContext) -> list[StepResult]:
 
 
 def _run_csm_chart(context: StepContext) -> list[StepResult]:
-    """Plot the CSM 4-panel ADRS chart from the modal + pushover results."""
+    """Plot the CSM 4-panel ADRS chart from the performance-point + modal results."""
     from ...plotting.report import plot_csm_4panel
 
-    pushover = context.results.get("pushover")
+    perf = context.results.get("performance_point")
     modal = context.results.get("modal")
-    if pushover is None or modal is None:
-        raise ValueError("chart: 'csm' needs preceding modal and pushover steps")
-    figure = plot_csm_4panel(pushover.data, modal.data, units=context.model_data.units)
+    if perf is None or modal is None:
+        raise ValueError("chart: 'csm' needs preceding performance_point and modal steps")
+    figure = plot_csm_4panel(perf.data, modal.data, units=context.model_data.units)
     context.log("Chart: capacity spectrum method (4 directions)")
     return [StepResult(kind=FIGURE, label="CSM", payload=figure)]
 

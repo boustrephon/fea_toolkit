@@ -64,9 +64,11 @@ def _select_control_node(mesh_model, control_node_tag=None, control_node_id=None
 
 def run_pushover_4dir(
     mesh_model,
-    modal_result: dict,
+    modal_result: Optional[dict] = None,
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "uniform",
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
     max_disp_val: float = 0.30,
     num_steps: int = 50,
     tg: float = 0.25,
@@ -152,8 +154,8 @@ def run_pushover_4dir(
     if gravity_patterns is None:
         gravity_patterns = {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5}
 
-    modal = modal_result["modal"]
-    shapes = modal_result["shapes"]
+    modal = (modal_result or {}).get("modal", {})
+    shapes = (modal_result or {}).get("shapes", {})
 
     dirs = ["+X", "-X", "+Y", "-Y"]
     dir_cfg = {
@@ -240,6 +242,8 @@ def run_pushover_4dir(
                 num_steps=num_steps,
                 mode_shapes=shapes if lateral_load_type == "mode1" else None,
                 mode_index=best_mode_idx,
+                lateral_pattern_name=lateral_pattern_name,
+                lateral_point_nodes=lateral_point_nodes,
                 print_progress=verbose,
             )
         except RuntimeError as e:
@@ -299,11 +303,13 @@ def run_pushover_4dir(
 
 def pushover_rc_openseespy(
     mesh_model,
-    modal_result: dict,
+    modal_result: Optional[dict] = None,
     *,
     directions: str = "4dir",
     gravity_patterns: Optional[dict[str, float]] = None,
     lateral_load_type: str = "uniform",
+    lateral_pattern_name: Optional[str] = None,
+    lateral_point_nodes: Optional[list[int]] = None,
     max_disp: float = 0.30,
     num_steps: int = 50,
     tg: float = 0.25,
@@ -393,8 +399,8 @@ def pushover_rc_openseespy(
     if gravity_patterns is None:
         gravity_patterns = {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5}
 
-    modal = modal_result["modal"]
-    shapes = modal_result["shapes"]
+    modal = (modal_result or {}).get("modal", {})
+    shapes = (modal_result or {}).get("shapes", {})
 
     dirs = ["+X", "-X", "+Y", "-Y"]
     if directions == "4dir":
@@ -466,6 +472,8 @@ def pushover_rc_openseespy(
                 num_steps=num_steps,
                 mode_shapes=shapes if lateral_load_type == "mode1" else None,
                 mode_index=best_mode_idx,
+                lateral_pattern_name=lateral_pattern_name,
+                lateral_point_nodes=lateral_point_nodes,
                 print_progress=verbose,
                 node_mass_overrides=node_mass_overrides,
             )

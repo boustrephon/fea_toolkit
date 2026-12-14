@@ -176,6 +176,7 @@ class TestManifest:
             "modal",
             "response_spectrum",
             "pushover",
+            "performance_point",
             "nonlinear_dynamic",
             "ida",
             "combine",
@@ -196,6 +197,7 @@ class TestManifest:
                 "modal",
                 "response_spectrum",
                 "pushover",
+                "performance_point",
                 "nonlinear_dynamic",
                 "ida",
                 "table",
@@ -320,17 +322,17 @@ class TestAnalysisVerbs:
         assert params["return_builders"].type is bool
 
     def test_pushover_passes_gravity_and_brace_through(self, monkeypatch):
-        """Every declared parameter reaches ``run_pushover_analysis`` unchanged."""
+        """Every declared parameter reaches ``run_pushover_capacity`` unchanged."""
         import fea_toolkit.analysis.pushover as pushover_module
         from fea_toolkit.workflow.steps import StepContext
 
         captured: dict = {}
 
-        def fake_run_pushover_analysis(_mesh, _modal, **kwargs):
+        def fake_run_pushover_capacity(_mesh, _modal, **kwargs):
             captured.update(kwargs)
             return object()
 
-        monkeypatch.setattr(pushover_module, "run_pushover_analysis", fake_run_pushover_analysis)
+        monkeypatch.setattr(pushover_module, "run_pushover_capacity", fake_run_pushover_capacity)
         from types import SimpleNamespace
 
         fake_modal = SimpleNamespace(data={"modal": {"nodal_masses": {"1": 1.0}}})
@@ -368,11 +370,11 @@ class TestAnalysisVerbs:
 
         captured: dict = {}
 
-        def fake_run_pushover_analysis(_mesh, _modal, **kwargs):
+        def fake_run_pushover_capacity(_mesh, _modal, **kwargs):
             captured.update(kwargs)
             return object()
 
-        monkeypatch.setattr(pushover_module, "run_pushover_analysis", fake_run_pushover_analysis)
+        monkeypatch.setattr(pushover_module, "run_pushover_capacity", fake_run_pushover_capacity)
         from types import SimpleNamespace
 
         fake_modal = SimpleNamespace(data={"modal": {"nodal_masses": {"1": 1.0}}})
