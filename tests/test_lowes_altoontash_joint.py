@@ -22,13 +22,13 @@ from fea_toolkit.benchmarks.lowes_altoontash_joint import build_composed_joint
 def _build_composed_joint():
     """Build the four external nodes + joint; return (model, a, b)."""
     ops.wipe()
-    ops.model("basic", "-ndm", 2, "-ndf", 3)
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
     a = PR1_JOINT_WIDTH / 2.0  # 203 mm
     b = PR1_JOINT_HEIGHT / 2.0  # 228.5 mm
-    ops.node(1, 0.0, -b)  # bottom column
-    ops.node(2, a, 0.0)  # right beam
-    ops.node(3, 0.0, b)  # top column
-    ops.node(4, -a, 0.0)  # left beam
+    ops.node(1, 0.0, -b, 0.0)  # bottom column
+    ops.node(2, a, 0.0, 0.0)  # right beam
+    ops.node(3, 0.0, b, 0.0)  # top column
+    ops.node(4, -a, 0.0, 0.0)  # left beam
     jm = build_composed_joint(ops, 1, 2, 3, 4)
     return jm, a, b
 
@@ -52,21 +52,21 @@ def test_build_composed_joint_structure(joint):
     c_oc = ops.nodeCoord(jm.column_core)
     c_ob = ops.nodeCoord(jm.beam_core)
     assert c_oc == pytest.approx(c_ob)
-    assert c_oc == pytest.approx(jm.center)
+    assert c_oc[:2] == pytest.approx(jm.center)
 
 
 def test_horizontal_force_path_reaches_columns(joint):
     """A horizontal beam load is carried by the column interface-shear springs."""
     jm, _, _ = joint
-    ops.fix(1, 1, 1, 1)  # bottom column fixed
-    ops.fix(3, 1, 1, 1)  # top column fixed
-    ops.fix(2, 0, 1, 1)  # beams free in x
-    ops.fix(4, 0, 1, 1)
+    ops.fix(1, 1, 1, 1, 1, 1, 1)  # bottom column fixed
+    ops.fix(3, 1, 1, 1, 1, 1, 1)  # top column fixed
+    ops.fix(2, 0, 1, 1, 1, 1, 1)  # beams free in x (out-of-plane fixed)
+    ops.fix(4, 0, 1, 1, 1, 1, 1)
 
     ops.timeSeries("Linear", 1)
     ops.pattern("Plain", 1, 1)
-    ops.load(2, 1.0, 0.0, 0.0)
-    ops.load(4, 1.0, 0.0, 0.0)
+    ops.load(2, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+    ops.load(4, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     ops.constraints("Transformation")
     ops.numberer("Plain")
     ops.system("BandGeneral")
@@ -93,15 +93,15 @@ def test_shear_panel_not_loaded_by_collinear_beam_forces(joint):
     numerical residual, not a meaningful moment.
     """
     jm, _, _ = joint
-    ops.fix(1, 1, 1, 1)
-    ops.fix(3, 1, 1, 1)
-    ops.fix(2, 0, 1, 1)
-    ops.fix(4, 0, 1, 1)
+    ops.fix(1, 1, 1, 1, 1, 1, 1)
+    ops.fix(3, 1, 1, 1, 1, 1, 1)
+    ops.fix(2, 0, 1, 1, 1, 1, 1)
+    ops.fix(4, 0, 1, 1, 1, 1, 1)
 
     ops.timeSeries("Linear", 1)
     ops.pattern("Plain", 1, 1)
-    ops.load(2, 1.0, 0.0, 0.0)  # +x at right beam
-    ops.load(4, -1.0, 0.0, 0.0)  # -x at left beam (collinear — no couple)
+    ops.load(2, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)  # +x at right beam
+    ops.load(4, -1.0, 0.0, 0.0, 0.0, 0.0, 0.0)  # -x at left beam (collinear — no couple)
     ops.constraints("Transformation")
     ops.numberer("Plain")
     ops.system("BandGeneral")

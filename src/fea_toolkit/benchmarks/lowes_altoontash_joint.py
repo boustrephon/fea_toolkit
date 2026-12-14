@@ -37,6 +37,14 @@ Kinematics (matching ``BeamColumnJoint2d::setDomain`` and ``getBCJoint``):
   for beams) and interface-shear springs transverse to it; the shear panel is a
   rotational spring about the out-of-plane axis.
 
+The sub-assemblage is **dimension-aware**: it builds in a 2D domain (``ndf=3``,
+out-of-plane rotation DOF 3) or a planar-3D domain (``ndf=6``, nodes at
+``z = 0``, out-of-plane rotation DOF 6, with the cores' out-of-plane DOFs
+restrained).  It reproduces the *planar* (``BeamColumnJoint2d``) topology in
+both cases — it is **not** a ``BeamColumnJoint3d`` reproduction, so the native
+``beamColumnJoint`` element (``build_native_joint``) remains the production 3D
+joint.
+
 Units: N, mm -- the PR1 specimen is authored in mm / MPa (a benchmark generator
 under direct construction, the ``.clinerules`` §4.6 exception, not a parser
 path).
@@ -104,6 +112,9 @@ def build_composed_joint(
     The four external nodes must be given in anticlockwise order (bottom column,
     right beam, top column, left beam), each at its member-end position on the
     panel face.  The joint is assumed axis-aligned: beams span x, columns span y.
+    It builds in either a 2D (``ndf=3``) or planar-3D (``ndf=6``) domain — in 3D
+    the out-of-plane rotation is DOF 6 and the cores' out-of-plane DOFs are
+    restrained.
 
     Args:
         ops: the OpenSeesPy module (``openseespy.opensees``).
@@ -130,6 +141,7 @@ def build_composed_joint(
     c_r = ops.nodeCoord(right_beam)
     c_t = ops.nodeCoord(top_column)
     c_l = ops.nodeCoord(left_beam)
+    ndm = len(c_b)  # 2 → ndf=3 (rz = DOF 3); 3 → ndf=6 (rz = DOF 6)
     cx = (c_b[0] + c_t[0]) / 2.0
     cy = (c_l[1] + c_r[1]) / 2.0
     a = abs(c_r[0] - c_l[0]) / 2.0  # half beam-axis extent (half width)
@@ -145,12 +157,22 @@ def build_composed_joint(
 
     def node(x, y):
         t = nxt()
-        ops.node(t, x, y)
+        if ndm == 3:
+            ops.node(t, x, y, 0.0)  # planar 3D: nodes lie in the x-y plane
+        else:
+            ops.node(t, x, y)
         return t
 
     # ── Core nodes (coincident at the panel centre) ──
     oc = node(cx, cy)  # column core
     ob = node(cx, cy)  # beam core
+    if ndm == 3:
+        # Planar 3D: the cores carry no out-of-plane stiffness (the bar-slip
+        # and interface-shear springs act in-plane only), so restrain the
+        # out-of-plane DOFs (uz, rx, ry) — the shear-panel rotation (rz) stays
+        # free.
+        ops.fix(oc, 0, 0, 1, 1, 1, 0)
+        ops.fix(ob, 0, 0, 1, 1, 1, 0)
     # The two cores translate together but may rotate relatively (shear panel).
     # The translation tie is a near-rigid *spring* (not an ``equalDOF`` MPC), so
     # that ``OB`` is never both a rigidLink master (to the beam bars) and an
@@ -238,6 +260,7 @@ def build_composed_joint(
 
     # Shear panel: near-rigid translation tie (x, y) + rotational shear-panel
     # spring (rotation) about the out-of-plane axis.
+    rot_dof = 6 if ndm == 3 else 3
     shear_panel = nxt()
     ops.element(
         "zeroLength",
@@ -251,7 +274,7 @@ def build_composed_joint(
         "-dir",
         1,
         2,
-        3,
+        rot_dof,
     )
 
     return JointModel(
@@ -289,8 +312,12 @@ def build_rigid_joint(
     the baseline against which the flexible joint models are compared.
     """
     cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
+    ndm = len(ops.nodeCoord(bottom_column))
     center = tag_base
-    ops.node(center, cx, cy)
+    if ndm == 3:
+        ops.node(center, cx, cy, 0.0)
+    else:
+        ops.node(center, cx, cy)
     for face in (bottom_column, right_beam, top_column, left_beam):
         ops.rigidLink("beam", center, face)
     return JointModel(
@@ -326,6 +353,7 @@ def build_rotational_joint(
     if shear_panel_args is None:
         shear_panel_args = shear_panel_pinching4_args()
     cx, cy, a, b = _joint_geometry(ops, bottom_column, right_beam, top_column, left_beam)
+    ndm = len(ops.nodeCoord(bottom_column))
 
     n = tag_base - 1
 
@@ -335,9 +363,13 @@ def build_rotational_joint(
         return n
 
     oc = nxt()
-    ops.node(oc, cx, cy)  # column core
     ob = nxt()
-    ops.node(ob, cx, cy)  # beam core
+    if ndm == 3:
+        ops.node(oc, cx, cy, 0.0)  # column core
+        ops.node(ob, cx, cy, 0.0)  # beam core
+    else:
+        ops.node(oc, cx, cy)  # column core
+        ops.node(ob, cx, cy)  # beam core
 
     # Rigid member -> core links (no bar-slip / interface-shear springs).
     ops.rigidLink("beam", oc, bottom_column)
@@ -350,6 +382,7 @@ def build_rotational_joint(
     mat_sp = nxt()
     ops.uniaxialMaterial("Pinching4", mat_sp, *shear_panel_args)
 
+    rot_dof = 6 if ndm == 3 else 3
     shear_panel = nxt()
     ops.element(
         "zeroLength",
@@ -363,7 +396,7 @@ def build_rotational_joint(
         "-dir",
         1,
         2,
-        3,
+        rot_dof,
     )
 
     return JointModel(
