@@ -26,10 +26,14 @@ __all__ = [
     "force_unit_label",
     "frame_diagram_figure",
     "frame_force_report",
+    "frame_hysteresis_figure",
     "frame_member_elements",
     "frame_member_root",
     "frame_report_scopes",
+    "has_pushover_displacements",
+    "has_pushover_forces",
     "length_unit_label",
+    "node_history_figure",
     "node_report",
     "node_units_label",
 ]
@@ -295,6 +299,185 @@ def frame_member_elements(repository: Any, elem_id: str) -> list:
         for i in range(len(frame_ids))
     ]
     return [fid for i, fid in enumerate(frame_ids) if keys[i] == root]
+
+
+def _pushover_segment(repository: Any, case: str) -> Optional[tuple[str, str, dict]]:
+    """``(direction, load_type, raw)`` for a pushover *case*, or ``None``.
+
+    A pushover results case is labelled ``Pushover<direction>-<load_type>`` (e.g.
+    ``Pushover+X-uniform``), mirroring the parsing in
+    :meth:`~fea_toolkit.gui.main_window.MainWindow._pushover_step_frames`.  The
+    per-step history lives under the ``pushover/<direction>/<load_type>/``
+    namespace, so the hysteresis/history charts read it straight off
+    ``repository.to_arrays()`` rather than the ``static/<case>/`` blocks the
+    force/flag reports use.
+    """
+    if not case.startswith("Pushover"):
+        return None
+    raw = repository.to_arrays()
+    rest = case[len("Pushover") :]
+    if len(rest) >= 4 and rest[2] == "-":
+        direction, load_type = rest[:2], rest[3:]
+    else:
+        direction, load_type = rest, "uniform"
+    prefix = f"pushover/{direction}/{load_type}/"
+    if not any(key.startswith(prefix) for key in raw):
+        return None
+    return direction, load_type, raw
+
+
+def has_pushover_forces(repository: Any, case: str) -> bool:
+    """Whether *case* carries per-step frame end forces — the cheap pre-check.
+
+    The counterpart of :meth:`has_displacements` for the force-history chart:
+    force recording is optional, so a caller deciding whether to *offer* a
+    hysteresis action asks here rather than building the figure.
+    """
+    segment = _pushover_segment(repository, case)
+    if segment is None:
+        return False
+    direction, load_type, raw = segment
+    prefix = f"pushover/{direction}/{load_type}/frame_"
+    return any(key.startswith(prefix) and key.endswith("_i") for key in raw)
+
+
+def has_pushover_displacements(repository: Any, case: str) -> bool:
+    """Whether *case* carries per-step nodal displacement history.
+
+    The cheap pre-check for the node-history chart.
+    """
+    segment = _pushover_segment(repository, case)
+    if segment is None:
+        return False
+    direction, load_type, raw = segment
+    return f"pushover/{direction}/{load_type}/node_disp_x" in raw
+
+
+def frame_hysteresis_figure(
+    repository: Any, case: str, elem_id: str, *, quantity: str = "mz"
+) -> Any:
+    """Build a 2-D force-history (hysteresis) chart for one frame element.
+
+    The x-axis is the pushover's recorded control displacement (aligned with the
+    recorded steps); the y-axis is the picked element's end force *quantity* at
+    both ends.  For a monotonic pushover this is the member's backbone; for a
+    cyclic protocol it is the hysteresis loop.
+
+    Args:
+        repository: The results repository.
+        case: The pushover case label, e.g. ``"Pushover+X-uniform"``.
+        elem_id: The frame's SAP label, as the archive keys it.
+        quantity: A lower-case component key (``"fx"`` … ``"mz"``) matching the
+            archive's ``frame_{quantity}_{end}`` arrays.
+
+    Returns:
+        A ``matplotlib.figure.Figure``, or ``None`` when the case recorded no
+        per-step force for *elem_id* / *quantity*.
+    """
+    segment = _pushover_segment(repository, case)
+    if segment is None:
+        return None
+    direction, load_type, raw = segment
+    prefix = f"pushover/{direction}/{load_type}/"
+    frame_ids = [str(v) for v in np.asarray(raw.get(prefix + "frame_sap_id", []))]
+    if elem_id not in frame_ids:
+        return None
+    index = frame_ids.index(elem_id)
+
+    i_hist = raw.get(prefix + f"frame_{quantity}_i")
+    j_hist = raw.get(prefix + f"frame_{quantity}_j")
+    if i_hist is None or j_hist is None:
+        return None
+    i_hist = np.asarray(i_hist, dtype=float)
+    j_hist = np.asarray(j_hist, dtype=float)
+    if i_hist.ndim < 2 or index >= i_hist.shape[1]:
+        return None
+
+    ctrl = raw.get(prefix + "control_disp")
+    if ctrl is None:
+        x = np.arange(i_hist.shape[0], dtype=float)
+        xlabel = "Recorded step"
+    else:
+        x = np.asarray(ctrl, dtype=float)
+        xlabel = "Control displacement"
+
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(6, 5))
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
+    ax.plot(x, i_hist[:, index], lw=1.2, label=f"{quantity.upper()} I-end")
+    ax.plot(x, j_hist[:, index], lw=1.2, label=f"{quantity.upper()} J-end")
+    ax.axhline(0.0, color="0.6", lw=0.8)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(f"{quantity.upper()} (model units)")
+    ax.set_title(f"{case} — {elem_id} {quantity.upper()}")
+    ax.grid(True, alpha=0.3)
+    ax.legend()
+    return fig
+
+
+def node_history_figure(repository: Any, case: str, node_id: str, *, component: str = "x") -> Any:
+    """Build a 2-D displacement-history chart for one node.
+
+    The x-axis is the pushover's recorded control displacement; the y-axis is
+    the picked node's displacement *component* over the recorded steps.
+
+    Args:
+        repository: The results repository.
+        case: The pushover case label, e.g. ``"Pushover+X-uniform"``.
+        node_id: The node's SAP label, as the archive keys it.
+        component: A translation axis (``"x"`` / ``"y"`` / ``"z"``), matching the
+            archive's ``node_disp_{axis}`` arrays.
+
+    Returns:
+        A ``matplotlib.figure.Figure``, or ``None`` when the case recorded no
+        per-step displacement for *node_id* / *component*.
+    """
+    segment = _pushover_segment(repository, case)
+    if segment is None:
+        return None
+    direction, load_type, raw = segment
+    prefix = f"pushover/{direction}/{load_type}/"
+    recorded_tags = [int(v) for v in np.asarray(raw.get(prefix + "node_tag", []))]
+    comp = raw.get(prefix + f"node_disp_{component}")
+    if comp is None or comp.ndim < 2:
+        return None
+
+    geometry = repository.display_geometry()
+    geo_ids = [str(v) for v in np.asarray(geometry.get("node_sap_id", []))]
+    geo_tags = [int(v) for v in np.asarray(geometry.get("node_tag", []))]
+    id_of_tag = {
+        str(tag): geo_ids[i] if i < len(geo_ids) else str(tag) for i, tag in enumerate(geo_tags)
+    }
+    tag_of_id = {node_id: int(tag) for tag, node_id in id_of_tag.items()}
+    tag = tag_of_id.get(node_id)
+    if tag is None or tag not in recorded_tags:
+        return None
+    index = recorded_tags.index(tag)
+
+    ctrl = raw.get(prefix + "control_disp")
+    if ctrl is None:
+        x = np.arange(comp.shape[0], dtype=float)
+        xlabel = "Recorded step"
+    else:
+        x = np.asarray(ctrl, dtype=float)
+        xlabel = "Control displacement"
+
+    from matplotlib.backends.backend_agg import FigureCanvasAgg
+    from matplotlib.figure import Figure
+
+    fig = Figure(figsize=(6, 5))
+    FigureCanvasAgg(fig)
+    ax = fig.add_subplot(111)
+    ax.plot(x, comp[:, index], lw=1.2)
+    ax.axhline(0.0, color="0.6", lw=0.8)
+    ax.set_xlabel(xlabel)
+    ax.set_ylabel(f"{component.upper()} (model units)")
+    ax.set_title(f"{case} — {node_id} {component.upper()}")
+    ax.grid(True, alpha=0.3)
+    return fig
 
 
 def frame_force_report(

@@ -14,10 +14,14 @@ from fea_toolkit.gui.controllers.object_report import (
     force_unit_label,
     frame_diagram_figure,
     frame_force_report,
+    frame_hysteresis_figure,
     frame_member_elements,
     frame_member_root,
     frame_report_scopes,
+    has_pushover_displacements,
+    has_pushover_forces,
     length_unit_label,
+    node_history_figure,
     node_report,
     node_units_label,
 )
@@ -83,6 +87,76 @@ def test_frame_force_report_returns_none_for_an_unrecorded_element():
     assert frame_force_report(_repository(), "DEAD", "missing") is None
     # A frame the archive draws but records no force for is also not an error.
     assert frame_force_report(_repository(with_forces=False), "DEAD", "F1") is None
+
+
+def _pushover_repository():
+    """A two-step pushover archive: frame ``F1`` (nodes 10→20) + control node 10.
+
+    The per-step arrays live under ``pushover/+X/uniform/`` — the same namespace
+    the pushover result view threads through — so the history charts are read
+    the way the GUI reads them.
+    """
+    geometry = {
+        "node_tag": np.array([1, 2], dtype=int),
+        "node_sap_id": np.array(["10", "20"], dtype=str),
+        "node_x": np.zeros(2),
+        "node_y": np.zeros(2),
+        "node_z": np.array([0.0, 3.0]),
+        "frame_eid": np.array([11], dtype=int),
+        "frame_sap_id": np.array(["F1"], dtype=str),
+        "frame_sec_name": np.array(["UB300"], dtype=str),
+        "frame_parent_sap_id": np.array([""], dtype=str),
+        "frame_node_i": np.array([1], dtype=int),
+        "frame_node_j": np.array([2], dtype=int),
+        "static_case_labels": np.array(["Pushover+X-uniform"], dtype=str),
+    }
+    prefix = "pushover/+X/uniform/"
+    data = {
+        **geometry,
+        prefix + "step": np.array([0, 1], dtype=int),
+        prefix + "control_disp": np.array([0.0, 0.1]),
+        prefix + "base_shear": np.array([0.0, 5.0]),
+        prefix + "frame_sap_id": np.array(["F1"], dtype=str),
+        prefix + "frame_mz_i": np.array([[1.0], [2.0]]),
+        prefix + "frame_mz_j": np.array([[-1.0], [-2.0]]),
+        prefix + "node_tag": np.array([1, 2], dtype=int),
+        prefix + "node_disp_x": np.array([[0.0, 0.0], [0.1, 0.08]]),
+        prefix + "node_disp_y": np.zeros((2, 2)),
+        prefix + "node_disp_z": np.zeros((2, 2)),
+        "force_unit": np.array(["kN"], dtype=str),
+        "length_unit": np.array(["m"], dtype=str),
+    }
+    return NpzResultsRepository(data)
+
+
+def test_has_pushover_forces_is_the_cheap_pre_check():
+    repo = _pushover_repository()
+    assert has_pushover_forces(repo, "Pushover+X-uniform") is True
+    assert has_pushover_forces(repo, "DEAD") is False
+    assert has_pushover_displacements(repo, "Pushover+X-uniform") is True
+    assert has_pushover_displacements(repo, "DEAD") is False
+
+
+def test_frame_hysteresis_figure_draws_both_ends():
+    figure = frame_hysteresis_figure(_pushover_repository(), "Pushover+X-uniform", "F1")
+    assert figure is not None
+    ax = figure.axes[0]
+    assert ax.get_xlabel() == "Control displacement"
+    labels = [t.get_text() for t in ax.get_legend().get_texts()]
+    assert labels == ["MZ I-end", "MZ J-end"]
+
+
+def test_frame_hysteresis_figure_returns_none_for_an_unrecorded_member():
+    assert frame_hysteresis_figure(_pushover_repository(), "Pushover+X-uniform", "missing") is None
+    assert frame_hysteresis_figure(_pushover_repository(), "DEAD", "F1") is None
+
+
+def test_node_history_figure_draws_one_component():
+    figure = node_history_figure(_pushover_repository(), "Pushover+X-uniform", "10")
+    assert figure is not None
+    assert len(figure.axes[0].lines) == 2  # one data line + the zero axis
+    assert figure.axes[0].get_xlabel() == "Control displacement"
+    assert node_history_figure(_pushover_repository(), "Pushover+X-uniform", "missing") is None
 
 
 def _split_repository(*, with_root=True, roots=None):

@@ -100,7 +100,11 @@ from .controllers.object_report import (
     area_report,
     force_unit_label,
     frame_diagram_figure,
+    frame_hysteresis_figure,
     frame_report_scopes,
+    has_pushover_displacements,
+    has_pushover_forces,
+    node_history_figure,
     node_report,
     node_units_label,
 )
@@ -1160,6 +1164,16 @@ class MainWindow(QMainWindow):
 
             report_action.triggered.connect(_trigger)
 
+        history = self._hysteresis_for_pick(interaction, device_xy)
+        if history is not None:
+            history_label, figure_builder = history
+            history_action = menu.addAction(history_label)
+            history_action.triggered.connect(
+                lambda _checked=False, lbl=history_label, b=figure_builder: (
+                    self._show_picked_figure(lbl, b)
+                )
+            )
+
         menu.addSeparator()
         menu.addAction(self._actions["view.hide_selected"])
         menu.addAction(self._actions["view.isolate_selected"])
@@ -1234,6 +1248,56 @@ class MainWindow(QMainWindow):
             if table is not None:
                 return "Report corner forces…", table, force_unit_label(repository), None, None
         return None
+
+    def _hysteresis_for_pick(self, interaction: Any, device_xy: Any) -> Optional[tuple[str, Any]]:
+        """``(action_label, figure_builder)`` for a pushover history chart, or ``None``.
+
+        Complements :meth:`_report_for_pick` with the per-step (protocol) charts:
+        a frame under the cursor in a pushover/cyclic results view offers a
+        force-hysteresis chart, and a node offers a displacement-history chart —
+        each read from the retained ``pushover/<direction>/<load_type>/…``
+        per-step arrays, so only while the active view recorded that history.
+        """
+        if self._viewer is None or self._selection_index is None:
+            return None
+        result = interaction.pick_at(*device_xy)
+        if not result.hit:
+            return None
+        category = self._backend.category_of_actor(result.actor)
+        label = self._selection_index.label(category, result.index) if category else None
+        if not category or label is None:
+            return None
+        active = self._session.views.active
+        if active is None or active.kind != RESULTS or not active.case:
+            return None
+        repository = self._session.views.results(active.key)
+        if repository is None:
+            return None
+        case = active.case
+
+        if category == "frames" and has_pushover_forces(repository, case):
+
+            def figure(quantity="mz", _label=label, _case=case, _repo=repository):
+                return frame_hysteresis_figure(_repo, _case, _label, quantity=quantity)
+
+            return f"Chart hysteresis ({label})…", figure
+
+        if category == "nodes" and has_pushover_displacements(repository, case):
+
+            def figure(_label=label, _case=case, _repo=repository):
+                return node_history_figure(_repo, _case, _label)
+
+            return f"Chart displacement history ({label})…", figure
+
+        return None
+
+    def _show_picked_figure(self, label: str, builder: Any) -> None:
+        """Build *builder*'s figure and register it as a figure view."""
+        figure = builder()
+        if figure is None:
+            self.log("No per-step history recorded for that object.", "warn")
+            return
+        self._results_presenter.show_figure_result(label, figure)
 
     def _show_object_report(
         self,
