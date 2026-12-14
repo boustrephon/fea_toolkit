@@ -308,7 +308,6 @@ class RenderBackend(ABC):
         """
         ...
 
-    @abstractmethod
     def render_joints(
         self,
         joints: list[JointGeom],
@@ -329,8 +328,13 @@ class RenderBackend(ABC):
             opacity: Box opacity (0 = transparent, 1 = opaque).
             shrink: Display shrink factor toward each box's centre — ``1.0``
                 draws true panel size.
+
+        The default is a concrete no-op: a backend that does not draw joint
+        decorations (e.g. a plain geometry exporter) need not override this
+        method.  :class:`PyVistaRenderer` overrides it to draw the translucent
+        boxes.
         """
-        ...
+        return None
 
     @abstractmethod
     def render_springs(
