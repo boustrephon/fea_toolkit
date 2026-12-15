@@ -70,6 +70,16 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 > tier `—` synthetic exercise, ✅ means *implemented and tested* — its basis is
 > the feature pages themselves, not a paper reference.  Detail lives in each
 > benchmark's own doc.
+>
+> **Example identity — the (reference, approach) pair.**  A GUI-openable example
+> is one validated *modelling approach* paired with one *specific reference
+> within a paper* (paper + specimen — e.g. `Park–Ruitong (1988) Unit 1` ×
+> `native beamColumnJoint`).  A paper recurs across examples (its specimens
+> validated with different approaches) and an approach recurs across examples
+> (validated against different papers), but the same (reference, approach) pair
+> appears once.  The machine catalogue (`benchmarks/catalogue.py` →
+> `BenchmarkEntry.reference` / `.approach`) enforces the pair's uniqueness in
+> `tests/test_benchmark_catalogue.py`.
 
 Supporting code, not separate benchmarks:
 

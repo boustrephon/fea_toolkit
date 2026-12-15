@@ -80,6 +80,10 @@ directions, a pushover run's ADRS curves *and* per-direction deformed shapes —
 is a parent row, and the per-mode / per-direction views nest under it rather
 than flooding the DataViews list flat.
 
+A **figure** result (a pushover ADRS curve or a cyclic hysteresis) renders on
+the central figure canvas rather than the viewport, and appears in the
+DataViews group nested under its summary table — select the row to show it.
+
 Selecting a view redraws the scene with that view's geometry and **keeps the
 camera**, so comparing the drawn model with the prepared one does not move your
 viewpoint.  The Inspector reports the selected view's **counts**, never its
@@ -280,6 +284,28 @@ IDA preset prepends a **required** `modal` step, a modal failure stops the
 recipe run at that step, so those dependent analyses cannot complete through
 the preset flow until the modal analysis is reliable (see
 [What is still missing](#13-what-is-still-missing)).
+
+#### Running an analysis on an example (benchmark) model
+
+**File ▸ Open example…** lists the example builders and the validated
+benchmarks.  Opening one presets its recipe and runs only `build_model`, so the
+model appears immediately.  A benchmark without analysis steps opens as
+`build_model → mesh` (both run, then un-tick themselves); the four RC-joint
+benchmarks (`melo_slab_joint`, `melo_joint`, `kim_lafave_song_joint`,
+`lowes_altoontash_joint`) open
+**pre-filled**: `build_model` runs, while `mesh` and `cyclic_push` (with the
+control node, material and curve already filled in) are present but un-ticked,
+ready to edit and run.  A completed step's Run checkbox clears, which is why a
+later Run logs it as `skipped (disabled)` — it is done, not skipped because of
+a problem.
+
+To analyse a benchmark, tick the `mesh` step (and any analysis step), edit its
+parameters, and press Run.  The Analysis menu covers `modal` /
+`response_spectrum` / `pushover` / `nonlinear_dynamic` / `ida`; the other verbs
+— including the RC-joint **`cyclic_push`** (reversing displacement →
+hysteresis) — are reached through the Recipe dock (pre-filled, or the **Add**
+menu).  A worked example is in
+[melo_slab_joint_benchmark.md](melo_slab_joint_benchmark.md#running-it-from-the-gui).
 
 ### 3.5 Seismic inputs
 

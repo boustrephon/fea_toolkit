@@ -13,6 +13,13 @@ and the fixed ``build_model`` defaults in ``builder_params``; the
 ``benchmark_recipe`` helper turns that into the recipe a caller presets when a
 user opens the benchmark.  Only some benchmarks expose a builder today — the
 rest are validated in their test scripts and carry no builder.
+
+An example's identity is a **(reference, approach) pair** — the specific
+reference *within* a paper (paper + specimen) and the modelling approach it
+exercises.  A paper (and its specimens) may recur across examples with
+different approaches, and an approach may recur with different references, but
+the pair is unique (see :attr:`BenchmarkEntry.reference` and
+:attr:`BenchmarkEntry.approach`).
 """
 
 from __future__ import annotations
@@ -25,6 +32,7 @@ __all__ = [
     "BENCHMARK_ENTRIES",
     "STATUS_BADGES",
     "BenchmarkEntry",
+    "benchmark_for_builder",
     "benchmark_recipe",
     "builder_recipe",
     "get_benchmark",
@@ -62,6 +70,18 @@ class BenchmarkEntry:
     status: str
     doc: tuple[str, ...]
     test: tuple[str, ...]
+    # ── Example identity — the (reference, approach) pair ──
+    #: The specific reference *within* the paper the example is validated
+    #: against (paper + specimen — e.g. ``"Park–Ruitong (1988) Unit 1"``).
+    #: Together with :attr:`approach` it forms the example's identity: an
+    #: example is one ``(reference, approach)`` pair.  A reference may recur
+    #: across entries (with a different approach) and an approach may recur
+    #: across entries (with a different reference), but the pair is unique.
+    reference: Optional[str] = None
+    #: The modelling approach the example exercises — the joint tier/element
+    #: (``"native beamColumnJoint"`` / ``"Joint3D"`` / ``"13-spring
+    #: composition"`` / ``"rigid panel zone"`` / ``"shear-panel spring"``).
+    approach: Optional[str] = None
     #: The GUI-openable builder (``"sac"`` / ``"generic_frame"``), or ``None``
     #: when the benchmark is validated only in its test (no interactive builder).
     builder: Optional[str] = None
@@ -72,6 +92,11 @@ class BenchmarkEntry:
     #: Fixed ``mesh`` step defaults baked into the recipe for this builder — e.g.
     #: the ``joint_shear_panel`` envelope a Level 2/3 joint tier consumes.
     builder_mesh_params: dict[str, Any] = field(default_factory=dict, hash=False)
+    #: Extra steps appended after ``mesh`` — ``(verb, params)`` each — authored
+    #: ``enabled=False``: opening the benchmark runs only ``build_model`` (a
+    #: "pre-filled" recipe), leaving the mesh and analysis for the user to edit
+    #: and run.
+    analysis_steps: tuple[tuple[str, dict[str, Any]], ...] = ()
 
 
 BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
@@ -171,6 +196,8 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         doc=("lowes_altoontash_benchmark.md",),
         test=("test_lowes_altoontash_joint.py", "test_lowes_altoontash_cruciform.py"),
         builder="lowes_altoontash",
+        reference="Park–Ruitong (1988) Unit 1",
+        approach="native beamColumnJoint",
         # The PR1 MCFT shear-panel envelope (SI Pa + distortion) the Level 3
         # tier consumes — the MPa source is lowes_altoontash.PR1_SHEAR_PANEL_STRESS
         # / PR1_SHEAR_PANEL_DISTORTION.
@@ -180,6 +207,20 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
                 "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
             },
         },
+        analysis_steps=(
+            (
+                "cyclic_push",
+                {
+                    "control_node_id": "3",
+                    "material_type": "rc",
+                    # 0.1 mm steps (the paper's ``dstep``): the native
+                    # beamColumnJoint fails its internal state determination at
+                    # coarser steps under load reversal — see
+                    # lowes_altoontash_benchmark.md §reversed-cyclic.
+                    "curve": [[10, 100], [-10, 200]],
+                },
+            ),
+        ),
     ),
     BenchmarkEntry(
         id="kim_lafave_song_joint",
@@ -191,6 +232,18 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         doc=("kim_lafave_song_benchmark.md",),
         test=("test_kim_lafave_song_joint.py",),
         builder="kim_lafave_song_joint",
+        reference="Kim–LaFave–Song (2009) default specimen",
+        approach="Joint3D",
+        analysis_steps=(
+            (
+                "cyclic_push",
+                {
+                    "control_node_id": "ctop",
+                    "material_type": "rc",
+                    "curve": [[0.01, 4], [-0.01, 8]],
+                },
+            ),
+        ),
     ),
     BenchmarkEntry(
         id="melo_joint",
@@ -202,6 +255,18 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         doc=("melo_joint_benchmark.md",),
         test=("test_melo_joint.py",),
         builder="melo_joint",
+        reference="Melo et al. (2021) C-noSLT",
+        approach="Joint3D",
+        analysis_steps=(
+            (
+                "cyclic_push",
+                {
+                    "control_node_id": "ctop",
+                    "material_type": "rc",
+                    "curve": [[0.01, 4], [-0.01, 8]],
+                },
+            ),
+        ),
     ),
     BenchmarkEntry(
         id="melo_slab_joint",
@@ -213,6 +278,18 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         doc=("melo_slab_joint_benchmark.md",),
         test=("test_melo_slab_joint.py",),
         builder="melo_slab_joint",
+        reference="Melo et al. (2021) C1 & C-EC8",
+        approach="Joint3D",
+        analysis_steps=(
+            (
+                "cyclic_push",
+                {
+                    "control_node_id": "ctop",
+                    "material_type": "rc",
+                    "curve": [[0.01, 4], [-0.01, 8]],
+                },
+            ),
+        ),
     ),
     BenchmarkEntry(
         id="rc_wall_pushover",
@@ -256,22 +333,40 @@ def get_benchmark(benchmark_id: str) -> BenchmarkEntry:
     return _BY_ID[benchmark_id]
 
 
+def benchmark_for_builder(builder: str) -> Optional[BenchmarkEntry]:
+    """The unique catalogue entry built by *builder*, or ``None``.
+
+    Several benchmarks can share one builder (``"sac"`` builds three frames), in
+    which case ``None`` is returned so a caller that needs a single entry falls
+    back to the raw builder recipe rather than guessing which benchmark was meant.
+    """
+    matches = [entry for entry in BENCHMARK_ENTRIES if entry.builder == builder]
+    return matches[0] if len(matches) == 1 else None
+
+
 def builder_recipe(
     builder: str,
     params: Optional[dict] = None,
     *,
     mesh_params: Optional[dict] = None,
     name: Optional[str] = None,
+    analysis_steps: tuple[tuple[str, dict[str, Any]], ...] = (),
 ) -> Any:
-    """Return a ``Recipe`` that builds *builder* and then meshes it.
+    """Return a ``Recipe`` that builds *builder*, then meshes and analyses it.
 
     The first step is a ``build_model`` step preset with *builder* and any fixed
     *params* (the user-choice parameters take their ``build_model`` defaults and
     are edited in the step dialog); the second prepares the topology, carrying
-    any fixed *mesh_params* (e.g. the ``joint_shear_panel`` envelope).  This is
-    the one spelling of "build an example model": the GUI library panel and the
+    any fixed *mesh_params* (e.g. the ``joint_shear_panel`` envelope); then each
+    *analysis_steps* ``(verb, params)`` is appended.  This is the one spelling of
+    "build an example model": the GUI library panel and the
     ``File ▸ Open example…`` shortcut both preset through it, and
     :func:`benchmark_recipe` delegates to it (anti-pattern 17).
+
+    When *analysis_steps* is non-empty the recipe is authored **pre-filled**:
+    only ``build_model`` is enabled, so opening it shows the built model with the
+    mesh and analysis ready for the user to edit and run.  With no analysis steps
+    the mesh is enabled as before (open = build + mesh).
 
     Args:
         builder: A ``build_model`` builder name (``"fema355c"``, ``"sac"`` or
@@ -279,19 +374,25 @@ def builder_recipe(
         params: Fixed ``build_model`` defaults to bake into the step.
         mesh_params: Fixed ``mesh`` defaults to bake into the mesh step.
         name: Recipe name; defaults to *builder*.
+        analysis_steps: Extra ``(verb, params)`` steps appended after ``mesh``,
+            each authored disabled.
 
     Returns:
-        A ``Recipe`` whose steps are ``build_model`` then ``mesh``.
+        A ``Recipe`` whose steps are ``build_model`` then ``mesh`` (then any
+        analysis steps).
     """
     from ..workflow import Recipe, Step
 
     step_params = dict(params or {})
     step_params["builder"] = builder
     steps = [Step("build_model", params=step_params)]
+    mesh_enabled = not analysis_steps
     if mesh_params:
-        steps.append(Step("mesh", params=copy.deepcopy(mesh_params)))
+        steps.append(Step("mesh", params=copy.deepcopy(mesh_params), enabled=mesh_enabled))
     else:
-        steps.append(Step("mesh"))
+        steps.append(Step("mesh", enabled=mesh_enabled))
+    for verb, step_params in analysis_steps:
+        steps.append(Step(verb, params=copy.deepcopy(dict(step_params)), enabled=False))
     return Recipe(
         name=name or builder,
         steps=steps,
@@ -327,4 +428,5 @@ def benchmark_recipe(benchmark_id: str) -> Any:
         entry.builder_params,
         mesh_params=entry.builder_mesh_params,
         name=entry.id,
+        analysis_steps=entry.analysis_steps,
     )

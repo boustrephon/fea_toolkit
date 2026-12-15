@@ -286,14 +286,16 @@ class TestExampleChooser:
     def test_open_presets_a_joint3d_benchmark_recipe(self, window):
         window._open_example("melo_joint")
         recipe = window._recipe_controller.panel.recipe
-        assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
+        # The joint benchmarks open "pre-filled": build_model → mesh → cyclic_push,
+        # with only build_model enabled (mesh + cyclic are ready to edit and run).
+        assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
         assert recipe.steps[0].params["builder"] == "melo_joint"
         _await(window)
 
     def test_open_presets_the_pr1_envelope_recipe(self, window):
         window._open_example("lowes_altoontash_joint")
         recipe = window._recipe_controller.panel.recipe
-        assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
+        assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
         assert recipe.steps[0].params["builder"] == "lowes_altoontash"
         # The PR1 MCFT envelope the catalogue bakes in reaches the mesh step, so
         # the Level 3 native joint is emitted without the user supplying it.
@@ -302,8 +304,12 @@ class TestExampleChooser:
 
     def test_open_runs_a_joint_recipe_to_the_meshed_view(self, window):
         window._open_example("melo_joint")
+        _await(window)  # build_model finishes
+        # The recipe opens "pre-filled": build_model ran, mesh is disabled.  Tick
+        # mesh and re-run to reach the meshed view.
+        window._recipe_controller.panel.recipe.set_enabled(1, True)
         window._recipe_controller.run()
-        _await(window)
+        _await(window)  # mesh finishes
 
         views = [view.key for view in window._session.views.views()]
         assert "meshed" in views
@@ -317,7 +323,10 @@ class TestExampleChooser:
 
     def test_joint_face_node_reports_its_inherited_restraint(self, window):
         window._open_example("melo_joint")
-        _await(window)
+        _await(window)  # build_model finishes
+        window._recipe_controller.panel.recipe.set_enabled(1, True)
+        window._recipe_controller.run()
+        _await(window)  # mesh finishes
 
         mesh = window._session.store.preprocessed()
         face = mesh.rc_joints["joint"].bottom_column_node
@@ -1005,12 +1014,28 @@ class TestTableAndFigureViews:
         assert not window._anim_timer.isActive()
 
     def test_a_cyclic_result_registers_a_hysteresis_figure(self, window):
-        """A cyclic (protocol) payload becomes a hysteresis figure."""
+        """A cyclic (protocol) payload becomes a deformed-shape view + hysteresis."""
+        from examples.sample_model import make_sample_model
         from fea_toolkit.analysis.base import AnalysisResult
+        from fea_toolkit.opensees.preprocessor import preprocess_model
+
+        mesh = preprocess_model(make_sample_model(), {"split_elements": True})
+        window._session.store.set_preprocessed(mesh)
+        node_tags = [node.node_tag for node in mesh.nodes.values()]
+        field = dict.fromkeys(node_tags, (0.004, 0.0, 0.0))
+        frame_forces = {
+            eid: {
+                f"{comp}_{end}": 1.0
+                for comp in ("fx", "fy", "fz", "mx", "my", "mz")
+                for end in ("i", "j")
+            }
+            for eid in mesh.frame_elements
+        }
 
         payload = AnalysisResult(
             name="Cyclic",
             analysis_type="CyclicAnalysis",
+            metadata={"direction": "X"},
             data={
                 "step": [0, 1, 2, 3],
                 "control_disp": [0.0, 0.01, -0.01, 0.02],
@@ -1019,11 +1044,33 @@ class TestTableAndFigureViews:
                 "control_node": 12,
                 "dof": 1,
                 "lateral_load_type": "cyclic",
+                "step_results": [
+                    {
+                        "step": 1,
+                        "node_displacements": dict.fromkeys(node_tags, (0.001, 0.0, 0.0)),
+                        "frame_forces": frame_forces,
+                    },
+                    {"step": 2, "node_displacements": field, "frame_forces": frame_forces},
+                ],
             },
         )
         window._results_presenter.show_cyclic_result("Cyclic", payload)
         assert window._session.views.get("table:cyclic") is not None
         assert window._session.views.get("figure:cyclic_hysteresis") is not None
+        shape = window._session.views.get("results:Cyclic-X")
+        assert shape is not None, "cyclic registered no deformed-shape view"
+        assert shape.parent == "table:cyclic"
+        repo = window._session.views.results("results:Cyclic-X")
+        assert repo.has_displacements("Cyclic-X")
+        # The per-step history is threaded through, so the right-click charts
+        # (member force hysteresis, node displacement history) are offered.
+        from fea_toolkit.gui.controllers.object_report import (
+            has_pushover_displacements,
+            has_pushover_forces,
+        )
+
+        assert has_pushover_displacements(repo, "Cyclic-X") is True
+        assert has_pushover_forces(repo, "Cyclic-X") is True
 
     def test_a_performance_point_result_registers_a_pp_table(self, window):
         """A performance-point payload becomes a pp table (and ADRS figures)."""

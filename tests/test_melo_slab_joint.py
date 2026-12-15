@@ -217,15 +217,29 @@ def test_build_model_meshes_to_six_face_joint3d_spec():
 
 
 def test_benchmark_recipe_opens_the_melo_slab_joint():
-    """``benchmark_recipe('melo_slab_joint')`` (build_model → mesh) yields the joint."""
+    """``benchmark_recipe('melo_slab_joint')`` presets build_model + mesh + cyclic_push.
+
+    Only ``build_model`` is pre-run (the "pre-filled" recipe): the mesh and the
+    cyclic analysis are present — with the control node, material and ladder
+    filled in — but left for the user to edit and run.
+    """
     from examples.sample_model import make_sample_model
     from fea_toolkit.benchmarks.catalogue import benchmark_recipe
     from fea_toolkit.workflow import run_recipe
 
     recipe = benchmark_recipe("melo_slab_joint")
+    assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
+    assert [step.enabled for step in recipe.steps] == [True, False, False]
+    assert recipe.steps[2].params["control_node_id"] == "ctop"
+    assert recipe.steps[2].params["material_type"] == "rc"
+    assert recipe.steps[2].params["curve"] == [[0.01, 4], [-0.01, 8]]
+
     run = run_recipe(recipe, make_sample_model())
-    assert run.results[0].kind == "model"
-    assert run.results[1].kind == "geometry"
+    assert run.results[0].kind == "model"  # only build_model pre-ran
+
+    # Enabling the mesh step (as ticking + running does) yields the joint.
+    recipe.set_enabled(1, True)
+    run = run_recipe(recipe, make_sample_model())
     assert run.document.model.rc_joints["joint"].tier == "joint3d"
 
 

@@ -16,6 +16,7 @@ import pytest
 from fea_toolkit.benchmarks.catalogue import (
     BENCHMARK_ENTRIES,
     STATUS_BADGES,
+    benchmark_for_builder,
     benchmark_recipe,
     builder_recipe,
     get_benchmark,
@@ -75,6 +76,36 @@ def test_entry_ids_are_unique_and_resolvable() -> None:
         assert entry.status in STATUS_BADGES
 
 
+def test_example_reference_approach_pairs_are_unique() -> None:
+    """An example is one (reference, approach) pair — the pair is unique.
+
+    A reference may recur across examples (paired with different approaches)
+    and an approach may recur (paired with different references), but the same
+    (reference, approach) pair must not appear twice.
+    """
+    pairs = [
+        (entry.reference, entry.approach)
+        for entry in BENCHMARK_ENTRIES
+        if entry.reference is not None and entry.approach is not None
+    ]
+    assert pairs, "expected at least one example to declare a reference/approach pair"
+    assert len(pairs) == len(set(pairs)), "duplicate (reference, approach) pair"
+
+
+def test_joint_examples_declare_reference_and_approach() -> None:
+    """Each validated joint example names its paper's specimen and approach."""
+    cases = {
+        "lowes_altoontash_joint": ("Park–Ruitong (1988) Unit 1", "native beamColumnJoint"),
+        "kim_lafave_song_joint": ("Kim–LaFave–Song (2009) default specimen", "Joint3D"),
+        "melo_joint": ("Melo et al. (2021) C-noSLT", "Joint3D"),
+        "melo_slab_joint": ("Melo et al. (2021) C1 & C-EC8", "Joint3D"),
+    }
+    for benchmark_id, (reference, approach) in cases.items():
+        entry = get_benchmark(benchmark_id)
+        assert entry.reference == reference, benchmark_id
+        assert entry.approach == approach, benchmark_id
+
+
 def test_benchmark_recipe_presets_build_model_then_mesh() -> None:
     recipe = benchmark_recipe("ik2005_generic_frame")
     assert [step.verb for step in recipe.steps] == ["build_model", "mesh"]
@@ -116,6 +147,41 @@ def test_builder_recipe_presets_build_model_then_mesh() -> None:
 def test_benchmark_recipe_carries_the_fixed_builder_params() -> None:
     recipe = benchmark_recipe("sac_imk_collapse_ida")
     assert recipe.steps[0].params == {"builder": "sac", "building": 3, "backbone": "imk"}
+
+
+def test_benchmark_recipe_prefills_analysis_steps_disabled() -> None:
+    """A benchmark with ``analysis_steps`` opens pre-filled: build_model only."""
+    recipe = benchmark_recipe("melo_slab_joint")
+    assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
+    assert [step.enabled for step in recipe.steps] == [True, False, False]
+    assert recipe.steps[2].params == {
+        "control_node_id": "ctop",
+        "material_type": "rc",
+        "curve": [[0.01, 4], [-0.01, 8]],
+    }
+
+
+def test_joint_benchmarks_prefill_a_cyclic_push_step() -> None:
+    """Each RC-joint benchmark opens with a pre-filled ``cyclic_push`` step."""
+    cases = {
+        "melo_slab_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
+        "melo_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
+        "kim_lafave_song_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
+        "lowes_altoontash_joint": ("3", [[10, 100], [-10, 200]]),
+    }
+    for benchmark_id, (control, curve) in cases.items():
+        recipe = benchmark_recipe(benchmark_id)
+        assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
+        assert [step.enabled for step in recipe.steps] == [True, False, False]
+        assert recipe.steps[2].params["control_node_id"] == control
+        assert recipe.steps[2].params["curve"] == curve
+
+
+def test_benchmark_for_builder_resolves_a_unique_builder() -> None:
+    assert benchmark_for_builder("melo_slab_joint").id == "melo_slab_joint"
+    # "sac" builds three benchmarks — not unique, so no single entry is returned.
+    assert benchmark_for_builder("sac") is None
+    assert benchmark_for_builder("no_such_builder") is None
 
 
 def test_benchmark_recipe_rejects_a_non_openable_benchmark() -> None:

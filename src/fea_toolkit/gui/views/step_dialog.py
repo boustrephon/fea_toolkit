@@ -289,7 +289,12 @@ class StepDialog(QDialog):
             widget.setValue(float(value))
         else:
             widget = QLineEdit(self)
-            widget.setText(str(value))
+            if value is None and getattr(spec, "allow_none", False):
+                # A None-valued literal parameter (e.g. the mesh ``joint_shear_panel``
+                # envelope) seeds an empty field, not the string ``"None"``.
+                widget.setText("")
+            else:
+                widget.setText(str(value))
             if kind in _LITERAL_TYPES:
                 widget.editingFinished.connect(self._validate)
         if spec.help:
@@ -550,13 +555,21 @@ class StepDialog(QDialog):
         return self._literal_value(name)
 
     def _literal_value(self, name: str) -> Any:
-        """Parse a free-form dict/list field, refusing text that will not parse."""
+        """Parse a free-form dict/list field, refusing text that will not parse.
+
+        An ``allow_none`` parameter left blank (or written ``None``) reads back
+        as ``None`` — its declared default — rather than a parse error.
+        """
         spec = self._spec.params[name]
         text = self._widgets[name].text()
+        if spec.allow_none and not text.strip():
+            return None
         try:
             parsed = ast.literal_eval(text)
         except (ValueError, SyntaxError) as exc:
             raise ValueError(f"expected a {spec.type.__name__} literal, got {text!r}") from exc
+        if parsed is None and spec.allow_none:
+            return None
         if not isinstance(parsed, spec.type):
             raise ValueError(f"expected a {spec.type.__name__}, got {type(parsed).__name__}")
         return parsed

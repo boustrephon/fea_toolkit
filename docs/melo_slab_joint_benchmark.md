@@ -64,6 +64,50 @@ The C-EC8 gap is the untabulated slab reinforcement: the slab's contribution
 to the beam's effective flange is not fully specified in the published tables,
 so the beam-side capacity is under-predicted.
 
+## Running it from the GUI
+
+**File ▸ Open example…** → *Melo full-scale RC joint + slab (C1/C-EC8,
+Joint3D)* presets a **pre-filled recipe** — `build_model`, `mesh` and
+`cyclic_push` — and runs only `build_model`, so the cruciform appears
+immediately and the recipe is ready to edit or run:
+
+1. **`build_model`** — pre-run; it un-ticks itself after running, so a later
+   Run logs it `skipped (disabled)` (expected, not a fault).
+2. **`mesh`** — present but not run; tick it to prepare the six-face topology.
+3. **`cyclic_push`** — present but not run, already filled in with
+   **`control_node_id` = `ctop`**, **`material_type` = `rc`** and
+   **`curve` = `[[0.01, 4], [-0.01, 8]]`** (metres, the model is N·m·Pa; there
+   is no default, so this is the study ladder to edit).
+
+Tick `mesh` and press **Run** (or **Recipe ▸ Run recipe**, `Ctrl+Shift+R`).
+`cyclic_push` is the production-pipeline spelling of the `cyclic()` study; it
+needs OpenSeesPy **in-process** and — not being an Analysis-menu preset — is
+reached through the Recipe dock (the pre-filled step above, or the **Add**
+menu).
+
+The run first shows a one-row **summary table** (**Control node / DOF /
+Steps** — e.g. `3, 1, 13`), which is *not* the plot.  Under it, in the Model
+Tree's **DataViews** group, two **nested views** are added: **Cyclic-X** (the
+final converged deformed shape — the queryable frame, shown by default) and
+**Cyclic push — hysteresis** (the `control_disp` vs `base_shear` loop).  Expand
+the *Cyclic push* row and click either to show it in the central area.
+
+On the **Cyclic-X** frame, right-click a **node** → **Chart displacement
+history…** and a **member** → **Chart force history…** to read the recorded
+per-step history (the member end-force and node-displacement time series).
+
+`cyclic_push` needs OpenSeesPy **in-process** (the separate-build out-of-process
+runner does not support it).
+
+> ⚠️ **Convergence.**  The `Joint3D` joints (`melo_slab_joint`, `melo_joint`,
+> `kim_lafave_song_joint`) run the cyclic `SP` + `Path` push with `rc` — both
+> `rc` and `steel` converge (the two build the same fibre sections through the
+> cyclic runner).  The **Lowes–Altoontash joint** (native `beamColumnJoint`) also
+> converges, but only at a **fine step** — the element fails its internal state
+> determination at coarser steps under load reversal, so its pre-filled curve
+> uses **0.1 mm** steps (`[[10, 100], [-10, 200]]`), matching the paper's
+> `dstep` (see `lowes_altoontash_benchmark.md` §reversed-cyclic).
+
 ## Status and next steps
 
 - ✅ Six-face build-and-run lands (2026-12-12) — gated on
