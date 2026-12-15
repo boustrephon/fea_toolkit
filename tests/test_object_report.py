@@ -24,6 +24,7 @@ from fea_toolkit.gui.controllers.object_report import (
     node_history_figure,
     node_report,
     node_units_label,
+    pushover_case_segment,
 )
 from fea_toolkit.io.results_repository import NpzResultsRepository
 
@@ -119,6 +120,8 @@ def _pushover_repository():
         prefix + "frame_sap_id": np.array(["F1"], dtype=str),
         prefix + "frame_mz_i": np.array([[1.0], [2.0]]),
         prefix + "frame_mz_j": np.array([[-1.0], [-2.0]]),
+        prefix + "frame_my_i": np.array([[1.5], [3.0]]),
+        prefix + "frame_my_j": np.array([[-1.5], [-3.0]]),
         prefix + "node_tag": np.array([1, 2], dtype=int),
         prefix + "node_disp_x": np.array([[0.0, 0.0], [0.1, 0.08]]),
         prefix + "node_disp_y": np.zeros((2, 2)),
@@ -137,13 +140,70 @@ def test_has_pushover_forces_is_the_cheap_pre_check():
     assert has_pushover_displacements(repo, "DEAD") is False
 
 
+def _cyclic_repository():
+    """A two-step cyclic archive under ``pushover/X/cyclic/`` (the cyclic view)."""
+    geometry = {
+        "node_tag": np.array([1, 2], dtype=int),
+        "node_sap_id": np.array(["10", "20"], dtype=str),
+        "node_x": np.zeros(2),
+        "node_y": np.zeros(2),
+        "node_z": np.array([0.0, 3.0]),
+        "frame_eid": np.array([11], dtype=int),
+        "frame_sap_id": np.array(["F1"], dtype=str),
+        "frame_sec_name": np.array(["UB300"], dtype=str),
+        "frame_parent_sap_id": np.array([""], dtype=str),
+        "frame_node_i": np.array([1], dtype=int),
+        "frame_node_j": np.array([2], dtype=int),
+        "static_case_labels": np.array(["Cyclic-X"], dtype=str),
+    }
+    prefix = "pushover/X/cyclic/"
+    data = {
+        **geometry,
+        prefix + "step": np.array([0, 1], dtype=int),
+        prefix + "control_disp": np.array([0.0, 0.1]),
+        prefix + "frame_sap_id": np.array(["F1"], dtype=str),
+        prefix + "frame_mz_i": np.array([[1.0], [2.0]]),
+        prefix + "frame_mz_j": np.array([[-1.0], [-2.0]]),
+        prefix + "node_tag": np.array([1, 2], dtype=int),
+        prefix + "node_disp_x": np.array([[0.0, 0.0], [0.1, 0.08]]),
+        prefix + "node_disp_y": np.zeros((2, 2)),
+        prefix + "node_disp_z": np.zeros((2, 2)),
+    }
+    return NpzResultsRepository(data)
+
+
+def test_pushover_case_segment_parses_pushover_and_cyclic():
+    assert pushover_case_segment("Pushover+X-uniform") == ("+X", "uniform")
+    assert pushover_case_segment("Pushover-Y-mode1") == ("-Y", "mode1")
+    assert pushover_case_segment("Cyclic-X") == ("X", "cyclic")
+    assert pushover_case_segment("DEAD") is None
+    assert pushover_case_segment("Cyclic-") is None
+
+
+def test_cyclic_case_offers_history_and_hysteresis_charts():
+    repo = _cyclic_repository()
+    assert has_pushover_forces(repo, "Cyclic-X") is True
+    assert has_pushover_displacements(repo, "Cyclic-X") is True
+    assert frame_hysteresis_figure(repo, "Cyclic-X", "F1") is not None
+    assert node_history_figure(repo, "Cyclic-X", "10") is not None
+
+
 def test_frame_hysteresis_figure_draws_both_ends():
     figure = frame_hysteresis_figure(_pushover_repository(), "Pushover+X-uniform", "F1")
     assert figure is not None
     ax = figure.axes[0]
-    assert ax.get_xlabel() == "Control displacement"
+    assert ax.get_xlabel() == "Step"
     labels = [t.get_text() for t in ax.get_legend().get_texts()]
     assert labels == ["MZ I-end", "MZ J-end"]
+
+
+def test_frame_hysteresis_figure_draws_multiple_quantities():
+    figure = frame_hysteresis_figure(
+        _pushover_repository(), "Pushover+X-uniform", "F1", quantities=("my", "mz")
+    )
+    assert figure is not None
+    labels = [t.get_text() for t in figure.axes[0].get_legend().get_texts()]
+    assert labels == ["MY I-end", "MY J-end", "MZ I-end", "MZ J-end"]
 
 
 def test_frame_hysteresis_figure_returns_none_for_an_unrecorded_member():
@@ -155,7 +215,7 @@ def test_node_history_figure_draws_one_component():
     figure = node_history_figure(_pushover_repository(), "Pushover+X-uniform", "10")
     assert figure is not None
     assert len(figure.axes[0].lines) == 2  # one data line + the zero axis
-    assert figure.axes[0].get_xlabel() == "Control displacement"
+    assert figure.axes[0].get_xlabel() == "Step"
     assert node_history_figure(_pushover_repository(), "Pushover+X-uniform", "missing") is None
 
 

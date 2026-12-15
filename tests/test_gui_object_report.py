@@ -512,3 +512,28 @@ def test_report_for_pick_reads_the_picked_areas_corner_forces(window, tmp_path, 
     assert table.columns == ("Corner", "Fx", "Fy", "Fz", "Mx", "My", "Mz")
     assert table.rows[0] == ("Corner 1 (node 10)", "1", "2", "3", "4", "5", "6")
     assert table.rows[3][0] == "Corner 4 (node 40)"
+
+
+def test_the_force_history_dialog_offers_a_component_selector(qapp, monkeypatch):
+    """The check-box menu defaults to Mz and overrides My + Mz together."""
+    from fea_toolkit.gui.controllers import object_report
+    from fea_toolkit.gui.views.force_history_dialog import ForceHistoryDialog
+
+    def fake_figure(repository, case, elem_id, *, quantities=("mz",)):
+        from matplotlib.figure import Figure
+
+        figure = Figure()
+        figure.add_subplot(111)
+        return figure
+
+    monkeypatch.setattr(object_report, "frame_hysteresis_figure", fake_figure)
+
+    dialog = ForceHistoryDialog(None, "Cyclic-X", "b2")
+    assert dialog._component_button.text() == "Mz"
+    assert dialog._canvas is not None
+
+    my_action = next(a for a in dialog._menu.actions() if a.text() == "My")
+    my_action.setChecked(True)
+    assert dialog._component_button.text() == "My, Mz"
+    assert dialog._canvas is not None
+    dialog.close()

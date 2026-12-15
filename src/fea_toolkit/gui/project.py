@@ -383,6 +383,26 @@ def pushover_displacement_arrays(mesh: Any, pushover_nodal_displacements: dict) 
     )
 
 
+def cyclic_displacement_arrays(mesh: Any, direction: str, field: dict) -> dict:
+    """Marshal a cyclic run's final shape into a ``static/Cyclic-<direction>`` case.
+
+    The final converged step's node-displacement field (``{node_tag: (dx, dy,
+    dz)}``) is written as one static-shaped case over the mesh's geometry, so a
+    cyclic result gets the same queryable deformed-shape view a monotonic
+    pushover direction does.
+
+    Args:
+        mesh: The ``MeshModel`` (or ``SAPModelData``) the field is keyed to.
+        direction: Push direction label (``"X"`` / ``"Y"`` / ``"Z"``).
+        field: ``{node_tag: (dx, dy, dz)}`` displacements at the final step.
+
+    Returns:
+        The geometry arrays, ``static_case_labels`` (``Cyclic-<direction>``)
+        and one ``static/Cyclic-<direction>/node_*`` block.
+    """
+    return _displacement_cases(mesh, {(direction, "cyclic"): field}, [f"Cyclic-{direction}"])
+
+
 def figures_payload(pushover: dict, label: str = "Pushover") -> dict:
     """Build the ``figures.json`` payload from pushover per-direction data.
 

@@ -17,6 +17,7 @@ from fea_toolkit.gui.controllers.view_registry import FIGURE, GEOMETRY, RESULTS,
 from fea_toolkit.gui.project import (
     build_manifest,
     collect_project_results,
+    cyclic_displacement_arrays,
     detect_model_format,
     figure_identity,
     figures_payload,
@@ -338,6 +339,21 @@ def test_pushover_displacement_arrays_build_static_shaped_cases():
     assert list(arrays["static_case_labels"]) == ["Pushover+X-uniform", "Pushover-X-uniform"]
     assert len(arrays["static/Pushover+X-uniform/node_dx"]) == len(node_tags)
     assert arrays["static/Pushover+X-uniform/node_dx"][0] == 0.003
+
+
+def test_cyclic_displacement_arrays_build_a_static_shaped_case():
+    """A cyclic run's final shape becomes a ``static/Cyclic-X/node_*`` case."""
+    from examples.sample_model import make_sample_model
+
+    mesh = make_sample_model()
+    node_tags = [node.node_tag for node in mesh.nodes.values()]
+    field = dict.fromkeys(node_tags, (0.003, 0.0, 0.0))
+
+    arrays = cyclic_displacement_arrays(mesh, "X", field)
+
+    assert list(arrays["static_case_labels"]) == ["Cyclic-X"]
+    assert len(arrays["static/Cyclic-X/node_dx"]) == len(node_tags)
+    assert arrays["static/Cyclic-X/node_dx"][0] == 0.003
 
 
 def test_pushover_step_results_round_trip_through_the_bundle(tmp_path):

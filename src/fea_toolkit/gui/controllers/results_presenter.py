@@ -540,11 +540,14 @@ class ResultsPresenter:
         self._log(f"{label}: added {len(views)} ADRS figure(s).")
 
     def show_cyclic_result(self, label: str, payload: Any) -> None:
-        """Summarise a cyclic (protocol) run as a hysteresis figure.
+        """Summarise a cyclic (protocol) run as a deformed shape + hysteresis.
 
         The ``cyclic_push`` verb's payload is a flat per-step dict
-        (``control_disp`` vs ``base_shear``) — the imposed-displacement
-        hysteresis, plotted directly.
+        (``control_disp`` vs ``base_shear``) plus the per-step
+        ``node_displacements`` the runner recorded.  The final converged shape
+        becomes a queryable ``results`` view (the deformed frame), and the
+        imposed-displacement history is plotted as a hysteresis figure — both
+        nested under the summary table, with the frame shown.
         """
         from ...workflow.steps import Table
 
@@ -555,6 +558,15 @@ class ResultsPresenter:
             self._log(f"{label}: the cyclic run recorded no hysteresis.", "warn")
             return
         self._log(f"{label}: complete ({len(ctrl)} steps).")
+        statuses = data.get("status") or []
+        if statuses and any(int(s) != 0 for s in statuses):
+            failed = next(i for i, s in enumerate(statuses) if int(s) != 0)
+            self._log(
+                f"{label}: did not converge at step {failed} (status "
+                f"{statuses[failed]}) — the hysteresis and deformed shape may be "
+                "truncated or empty.",
+                "warn",
+            )
 
         self.show_table_result(
             label,
@@ -572,6 +584,36 @@ class ResultsPresenter:
         )
         table_key = _table_key(label)
 
+        # ── Deformed shape (the queryable frame view) ───────────────
+        shape_view = None
+        step_results = data.get("step_results") or []
+        mesh = self._session.store.preprocessed() if self._session.store is not None else None
+        if mesh is not None and step_results and step_results[-1].get("node_displacements"):
+            from ...io.npz_writer import collect_pushover_arrays
+            from ..project import cyclic_displacement_arrays
+
+            direction = (getattr(payload, "metadata", None) or {}).get("direction") or "X"
+            # The final converged shape is the queryable frame view; the full
+            # per-step history is threaded into the same archive so the animate
+            # toggle and the right-click history/hysteresis charts can read it
+            # (the same path the monotonic pushover uses).
+            arrays = cyclic_displacement_arrays(
+                mesh, direction, step_results[-1]["node_displacements"]
+            )
+            arrays.update(
+                collect_pushover_arrays(
+                    mesh,
+                    step_results,
+                    direction=direction,
+                    load_type="cyclic",
+                    pushover_results=data,
+                )
+            )
+            cases = self.show_results_archive(label, arrays, parent=table_key, show=False)
+            if cases:
+                shape_view = self._session.views.get(f"{_RESULTS_KEY_PREFIX}{cases[0]}")
+
+        # ── Hysteresis figure (the additional option) ───────────────
         from matplotlib.backends.backend_agg import FigureCanvasAgg
         from matplotlib.figure import Figure
 
@@ -592,6 +634,12 @@ class ResultsPresenter:
             activate=False,
         )
         self._log(f"{label}: added hysteresis figure.")
+
+        # Show the frame last: the show rebuilds the Model Tree, so the nested
+        # hysteresis figure (and shape view) appear, and the queryable deformed
+        # frame is the active view rather than the bare summary table.
+        if shape_view is not None:
+            self._show_view(shape_view)
 
     def show_performance_point_result(self, label: str, payload: Any) -> None:
         """Summarise a CSM performance-point run as a pp table + ADRS figures.
@@ -834,8 +882,9 @@ class ResultsPresenter:
         # rather than the user having to guess which Analysis-menu entry to use.
         if getattr(mesh_model, "rc_joints", None):
             self._log(
-                "This model has RC joint(s). To run the pushover analysis, use "
-                "Analysis \u25b8 Pushover (a modal step is added automatically)."
+                "This model has RC joint(s). To run the joint hysteresis, add a "
+                "cyclic_push step from the Recipe dock (Analysis \u25b8 Pushover "
+                "runs a monotonic capacity curve instead)."
             )
         # Record the preprocessed model on the store, so Analysis ▸ Run uses the
         # topology just displayed rather than preprocessing again (P27,

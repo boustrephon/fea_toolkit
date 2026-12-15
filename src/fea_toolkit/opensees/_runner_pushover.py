@@ -1224,6 +1224,17 @@ class PushoverRunnerMixin:
         re-creation unload hazard documented on that method is avoided entirely
         because ``sp`` is a hard constraint.
 
+        Note that this runner does **not** step-halve a failed step (the
+        standalone reversed-cyclic study in
+        ``benchmarks/lowes_altoontash_cruciform.py`` does): each
+        ``CurveSegment`` substep is one ``LoadControl`` increment, taken
+        verbatim.  Force-based members (the native ``beamColumnJoint``,
+        ``forceBeamColumn``) fail their internal state determination at coarse
+        steps under load reversal, so a protocol that exercises them must
+        author fine substeps — e.g. 0.1 mm, the Lowes–Altoontash paper's
+        ``dstep`` (the ``lowes_altoontash_joint`` example presets
+        ``curve=[[10, 100], [-10, 200]]`` for exactly this reason).
+
         Args:
             protocol: A ``DisplacementProtocol`` whose ``curve`` is the λ(t)
                 displacement history.
@@ -1369,10 +1380,23 @@ class PushoverRunnerMixin:
         ops.analysis("Static")
 
         # ── Record per step ────────────────────────────────────────
+        record_frames = {
+            eid
+            for eid, fe in self.mesh_model.frame_elements.items()
+            if not getattr(fe, "inactive", False)
+        }
+        record_areas = {
+            aid
+            for aid, ae in self.mesh_model.area_elements.items()
+            if not getattr(ae, "inactive", False)
+        }
+        node_tags = {nd.node_tag for nd in self.mesh_model.nodes.values()}
+
         steps: list[int] = [0]
         ctrl_disps: list[float] = [0.0]
         base_shears: list[float] = [0.0]
         statuses: list[int] = [0]
+        step_results: list[dict[str, Any]] = []
         element_forces_history: list[dict[int, dict[str, float]]] = []
         if record_element_forces:
             element_forces_history.append(self.extract_static_element_forces())
@@ -1398,6 +1422,17 @@ class PushoverRunnerMixin:
                 ctrl_disps.append(values[step])
             base_shears.append(self._base_shear_at(dof))
             statuses.append(int(ok))
+            step_results.append(
+                _record_step(
+                    self,
+                    step,
+                    record_frames,
+                    record_areas,
+                    node_tags=node_tags,
+                    record_frame_forces=True,
+                    record_shell_forces=False,
+                )
+            )
             if record_element_forces:
                 element_forces_history.append(self.extract_static_element_forces())
 
@@ -1410,6 +1445,7 @@ class PushoverRunnerMixin:
             "dof": dof,
             "lateral_load_type": "cyclic",
             "protocol": {"name": protocol.name, "analysis_kind": protocol.analysis_kind},
+            "step_results": step_results,
             **({"element_forces_history": element_forces_history} if record_element_forces else {}),
         }
 

@@ -100,13 +100,13 @@ from .controllers.object_report import (
     area_report,
     force_unit_label,
     frame_diagram_figure,
-    frame_hysteresis_figure,
     frame_report_scopes,
     has_pushover_displacements,
     has_pushover_forces,
     node_history_figure,
     node_report,
     node_units_label,
+    pushover_case_segment,
 )
 from .controllers.project_controller import ProjectController
 from .controllers.recent_files import (
@@ -1166,11 +1166,11 @@ class MainWindow(QMainWindow):
 
         history = self._hysteresis_for_pick(interaction, device_xy)
         if history is not None:
-            history_label, figure_builder = history
+            history_label, history_kind, history_payload = history
             history_action = menu.addAction(history_label)
             history_action.triggered.connect(
-                lambda _checked=False, lbl=history_label, b=figure_builder: (
-                    self._show_picked_figure(lbl, b)
+                lambda _checked=False, k=history_kind, p=history_payload: self._show_history_chart(
+                    k, p
                 )
             )
 
@@ -1249,14 +1249,18 @@ class MainWindow(QMainWindow):
                 return "Report corner forces…", table, force_unit_label(repository), None, None
         return None
 
-    def _hysteresis_for_pick(self, interaction: Any, device_xy: Any) -> Optional[tuple[str, Any]]:
-        """``(action_label, figure_builder)`` for a pushover history chart, or ``None``.
+    def _hysteresis_for_pick(
+        self, interaction: Any, device_xy: Any
+    ) -> Optional[tuple[str, str, tuple]]:
+        """``(action_label, kind, payload)`` for a pushover history chart, or ``None``.
 
         Complements :meth:`_report_for_pick` with the per-step (protocol) charts:
         a frame under the cursor in a pushover/cyclic results view offers a
-        force-hysteresis chart, and a node offers a displacement-history chart —
-        each read from the retained ``pushover/<direction>/<load_type>/…``
-        per-step arrays, so only while the active view recorded that history.
+        force-history chart (``kind="force"``), and a node offers a
+        displacement-history chart (``kind="node"``) — each read from the
+        retained ``pushover/<direction>/<load_type>/…`` per-step arrays, so only
+        while the active view recorded that history.  The payload is
+        ``(repository, case, label)`` for the opener to consume.
         """
         if self._viewer is None or self._selection_index is None:
             return None
@@ -1276,28 +1280,32 @@ class MainWindow(QMainWindow):
         case = active.case
 
         if category == "frames" and has_pushover_forces(repository, case):
-
-            def figure(quantity="mz", _label=label, _case=case, _repo=repository):
-                return frame_hysteresis_figure(_repo, _case, _label, quantity=quantity)
-
-            return f"Chart hysteresis ({label})…", figure
+            return f"Chart force history ({label})…", "force", (repository, case, label)
 
         if category == "nodes" and has_pushover_displacements(repository, case):
-
-            def figure(_label=label, _case=case, _repo=repository):
-                return node_history_figure(_repo, _case, _label)
-
-            return f"Chart displacement history ({label})…", figure
+            return f"Chart displacement history ({label})…", "node", (repository, case, label)
 
         return None
 
-    def _show_picked_figure(self, label: str, builder: Any) -> None:
-        """Build *builder*'s figure and register it as a figure view."""
-        figure = builder()
+    def _show_history_chart(self, kind: str, payload: tuple) -> None:
+        """Open the picked per-step chart — a force dialog or a node figure."""
+        repository, case, label = payload
+        if kind == "force":
+            self._show_force_history(repository, case, label)
+            return
+        figure = node_history_figure(repository, case, label)
         if figure is None:
             self.log("No per-step history recorded for that object.", "warn")
             return
-        self._results_presenter.show_figure_result(label, figure)
+        self._results_presenter.show_figure_result(f"Chart displacement history ({label})", figure)
+
+    def _show_force_history(self, repository: Any, case: str, elem_id: str) -> None:
+        """Open the force-history dialog for *elem_id* with a component selector."""
+        from .views.force_history_dialog import ForceHistoryDialog
+
+        dialog = ForceHistoryDialog(repository, case, elem_id, parent=self)
+        dialog.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        dialog.show()
 
     def _show_object_report(
         self,
@@ -2746,11 +2754,17 @@ class MainWindow(QMainWindow):
         and the Model Tree (the user-choice ``build_model`` parameters — e.g.
         the frame code — are edited in the step dialog, then re-run).
         """
-        from ..benchmarks.catalogue import benchmark_recipe, builder_recipe
+        from ..benchmarks.catalogue import (
+            benchmark_for_builder,
+            benchmark_recipe,
+            builder_recipe,
+        )
 
         if example_id.startswith("builder:"):
             builder = example_id[len("builder:") :]
-            self._recipe_controller.panel.set_recipe(builder_recipe(builder))
+            entry = benchmark_for_builder(builder)
+            recipe = benchmark_recipe(entry.id) if entry is not None else builder_recipe(builder)
+            self._recipe_controller.panel.set_recipe(recipe)
             self.log(f"Building example {builder!r} …")
         else:
             try:
@@ -3679,25 +3693,21 @@ class MainWindow(QMainWindow):
             self._viewer.clear_deformed()
 
     def _pushover_step_frames(self, repository: Any, case: str) -> list:
-        """Per-step displacement fields for a pushover case, or ``[]`` otherwise.
+        """Per-step displacement fields for a pushover/cyclic case, else ``[]``.
 
-        A pushover results view carries its full
+        A pushover (or cyclic) results view carries its full
         ``pushover/<direction>/<load_type>/node_disp_*`` history (threaded through
-        ``ResultsPresenter.show_pushover_result``); this turns it into
-        ``[{node_id: (dx, dy, dz)}]`` per recorded step so the animation can step
-        through it.  Non-pushover cases return ``[]``.
+        ``ResultsPresenter.show_pushover_result`` / ``show_cyclic_result``); this
+        turns it into ``[{node_id: (dx, dy, dz)}]`` per recorded step so the
+        animation can step through it.  Non-pushover/cyclic cases return ``[]``.
         """
         import numpy as np
 
-        if not case.startswith("Pushover"):
+        parsed = pushover_case_segment(case)
+        if parsed is None:
             return []
+        direction, load_type = parsed
         raw = repository.to_arrays()
-        rest = case[len("Pushover") :]
-        if len(rest) >= 4 and rest[2] == "-":
-            direction, load_type = rest[:2], rest[3:]
-        else:
-            # Legacy case label without a load type.
-            direction, load_type = rest, "uniform"
         dx = raw.get(f"pushover/{direction}/{load_type}/node_disp_x")
         tags = raw.get(f"pushover/{direction}/{load_type}/node_tag")
         if dx is None or tags is None:
