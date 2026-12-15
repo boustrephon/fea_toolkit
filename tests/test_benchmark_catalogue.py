@@ -167,7 +167,20 @@ def test_joint_benchmarks_prefill_a_cyclic_push_step() -> None:
         "melo_slab_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
         "melo_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
         "kim_lafave_song_joint": ("ctop", [[0.01, 4], [-0.01, 8]]),
-        "lowes_altoontash_joint": ("3", [[10, 100], [-10, 200]]),
+        "lowes_altoontash_joint": (
+            "3",
+            [
+                [10, 100],
+                [-10, 200],
+                [10, 200],
+                [30, 200],
+                [-30, 600],
+                [30, 600],
+                [60, 300],
+                [-60, 1200],
+                [60, 1200],
+            ],
+        ),
     }
     for benchmark_id, (control, curve) in cases.items():
         recipe = benchmark_recipe(benchmark_id)

@@ -102,11 +102,12 @@ runner does not support it).
 > ⚠️ **Convergence.**  The `Joint3D` joints (`melo_slab_joint`, `melo_joint`,
 > `kim_lafave_song_joint`) run the cyclic `SP` + `Path` push with `rc` — both
 > `rc` and `steel` converge (the two build the same fibre sections through the
-> cyclic runner).  The **Lowes–Altoontash joint** (native `beamColumnJoint`) also
-> converges, but only at a **fine step** — the element fails its internal state
-> determination at coarser steps under load reversal, so its pre-filled curve
-> uses **0.1 mm** steps (`[[10, 100], [-10, 200]]`), matching the paper's
-> `dstep` (see `lowes_altoontash_benchmark.md` §reversed-cyclic).
+> cyclic runner).  The **Lowes–Altoontash joint** (native `beamColumnJoint`)
+> runs the benchmark's three-amplitude protocol (10/30/60 mm
+> push–reverse–reload) at **0.1 mm** steps (the paper's `dstep`): the element
+> fails its internal state determination at coarser steps under load reversal,
+> and the cyclic runner refines the curve on non-convergence (see
+> `lowes_altoontash_benchmark.md` §reversed-cyclic).
 
 ## Status and next steps
 

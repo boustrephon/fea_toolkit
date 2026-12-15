@@ -213,11 +213,23 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
                 {
                     "control_node_id": "3",
                     "material_type": "rc",
-                    # 0.1 mm steps (the paper's ``dstep``): the native
-                    # beamColumnJoint fails its internal state determination at
-                    # coarser steps under load reversal — see
-                    # lowes_altoontash_benchmark.md §reversed-cyclic.
-                    "curve": [[10, 100], [-10, 200]],
+                    # The benchmark's reversed-cyclic protocol (Lowes–Altoontash
+                    # PR1: peaks 10/30/60 mm, push–reverse–reload) at the paper's
+                    # 0.1 mm ``dstep`` — the native beamColumnJoint fails its
+                    # internal state determination at coarser steps under load
+                    # reversal; the cyclic runner refines the curve on
+                    # non-convergence.
+                    "curve": [
+                        [10, 100],
+                        [-10, 200],
+                        [10, 200],
+                        [30, 200],
+                        [-30, 600],
+                        [30, 600],
+                        [60, 300],
+                        [-60, 1200],
+                        [60, 1200],
+                    ],
                 },
             ),
         ),

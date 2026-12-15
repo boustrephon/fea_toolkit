@@ -467,6 +467,14 @@ def run_cyclic_analysis(
     ``SP`` + ``Path`` prescribed-displacement runner.  Returns the per-step
     hysteresis (``control_disp`` vs ``base_shear``) as an ``AnalysisResult``.
 
+    On non-convergence the facade re-runs the push with each curve leg's step
+    count doubled (a curve-level ``dstep / 2`` fallback): the runner cannot
+    step-halve *in place* — re-creating its ``LoadControl`` integrator resets
+    the pseudo-time and snaps the prescribed displacement back to the curve
+    origin (the unload hazard the ``sp`` constraint otherwise avoids).
+    ``config["cyclic_max_refinements"]`` caps the refinements (default 6, i.e.
+    up to 64× the authored step count).
+
     Args:
         mesh_model: Pre-processed topology from the Preprocessor.
         protocol: A :class:`~fea_toolkit.model.load_protocol.DisplacementProtocol`.
@@ -486,25 +494,57 @@ def run_cyclic_analysis(
     Returns:
         :class:`AnalysisResult` (``analysis_type="CyclicAnalysis"``).
     """
+    from dataclasses import replace
+
+    from fea_toolkit.model.load_protocol import CurveSegment
     from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 
     config = config or {}
     builder_cfg = _build_rc_config(config) if material_type == "rc" else dict(config)
 
-    ab = AnalysisBuilder(mesh_model, builder_cfg, log=log)
-    result = ab.run_cyclic_analysis(
-        protocol,
-        gravity_patterns=(
-            {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5}
-            if gravity_patterns is None
-            else gravity_patterns
-        ),
-        direction=direction,
-        control_node_tag=control_node_tag,
-        control_node_id=control_node_id,
-        print_progress=builder_cfg.get("verbose", False),
-        record_element_forces=record_element_forces,
-    )
+    # ── Curve-refinement (step-halving) fallback ──
+    # Each attempt rebuilds a fresh OpenSees domain (build_domain wipes), so
+    # retrying with a finer curve is a clean re-run, never an in-place
+    # integrator re-creation.  Refinement stops when the finer curve either
+    # converges or stalls at the same displacement (a material/element limit —
+    # e.g. the native beamColumnJoint's reversal — rather than a step-size
+    # issue), so a curve that cannot be helped is not re-run to exhaustion.
+    curve = list(protocol.curve)
+    max_refinements = int(builder_cfg.get("cyclic_max_refinements", 6))
+    result: dict = {}
+    prev_progress: Optional[float] = None
+    for _refinement in range(max_refinements + 1):
+        proto = replace(protocol, curve=curve)
+        ab = AnalysisBuilder(mesh_model, builder_cfg, log=log)
+        result = ab.run_cyclic_analysis(
+            proto,
+            gravity_patterns=(
+                {"DEAD": 1.0, "DEAD SDL": 1.0, "LL": 0.5}
+                if gravity_patterns is None
+                else gravity_patterns
+            ),
+            direction=direction,
+            control_node_tag=control_node_tag,
+            control_node_id=control_node_id,
+            print_progress=builder_cfg.get("verbose", False),
+            record_element_forces=record_element_forces,
+        )
+        statuses = result.get("status") or []
+        if statuses and all(int(s) == 0 for s in statuses):
+            break
+        # Progress = the fraction of the curve the push traversed before
+        # stalling.  It is step-size-invariant, so it distinguishes a step-size
+        # failure (coarse curve, progress grows as the curve is refined) from a
+        # material/element limit (the native beamColumnJoint's reversal, which
+        # stalls at the same fraction however fine the curve).
+        ctrl = result.get("control_disp") or []
+        total_steps = sum(seg.n_steps for seg in curve)
+        progress = (len(ctrl) - 1) / total_steps if total_steps else 1.0
+        if prev_progress is not None and progress <= prev_progress + 0.01:
+            break
+        prev_progress = progress
+        curve = [CurveSegment(seg.value, seg.n_steps * 2) for seg in curve]
+
     return AnalysisResult(
         name=name,
         analysis_type="CyclicAnalysis",

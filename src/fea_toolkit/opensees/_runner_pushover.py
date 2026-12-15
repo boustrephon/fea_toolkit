@@ -1224,16 +1224,16 @@ class PushoverRunnerMixin:
         re-creation unload hazard documented on that method is avoided entirely
         because ``sp`` is a hard constraint.
 
-        Note that this runner does **not** step-halve a failed step (the
-        standalone reversed-cyclic study in
-        ``benchmarks/lowes_altoontash_cruciform.py`` does): each
-        ``CurveSegment`` substep is one ``LoadControl`` increment, taken
-        verbatim.  Force-based members (the native ``beamColumnJoint``,
-        ``forceBeamColumn``) fail their internal state determination at coarse
-        steps under load reversal, so a protocol that exercises them must
-        author fine substeps — e.g. 0.1 mm, the Lowes–Altoontash paper's
-        ``dstep`` (the ``lowes_altoontash_joint`` example presets
-        ``curve=[[10, 100], [-10, 200]]`` for exactly this reason).
+        Note that this method cannot step-halve *in place*: re-creating the
+        ``LoadControl`` integrator resets its pseudo-time and snaps the
+        prescribed displacement back to the curve origin (the unload hazard the
+        ``sp`` constraint otherwise avoids).  The facade
+        (:func:`fea_toolkit.analysis.pushover.run_cyclic_analysis`) re-runs the
+        whole push with each leg's step count doubled on non-convergence, so a
+        coarse protocol still converges.  Force-based members (the native
+        ``beamColumnJoint`` / ``forceBeamColumn``) fail their internal state
+        determination at coarse steps under load reversal — 0.1 mm is the
+        Lowes–Altoontash paper's ``dstep``.
 
         Args:
             protocol: A ``DisplacementProtocol`` whose ``curve`` is the λ(t)
