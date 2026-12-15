@@ -794,9 +794,7 @@ def test_per_member_integration_points_override_global():
         # individually — an aggregate list assertion could pass even if the
         # column and beam rules were swapped.
         integ_by_tag = {
-            a[1]: (a[0], a[3])
-            for name, a, _kw in rec.commands
-            if name == "beamIntegration"
+            a[1]: (a[0], a[3]) for name, a, _kw in rec.commands if name == "beamIntegration"
         }
         tag_to_section = {
             builder.frame_tag_map[eid]: sec
