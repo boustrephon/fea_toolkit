@@ -104,6 +104,8 @@ def pattern_has_load(md: SAPModelData, pattern: str, mesh_model: Any = None) -> 
         return True
     if (
         any(ld.pattern == pattern for ld in md.frame_dist_loads)
+        or any(ld.pattern == pattern for ld in md.frame_point_loads)
+        or any(ld.pattern == pattern for ld in md.frame_gravity_loads)
         or any(ld.pattern == pattern for ld in md.joint_loads)
         or any(ld.pattern == pattern for ld in md.area_gravity_loads)
         or any(ld.pattern == pattern for ld in md.area_uniform_loads)

@@ -16,6 +16,8 @@ from examples.sample_model import make_sample_model
 from fea_toolkit.model.load_combinations import classify_combination_refs
 from fea_toolkit.model.sap_data import (
     FrameDistributedLoad,
+    FramePointLoad,
+    GravityLoad,
     LoadCase,
     LoadCombination,
     LoadCombinationEntry,
@@ -194,6 +196,32 @@ def test_pattern_has_load_reads_every_load_family(model):
     assert pattern_has_load(model, "LIVE")  # frame distributed
     assert not pattern_has_load(model, "POND")
     assert pattern_has_load(model, "POND", _Mesh(["POND"]))
+
+
+def test_pattern_has_load_reads_point_and_frame_gravity_loads():
+    """A pattern loaded only by a point load (or a frame gravity load) counts."""
+    from fea_toolkit.analysis.case_listing import pattern_has_load
+
+    md = _empty_model(
+        load_patterns={
+            "PT": LoadPattern("PT", "Live"),
+            "GR": LoadPattern("GR", "Dead"),
+        },
+        frame_point_loads=[
+            FramePointLoad(
+                pattern="PT",
+                frame_id="1",
+                direction="Gravity",
+                load_type="Force",
+                value=1.0,
+                rdist=0.5,
+                dist=0.5,
+            )
+        ],
+        frame_gravity_loads=[GravityLoad(pattern="GR", frame_id="1", multiplier_z=-1.0)],
+    )
+    assert pattern_has_load(md, "PT")  # point load
+    assert pattern_has_load(md, "GR")  # frame gravity load
 
 
 # ── Combinations ───────────────────────────────────────────────────────
