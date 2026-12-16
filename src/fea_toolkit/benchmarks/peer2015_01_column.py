@@ -32,6 +32,7 @@ benchmark).  The confined core uses the Mander model
 from __future__ import annotations
 
 import math
+from pathlib import Path
 
 # ── Specimen geometry (SI: m) ──
 DIAMETER = 1.22
@@ -121,3 +122,154 @@ def build_column():
     ops.mass(2, SUPERSTRUCTURE_MASS, SUPERSTRUCTURE_MASS, SUPERSTRUCTURE_MASS, 0.0, 0.0, 0.0)
 
     return 1, 2
+
+
+# ═══════════════════════════════════════════════════════════════════
+# The six test motions (PEER Report 2015/01, Tables 2.2, 2.3 and 3.1)
+# ═══════════════════════════════════════════════════════════════════
+
+#: The four distinct records, keyed by their filename in the ground-motion
+#: mirror (``data/ground_motion/local/``).  Provenance: PEER NGA-West2.
+RECORDS: dict[str, dict[str, object]] = {
+    "RSN737_LOMAP_AGW090.AT2": {
+        "rsn": 737,
+        "event": "Loma Prieta 1989",
+        "station": "Agnew State Hospital",
+        "component": "090",
+    },
+    "RSN753_LOMAP_CLS090.AT2": {
+        "rsn": 753,
+        "event": "Loma Prieta 1989",
+        "station": "Corralitos",
+        "component": "090",
+    },
+    "RSN779_LOMAP_LGP000.AT2": {
+        "rsn": 779,
+        "event": "Loma Prieta 1989",
+        "station": "LGPC",
+        "component": "000",
+    },
+    "RSN1120_KOBE_TAK000.AT2": {
+        "rsn": 1120,
+        "event": "Kobe 1995",
+        "station": "Takatori",
+        "component": "000",
+    },
+}
+
+#: The six tests, in sequence: ``(name, record filename, scale factor, measured
+#: peak drift ratio, measured peak base moment [N·m], measured peak shear [N])``.
+#: The column is not repaired between tests, so the measured response reflects
+#: the accumulated damage state, not the input motion alone.
+PEER2015_01_TESTS: tuple[tuple[str, str, float, float, float, float], ...] = (
+    ("EQ1", "RSN737_LOMAP_AGW090.AT2", 1.0, 0.0085, 3930e3, 500e3),
+    ("EQ2", "RSN753_LOMAP_CLS090.AT2", 1.0, 0.0182, 5865e3, 698e3),
+    ("EQ3", "RSN779_LOMAP_LGP000.AT2", 1.0, 0.0493, 6600e3, 877e3),
+    ("EQ4", "RSN753_LOMAP_CLS090.AT2", 1.0, 0.0233, 3700e3, 400e3),
+    ("EQ5", "RSN1120_KOBE_TAK000.AT2", -0.8, 0.0778, 7215e3, 813e3),
+    ("EQ6", "RSN779_LOMAP_LGP000.AT2", 1.0, 0.0670, 6506e3, 766e3),
+)
+
+
+def record_path(filename: str) -> str:
+    """Resolve a record filename against the ground-motion mirror ``local/``.
+
+    Mirrors :func:`fea_toolkit.benchmarks.ik2005_records.ground_motion_dir`,
+    scoped to the ``local`` subfolder where the NGA ``.AT2`` files live.
+    """
+    root = Path(__file__).resolve().parent.parent.parent.parent / "data" / "ground_motion" / "local"
+    return str(root / filename)
+
+
+def run_transient(
+    record_file: str,
+    scale_factor: float = 1.0,
+    damping_ratio: float = 0.05,
+) -> dict:
+    """Run one ground-motion transient on the column and return the peak drift.
+
+    Builds the column, applies the axial load (gravity, held through the
+    analysis), then imposes the scaled record as a uniform base excitation in
+    the global X direction (the shake-table shaking direction) with Rayleigh
+    damping anchored at the first two elastic modes and a Newmark
+    (γ = ½, β = ¼) integrator.
+
+    Args:
+        record_file: Record filename in the ground-motion mirror (a key of
+            :data:`RECORDS`).
+        scale_factor: Multiplier on the record (PEER Table 2.3 — EQ5 uses −0.8).
+        damping_ratio: Rayleigh damping ratio ξ (default 5 %).
+
+    Returns:
+        ``{"peak_drift": float, "converged_steps": int, "num_steps": int,
+        "peak_disp": float}`` — the peak drift ratio
+        (``peak_top_disp / CLEAR_HEIGHT``), the number of converged steps, the
+        total steps, and the peak top displacement (m).
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.io.ground_motion import read_peer_record
+
+    times, accel = read_peer_record(record_path(record_file))
+    accel = accel * scale_factor
+    dt = float(times[1] - times[0])
+    num_steps = len(times)
+
+    ops.wipe()
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
+    _base, top = build_column()
+
+    # Rayleigh damping — mass-proportional at the first mode (the column's
+    # seismic response is first-mode dominated; the rotational DOFs carry no
+    # mass, so a two-mode Arpack eigen solve is ill-posed here).
+    ops.constraints("Plain")
+    ops.numberer("Plain")
+    ops.system("FullGeneral")
+    eig = ops.eigen(1)
+    w1 = math.sqrt(eig[0])
+    alpha_m = 2.0 * damping_ratio * w1
+    beta_k = 0.0
+
+    # Gravity: axial load at the top (compression in −Z), then hold it.
+    ops.timeSeries("Linear", 100)
+    ops.pattern("Plain", 100, 100)
+    ops.load(top, 0.0, 0.0, -AXIAL_LOAD, 0.0, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("RCM")
+    ops.system("BandGeneral")
+    ops.test("NormDispIncr", 1.0e-6, 50)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 1.0)
+    ops.analysis("Static")
+    ops.analyze(1)
+    ops.loadConst("-time", 0.0)
+
+    # Transient: uniform base excitation in X.
+    ops.wipeAnalysis()
+    ops.timeSeries("Path", 200, "-dt", dt, "-values", *accel.tolist())
+    ops.pattern("UniformExcitation", 200, 1, "-accel", 200)
+    ops.rayleigh(alpha_m, beta_k, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("RCM")
+    ops.system("BandGeneral")
+    ops.test("NormDispIncr", 1.0e-4, 100)
+    ops.algorithm("Newton")
+    ops.integrator("Newmark", 0.5, 0.25)
+    ops.analysis("Transient")
+
+    peak = 0.0
+    converged = 0
+    for _ in range(num_steps):
+        ok = ops.analyze(1, dt)
+        if ok != 0:
+            break
+        converged += 1
+        peak = max(peak, abs(ops.nodeDisp(top, 1)))
+
+    ops.wipe()
+    return {
+        "peak_drift": peak / CLEAR_HEIGHT,
+        "peak_disp": peak,
+        "converged_steps": converged,
+        "num_steps": num_steps,
+    }

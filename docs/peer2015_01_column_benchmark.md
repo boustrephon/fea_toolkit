@@ -44,18 +44,31 @@ PEER Report 2015/01.  Downloaded to `local/references/peer_2015_01/`.
 `benchmarks/peer2015_01_column.py` builds the column as a raw-OpenSees 3D
 model (a circular `Fiber` section: Mander-confined core + unconfined cover +
 the 18-bar `Steel02` layer, over a single `forceBeamColumn`), with the lumped
-superstructure mass.  `tests/test_benchmark_peer2015_01_column.py` asserts the
-fundamental period is plausible — the gross-stiffness cantilever estimate
-`T1 = 2π√(m·L³/(3EI)) ≈ 0.61 s` is reproduced exactly.
+superstructure mass.  It also carries the six-test manifest (`RECORDS` +
+`PEER2015_01_TESTS` — record filenames, scale factors, and the measured peak
+drift / base-moment / shear targets) and a `run_transient()` runner (gravity +
+`UniformExcitation` + mass-proportional Rayleigh damping + Newmark).  The
+record provenance is documented in
+`data/ground_motion/local/PEER2015_01_RECORDS.md`.
+
+`tests/test_benchmark_peer2015_01_column.py` asserts:
+
+- the fundamental period is plausible — the gross-stiffness cantilever estimate
+  `T1 = 2π√(m·L³/(3EI)) ≈ 0.61 s` is reproduced exactly; and
+- the EQ1 transient converges end-to-end and lands in a broad drift band
+  (~0.43 % vs the measured 0.85 % — the gross-stiffness first-pass model
+  under-predicts, as expected before cracked-stiffness calibration).
 
 ## Remaining
 
-- **Transient comparison** — run the six ground motions (sourced from the PEER
-  NGA database) and compare peak drift, base moment–curvature and base
+- **Full six-record comparison** — run EQ2–EQ6 (the records are sourced and the
+  runner is wired) and compare peak drift, base moment–curvature and base
   shear–drift against the measured responses (the report's Chapter 3).  This
   closes the T3 anchor.
-- The cracked-section period (white-noise tests) and the cyclic/axial-load
-  calibration are refinements once the transient path is wired.
+- **Calibration** — the gross-stiffness model under-predicts EQ1 (0.43 % vs
+  0.85 %): cracked-section stiffness, the damping ratio, and the Concrete01
+  stress–strain calibration need tuning before the six-record comparison is
+  meaningful.
 
 ## Units
 

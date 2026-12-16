@@ -74,9 +74,12 @@ regression targets.
 
 **Status.** 🚧 In progress — the specimen is transcribed and the column builds
 (`benchmarks/peer2015_01_column.py`, circular fiber section + Mander core +
-18-bar layer); a modal smoke test reproduces the gross-stiffness period
-(0.61 s).  The transient comparison against the six ground-motion responses is
-the remaining work.
+18-bar layer); the six ground motions are sourced into the local mirror (see
+`data/ground_motion/local/PEER2015_01_RECORDS.md`); and a `run_transient()`
+runner with a six-test manifest is wired.  The EQ1 transient smoke test
+converges (~0.43 % vs the measured 0.85 % — gross-stiffness).  The full
+six-record comparison and the cracked-stiffness/damping calibration are the
+remaining work.
 
 > **Note — the original P2-dyn list was misattributed.**  The earlier
 > `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees
