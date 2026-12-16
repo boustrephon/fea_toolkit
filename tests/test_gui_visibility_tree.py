@@ -40,16 +40,25 @@ def test_tree_checkbox_mirrors_the_show_frames_toggle(demo_window):
 
 
 def test_tree_checkbox_toggles_the_show_frames_action(demo_window):
-    """Checking/unchecking a tree group toggles the display action."""
+    """Checking/unchecking a tree group toggles the display action.
+
+    The view passes the check state as the raw integer (Qt stores the enum as an
+    int in the QVariant), so the test feeds the same ``0``/``2`` integers.
+    """
     from qtpy.QtCore import Qt
 
     win = demo_window
     idx = _group_index(win, "frame_elements")
     assert (
-        win._tree_model.setData(idx, Qt.CheckState.Unchecked, Qt.ItemDataRole.CheckStateRole)
+        win._tree_model.setData(idx, Qt.CheckState.Unchecked.value, Qt.ItemDataRole.CheckStateRole)
         is True
     )
     assert win._actions["view.show_frames"].isChecked() is False
+    assert (
+        win._tree_model.setData(idx, Qt.CheckState.Checked.value, Qt.ItemDataRole.CheckStateRole)
+        is True
+    )
+    assert win._actions["view.show_frames"].isChecked() is True
 
 
 def test_checkboxes_appear_only_on_visibility_groups(demo_window):

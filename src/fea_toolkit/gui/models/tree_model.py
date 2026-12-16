@@ -247,7 +247,11 @@ class ModelTreeModel(QAbstractItemModel):
         node = self._nodes.get(index.internalId())
         if not (isinstance(node, TreeGroup) and node.key in _VISIBILITY_GROUP_KEYS):
             return False
-        checked = value == Qt.CheckState.Checked
+        # The view hands back the raw QVariant integer (Qt stores the enum as an
+        # int), so compare against both the enum and its integer value — a bare
+        # ``value == Qt.CheckState.Checked`` is False for an int, which would make
+        # checking a no-op while unchecking still worked.
+        checked = value in (Qt.CheckState.Checked, Qt.CheckState.Checked.value)
         self._group_checked[node.key] = checked
         self.dataChanged.emit(index, index, [Qt.ItemDataRole.CheckStateRole])
         self.visibilityToggled.emit(node.key, checked)
