@@ -31,7 +31,11 @@ PUSHOVER_PARAMS: dict[str, ParamSpec] = {
         default="mode1",
         type=str,
         choices=("uniform", "triangular", "mode1", "pattern", "point"),
-        help="Lateral load distribution shape — 'pattern' reads a SAP load pattern, 'point' loads explicit node(s).",
+        help=(
+            "Lateral load distribution shape — 'pattern' reads a SAP load "
+            "pattern, 'point' loads explicit node(s); 'mode1' needs a preceding "
+            "'modal' step."
+        ),
     ),
     "lateral_pattern_name": ParamSpec(
         default="",

@@ -140,7 +140,11 @@ def test_satisfied_kinds_a_geometry_step_invalidates_derived_results():
 def test_missing_needs_reports_the_unsatisfied_kind():
     assert missing_needs("run_static", set()) == ["geometry"]
     assert missing_needs("run_static", {"geometry"}) == []
-    assert missing_needs("pushover", {"geometry"}) == ["modal"]
+    # ``pushover`` needs a modal result only for the ``mode1`` lateral pattern,
+    # so its static ``needs`` stays geometry-only; the conditional modal need is
+    # enforced at run time by ``resolve_modal_result``.
+    assert missing_needs("pushover", set()) == ["geometry"]
+    assert missing_needs("pushover", {"geometry"}) == []
     assert missing_needs("bogus_verb", {"geometry"}) == []
 
 

@@ -220,9 +220,12 @@ topology is supplied.  A later step still reads an earlier step's output through
 what must precede what, never a scheduler.  Composition stays explicit, exactly
 as in `fea_toolkit.analysis`, while prerequisites become checkable.
 
-The `modal` kind is the next addition the mechanism needs: P32's `modal` verb
-produces it, and `response_spectrum` / `pushover` declare
-`needs=("model", "modal")`.
+The `modal` kind is the mechanism's first *conditional* prerequisite:
+`response_spectrum` always declares `needs=("geometry", "modal")`, but
+`pushover` declares only `("geometry",)` — a modal result is needed only for
+the `mode1` lateral pattern, and that run-time requirement is enforced by
+`resolve_modal_result` (a uniform / triangular / pattern / point push needs no
+modal step).
 
 ### 4.4 Provenance — a verb's docs and DOIs
 
