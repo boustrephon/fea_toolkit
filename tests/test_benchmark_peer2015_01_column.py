@@ -39,13 +39,12 @@ def test_column_builds_and_modal_period_is_plausible():
     assert 0.3 < period < 2.0, f"unexpected fundamental period {period:.3f} s"
 
 
-def test_transient_eq1_runs_and_gives_plausible_drift():
-    """The transient runner reproduces the EQ1 response in a plausible band.
+def test_transient_eq1_matches_measured_drift():
+    """The calibrated transient runner reproduces the measured EQ1 drift.
 
-    The measured EQ1 peak drift is 0.85 %; the gross-stiffness first-pass model
-    under-predicts (cracked-section stiffness and damping calibration are the
-    remaining work), so this only asserts the path runs to completion and lands
-    in a broad band.  Gated on the record being present in the local mirror.
+    Measured EQ1 peak drift is 0.85 % (report Table 3.1).  The calibrated model
+    (cracked stiffness ``concrete_ec_factor=0.6`` + 2 % damping) reproduces it
+    within the T3 band.  Gated on the record being present in the mirror.
     """
     record = "RSN737_LOMAP_AGW090.AT2"
     if not Path(record_path(record)).exists():
@@ -55,4 +54,5 @@ def test_transient_eq1_runs_and_gives_plausible_drift():
     assert result["converged_steps"] == result["num_steps"], (
         f"transient failed to converge: {result['converged_steps']}/{result['num_steps']} steps"
     )
-    assert 0.001 < result["peak_drift"] < 0.02, result["peak_drift"]
+    # Measured 0.85 % — assert within ±15 % (the T3 experimental band).
+    assert 0.0072 < result["peak_drift"] < 0.0098, result["peak_drift"]

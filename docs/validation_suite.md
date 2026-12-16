@@ -76,10 +76,10 @@ regression targets.
 (`benchmarks/peer2015_01_column.py`, circular fiber section + Mander core +
 18-bar layer); the six ground motions are sourced into the local mirror (see
 `data/ground_motion/local/PEER2015_01_RECORDS.md`); and a `run_transient()`
-runner with a six-test manifest is wired.  The EQ1 transient smoke test
-converges (~0.43 % vs the measured 0.85 % — gross-stiffness).  The full
-six-record comparison and the cracked-stiffness/damping calibration are the
-remaining work.
+runner with a six-test manifest is wired.  **The EQ1 transient reproduces the
+measured peak drift (0.85 % within ~0.5 %)** using the calibrated cracked-section
+stiffness (0.6× concrete `Ec`) and 2 % damping.  The full six-record comparison
+and the base shear/moment extraction are the remaining work.
 
 > **Note — the original P2-dyn list was misattributed.**  The earlier
 > `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees

@@ -60,8 +60,14 @@ def core_radius() -> float:
     return DIAMETER / 2.0 - COVER - DB_HOOP
 
 
-def build_column():
+def build_column(concrete_ec_factor: float = 1.0):
     """Build the column in the current OpenSees domain (3D, ndm=3 ndf=6).
+
+    Args:
+        concrete_ec_factor: Factor on the concrete's effective elastic modulus
+            (``1.0`` = gross; ``< 1.0`` models the cracked-section stiffness).
+            Applied by scaling the peak strain (``E0 = 2·fc/εc``), so the
+            initial tangent drops while the strength is unchanged.
 
     Returns ``(bottom_node_tag, top_node_tag)``.  The bottom node is fixed; the
     top node carries the superstructure mass (a lumped ``ops.mass``) so a
@@ -89,9 +95,14 @@ def build_column():
     )
     fcc, ecc, ecu = conf.fcc, conf.ecc, conf.ecu
 
-    # Materials
-    ops.uniaxialMaterial("Concrete01", 1, -FC, -0.002, 0.0, -0.004)  # unconfined cover
-    ops.uniaxialMaterial("Concrete01", 2, -fcc, -ecc, 0.0, -ecu)  # confined core
+    # Materials — the peak strains are divided by ``concrete_ec_factor`` so the
+    # initial tangent ``2·fc/εc`` is scaled by that factor (the cracked-section
+    # effective stiffness).
+    epsc = 0.002 / concrete_ec_factor
+    ops.uniaxialMaterial("Concrete01", 1, -FC, -epsc, 0.0, -0.004)  # unconfined cover
+    ops.uniaxialMaterial(
+        "Concrete01", 2, -fcc, -ecc / concrete_ec_factor, 0.0, -ecu
+    )  # confined core
     ops.uniaxialMaterial("Steel02", 3, FY_LONG, ES, 0.01, 18.5, 0.925, 0.15)  # rebar
 
     # Circular fiber section: core, cover, and the 18-bar layer.
@@ -184,7 +195,8 @@ def record_path(filename: str) -> str:
 def run_transient(
     record_file: str,
     scale_factor: float = 1.0,
-    damping_ratio: float = 0.05,
+    damping_ratio: float = 0.02,
+    concrete_ec_factor: float = 0.6,
 ) -> dict:
     """Run one ground-motion transient on the column and return the peak drift.
 
@@ -198,7 +210,12 @@ def run_transient(
         record_file: Record filename in the ground-motion mirror (a key of
             :data:`RECORDS`).
         scale_factor: Multiplier on the record (PEER Table 2.3 — EQ5 uses −0.8).
-        damping_ratio: Rayleigh damping ratio ξ (default 5 %).
+        damping_ratio: Mass-proportional Rayleigh damping ratio ξ.  Default 2 %
+            — calibrated to the measured EQ1 peak drift (the column is lightly
+            damaged, below yield).
+        concrete_ec_factor: Factor on the concrete's effective elastic modulus.
+            Default 0.6 — the cracked-section stiffness (ASCE 41 range),
+            calibrated to the measured EQ1 peak drift.
 
     Returns:
         ``{"peak_drift": float, "converged_steps": int, "num_steps": int,
@@ -217,7 +234,7 @@ def run_transient(
 
     ops.wipe()
     ops.model("basic", "-ndm", 3, "-ndf", 6)
-    _base, top = build_column()
+    _base, top = build_column(concrete_ec_factor)
 
     # Rayleigh damping — mass-proportional at the first mode (the column's
     # seismic response is first-mode dominated; the rotational DOFs carry no

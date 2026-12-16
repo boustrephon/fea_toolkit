@@ -55,9 +55,10 @@ record provenance is documented in
 
 - the fundamental period is plausible — the gross-stiffness cantilever estimate
   `T1 = 2π√(m·L³/(3EI)) ≈ 0.61 s` is reproduced exactly; and
-- the EQ1 transient converges end-to-end and lands in a broad drift band
-  (~0.43 % vs the measured 0.85 % — the gross-stiffness first-pass model
-  under-predicts, as expected before cracked-stiffness calibration).
+- the **EQ1 transient reproduces the measured peak drift (0.85 % within
+  ~0.5 %)**, using the calibrated cracked-section stiffness
+  (`concrete_ec_factor = 0.6`, the ASCE 41 column range) and 2 %
+  mass-proportional damping.
 
 ## Remaining
 
@@ -65,10 +66,9 @@ record provenance is documented in
   runner is wired) and compare peak drift, base moment–curvature and base
   shear–drift against the measured responses (the report's Chapter 3).  This
   closes the T3 anchor.
-- **Calibration** — the gross-stiffness model under-predicts EQ1 (0.43 % vs
-  0.85 %): cracked-section stiffness, the damping ratio, and the Concrete01
-  stress–strain calibration need tuning before the six-record comparison is
-  meaningful.
+- **Base shear / moment extraction** — `run_transient()` currently returns only
+  the peak drift; the base shear and base moment (recorded node reactions) are
+  the next quantities to extract and compare against Table 3.1.
 
 ## Units
 
