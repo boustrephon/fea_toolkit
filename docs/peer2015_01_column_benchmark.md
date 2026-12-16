@@ -60,15 +60,34 @@ record provenance is documented in
   (`concrete_ec_factor = 0.6`, the ASCE 41 column range) and 2 %
   mass-proportional damping.
 
+## Six-record matrix
+
+`run_matrix()` runs the six tests with the calibrated model (a fresh column each
+run) and compares peak drift, base shear and base moment against Table 3.1:
+
+| Test | Drift (model / meas) | Shear kN (model / meas) | Moment kN-m (model / meas) |
+|---|---|---|---|
+| EQ1 | 0.85 % / 0.85 % | 488 / 500 | 3564 / 3930 |
+| EQ2 | 1.89 % / 1.82 % | 697 / 698 | 5092 / 5865 |
+| EQ3 | 3.88 % / 4.93 % | 784 / 877 | 5727 / 6600 |
+| EQ4 | 1.89 % / 2.33 % | 697 / 400 | 5092 / 3700 |
+| EQ5 | 7.54 % / 7.78 % | 804 / 813 | 5880 / 7215 |
+| EQ6 | 3.88 % / 6.70 % | 784 / 766 | 5727 / 6506 |
+
+EQ1 (the calibrated anchor), EQ2 and EQ5 match well.  EQ3, EQ4 and EQ6
+under-predict drift (and EQ4's shear/moment is over-predicted) because the model
+rebuilds a **fresh** column each run, while the physical test did **not repair
+the column between runs** — the later tests' measured response reflects the
+accumulated damage, which the fresh model cannot reproduce.  Modelling the
+damage accumulation (carrying the cracked/damaged state from one test to the
+next) is the next increment.
+
 ## Remaining
 
-- **Full six-record comparison** — run EQ2–EQ6 (the records are sourced and the
-  runner is wired) and compare peak drift, base moment–curvature and base
-  shear–drift against the measured responses (the report's Chapter 3).  This
-  closes the T3 anchor.
-- **Base shear / moment extraction** — `run_transient()` currently returns only
-  the peak drift; the base shear and base moment (recorded node reactions) are
-  the next quantities to extract and compare against Table 3.1.
+- **Damage accumulation** — carry the damaged state across the six-test
+  sequence (instead of a fresh column per run) to close the EQ3/EQ4/EQ6 gap.
+- **Base moment–curvature / shear–drift histories** — the report's Figure 3.2 /
+  3.3 (not just the peak values) for a fuller T3 comparison.
 
 ## Units
 

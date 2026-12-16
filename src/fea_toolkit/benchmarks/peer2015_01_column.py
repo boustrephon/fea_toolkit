@@ -218,10 +218,12 @@ def run_transient(
             calibrated to the measured EQ1 peak drift.
 
     Returns:
-        ``{"peak_drift": float, "converged_steps": int, "num_steps": int,
-        "peak_disp": float}`` — the peak drift ratio
-        (``peak_top_disp / CLEAR_HEIGHT``), the number of converged steps, the
-        total steps, and the peak top displacement (m).
+        ``{"peak_drift": float, "peak_base_shear": float,
+        "peak_base_moment": float, "peak_disp": float, "converged_steps": int,
+        "num_steps": int}`` — the peak drift ratio
+        (``peak_top_disp / CLEAR_HEIGHT``), the peak base shear (N, the base-node
+        ``Fx`` reaction), the peak base bending moment (N·m, the base-node ``My``
+        reaction), the peak top displacement (m), and the convergence counts.
     """
     import openseespy.opensees as ops
 
@@ -234,7 +236,7 @@ def run_transient(
 
     ops.wipe()
     ops.model("basic", "-ndm", 3, "-ndf", 6)
-    _base, top = build_column(concrete_ec_factor)
+    base, top = build_column(concrete_ec_factor)
 
     # Rayleigh damping — mass-proportional at the first mode (the column's
     # seismic response is first-mode dominated; the rotational DOFs carry no
@@ -275,6 +277,8 @@ def run_transient(
     ops.analysis("Transient")
 
     peak = 0.0
+    peak_shear = 0.0
+    peak_moment = 0.0
     converged = 0
     for _ in range(num_steps):
         ok = ops.analyze(1, dt)
@@ -282,11 +286,47 @@ def run_transient(
             break
         converged += 1
         peak = max(peak, abs(ops.nodeDisp(top, 1)))
+        ops.reactions()
+        reac = ops.nodeReaction(base)
+        peak_shear = max(peak_shear, abs(reac[0]))  # Fx — base shear
+        peak_moment = max(peak_moment, abs(reac[4]))  # My — base bending moment
 
     ops.wipe()
     return {
         "peak_drift": peak / CLEAR_HEIGHT,
         "peak_disp": peak,
+        "peak_base_shear": peak_shear,
+        "peak_base_moment": peak_moment,
         "converged_steps": converged,
         "num_steps": num_steps,
     }
+
+
+def run_matrix() -> list[dict]:
+    """Run all six tests and return the model-vs-measured comparison.
+
+    Each row is ``{"name", "record", "scale", "drift", "drift_meas", "shear",
+    "shear_meas", "moment", "moment_meas", "converged"}``.  The column is rebuilt
+    **fresh** for each test; the physical sequence did not repair the column
+    between runs, so the later tests' measured response reflects accumulated
+    damage that this fresh-model matrix does not reproduce (see
+    ``docs/peer2015_01_column_benchmark.md``).
+    """
+    rows: list[dict] = []
+    for name, rec, scale, d_meas, m_meas, v_meas in PEER2015_01_TESTS:
+        r = run_transient(rec, scale_factor=scale)
+        rows.append(
+            {
+                "name": name,
+                "record": rec,
+                "scale": scale,
+                "drift": r["peak_drift"],
+                "drift_meas": d_meas,
+                "shear": r["peak_base_shear"],
+                "shear_meas": v_meas,
+                "moment": r["peak_base_moment"],
+                "moment_meas": m_meas,
+                "converged": r["converged_steps"] == r["num_steps"],
+            }
+        )
+    return rows

@@ -6,8 +6,10 @@ from pathlib import Path
 import pytest
 
 from fea_toolkit.benchmarks.peer2015_01_column import (
+    PEER2015_01_TESTS,
     build_column,
     record_path,
+    run_matrix,
     run_transient,
 )
 
@@ -56,3 +58,26 @@ def test_transient_eq1_matches_measured_drift():
     )
     # Measured 0.85 % — assert within ±15 % (the T3 experimental band).
     assert 0.0072 < result["peak_drift"] < 0.0098, result["peak_drift"]
+
+
+def test_six_record_matrix_eq1_matches_and_all_converge():
+    """The six-record matrix converges; EQ1 (the calibrated anchor) matches.
+
+    The later tests (EQ3/EQ4/EQ6) under-predict drift because the model rebuilds
+    a fresh column each run, while the physical test did not repair the column
+    between runs (documented in ``docs/peer2015_01_column_benchmark.md``).
+    Gated on all six records being present in the mirror.
+    """
+    if not all(Path(record_path(r)).exists() for _, r, *_ in PEER2015_01_TESTS):
+        pytest.skip("PEER NGA records not in the local ground-motion mirror")
+
+    rows = run_matrix()
+    by_name = {row["name"]: row for row in rows}
+    # EQ1 — the calibrated anchor — matches within ±15 %.
+    assert 0.0072 < by_name["EQ1"]["drift"] < 0.0098, by_name["EQ1"]["drift"]
+    # Every test converges and yields positive, finite response quantities.
+    for row in rows:
+        assert row["converged"], f"{row['name']} did not converge"
+        assert row["drift"] > 0.0
+        assert row["shear"] > 0.0
+        assert row["moment"] > 0.0
