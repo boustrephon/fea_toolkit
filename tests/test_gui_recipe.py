@@ -1322,6 +1322,20 @@ class TestStepDialog:
         widget.setCurrentIndex(1)
         assert dialog._param_value("panel_zone_model") == "krawinkler_gupta"
 
+    def test_pushover_mode1_shows_the_modal_warning(self, qapp):
+        """``mode1`` (the default) surfaces its modal prerequisite; other shapes hide it."""
+        dialog = self._dialog("pushover")
+        widget = dialog._widgets["lateral_load_type"]
+        assert widget.currentText() == "mode1"
+        assert dialog._lateral_warning.isHidden() is False
+        assert "modal" in dialog._lateral_warning.text()
+
+        widget.setCurrentText("uniform")
+        assert dialog._lateral_warning.isHidden() is True
+
+        widget.setCurrentText("mode1")
+        assert dialog._lateral_warning.isHidden() is False
+
     def test_run_static_cases_uses_the_structured_editor_when_a_model_is_open(self, qapp):
         """With a model, the ``cases`` param is a structured editor, not a literal."""
         from fea_toolkit.gui.views.cases_editor import CasesEditor

@@ -62,6 +62,16 @@ _SELECTION_HINTS = {
     ),
 }
 
+#: Warning shown under the ``lateral_load_type`` picker of a ``pushover`` step
+#: while ``mode1`` is selected: the modal result is needed only for that shape,
+#: so the reminder is surfaced here rather than as a blanket ``needs`` entry.
+_LATERAL_MODE1_WARNING = (
+    "mode1 needs a preceding 'modal' step: the push's lateral shape and "
+    "best-mode selection come from the modal result.  Add a modal step (its "
+    "'Number of modes' is set there) before running — otherwise this step "
+    "fails at run time."
+)
+
 
 class StepDialog(QDialog):
     """Edit a step's selection, parameters and optional flag.
@@ -242,11 +252,22 @@ class StepDialog(QDialog):
                 form.addRow(editor)  # a collapsible ConfigEditor spans the row
             else:
                 form.addRow(spec.label or name, editor)
+            if name == "lateral_load_type" and self._verb == "pushover":
+                # ``mode1`` pulls its lateral shape (and best-mode selection)
+                # from a preceding modal run, so surface that prerequisite right
+                # under the distribution picker instead of failing at run time.
+                self._lateral_warning = QLabel(_LATERAL_MODE1_WARNING, group)
+                self._lateral_warning.setWordWrap(True)
+                self._lateral_warning.setStyleSheet("color: #b06000;")
+                form.addRow(self._lateral_warning)
+                editor.currentTextChanged.connect(self._on_lateral_load_type_changed)
         if self._verb == "response_spectrum":
             source_widget = self._widgets.get("spectrum_source")
             if source_widget is not None:
                 source_widget.currentIndexChanged.connect(self._on_spectrum_source_changed)
             self._on_spectrum_source_changed()
+        elif self._verb == "pushover":
+            self._on_lateral_load_type_changed()
         return group
 
     def _param_editor(self, spec: Any, value: Any) -> QWidget:
@@ -496,6 +517,12 @@ class StepDialog(QDialog):
         # exist yet); the final ``_validate()`` call covers that initial state.
         if hasattr(self, "_buttons"):
             self._validate()
+
+    def _on_lateral_load_type_changed(self, *_args: Any) -> None:
+        """Show the mode1 modal-prerequisite warning only for the ``mode1`` shape."""
+        widget = self._widgets.get("lateral_load_type")
+        text = widget.currentText() if widget is not None else ""
+        self._lateral_warning.setVisible(text == "mode1")
 
     def _cases_editor(self, value: Any) -> QWidget:
         """A structured cases picker seeded from the model's own static cases."""
