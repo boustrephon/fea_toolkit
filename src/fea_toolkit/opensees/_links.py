@@ -364,29 +364,40 @@ class LinkMixin:
             # rigid link built from it leaves the connected joints free to rotate
             # — a lateral mechanism).  Emit a stiff ``elasticBeamColumn`` instead,
             # the same rigid-section approach the frame-end offsets and RC-joint
-            # ties already use.
+            # ties already use.  The endpoint node records are looked up here for
+            # the rigid member's geometry; they were already resolved through the
+            # ``_node_tag_from_id`` checks above, so a missing record is the same
+            # skip as a missing node tag — never a silent ``twoNodeLink`` fallback
+            # that would drop the rotational DOFs.
             if all(prop.fixed) and not grounded:
                 nd_i = self.mesh_model.nodes.get(link.node_i)
                 nd_j = self.mesh_model.nodes.get(link.node_j)
-                if nd_i is not None and nd_j is not None:
-                    self._ensure_rigid_section()
-                    dx = float(nd_j.x - nd_i.x)
-                    dy = float(nd_j.y - nd_i.y)
-                    dz = float(nd_j.z - nd_i.z)
-                    vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)
-                    ops.geomTransf("Linear", next_tag, *vecxz)
-                    ops.element(
-                        "elasticBeamColumn",
-                        next_tag,
-                        ni,
-                        j_tag,
-                        self._rigid_section_tag,
-                        next_tag,
-                        "-mass",
-                        0.0,
+                if nd_i is None or nd_j is None:
+                    logger.warning(
+                        "link %s is fully rigid but a node record is missing — "
+                        "skipped rather than emitted as a twoNodeLink with its "
+                        "rotational DOFs ignored",
+                        link.link_id,
                     )
-                    next_tag += 1
                     continue
+                self._ensure_rigid_section()
+                dx = float(nd_j.x - nd_i.x)
+                dy = float(nd_j.y - nd_i.y)
+                dz = float(nd_j.z - nd_i.z)
+                vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)
+                ops.geomTransf("Linear", next_tag, *vecxz)
+                ops.element(
+                    "elasticBeamColumn",
+                    next_tag,
+                    ni,
+                    j_tag,
+                    self._rigid_section_tag,
+                    next_tag,
+                    "-mass",
+                    0.0,
+                )
+                next_tag += 1
+                continue
 
             orient = self._link_orient(link)
             if orient is None:
