@@ -4,7 +4,11 @@ Phase 1 emits the *linear* (elastic) representation of SAP2000/ETABS link
 objects: a ``twoNodeLink`` element with one ``Elastic`` uniaxial material per
 active DOF, using the effective stiffness written in
 ``LINK PROPERTY DEFINITIONS 02 - LINEAR``.  A grounded link (no end J) anchors
-node i to a coincident fixed ground node via ``zeroLength``.
+node i to a coincident fixed ground node via ``zeroLength``.  A *fully-rigid*
+link (every DOF fixed) is the exception: ``twoNodeLink`` ignores its rotational
+DOFs, so such a link is emitted as a stiff ``elasticBeamColumn`` with a rigid
+section instead — the same rigid-section representation the frame-end offsets
+and RC-joint ties use.
 
 ``link_model`` selects the representation:
 
@@ -32,7 +36,7 @@ import numpy as np
 import openseespy.opensees as ops
 
 from .._warnings import REPORT_URL, NotImplementedWarning
-from ..model.geometry import link_orientation
+from ..model.geometry import get_SAP_vecxz, link_orientation
 from ..model.sap_data import (
     DamperParams,
     GapParams,
@@ -354,6 +358,35 @@ class LinkMixin:
             if not dirs:
                 logger.warning("link %s has no active DOFs — skipped", link.link_id)
                 continue
+
+            # A fully-rigid link is a true rigid connection.  ``twoNodeLink``
+            # cannot carry rotational DOFs (its ``-dir 4/5/6`` are ignored, so a
+            # rigid link built from it leaves the connected joints free to rotate
+            # — a lateral mechanism).  Emit a stiff ``elasticBeamColumn`` instead,
+            # the same rigid-section approach the frame-end offsets and RC-joint
+            # ties already use.
+            if all(prop.fixed) and not grounded:
+                nd_i = self.mesh_model.nodes.get(link.node_i)
+                nd_j = self.mesh_model.nodes.get(link.node_j)
+                if nd_i is not None and nd_j is not None:
+                    self._ensure_rigid_section()
+                    dx = float(nd_j.x - nd_i.x)
+                    dy = float(nd_j.y - nd_i.y)
+                    dz = float(nd_j.z - nd_i.z)
+                    vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)
+                    ops.geomTransf("Linear", next_tag, *vecxz)
+                    ops.element(
+                        "elasticBeamColumn",
+                        next_tag,
+                        ni,
+                        j_tag,
+                        self._rigid_section_tag,
+                        next_tag,
+                        "-mass",
+                        0.0,
+                    )
+                    next_tag += 1
+                    continue
 
             orient = self._link_orient(link)
             if orient is None:
