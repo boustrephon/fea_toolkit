@@ -1967,15 +1967,19 @@ the 2.5 m cap thickness → `BODY1` (rigid body) → piles → soil springs — 
 single-quad shell is **inert** (its corner nodes are rigid-body slaves) and
 `mesh_method` correctly no-ops.  Two things surfaced worth tracking:
 
-1. **A `Rigid` link property (all six DOFs `Fixed`) is emitted as a
-   `twoNodeLink` of `Elastic` penalty springs** (`_link_fixed_stiffness` ≈ 1e6 ×
-   the model's stiffest link stiffness), not as a true `rigidLink('beam')` MPC.
-   The cap-to-pile connection is therefore only *approximately* rigid — a
-   fidelity mismatch with the source model's intent, and the one place a
-   "conflict of constraints" (two rigid bodies joined by rigid links) is avoided
-   by softening rather than by the constraint handler.  Consider emitting a
-   fully-`Fixed` linear link as a true `rigidLink('beam')` when it is not already
-   redundant with a `BODY` constraint.
+1. **A `Rigid` link property (all six DOFs `Fixed`) is a kinematic tie, emitted
+   as a stiff `elasticBeamColumn` with a scaled rigid section** (the same
+   stiff-beam representation the frame-end offsets and RC-joint ties use), not
+   as a true `rigidLink('beam')` MPC.  Only a *coincident* rigid link (no I→J
+   axis) — or a link-only model with no effective stiffness to scale off —
+   falls back to a `twoNodeLink` of `Elastic` penalty springs
+   (`_link_fixed_stiffness` ≈ 1e6 × the model's stiffest link stiffness).  The
+   cap-to-pile connection is therefore only *approximately* rigid — a fidelity
+   mismatch with the source model's intent, and the one place a "conflict of
+   constraints" (two rigid bodies joined by rigid links) is avoided by softening
+   rather than by the constraint handler.  Consider emitting a fully-`Fixed`
+   linear link as a true `rigidLink('beam')` when it is not already redundant
+   with a `BODY` constraint.
 
 2. **Rigid body + shell overlap.**  `BODY2` ties the shell's corner nodes, so
    the shell cannot bend and contributes no stiffness — the cap is rigid by

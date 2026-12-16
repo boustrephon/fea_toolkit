@@ -128,8 +128,9 @@ comes from the rigid bodies and links, not the shell.  This is the case that
 exercises the area-offset → shell path *and* the constraint graph together;
 the review must not mis-flag the constrained interior joints as floating (it
 did, before `floating_load_nodes` learned about constraint membership).  Note
-the "Rigid" links are emitted as penalty springs (≈1e6 × scale), not true
-rigid MPCs — a fidelity gap tracked in P58.
+the "Rigid" links are emitted as stiff `elasticBeamColumn` members (a scaled
+rigid section, the same stiff-beam representation the frame-end offsets use),
+not true rigid MPCs — a fidelity gap tracked in P58.
 
 **Admin building (Tier 1)** — `local/CLP_BSDG_Latest_Models/Admin_Building/Admin_building.s2k`
 (323 areas, 72 auto-meshed, 516 frames, 443 nodes):

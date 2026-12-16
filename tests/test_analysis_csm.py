@@ -2054,6 +2054,130 @@ def test_linear_link_builds_and_supports():
         ops.wipe()
 
 
+def test_fully_rigid_link_beam_is_stiff_relative_to_sibling_spring():
+    """A separated fully-rigid link becomes a stiff beam, far stiffer than its sibling."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    # A 10 m rigid link (node 1 → 2) in parallel with a 1 m sibling spring
+    # (node 2 → 3).  The rigid link carries no effective stiffness of its own,
+    # so its rigid section is scaled off the sibling's translational spring
+    # (k_t = 1000).  Its flexural rigidity must include the translationally
+    # derived k_t·L³ term — not just the (zero) rotational term — or the beam
+    # collapses to a soft placeholder.
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=10.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=11.0, y=0.0, z=0.0),
+        },
+        restraints={
+            "1": Restraint([1, 1, 1, 1, 1, 1]),
+            "3": Restraint([1, 1, 1, 1, 1, 1]),
+        },
+        materials={},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[
+            LinkElement(link_id="RIGID", node_i="1", node_j="2"),
+            LinkElement(link_id="SPRING", node_i="2", node_j="3"),
+        ],
+        link_assignments={"RIGID": "RIG", "SPRING": "LIN"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6),
+            "LIN": LinkProperty(
+                name="LIN", link_type="Linear", ke=[1000.0, 1000.0, 1000.0, 0.0, 0.0, 0.0]
+            ),
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        ab.build_domain()
+        # The rigid link used the beam path (a real scaled section exists).
+        assert getattr(ab, "_rigid_section_tag", None) is not None
+        assert len(ops.getEleTags()) == 2  # rigid beam + sibling twoNodeLink
+
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(2, 0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+        ops.constraints("Transformation")
+        ops.numberer("RCM")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1e-8, 30)
+        ops.algorithm("Newton")
+        ops.integrator("LoadControl", 1.0)
+        ops.analysis("Static")
+        assert ops.analyze(1) == 0
+        # The rigid beam's far end barely moves (≈3.3e-4 m), while the sibling
+        # spring alone would allow ~1 m under this load.
+        assert abs(ops.nodeDisp(2, 3)) < 0.005
+    finally:
+        ops.wipe()
+
+
+def test_fully_rigid_zero_ke_link_falls_back_to_penalty_springs():
+    """A fully-rigid link with no stiffness scale uses penalty springs, not a placeholder beam."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    # A single fully-rigid link with zero effective stiffness and no other
+    # stiffness anywhere in the model.  There is no usable rigidity scale, so
+    # the E=A=I=1 placeholder must NOT be emitted as the "rigid" beam — the
+    # penalty-spring twoNodeLink (which carries rotational dirs 4–6) is used.
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[LinkElement(link_id="RIGID", node_i="1", node_j="2")],
+        link_assignments={"RIGID": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        ab.build_domain()
+        # No beam was created — the penalty-spring path ran instead.
+        assert getattr(ab, "_rigid_section_tag", None) is None
+        assert len(ops.getEleTags()) == 1  # a single twoNodeLink
+
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(2, 0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+        ops.constraints("Transformation")
+        ops.numberer("RCM")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1e-8, 30)
+        ops.algorithm("Newton")
+        ops.integrator("LoadControl", 1.0)
+        ops.analysis("Static")
+        assert ops.analyze(1) == 0
+        # A penalty-spring displacement (~1e-3), not the near-mechanism
+        # displacement the E=A=I=1 placeholder beam would produce (~333 m).
+        assert abs(ops.nodeDisp(2, 3)) < 0.01
+    finally:
+        ops.wipe()
+
+
 def test_issue3_transke_fixed_coincident_link_builds_and_solves(tmp_path):
     """GitHub issue #3 exact input: a coincident Linear link (``TransKE`` on
     U2/U3, ``Fixed=Yes`` on U1/R1–R3, ``PropMod=1``) must build a non-singular
