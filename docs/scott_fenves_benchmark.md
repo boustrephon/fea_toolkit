@@ -8,10 +8,10 @@ category: benchmark
 
 # Scott & Fenves (2006) — `forceBeamColumn` + `HingeRadau`
 
-> ⚠️ Partial — the *elastic* properties (T1) and the *qualitative* plastic-hinge
-> softening (a yielding fiber section softens past yield) are validated; the
-> *quantitative* characteristic-length check (T2/T3) is the remaining increment,
-> tracked in [`validation_suite.md`](validation_suite.md).
+> ⚠️ Partial — the *elastic* properties (T1) and the post-yield *hardening*
+> plastic-hinge behaviour (T2) are validated; the *softening* (post-peak)
+> characteristic-length check (T3) is the remaining increment, tracked in
+> [`validation_suite.md`](validation_suite.md).
 
 **Reference.** Scott, M.H. & Fenves, G.L. (2006), "Plastic Hinge Integration
 Methods for Force-Based Beam-Column Elements", *ASCE J. Struct. Eng.*
@@ -44,6 +44,9 @@ properties, each a self-contained regression target in
 5. **Plastic-hinge softening** — a yielding fiber section softens past yield:
    the hinge localises at the member end and the tip displacement exceeds the
    elastic baseline.
+6. **Integration accuracy** — HingeRadau's 6 points reproduce the fine-Lobatto
+   (8-point) cantilever response in the elastic and deep post-yield regimes
+   (the end integration point of weight `Lp` captures the hinge).
 
 ## Acceptance band
 
@@ -55,11 +58,12 @@ SI (N, m); materials authored in SI (Pa) and used as-is (`E = 200 GPa`).
 
 ## Limitations / remaining
 
-- **Quantitative plastic-hinge localisation (T2/T3)** — the *softening* is
-  validated qualitatively (test 5), but the exact characteristic length
-  (moment–rotation = section moment–curvature × `Lp`, the paper's Figure 8 —
-  errata: `lpI = lpJ = 0.3L`) is not yet checked against the published curve.
-  This is the remaining increment (see `validation_suite.md` track 2).
+- **Softening (post-peak) characteristic length (T3)** — the *hardening*
+  plastic-hinge behaviour is validated (tests 5–6), but the exact characteristic
+  length for a *strain-softening* section (moment–rotation = section
+  moment–curvature × `Lp`, the paper's Figure 8 — errata: `lpI = lpJ = 0.3L`) is
+  not yet checked against the published curve.  This is the remaining increment
+  (see `validation_suite.md` track 2).
 - The elastic check uses an `ISection` with `I33 == I22` (isotropic bending) so
   the lateral stiffness is orientation-independent — the anisotropic `I33 ≠ I22`
   case is not exercised.

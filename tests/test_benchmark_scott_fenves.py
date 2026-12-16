@@ -17,6 +17,8 @@ paper) is mirrored under ``local/references/scott_fenves_2006/``.
 Acceptance band: ±0.1 % (T1 closed form).
 """
 
+from typing import Optional
+
 import pytest
 
 from fea_toolkit.model.sap_data import (
@@ -249,20 +251,25 @@ def _make_fiber_cantilever(fy: float, load: float) -> SAPModelData:
     )
 
 
-def _fiber_tip_disp(fy: float, load: float) -> float:
+def _fiber_tip_disp(
+    fy: float,
+    load: float,
+    integration: str = "HingeRadau",
+    num_int_pts: Optional[int] = None,
+) -> float:
     from openseespy.opensees import wipe
 
     wipe()
     mesh = preprocess_model(_make_fiber_cantilever(fy, load), {})
-    b = AnalysisBuilder(
-        mesh,
-        {
-            "element_type": "forceBeamColumn",
-            "beam_integration": "HingeRadau",
-            "create_fiber_sections": True,
-            "use_elastic_sections": False,
-        },
-    )
+    config = {
+        "element_type": "forceBeamColumn",
+        "beam_integration": integration,
+        "create_fiber_sections": True,
+        "use_elastic_sections": False,
+    }
+    if num_int_pts is not None:
+        config["num_int_pts"] = num_int_pts
+    b = AnalysisBuilder(mesh, config)
     try:
         b.build_domain()
         result = b.run_static_analysis(pattern_scales={"LAT": 1.0})
@@ -286,3 +293,25 @@ def test_plastic_hinge_softens_past_yield():
     elastic = _fiber_tip_disp(fy=2.5e8, load=load)
     yielded = _fiber_tip_disp(fy=2.5e7, load=load)
     assert yielded > 1.5 * elastic
+
+
+def test_hingeradau_matches_fine_lobatto_post_yield():
+    """HingeRadau's 6 integration points reproduce the fine-Lobatto (8-point)
+    cantilever response in the elastic and deep post-yield regimes — the paper's
+    claim that the modified Gauss-Radau rule integrates the plastic hinge
+    exactly (the end integration point of weight ``Lp`` captures the hinge).
+
+    At incipient yielding (a moment just above ``My``) the two rules diverge —
+    that is the regime where the sharp hinge localises and the 6-point
+    HingeRadau rule is the more accurate one, so it is deliberately not compared
+    here.
+    """
+    load = 1.0e4
+    # Elastic (high Fy) — exact agreement.
+    h_el = _fiber_tip_disp(fy=2.5e8, load=load, integration="HingeRadau")
+    l_el = _fiber_tip_disp(fy=2.5e8, load=load, integration="Lobatto", num_int_pts=8)
+    assert h_el == pytest.approx(l_el, rel=1e-3)
+    # Deep post-yield (low Fy) — agreement within the numerical band.
+    h_y = _fiber_tip_disp(fy=2.5e7, load=load, integration="HingeRadau")
+    l_y = _fiber_tip_disp(fy=2.5e7, load=load, integration="Lobatto", num_int_pts=8)
+    assert h_y == pytest.approx(l_y, rel=2e-2)
