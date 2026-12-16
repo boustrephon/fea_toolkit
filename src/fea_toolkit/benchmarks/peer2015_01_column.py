@@ -330,3 +330,101 @@ def run_matrix() -> list[dict]:
             }
         )
     return rows
+
+
+def run_sequence(damping_ratio: float = 0.02, concrete_ec_factor: float = 0.6) -> list[dict]:
+    """Run the six tests **in sequence** on one column (no repair between runs).
+
+    The column is built and gravity-loaded once, then each record is imposed as
+    a uniform base excitation on the **same domain**, so a later test starts
+    from the previous test's residual displacement and material damage — the
+    physical protocol did not repair the column between runs.  Returns the same
+    row shape as :func:`run_matrix`.
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.io.ground_motion import read_peer_record
+
+    ops.wipe()
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
+    base, top = build_column(concrete_ec_factor)
+
+    # Rayleigh damping — mass-proportional at the first (fresh) mode.
+    ops.constraints("Plain")
+    ops.numberer("Plain")
+    ops.system("FullGeneral")
+    eig = ops.eigen(1)
+    alpha_m = 2.0 * damping_ratio * math.sqrt(eig[0])
+
+    # Gravity (once), then hold it and set the damping.
+    ops.timeSeries("Linear", 100)
+    ops.pattern("Plain", 100, 100)
+    ops.load(top, 0.0, 0.0, -AXIAL_LOAD, 0.0, 0.0, 0.0)
+    ops.constraints("Transformation")
+    ops.numberer("RCM")
+    ops.system("BandGeneral")
+    ops.test("NormDispIncr", 1.0e-6, 50)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 1.0)
+    ops.analysis("Static")
+    ops.analyze(1)
+    ops.loadConst("-time", 0.0)
+    ops.rayleigh(alpha_m, 0.0, 0.0, 0.0)
+
+    rows: list[dict] = []
+    for i, (name, rec, scale, d_meas, m_meas, v_meas) in enumerate(PEER2015_01_TESTS):
+        times, accel = read_peer_record(record_path(rec))
+        accel = accel * scale
+        dt = float(times[1] - times[0])
+        num_steps = len(times)
+
+        # Swap the base excitation for this record — the domain (and its
+        # accumulated damage) is retained, but the pseudo-time is reset so the
+        # new Path time series starts at its first sample.
+        ops.wipeAnalysis()
+        ops.setTime(0.0)
+        if i > 0:
+            ops.remove("loadPattern", 200)
+            ops.remove("timeSeries", 200)
+        ops.timeSeries("Path", 200, "-dt", dt, "-values", *accel.tolist())
+        ops.pattern("UniformExcitation", 200, 1, "-accel", 200)
+        ops.constraints("Transformation")
+        ops.numberer("RCM")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1.0e-4, 100)
+        ops.algorithm("Newton")
+        ops.integrator("Newmark", 0.5, 0.25)
+        ops.analysis("Transient")
+
+        peak = 0.0
+        peak_shear = 0.0
+        peak_moment = 0.0
+        converged = 0
+        for _ in range(num_steps):
+            ok = ops.analyze(1, dt)
+            if ok != 0:
+                break
+            converged += 1
+            peak = max(peak, abs(ops.nodeDisp(top, 1)))
+            ops.reactions()
+            reac = ops.nodeReaction(base)
+            peak_shear = max(peak_shear, abs(reac[0]))
+            peak_moment = max(peak_moment, abs(reac[4]))
+
+        rows.append(
+            {
+                "name": name,
+                "record": rec,
+                "scale": scale,
+                "drift": peak / CLEAR_HEIGHT,
+                "drift_meas": d_meas,
+                "shear": peak_shear,
+                "shear_meas": v_meas,
+                "moment": peak_moment,
+                "moment_meas": m_meas,
+                "converged": converged == num_steps,
+            }
+        )
+
+    ops.wipe()
+    return rows

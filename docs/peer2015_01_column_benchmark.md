@@ -60,32 +60,35 @@ record provenance is documented in
   (`concrete_ec_factor = 0.6`, the ASCE 41 column range) and 2 %
   mass-proportional damping.
 
-## Six-record matrix
+## Six-record sequence (damage accumulation)
 
-`run_matrix()` runs the six tests with the calibrated model (a fresh column each
-run) and compares peak drift, base shear and base moment against Table 3.1:
+`run_sequence()` runs the six tests **in sequence** on one column — the column
+is built and gravity-loaded once, and each record is imposed on the same
+(progressively damaged) domain, matching the physical protocol of no repair
+between runs.  Peak drift, base shear and base moment against Table 3.1:
 
-| Test | Drift (model / meas) | Shear kN (model / meas) | Moment kN-m (model / meas) |
+| Test | Drift (seq / meas) | Shear kN (seq / meas) | Moment kN-m (seq / meas) |
 |---|---|---|---|
 | EQ1 | 0.85 % / 0.85 % | 488 / 500 | 3564 / 3930 |
-| EQ2 | 1.89 % / 1.82 % | 697 / 698 | 5092 / 5865 |
-| EQ3 | 3.88 % / 4.93 % | 784 / 877 | 5727 / 6600 |
-| EQ4 | 1.89 % / 2.33 % | 697 / 400 | 5092 / 3700 |
-| EQ5 | 7.54 % / 7.78 % | 804 / 813 | 5880 / 7215 |
-| EQ6 | 3.88 % / 6.70 % | 784 / 766 | 5727 / 6506 |
+| EQ2 | 1.92 % / 1.82 % | 701 / 698 | 5127 / 5865 |
+| EQ3 | 4.39 % / 4.93 % | 799 / 877 | 5842 / 6600 |
+| EQ4 | 2.29 % / 2.33 % | 598 / 400 | 4369 / 3700 |
+| EQ5 | 7.32 % / 7.78 % | 814 / 813 | 5950 / 7215 |
+| EQ6 | 4.55 % / 6.70 % | 765 / 766 | 5590 / 6506 |
 
-EQ1 (the calibrated anchor), EQ2 and EQ5 match well.  EQ3, EQ4 and EQ6
-under-predict drift (and EQ4's shear/moment is over-predicted) because the model
-rebuilds a **fresh** column each run, while the physical test did **not repair
-the column between runs** — the later tests' measured response reflects the
-accumulated damage, which the fresh model cannot reproduce.  Modelling the
-damage accumulation (carrying the cracked/damaged state from one test to the
-next) is the next increment.
+Carrying the damage closes the fresh-model gap: **EQ1–EQ5 now match within
+~11 % on drift** (EQ4 from −19 % to −2 %, EQ3 from −21 % to −11 %).  EQ6
+(32 % under on drift) is the one remaining gap — the column is heavily damaged
+after EQ5, and the model's post-yield strength degradation (Concrete01 with the
+εc-scaled effective stiffness) under-represents that softening.  (The fresh
+`run_matrix()` comparison is the intermediate; it is superseded by the
+sequence.)
 
 ## Remaining
 
-- **Damage accumulation** — carry the damaged state across the six-test
-  sequence (instead of a fresh column per run) to close the EQ3/EQ4/EQ6 gap.
+- **EQ6 strength degradation** — the post-EQ5 softening is under-represented
+  (4.55 % vs 6.70 %): the Concrete01 stress–strain (residual strength, and the
+  εc-scaled effective stiffness) is the next lever to tune.
 - **Base moment–curvature / shear–drift histories** — the report's Figure 3.2 /
   3.3 (not just the peak values) for a fuller T3 comparison.
 

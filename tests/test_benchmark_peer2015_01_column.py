@@ -10,6 +10,7 @@ from fea_toolkit.benchmarks.peer2015_01_column import (
     build_column,
     record_path,
     run_matrix,
+    run_sequence,
     run_transient,
 )
 
@@ -81,3 +82,27 @@ def test_six_record_matrix_eq1_matches_and_all_converge():
         assert row["drift"] > 0.0
         assert row["shear"] > 0.0
         assert row["moment"] > 0.0
+
+
+def test_sequence_carries_damage_and_matches_eq1_eq5():
+    """The six-test sequence (no repair) carries damage and matches EQ1–EQ5.
+
+    EQ6 still under-predicts drift (documented — the material strength
+    degradation after EQ5's heavy damage is the next refinement).  Gated on all
+    six records being present in the mirror.
+    """
+    if not all(Path(record_path(r)).exists() for _, r, *_ in PEER2015_01_TESTS):
+        pytest.skip("PEER NGA records not in the local ground-motion mirror")
+
+    rows = run_sequence()
+    by_name = {row["name"]: row for row in rows}
+    for row in rows:
+        assert row["converged"], f"{row['name']} did not converge"
+        assert row["drift"] > 0.0 and row["shear"] > 0.0 and row["moment"] > 0.0
+    # EQ1–EQ5 drift within ±20 % of the measured value.
+    for name in ("EQ1", "EQ2", "EQ3", "EQ4", "EQ5"):
+        row = by_name[name]
+        lo, hi = 0.8 * row["drift_meas"], 1.2 * row["drift_meas"]
+        assert lo < row["drift"] < hi, (
+            f"{name} drift {row['drift']:.4f} outside ±20 % of {row['drift_meas']:.4f}"
+        )

@@ -72,14 +72,14 @@ section + `forceBeamColumn` path.  The report publishes the test results and the
 blind-prediction observations, so the measured column responses are the
 regression targets.
 
-**Status.** 🚧 In progress — the specimen is transcribed and the column builds
+**Status.** ⚠️ Partial — the specimen is transcribed and the column builds
 (`benchmarks/peer2015_01_column.py`, circular fiber section + Mander core +
 18-bar layer); the six ground motions are sourced into the local mirror (see
-`data/ground_motion/local/PEER2015_01_RECORDS.md`); and a `run_transient()`
-runner with a six-test manifest is wired.  **The EQ1 transient reproduces the
-measured peak drift (0.85 % within ~0.5 %)** using the calibrated cracked-section
-stiffness (0.6× concrete `Ec`) and 2 % damping.  The full six-record comparison
-and the base shear/moment extraction are the remaining work.
+`data/ground_motion/local/PEER2015_01_RECORDS.md`); and `run_transient()` /
+`run_sequence()` (with base shear/moment extraction) are wired.  The
+damage-accumulating sequence reproduces the measured EQ1–EQ5 peak drift within
+~11 % (EQ4 −2 %, EQ3 −11 %); EQ6 (32 % under) is the remaining gap — the
+post-EQ5 strength degradation is under-represented.
 
 > **Note — the original P2-dyn list was misattributed.**  The earlier
 > `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees
