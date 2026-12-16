@@ -193,6 +193,18 @@ def test_point_load_round_trip_carries_the_consistent_load_vector():
     assert "fe_fx" not in out["F1"][0]
 
 
+def test_point_load_round_trip_carries_the_moment_components():
+    record = {"frame_id": "F1", "a": 0.5, "px": 0.0, "py": 0.0, "pz": 0.0}
+    record.update({"mx": 5.0, "fe_mx": 2.5})
+    arrays = collect_static_arrays({"DEAD": {"element_forces": {}, "point_loads": [record]}})
+    out = NpzResultsRepository(arrays).point_loads("DEAD")
+    assert out["F1"][0]["mx"] == pytest.approx(5.0)
+    assert out["F1"][0]["fe_mx"] == pytest.approx(2.5)
+    # Zero moment components are omitted on read.
+    assert "my" not in out["F1"][0]
+    assert "mz" not in out["F1"][0]
+
+
 def test_point_loads_returns_empty_without_a_block():
     arrays = collect_static_arrays({"DEAD": {"element_forces": {}}})
     assert NpzResultsRepository(arrays).point_loads("DEAD") == {}
@@ -546,5 +558,63 @@ def test_corotational_point_load_reconstructs_the_interior():
         end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
         _N, _Vy, _Vz, _T, _My, Mz = member_force_at_t(end_i, [], 0.5, length, loads)
         assert abs(Mz) == pytest.approx(P * length / 4.0)
+    finally:
+        ops.wipe()
+
+
+def _simply_supported_beam_moment(length=5.0, M=10.0):
+    """A simply-supported beam along +X under a mid-span moment ``M`` (about local z)."""
+    from fea_toolkit.model.model_builder import ModelBuilder
+    from fea_toolkit.model.sap_data import Section
+
+    b = ModelBuilder()
+    b.add_node("1", 0.0, 0.0, 0.0)
+    b.add_node("2", length, 0.0, 0.0)
+    b.add_restraint("1", [1, 1, 1, 1, 0, 1])
+    b.add_restraint("2", [0, 1, 1, 1, 0, 1])
+    b.add_material("Steel", "Steel", E_mod=2.0e11, G_mod=7.7e10, nu=0.3, unit_weight=0.0, Fy=2.5e8)
+    b.add_section(
+        Section(
+            name="S",
+            shape="I/Wide Flange",
+            material="Steel",
+            A=0.005,
+            I33=8.4e-5,
+            I22=7.7e-6,
+            J=2.0e-6,
+        )
+    )
+    b.add_frame("1", "1", "2", section="S")
+    b.add_load_pattern("DEAD", "Dead", self_weight_factor=0)
+    b.add_point_load(
+        "DEAD", "1", "LocalZ", load_type="Moment", value=M, rdist=0.5, dist=length / 2.0
+    )
+    return b.build()
+
+
+def test_point_moment_reconstructs_the_interior_moment_step():
+    """A point moment reconstructs its Mz jump (no shear change) via the step model."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.geometry import member_force_at_t
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    length, M = 5.0, 10.0
+    md = _simply_supported_beam_moment(length, M)
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn", "split_elements": False})
+        b = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"DEAD": 1.0})
+        loads = [r for r in result["point_loads"] if r["frame_id"] == "1"]
+        assert len(loads) == 1
+        assert "mz" in loads[0]  # the local bending moment is recorded
+        tag = b.frame_tag_map["1"]
+        end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
+        _, _, _, _, _, mz_left = member_force_at_t(end_i, [], 0.25, length, loads)
+        _, _, _, _, _, mz_right = member_force_at_t(end_i, [], 0.75, length, loads)
+        assert mz_left == pytest.approx(-0.25 * M)
+        assert mz_right == pytest.approx(0.25 * M)
     finally:
         ops.wipe()

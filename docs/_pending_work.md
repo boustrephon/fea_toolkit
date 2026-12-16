@@ -2042,15 +2042,16 @@ load; `member_force_at_t` subtracts its transport before re-adding the span-load
 resultants, so the interior force diagram of a nodal-fallback member is
 reconstructed exactly.  Validated end-to-end: a simply-supported beam under a
 uniform load reconstructs ``wL²/8`` at mid-span under `Corotational`.  A
-no-section frame (never built) and a concentrated moment (no step model) remain
-unrecorded — see `docs/member_force_reconstruction.md` → *Recording boundary*.
+no-section frame (never built) remains unrecorded — see
+`docs/member_force_reconstruction.md` → *Recording boundary*.  Point forces under
+`Corotational` and point moments are now recorded too (P68).
 
 #### P68 — Point-load nodal-fallback reconstruction + a concentrated-moment step model
 
 Source: `docs/member_force_reconstruction.md` → *Recording boundary* and *§6 Open*
 (the point-load gap), P14 (point-load application) and the P50 nodal-fallback work.
 
-**Status: ⚠️ Partial — Part 1 landed (this pass); Part 2 planned.**
+**Status: ⚠️ Partial — Parts 1 & 2 landed; PyNite parity (item 8) open as a follow-up.**
 
 **What.**  A point **force** under ``Corotational`` (and a point **moment**, which
 has no ``eleLoad -beamPoint`` form) is collapsed to consistent nodal loads in
@@ -2079,22 +2080,27 @@ The I-end local consistent load vector is already computed in `_apply_point_load
    written by `_collect_case_point_loads`, read by `ResultsRepository.point_loads()`
    (zero omitted on read).
 
-**Part 2 (moment step model) — planned.**
+**Part 2 (moment step model) — ✅ landed.**
 
-5. Extend `member_force_at_t`'s point-load loop with optional ``mx``/``my``/``mz``:
-   for ``t ≥ a`` add ``T += mx; My += my; Mz += mz`` (a pure moment step, no shear
-   change).
-6. In `_apply_point_loads`'s ``Moment`` branch, record the moment with its ``fe``
-   and the local components ``(m_t, m_by, m_bz)`` (a unified record, ``load_type``-driven).
-7. Schema v10 (same bump): add ``point_load_mx/my/mz`` columns.
-8. PyNite parity: `pynite/runner.py::_record_point_load` records forces only; add
-   the moment record (or note as a follow-up).
+5. `member_force_at_t`'s point-load loop gained optional ``mx``/``my``/``mz``:
+   for ``t > a`` it adds ``T += mx; My += my; Mz += mz`` (a pure moment step, no
+   shear change) — verified sign-positive against a closed-form mid-span moment.
+6. `_apply_point_loads`'s ``Moment`` branch records the moment with its ``fe`` and
+   the local components ``(m_t, m_by, m_bz)`` (a unified record, ``load_type``-driven).
+7. Schema v10 (same bump): added ``point_load_mx/my/mz`` columns, written by
+   `_collect_case_point_loads`, read by `ResultsRepository.point_loads()` (zero
+   omitted on read).
+8. **PyNite parity — open follow-up.**  `pynite/runner.py::_span_point_records`
+   records forces only and skips moments entirely (``load_type != "force"``), and
+   the PyNite builder does not yet apply point moments, so there is nothing to
+   record until it does.
 
 **Validation.**  Pure-function (a nodalised point force with ``fe`` reproduces the
 exact step/kink; a moment record reproduces the ``M``-jump with no shear change);
 NPZ round-trip of the new columns; live OpenSees checks (`Corotational` off-centre
-force → closed-form interior; mid-span moment → ``Mz`` step of ±m/2); existing
-`test_loads_point.py` / `test_member_force_at_t.py` regressions.
+force → closed-form interior ``PL/4``; mid-span moment → ``Mz`` jumps by ``M`` at
+the load, reaction shear constant); existing `test_loads_point.py` /
+`test_member_force_at_t.py` regressions.
 
 **Edge cases.**  Unsectioned frames stay force-only (out of scope); degenerate
 zero-length elements keep the existing ``else`` branches; the correction is

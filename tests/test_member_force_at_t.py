@@ -220,3 +220,36 @@ def test_nodalised_point_load_subtracts_the_consistent_load_vector():
         end_i, [], 0.5, L, [{"a": 0.5, "px": 0.0, "py": -P, "pz": 0.0}]
     )[5]
     assert uncorrected != pytest.approx(P * L / 4.0)
+
+
+def test_point_moment_creates_a_moment_step_with_no_shear_change():
+    """A point moment jumps the bending moment at ``a`` without changing the shear.
+
+    For a simply-supported beam under a mid-span moment ``M`` about local z, the
+    true I-end force is ``Vy = +M/L``, ``Mz = 0``, and the consistent load vector
+    is ``(Vy, Mz) = (-1.5M/L, -0.25M)`` — so the solved (nodalised) end force is
+    ``(Vy, Mz) = (-0.5M/L, -0.25M)``.  With the ``fe_*`` correction and the
+    ``mz`` moment step, ``member_force_at_t`` recovers ``Mz = -x·M/L`` left of the
+    moment and ``Mz = -x·M/L + M`` right of it, while the reaction shear ``M/L``
+    is unchanged across the step.
+    """
+    L, M = 5.0, 10.0
+    end_i = (0.0, -0.5 * M / L, 0.0, 0.0, 0.0, -0.25 * M)
+    record = {
+        "a": 0.5,
+        "px": 0.0,
+        "py": 0.0,
+        "pz": 0.0,
+        "mx": 0.0,
+        "my": 0.0,
+        "mz": M,
+        "fe_fy": -1.5 * M / L,
+        "fe_mz": -0.25 * M,
+    }
+    _, vy_left, _, _, _, mz_left = member_force_at_t(end_i, [], 0.25, L, [record])
+    _, vy_right, _, _, _, mz_right = member_force_at_t(end_i, [], 0.75, L, [record])
+    assert mz_left == pytest.approx(-0.25 * M)
+    assert mz_right == pytest.approx(0.25 * M)
+    # A pure moment adds no shear step: the reaction shear is constant across it.
+    assert vy_left == pytest.approx(M / L)
+    assert vy_right == pytest.approx(M / L)

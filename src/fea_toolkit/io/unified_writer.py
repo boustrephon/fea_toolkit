@@ -197,11 +197,12 @@ def _collect_case_span_loads(
 def _collect_case_point_loads(
     arrays: dict[str, np.ndarray], case: str, data: dict[str, Any]
 ) -> None:
-    """Collect the per-case point-load block (schema v8, fe columns v10).
+    """Collect the per-case point-load block (schema v8, fe/moment columns v10).
 
     ``data["point_loads"]`` is a list of ``{"frame_id", "a", "px", "py", "pz"}``
-    records — the element-local, case-scaled point forces the builder recorded
-    via ``LoadMixin._record_point_load``, each optionally carrying the six
+    records — the element-local, case-scaled point loads the builder recorded via
+    ``LoadMixin._record_point_load``, each optionally carrying the three
+    ``mx``/``my``/``mz`` moment components (a concentrated moment) and the six
     ``fe_*`` consistent-load components (zero for a ``-beamPoint`` load).
     Absent when the producer recorded none (a caller that never captured them),
     so a reader treats the block as optional.
@@ -217,6 +218,9 @@ def _collect_case_point_loads(
         ("point_load_px", "px"),
         ("point_load_py", "py"),
         ("point_load_pz", "pz"),
+        ("point_load_mx", "mx"),
+        ("point_load_my", "my"),
+        ("point_load_mz", "mz"),
         ("point_load_fe_fx", "fe_fx"),
         ("point_load_fe_fy", "fe_fy"),
         ("point_load_fe_fz", "fe_fz"),

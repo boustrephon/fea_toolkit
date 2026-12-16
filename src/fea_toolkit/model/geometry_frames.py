@@ -1011,9 +1011,11 @@ def member_force_at_t(
             (which already contains it) is corrected back to the true interior
             force before the span-load resultants are re-added.
         point_loads: Optional iterable of ``{"a", "px", "py", "pz"}`` — one
-            concentrated load at parametric ``a`` with local force components
-            (axial, y, z).  A point load contributes a step in the shear and a
-            kink in the moment at ``a``.  A record may additionally carry
+            concentrated load at parametric ``a``.  A *force* record carries the
+            local force components ``px/py/pz`` and contributes a shear step and
+            a moment kink at ``a``; a *moment* record carries ``mx/my/mz`` (the
+            local torsion/bending components) and contributes a pure moment step
+            at ``a`` with no shear change.  A record may additionally carry
             ``fe_fx`` … ``fe_mz`` — the element-local **consistent load vector**
             at the I-end that a *nodalised* point load applied to the nodes; its
             transport is subtracted first, so the solved end force (which already
@@ -1140,12 +1142,16 @@ def member_force_at_t(
         px = float(pl["px"])
         py = float(pl["py"])
         pz = float(pl["pz"])
+        mx = float(pl.get("mx", 0.0))
+        my = float(pl.get("my", 0.0))
+        mz = float(pl.get("mz", 0.0))
         x_p = a * L
         N += px
         Vy += py
         Vz += pz
-        My += pz * (x - x_p)
-        Mz += -py * (x - x_p)
+        T += mx
+        My += my + pz * (x - x_p)
+        Mz += mz - py * (x - x_p)
 
     if displaced_shape is not None:
         knots = getattr(displaced_shape, "knots", None)

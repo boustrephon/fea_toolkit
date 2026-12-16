@@ -138,6 +138,25 @@ def test_corotational_point_force_is_recorded_with_its_consistent_load_vector(mo
     assert any(c[0] == "load" for c in rec.calls)
 
 
+def test_point_moment_is_recorded_with_its_consistent_load_vector(monkeypatch):
+    """A point moment is recorded with its local components and consistent vector."""
+    rec = _RecordingOps()
+    monkeypatch.setattr(loads_mod, "ops", rec)
+    mixin, pl = _mixin_with_point_load("X", load_type="Moment", value=5.0, rdist=0.5)
+    _patch_axes(monkeypatch, mixin)
+
+    mixin._apply_point_loads("P", [pl], mixin.mesh_model.frame_elements, 1.0)
+
+    records = mixin._case_point_loads
+    assert len(records) == 1
+    assert records[0]["frame_id"] == pl.frame_id
+    assert records[0]["a"] == pytest.approx(0.5)
+    assert records[0]["mx"] == pytest.approx(5.0)  # local torsion component
+    assert records[0]["fe_mx"] == pytest.approx(2.5)  # consistent I-end torque
+    # A pure moment records no force components.
+    assert records[0]["px"] == 0.0 and records[0]["py"] == 0.0 and records[0]["pz"] == 0.0
+
+
 @pytest.mark.parametrize("rdist,i_frac,j_frac", [(0.5, 0.5, 0.5), (0.25, 0.75, 0.25)])
 def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch, rdist, i_frac, j_frac):
     """A point force on a no-section frame is split to its ends, not eleLoad.

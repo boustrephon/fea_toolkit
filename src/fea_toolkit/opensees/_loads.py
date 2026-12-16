@@ -323,20 +323,24 @@ class LoadMixin:
         py: float,
         pz: float,
         fe: Optional[tuple] = None,
+        mx: Optional[float] = None,
+        my: Optional[float] = None,
+        mz: Optional[float] = None,
     ) -> None:
         """Append one applied point load to the current case's reconstruction block.
 
-        Records the element-local, case-scaled point force — the ``point_loads``
+        Records the element-local, case-scaled point load — the ``point_loads``
         entry :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`
-        consumes — so a member's shear step / moment kink is reconstructed.
-        *fe* is the element-local **consistent load vector** at the I-end
+        consumes — so a member's shear step / moment kink is reconstructed.  A
+        point *force* stores ``px/py/pz``; a point *moment* stores ``mx/my/mz``
+        (the local ``(torsion, bending-y, bending-z)`` components, added by
+        ``member_force_at_t`` as a pure moment step with no shear change).  *fe*
+        is the element-local **consistent load vector** at the I-end
         ``(N, Vy, Vz, T, My, Mz)`` that a *nodalised* point load applied to the
         nodes (the local I-end consistent pair of ``_apply_point_loads``'s
-        ``Corotational`` branch); it is recorded as the ``fe_*`` fields so
-        ``member_force_at_t`` subtracts its transport.  ``None`` / omitted is the
-        ``-beamPoint`` case (no correction).  A point **moment** has no
-        ``-beamPoint`` form and no step model in ``member_force_at_t`` yet, so it
-        is still not recorded (P68 Part 2).
+        ``Corotational`` / ``Moment`` branches); it is recorded as the ``fe_*``
+        fields so ``member_force_at_t`` subtracts its transport.  ``None`` /
+        omitted is the ``-beamPoint`` case (no correction).
         """
         record = {
             "frame_id": frame_id,
@@ -345,6 +349,9 @@ class LoadMixin:
             "py": py,
             "pz": pz,
         }
+        for key, val in (("mx", mx), ("my", my), ("mz", mz)):
+            if val:
+                record[key] = float(val)
         fe = tuple((fe or ())[:6])
         fe = fe + (0.0,) * (6 - len(fe))
         if any(fe):
@@ -575,6 +582,20 @@ class LoadMixin:
                 ops.load(ni.node_tag, f_i[0], f_i[1], f_i[2], m_i[0], m_i[1], m_i[2])
                 if nj is not None:
                     ops.load(nj.node_tag, f_j[0], f_j[1], f_j[2], m_j[0], m_j[1], m_j[2])
+                # Record the point moment with its consistent-load correction
+                # (schema v10) and its local moment components, so the interior
+                # moment step (no shear change) is reconstructed.
+                fe_i = (
+                    float(f_i_local[0]),
+                    float(f_i_local[1]),
+                    float(f_i_local[2]),
+                    float(m_i_local[0]),
+                    float(m_i_local[1]),
+                    float(m_i_local[2]),
+                )
+                self._record_point_load(
+                    pl.frame_id, rdist, 0.0, 0.0, 0.0, fe=fe_i, mx=m_t, my=m_by, mz=m_bz
+                )
                 totals["mx"] += mx
                 totals["my"] += my
                 totals["mz"] += mz

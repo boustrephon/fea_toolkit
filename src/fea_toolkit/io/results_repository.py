@@ -680,8 +680,9 @@ class ResultsRepository(ABC):
 
         Re-keys the per-case ``point_load_*`` block to element ids, one entry per
         concentrated load, in the element-local frame (model units).  A record
-        may additionally carry the six ``fe_*`` consistent-load components when a
-        nodalised load recorded them.  Empty when the archive carries no
+        may additionally carry the three ``mx``/``my``/``mz`` moment components
+        (a concentrated moment) and the six ``fe_*`` consistent-load components
+        when a nodalised load recorded them.  Empty when the archive carries no
         point-load block — an archive written before schema v8, or a producer
         that never captured the loads.
 
@@ -689,8 +690,8 @@ class ResultsRepository(ABC):
             case: Static load-case label, as in :meth:`cases`.
 
         Returns:
-            ``{elem_id: [{"a", "px", "py", "pz", and optionally "fe_fx" …
-            "fe_mz"}, ...]}``.  Empty when absent.
+            ``{elem_id: [{"a", "px", "py", "pz", and optionally "mx"/"my"/"mz" and
+            "fe_fx" … "fe_mz"}, ...]}``.  Empty when absent.
         """
         arrays = self.arrays_for(case)
         ids = arrays.get("point_load_frame_sap_id")
@@ -701,6 +702,7 @@ class ResultsRepository(ABC):
         py = arrays.get("point_load_py")
         pz = arrays.get("point_load_pz")
         fe_names = ("fe_fx", "fe_fy", "fe_fz", "fe_mx", "fe_my", "fe_mz")
+        moment_names = ("mx", "my", "mz")
         out: dict = {}
         for i, raw in enumerate(ids):
             if any(arr is None or i >= len(arr) for arr in (a, px, py, pz)):
@@ -711,7 +713,7 @@ class ResultsRepository(ABC):
                 "py": float(py[i]),
                 "pz": float(pz[i]),
             }
-            for name in fe_names:
+            for name in moment_names + fe_names:
                 col = arrays.get(f"point_load_{name}")
                 if col is not None and i < len(col):
                     value = float(col[i])
