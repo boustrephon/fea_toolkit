@@ -2045,6 +2045,63 @@ uniform load reconstructs ``wL²/8`` at mid-span under `Corotational`.  A
 no-section frame (never built) and a concentrated moment (no step model) remain
 unrecorded — see `docs/member_force_reconstruction.md` → *Recording boundary*.
 
+#### P68 — Point-load nodal-fallback reconstruction + a concentrated-moment step model
+
+Source: `docs/member_force_reconstruction.md` → *Recording boundary* and *§6 Open*
+(the point-load gap), P14 (point-load application) and the P50 nodal-fallback work.
+
+**Status: ⚠️ Partial — Part 1 landed (this pass); Part 2 planned.**
+
+**What.**  A point **force** under ``Corotational`` (and a point **moment**, which
+has no ``eleLoad -beamPoint`` form) is collapsed to consistent nodal loads in
+`_apply_point_loads` and was *unrecorded*, so its interior shear step / moment
+kink was not reconstructed.  The span-load work (P50, schema v9) solved the
+identical problem for distributed loads by recording the element-local
+**consistent load vector** at the I-end (``fe_*``) and subtracting its transport
+in `member_force_at_t`.  This item extends that machinery to point loads (Part 1)
+and adds a **step model** so a concentrated moment's ``M``-jump is reconstructable
+too (Part 2).
+
+The I-end local consistent load vector is already computed in `_apply_point_loads`:
+
+* force  (`_beam_point_force_consistent`):  ``fe_i = (lx(1−r), ly·n1, lz·n1, 0, −lz·n2, ly·n2)``
+* moment (`_beam_point_moment_consistent`): ``fe_i = (0, m_bz·dn1, −m_by·dn1, m_t(1−r), m_by·dn2, m_bz·dn2)``
+
+**Part 1 (point-force ``fe`` correction) — ✅ landed.**
+
+1. `_record_point_load` gained an optional ``fe`` (6-tuple), recorded as
+   ``fe_fx…fe_mz`` when non-zero (mirroring `_record_span_load`).
+2. `_apply_point_loads`'s ``Corotational`` branch records the point force with
+   ``fe=fe_i`` — the already-scaled local I-end consistent pair.
+3. `member_force_at_t`'s ``point_loads`` loop subtracts ``transport(fe)`` (the
+   same six-line subtraction used for span loads) before re-adding the step/kink.
+4. Schema v10: six ``point_load_fe_*`` columns in ``STATIC_POINT_LOAD_ARRAYS``,
+   written by `_collect_case_point_loads`, read by `ResultsRepository.point_loads()`
+   (zero omitted on read).
+
+**Part 2 (moment step model) — planned.**
+
+5. Extend `member_force_at_t`'s point-load loop with optional ``mx``/``my``/``mz``:
+   for ``t ≥ a`` add ``T += mx; My += my; Mz += mz`` (a pure moment step, no shear
+   change).
+6. In `_apply_point_loads`'s ``Moment`` branch, record the moment with its ``fe``
+   and the local components ``(m_t, m_by, m_bz)`` (a unified record, ``load_type``-driven).
+7. Schema v10 (same bump): add ``point_load_mx/my/mz`` columns.
+8. PyNite parity: `pynite/runner.py::_record_point_load` records forces only; add
+   the moment record (or note as a follow-up).
+
+**Validation.**  Pure-function (a nodalised point force with ``fe`` reproduces the
+exact step/kink; a moment record reproduces the ``M``-jump with no shear change);
+NPZ round-trip of the new columns; live OpenSees checks (`Corotational` off-centre
+force → closed-form interior; mid-span moment → ``Mz`` step of ±m/2); existing
+`test_loads_point.py` / `test_member_force_at_t.py` regressions.
+
+**Edge cases.**  Unsectioned frames stay force-only (out of scope); degenerate
+zero-length elements keep the existing ``else`` branches; the correction is
+first-order (the P-δ ``displaced_shape`` lever-arm loop already iterates point
+loads, and the second-order interaction stays deferred, as for span loads).
+
+
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
 Source: `docs/nga_west2_download_guidance.md`;

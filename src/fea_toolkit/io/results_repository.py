@@ -679,15 +679,18 @@ class ResultsRepository(ABC):
         """``{elem_id: [{"a", "px", "py", "pz"}, ...]}`` for *case* — the point-load input.
 
         Re-keys the per-case ``point_load_*`` block to element ids, one entry per
-        concentrated load, in the element-local frame (model units).  Empty when
-        the archive carries no point-load block — a nodal-fallback producer, or
-        an archive written before schema v8.
+        concentrated load, in the element-local frame (model units).  A record
+        may additionally carry the six ``fe_*`` consistent-load components when a
+        nodalised load recorded them.  Empty when the archive carries no
+        point-load block — an archive written before schema v8, or a producer
+        that never captured the loads.
 
         Args:
             case: Static load-case label, as in :meth:`cases`.
 
         Returns:
-            ``{elem_id: [{"a", "px", "py", "pz"}, ...]}``.  Empty when absent.
+            ``{elem_id: [{"a", "px", "py", "pz", and optionally "fe_fx" …
+            "fe_mz"}, ...]}``.  Empty when absent.
         """
         arrays = self.arrays_for(case)
         ids = arrays.get("point_load_frame_sap_id")
@@ -697,18 +700,24 @@ class ResultsRepository(ABC):
         px = arrays.get("point_load_px")
         py = arrays.get("point_load_py")
         pz = arrays.get("point_load_pz")
+        fe_names = ("fe_fx", "fe_fy", "fe_fz", "fe_mx", "fe_my", "fe_mz")
         out: dict = {}
         for i, raw in enumerate(ids):
             if any(arr is None or i >= len(arr) for arr in (a, px, py, pz)):
                 continue
-            out.setdefault(str(raw), []).append(
-                {
-                    "a": float(a[i]),
-                    "px": float(px[i]),
-                    "py": float(py[i]),
-                    "pz": float(pz[i]),
-                }
-            )
+            record = {
+                "a": float(a[i]),
+                "px": float(px[i]),
+                "py": float(py[i]),
+                "pz": float(pz[i]),
+            }
+            for name in fe_names:
+                col = arrays.get(f"point_load_{name}")
+                if col is not None and i < len(col):
+                    value = float(col[i])
+                    if value != 0.0:
+                        record[name] = value
+            out.setdefault(str(raw), []).append(record)
         return out
 
     def forces_are_local(self) -> bool:

@@ -95,7 +95,14 @@ SCHEMA_VERSION_LEGACY = 1
 #:   span-load resultants, so a nodal-fallback load's interior force diagram is
 #:   reconstructed exactly.  Zero for an ``eleLoad``-emitted load, so an ``8``
 #:   archive still reads (its records simply carry no ``fe_*`` and default to 0).
-SCHEMA_VERSION = 9
+#: * ``10`` — the ``point_load_*`` block gains the six ``point_load_fe_*``
+#:   columns: the element-local **consistent load vector** at the I-end that a
+#:   *nodalised* point load applied to the nodes (mirroring the ``span_load_fe_*``
+#:   columns of v9).  ``member_force_at_t`` subtracts its transport before
+#:   re-adding the point-load step, so a nodal-fallback point load still
+#:   reconstructs its shear step / moment kink.  A ``9`` archive still reads (its
+#:   records carry no ``fe_*`` and default to zero).
+SCHEMA_VERSION = 10
 
 # ── Required array names per result type ──────────────────────────────────
 
@@ -230,19 +237,30 @@ STATIC_SPAN_LOAD_ARRAYS = [
 ]
 
 #: Per-case frame point-load block — the concentrated loads actually applied to
-#: each element via ``eleLoad -beamPoint`` in *case*, projected to the
-#: element-local frame and scaled by the case's pattern factors.  Sized
+#: each element in *case* (emitted via ``eleLoad -beamPoint``, or collapsed to a
+#: statically-equivalent nodal pair for a nodal-fallback element), projected to
+#: the element-local frame and scaled by the case's pattern factors.  Sized
 #: ``N_point_load``.  ``point_load_frame_sap_id`` indexes each record against the
 #: geometry's ``frame_sap_id``; ``point_load_a`` is the parametric position and
-#: ``point_load_px``/``py``/``pz`` the local force components.  Optional: a
-#: producer that falls back to nodal loads (``Corotational``) records no point
-#: load, and an archive without the block has none.
+#: ``point_load_px``/``py``/``pz`` the local force components.  The six
+#: ``point_load_fe_*`` columns (schema v10) carry the element-local **consistent
+#: load vector** at the I-end that a *nodalised* point load applied to the nodes;
+#: ``member_force_at_t`` subtracts its transport, so a nodal-fallback point load
+#: still reconstructs its shear step / moment kink.  Optional: an archive written
+#: before version 8 has none, and one written before version 10 has no ``fe_*``
+#: (treated as zero).
 STATIC_POINT_LOAD_ARRAYS = [
     "point_load_frame_sap_id",
     "point_load_a",
     "point_load_px",
     "point_load_py",
     "point_load_pz",
+    "point_load_fe_fx",
+    "point_load_fe_fy",
+    "point_load_fe_fz",
+    "point_load_fe_mx",
+    "point_load_fe_my",
+    "point_load_fe_mz",
 ]
 
 #: Per-case section-force block (P19 Option B) — the interior force reconstructed

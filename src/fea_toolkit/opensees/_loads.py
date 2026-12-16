@@ -315,31 +315,52 @@ class LoadMixin:
             self._case_span_loads = []
         self._case_span_loads.append(record)
 
-    def _record_point_load(self, frame_id: str, a: float, px: float, py: float, pz: float) -> None:
+    def _record_point_load(
+        self,
+        frame_id: str,
+        a: float,
+        px: float,
+        py: float,
+        pz: float,
+        fe: Optional[tuple] = None,
+    ) -> None:
         """Append one applied point load to the current case's reconstruction block.
 
-        Records the element-local, case-scaled point force emitted via
-        ``eleLoad -beamPoint`` — the ``point_loads`` entry
-        :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes —
-        so a member's shear step / moment kink is reconstructed.  Point loads
-        that fall back to consistent nodal loads (``Corotational``) are not
-        recorded: the consistent-load correction that
-        :meth:`_record_span_load` now applies to *span* loads has not yet been
-        extended to point loads (the same double-counting would otherwise
-        occur), and a point **moment** has no ``-beamPoint`` form and no step
-        model in ``member_force_at_t``, so it is also not recorded.
+        Records the element-local, case-scaled point force — the ``point_loads``
+        entry :func:`~fea_toolkit.model.geometry_frames.member_force_at_t`
+        consumes — so a member's shear step / moment kink is reconstructed.
+        *fe* is the element-local **consistent load vector** at the I-end
+        ``(N, Vy, Vz, T, My, Mz)`` that a *nodalised* point load applied to the
+        nodes (the local I-end consistent pair of ``_apply_point_loads``'s
+        ``Corotational`` branch); it is recorded as the ``fe_*`` fields so
+        ``member_force_at_t`` subtracts its transport.  ``None`` / omitted is the
+        ``-beamPoint`` case (no correction).  A point **moment** has no
+        ``-beamPoint`` form and no step model in ``member_force_at_t`` yet, so it
+        is still not recorded (P68 Part 2).
         """
+        record = {
+            "frame_id": frame_id,
+            "a": max(0.0, min(1.0, a)),
+            "px": px,
+            "py": py,
+            "pz": pz,
+        }
+        fe = tuple((fe or ())[:6])
+        fe = fe + (0.0,) * (6 - len(fe))
+        if any(fe):
+            record.update(
+                {
+                    "fe_fx": fe[0],
+                    "fe_fy": fe[1],
+                    "fe_fz": fe[2],
+                    "fe_mx": fe[3],
+                    "fe_my": fe[4],
+                    "fe_mz": fe[5],
+                }
+            )
         if not hasattr(self, "_case_point_loads"):
             self._case_point_loads = []
-        self._case_point_loads.append(
-            {
-                "frame_id": frame_id,
-                "a": max(0.0, min(1.0, a)),
-                "px": px,
-                "py": py,
-                "pz": pz,
-            }
-        )
+        self._case_point_loads.append(record)
 
     @staticmethod
     def _element_is_vertical(elem: FrameElement, nodes: dict) -> bool:
@@ -625,6 +646,19 @@ class LoadMixin:
                 ops.load(ni.node_tag, f_i[0], f_i[1], f_i[2], m_i[0], m_i[1], m_i[2])
                 if nj is not None:
                     ops.load(nj.node_tag, f_j[0], f_j[1], f_j[2], m_j[0], m_j[1], m_j[2])
+                # Record the point load with its consistent-load correction
+                # (schema v10): the solved end force already carries the
+                # consistent nodal pair, so record it so the reconstruction can
+                # subtract it and recover the true shear step / moment kink.
+                fe_i = (
+                    float(f_i_local[0]),
+                    float(f_i_local[1]),
+                    float(f_i_local[2]),
+                    float(m_i_local[0]),
+                    float(m_i_local[1]),
+                    float(m_i_local[2]),
+                )
+                self._record_point_load(pl.frame_id, rdist, lx, ly, lz, fe=fe_i)
                 key = (pl.frame_id, "Force")
                 if key not in warned:
                     warned.add(key)

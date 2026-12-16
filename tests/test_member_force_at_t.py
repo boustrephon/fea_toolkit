@@ -197,3 +197,26 @@ def test_nodalised_load_subtracts_the_consistent_load_vector():
     # magnitude — the correction is what recovers the true mid-span moment.
     uncorrected = member_force_at_t(end_i, [_load(0.0, 1.0, wy_a=-w)], 0.5, L)[5]
     assert uncorrected != pytest.approx(w * L * L / 8.0)
+
+
+def test_nodalised_point_load_subtracts_the_consistent_load_vector():
+    """A nodalised point force includes the consistent pair; subtracting it recovers PL/4.
+
+    For a simply-supported beam under a downward mid-span point load ``P`` (local
+    y), the true I-end force is ``Vy = +P/2``, ``Mz = 0``, and the consistent load
+    vector is ``(Vy, Mz) = (-P/2, -PL/8)`` — so the solved (nodalised) end force is
+    ``(0, 0, 0, 0, 0, -PL/8)``.  With the ``fe_*`` correction on the record,
+    ``member_force_at_t`` subtracts the consistent pair and recovers ``PL/4``.
+    """
+    L, P = 5.0, 10.0
+    end_i = (0.0, 0.0, 0.0, 0.0, 0.0, -P * L / 8.0)  # nodalised end force
+    point = {"a": 0.5, "px": 0.0, "py": -P, "pz": 0.0}
+    point.update({"fe_fy": -P / 2.0, "fe_mz": -P * L / 8.0})
+    _N, _Vy, _Vz, _T, _My, Mz = member_force_at_t(end_i, [], 0.5, L, [point])
+    assert abs(Mz) == pytest.approx(P * L / 4.0)
+    # Without the fe correction the same end force yields a different (wrong)
+    # magnitude.
+    uncorrected = member_force_at_t(
+        end_i, [], 0.5, L, [{"a": 0.5, "px": 0.0, "py": -P, "pz": 0.0}]
+    )[5]
+    assert uncorrected != pytest.approx(P * L / 4.0)

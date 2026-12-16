@@ -1013,7 +1013,11 @@ def member_force_at_t(
         point_loads: Optional iterable of ``{"a", "px", "py", "pz"}`` — one
             concentrated load at parametric ``a`` with local force components
             (axial, y, z).  A point load contributes a step in the shear and a
-            kink in the moment at ``a``.
+            kink in the moment at ``a``.  A record may additionally carry
+            ``fe_fx`` … ``fe_mz`` — the element-local **consistent load vector**
+            at the I-end that a *nodalised* point load applied to the nodes; its
+            transport is subtracted first, so the solved end force (which already
+            contains it) is corrected back before the point-load step is re-added.
         t: Parametric position (clamped to 0..1).
         length: Member length in model units.
         displaced_shape: Optional callable ``t -> (v_y, v_z, dv_y_dx, dv_z_dx)``
@@ -1115,6 +1119,22 @@ def member_force_at_t(
 
     for pl in point_loads or ():
         a = min(max(float(pl["a"]), 0.0), 1.0)
+        # Subtract the element's consistent-load vector (non-zero only for a
+        # nodalised point load): the solved I-end force already carries this
+        # vector, so transport it back out before re-adding the point-load step.
+        fe_fx = float(pl.get("fe_fx", 0.0))
+        fe_fy = float(pl.get("fe_fy", 0.0))
+        fe_fz = float(pl.get("fe_fz", 0.0))
+        fe_mx = float(pl.get("fe_mx", 0.0))
+        fe_my = float(pl.get("fe_my", 0.0))
+        fe_mz = float(pl.get("fe_mz", 0.0))
+        if fe_fx or fe_fy or fe_fz or fe_mx or fe_my or fe_mz:
+            N -= fe_fx
+            Vy -= fe_fy
+            Vz -= fe_fz
+            T -= fe_mx
+            My -= fe_my + x * fe_fz
+            Mz -= fe_mz - x * fe_fy
         if ts <= a:
             continue
         px = float(pl["px"])

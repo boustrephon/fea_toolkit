@@ -116,6 +116,28 @@ def test_point_load_total_is_tracked(monkeypatch):
     assert mixin._point_load_totals["P"]["fz"] == 5.0
 
 
+def test_corotational_point_force_is_recorded_with_its_consistent_load_vector(monkeypatch):
+    """A Corotational point force is recorded with its consistent-load correction."""
+    rec = _RecordingOps()
+    monkeypatch.setattr(loads_mod, "ops", rec)
+    mixin, pl = _mixin_with_point_load("Z", value=5.0, rdist=0.5)
+    _patch_axes(monkeypatch, mixin)
+    mixin.config = {"geom_transf_type": "Corotational"}
+
+    mixin._apply_point_loads("P", [pl], mixin.mesh_model.frame_elements, 1.0)
+
+    records = mixin._case_point_loads
+    assert len(records) == 1
+    assert records[0]["frame_id"] == pl.frame_id
+    assert records[0]["a"] == pytest.approx(0.5)
+    # The consistent-load vector (fe) is recorded: a local-Z force on the
+    # (identity-axes) member has non-zero local-z force and local-y moment.
+    assert any(records[0].get(k) for k in ("fe_fx", "fe_fy", "fe_fz", "fe_mx", "fe_my", "fe_mz"))
+    # It still applies nodal loads (no eleLoad), as before.
+    assert not any(c[0] == "eleLoad" for c in rec.calls)
+    assert any(c[0] == "load" for c in rec.calls)
+
+
 @pytest.mark.parametrize("rdist,i_frac,j_frac", [(0.5, 0.5, 0.5), (0.25, 0.75, 0.25)])
 def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch, rdist, i_frac, j_frac):
     """A point force on a no-section frame is split to its ends, not eleLoad.
