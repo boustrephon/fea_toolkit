@@ -433,8 +433,8 @@ def builder_recipe(
         steps.append(Step("mesh", params=copy.deepcopy(mesh_params), enabled=mesh_enabled))
     else:
         steps.append(Step("mesh", enabled=mesh_enabled))
-    for verb, step_params in analysis_steps:
-        steps.append(Step(verb, params=copy.deepcopy(dict(step_params)), enabled=False))
+    for verb, analysis_params in analysis_steps:
+        steps.append(Step(verb, params=copy.deepcopy(dict(analysis_params)), enabled=False))
     return Recipe(
         name=name or builder,
         steps=steps,
