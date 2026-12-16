@@ -116,7 +116,9 @@ class LoadMixin:
         emitted against that tag would therefore target a non-existent element
         and be silently dropped by OpenSees — so such loads are detected here
         and routed to the frame's end nodes instead (see
-        :meth:`_apply_point_loads` and the distributed / edge load loops).
+        :meth:`_apply_point_loads` for point loads and
+        :meth:`_apply_unsectioned_span_load` for the distributed / edge load
+        loops).
         """
         return not (self.mesh_model.frame_assignments or {}).get(eid, "")
 
@@ -135,6 +137,32 @@ class LoadMixin:
             frame_id,
             kind,
         )
+
+    def _apply_unsectioned_span_load(
+        self, ld, elem: FrameElement, ni, nj, scale: float, kind: str
+    ) -> None:
+        """Apply a span load on a no-section frame as equivalent end-node loads.
+
+        A no-section frame is never built, so there is no element to receive an
+        ``eleLoad``.  Apply the load's total force to the frame's end nodes
+        (force only — the endpoints are what the "None" frame actually connects
+        to), warning once per (frame, kind).
+        """
+        self._warn_unsectioned_load(ld.frame_id, kind)
+        _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
+        nodal = beam_load_to_nodal_loads(
+            ld,
+            elem,
+            {
+                elem.node_i: (ni.x, ni.y, ni.z),
+                elem.node_j: (nj.x, nj.y, nj.z),
+            },
+            _L,
+        )
+        n_i = {k: v * scale for k, v in nodal["i"].items()}
+        n_j = {k: v * scale for k, v in nodal["j"].items()}
+        ops.load(ni.node_tag, n_i["fx"], n_i["fy"], n_i["fz"], 0.0, 0.0, 0.0)
+        ops.load(nj.node_tag, n_j["fx"], n_j["fy"], n_j["fz"], 0.0, 0.0, 0.0)
 
     def _top_node_id(self, elem: FrameElement) -> str:
         """ID of the higher-Z end of a frame element (gravity convention)."""
@@ -903,6 +931,8 @@ class LoadMixin:
                 is_uniform = abs(wa - wb) < 1e-12
                 is_full_span = abs(aL) < 1e-12 and abs(bL - 1.0) < 1e-12
 
+                if self._is_unsectioned_frame(ld.frame_id):
+                    self._apply_unsectioned_span_load(ld, elem, ni, nj, scale, "distributed")
                 # ``dispBeamColumn`` (the default fiber pushover element)
                 # silently drops partial-span ``-beamUniform`` loads, so apply
                 # the statically-equivalent (consistent) nodal pair instead —
@@ -911,26 +941,6 @@ class LoadMixin:
                 # load vector (fe) so the interior force diagram is still
                 # reconstructed exactly (schema v9); the remaining "fiber
                 # demands are approximate" gap is the P50 subdivision concern.
-                if self._is_unsectioned_frame(ld.frame_id):
-                    # A no-section frame is never built, so there is no element
-                    # to receive an ``eleLoad``.  Apply the distributed load's
-                    # total force to the frame's end nodes (force only — the
-                    # endpoints are what the "None" frame actually connects to).
-                    self._warn_unsectioned_load(ld.frame_id, "distributed")
-                    _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
-                    nodal = beam_load_to_nodal_loads(
-                        ld,
-                        elem,
-                        {
-                            elem.node_i: (ni.x, ni.y, ni.z),
-                            elem.node_j: (nj.x, nj.y, nj.z),
-                        },
-                        _L,
-                    )
-                    n_i = {k: v * scale for k, v in nodal["i"].items()}
-                    n_j = {k: v * scale for k, v in nodal["j"].items()}
-                    ops.load(ni.node_tag, n_i["fx"], n_i["fy"], n_i["fz"], 0.0, 0.0, 0.0)
-                    ops.load(nj.node_tag, n_j["fx"], n_j["fy"], n_j["fz"], 0.0, 0.0, 0.0)
                 elif self._uses_corotational_transform() or (
                     self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
                 ):
@@ -1083,29 +1093,13 @@ class LoadMixin:
                 # Apply using the same approach as the legacy Builder
                 is_uniform = abs(wa - wb) < 1e-6
                 is_full_span = abs(a_overL) < 1e-12 and abs(b_overL - 1.0) < 1e-12
+                if self._is_unsectioned_frame(ld.frame_id):
+                    self._apply_unsectioned_span_load(ld, elem, ni, nj, scale, "edge")
                 # ``dispBeamColumn`` drops partial-span eleLoad and
                 # ``Corotational`` drops eleLoad entirely in 3D — fall back to
                 # the statically-equivalent (consistent) nodal pair.  The span
                 # load is recorded with its consistent load vector (fe) so the
                 # interior is reconstructed exactly (see ``_record_span_load``).
-                if self._is_unsectioned_frame(ld.frame_id):
-                    # A no-section frame is never built: apply the edge load's
-                    # total force to the frame's end nodes (force only).
-                    self._warn_unsectioned_load(ld.frame_id, "edge")
-                    _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
-                    nodal = beam_load_to_nodal_loads(
-                        ld,
-                        elem,
-                        {
-                            elem.node_i: (ni.x, ni.y, ni.z),
-                            elem.node_j: (nj.x, nj.y, nj.z),
-                        },
-                        _L,
-                    )
-                    n_i = {k: v * scale for k, v in nodal["i"].items()}
-                    n_j = {k: v * scale for k, v in nodal["j"].items()}
-                    ops.load(ni.node_tag, n_i["fx"], n_i["fy"], n_i["fz"], 0.0, 0.0, 0.0)
-                    ops.load(nj.node_tag, n_j["fx"], n_j["fy"], n_j["fz"], 0.0, 0.0, 0.0)
                 elif self._uses_corotational_transform() or (
                     self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
                 ):
