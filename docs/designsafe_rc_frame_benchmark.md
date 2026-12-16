@@ -8,8 +8,8 @@ category: benchmark
 
 # DesignSafe RC frame benchmark (Bhat & Singh 2024)
 
-> 🚧 In progress — dataset sourced and mapped; transcription of the G+4 bare
-> frame is the next increment.
+> 🚧 In progress — the G+4 bare-frame transcription is committed (build + modal
+> passing); gravity, pushover and NLTHA validation are the next increments.
 
 **Reference.** Bhat, Z.M. & Singh, Y. (2024), "Fly ash brick and AAC block
 masonry infilled RC frame buildings: OpenSees models and responses",
@@ -47,14 +47,29 @@ panel-zone procedure.
 
 ## Plan
 
-1. **Transcribe the bare frame** (Tcl → OpenSeesPy, a raw-`ops` generator like
-   the column — the existing `io/tcl_importer.py` only handles elastic 2-D
-   SAC frames): materials, fiber sections, nodes/masses, `forceBeamColumn` +
-   `zeroLength` hinges, the rigid joints, gravity + transient.
-2. **Validate modal + pushover + NLTHA** against the committed responses.
+1. ~~**Transcribe the bare frame**~~ — done: a line-based Tcl→OpenSeesPy replayer
+   (`build_bare_frame`) that replays the model files in `main.tcl` order
+   (materials, fiber sections, nodes/masses, `forceBeamColumn` + `zeroLength`
+   hinges, the rigid joints) and the constraints/gravity pattern/Rayleigh
+   damping from `analysis_steps.tcl`.  The build smoke test asserts the exact
+   element census (190 elastic + 120 fiber + 500 zeroLength + 596 rigid links),
+   and the modal check gives T1 ≈ 3.97 s.
+2. **Validate modal + gravity + pushover + NLTHA** against the committed
+   responses — the gravity (static) step currently stalls on the fiber/IMK
+   nonlinearity and needs the same KrylovNewton/adaptive treatment as the
+   transient driver.
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
+
+## Notes
+
+- The current wheel deprecates `ModIMKPeakOriented` ("use `IMKPeakOriented`"),
+  but still honours the 23-argument dataset signature; the transcription keeps
+  the dataset's exact material name for fidelity.
+- `eleLoad -beamUniform $Wy $Wz <$Wx>`: the third argument is the axial
+  (member-longitudinal) load, used here for column self-weight.
 
 ## Where
 
-- Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py` (to be added).
-- Tests: `tests/test_benchmark_designsafe_rc_frame.py` (to be added).
+- Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py`.
+- Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
+  dataset).

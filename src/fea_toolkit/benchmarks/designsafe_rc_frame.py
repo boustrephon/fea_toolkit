@@ -1,0 +1,366 @@
+"""DesignSafe RC frame benchmark (Bhat & Singh 2024) — G+4 bare frame.
+
+Replays the STKO-generated OpenSees Tcl model for the G+4 *bare* RC frame
+(``Model--opensees-model-data/data/G+4 Bare Frame``) directly in OpenSeesPy,
+then runs the toolkit's analysis drivers against it.  The dataset's ten
+archetypes share one STKO Tcl dialect, so this module is the transcription
+anchor for the whole M2 AC3/AC4 tranche (see
+``docs/designsafe_rc_frame_benchmark.md``).
+
+Reference
+---------
+Bhat, Z.M. & Singh, Y. (2024), "Fly ash brick and AAC block masonry infilled
+RC frame buildings: OpenSees models and responses", DesignSafe-CI, DOI
+``10.17603/ds2-4acg-tt80``.  Diagonal-strut companion: Bhat, Singh & Agarwal
+(2024), *Eng. Struct.* 317:118695, DOI ``10.1016/j.engstruct.2024.118695``.
+
+Model (N / mm / MPa)
+--------------------
+A concentrated-plasticity 3-D RC frame (``-ndm 3 -ndf 6``):
+
+- **120 ``forceBeamColumn``** fiber sections — ``Concrete02`` cover (fc 30 MPa)
+  + ``Concrete02`` Mander-confined core + ``Steel02`` rebar (fy 500 MPa,
+  Es 210 000 MPa, b = 0.1 %), with ``HingeRadau`` plastic hinges.
+- **380 ``zeroLength``** concentrated hinges — ``ModIMKPeakOriented``.
+- **190 ``elasticBeamColumn``** elastic interiors.
+- **``RCJointModel3D``** rigid panel zones — member ends tied to joint-centre
+  nodes via rigid 6-DOF ``zeroLength`` / ``rigidLink beam``.
+- Rigid floor diaphragms (master nodes 1–5), base nodes fixed, Rayleigh
+  damping (mass- + stiffness-proportional).
+
+The Tcl→OpenSeesPy translation is line-based and faithful: every OpenSees
+*model* command in the sourced files is replayed in the same order, while the
+STKO scaffolding (``set``/``proc``/``source``/``getPID``/adaptive loop) and
+solver setup are skipped and re-expressed natively by the analysis drivers.
+
+Notes
+-----
+- ``eleLoad -beamUniform $Wy $Wz <$Wx>`` — the third argument is the axial
+  (member-longitudinal) load; the dataset uses it for column self-weight
+  (``0.0 0.0 -5.0625``) and the transverse ``$Wz`` for beam gravity.
+- ``forceBeamColumn … HingeRadau $secI $lpI $secJ $lpJ $secE`` — the inline
+  integration spec is rewritten to an explicit ``beamIntegration`` tag because
+  the OpenSeesPy ``element('forceBeamColumn', …)`` wrapper only accepts a tag.
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+__all__ = [
+    "UNITS",
+    "build_bare_frame",
+    "modal_periods",
+]
+
+# ── Model metadata ──
+UNITS = {"F": "N", "L": "mm", "T": "C"}  # N/mm/MPa — the dataset's native units
+
+# ── Tcl command classification ──
+
+# STKO scaffolding / Tcl built-ins / solver setup — no model or load
+# information, so they are skipped without a warning.
+_SKIP_COMMANDS = {
+    "wipe",
+    "wipeAnalysis",
+    "source",
+    "set",
+    "proc",
+    "puts",
+    "getPID",
+    "getNP",
+    "expr",
+    "incr",
+    "if",
+    "else",
+    "elseif",
+    "foreach",
+    "while",
+    "for",
+    "error",
+    "return",
+    "lindex",
+    "llength",
+    "lsearch",
+    "lappend",
+    "split",
+    "read",
+    "open",
+    "close",
+    "clock",
+    "after",
+    "barrier",
+    "break",
+    "continue",
+    "domainChange",
+    "loadConst",
+    "analyze",
+    "testIter",
+    "testNorms",
+    "recorder",
+    "print",
+    "time",
+    "format",
+    "scan",
+    "min",
+    "max",
+    "abs",
+    "double",
+    "int",
+    # solver setup — re-expressed by the analysis drivers
+    "constraints",
+    "numberer",
+    "system",
+    "test",
+    "algorithm",
+    "integrator",
+    "analysis",
+    # STKO/Tcl scaffolding with no model content
+    "global",
+    "file",
+    "vwait",
+    "STKO_CALL_OnBeforeAnalyze",
+    "STKO_CALL_OnAfterAnalyze",
+    "CustomFunctionCaller",
+}
+
+
+def _num(token: str) -> float:
+    """Parse a Tcl numeric token (``float`` handles ``-0.0``, sci-notation)."""
+    return float(token)
+
+
+def _replay(ops, text: str, source: str, stats: dict) -> None:
+    """Replay the OpenSees model commands in ``text`` through ``ops``.
+
+    Args:
+        ops: The ``openseespy.opensees`` module (or a recording proxy).
+        text: The raw Tcl source of one file.
+        source: The file name, for warnings.
+        stats: A ``dict`` accumulating per-file counters (mutated in place).
+    """
+    in_fiber = False
+    in_pattern = False
+    integ_tag = 100000  # synthetic beamIntegration tags, above the model's range
+
+    for raw in text.splitlines():
+        line = raw.split("#", 1)[0].strip()
+        if not line:
+            continue
+        if "$" in line:
+            continue  # Tcl variable / GM setup / scaffolding — not a model command
+        tokens = line.split()
+        cmd = tokens[0]
+        if cmd.startswith("-"):
+            continue  # line-continuation fragment (e.g. recorder options)
+
+        if cmd == "model":
+            # model basic -ndm 3 -ndf 6
+            ops.model("basic", "-ndm", int(tokens[2]), "-ndf", int(tokens[4]))
+            stats["model"] = stats.get("model", 0) + 1
+            continue
+
+        if cmd == "}":
+            in_fiber = False
+            in_pattern = False
+            continue
+
+        if cmd in _SKIP_COMMANDS:
+            continue
+
+        if cmd == "timeSeries":
+            # Linear is the gravity time series; Path is ground-motion setup
+            # (handled by the NLTHA driver).
+            if tokens[1] == "Linear":
+                ops.timeSeries("Linear", int(tokens[2]))
+        elif cmd == "uniaxialMaterial":
+            ops.uniaxialMaterial(tokens[1], int(tokens[2]), *[_num(t) for t in tokens[3:]])
+            stats["material"] = stats.get("material", 0) + 1
+        elif cmd == "section":
+            if tokens[1] == "Fiber":
+                brace = tokens.index("{")
+                # args are option/value pairs (e.g. "-GJ 1e14"); convert the
+                # numeric values, keep the option keywords.
+                args = [t if t.startswith("-") else _num(t) for t in tokens[3:brace]]
+                ops.section("Fiber", int(tokens[2]), *args)
+                in_fiber = True
+                stats["fiber_section"] = stats.get("fiber_section", 0) + 1
+            else:  # Elastic
+                ops.section("Elastic", int(tokens[2]), *[_num(t) for t in tokens[3:]])
+                stats["elastic_section"] = stats.get("elastic_section", 0) + 1
+        elif cmd == "fiber":
+            if in_fiber:
+                mat_token = tokens[4]
+                if mat_token.endswith("}"):
+                    mat_token = mat_token[:-1]
+                    in_fiber = False  # the closing brace rides on the last fiber
+                ops.fiber(_num(tokens[1]), _num(tokens[2]), _num(tokens[3]), int(mat_token))
+        elif cmd == "node":
+            tag = int(tokens[1])
+            ops.node(tag, _num(tokens[2]), _num(tokens[3]), _num(tokens[4]))
+            if "-mass" in tokens:
+                mi = tokens.index("-mass")
+                ops.mass(tag, *[_num(t) for t in tokens[mi + 1 : mi + 7]])
+            stats["node"] = stats.get("node", 0) + 1
+        elif cmd == "mass":
+            ops.mass(int(tokens[1]), *[_num(t) for t in tokens[2:8]])
+        elif cmd == "geomTransf":
+            ops.geomTransf(tokens[1], int(tokens[2]), *[_num(t) for t in tokens[3:]])
+        elif cmd == "element":
+            integ_tag = _replay_element(ops, tokens, stats, integ_tag)
+        elif cmd == "rigidLink":
+            # rigidLink beam master slave
+            ops.rigidLink(tokens[1], int(tokens[2]), int(tokens[3]))
+            stats["rigid_link"] = stats.get("rigid_link", 0) + 1
+        elif cmd == "fix":
+            ops.fix(int(tokens[1]), *[int(t) for t in tokens[2:8]])
+        elif cmd == "rigidDiaphragm":
+            ops.rigidDiaphragm(int(tokens[1]), int(tokens[2]), int(tokens[3]))
+        elif cmd == "equalDOF":
+            ops.equalDOF(int(tokens[1]), int(tokens[2]), *[int(t) for t in tokens[3:]])
+        elif cmd == "pattern":
+            ops.pattern(tokens[1], int(tokens[2]), int(tokens[3]))
+            in_pattern = True
+        elif cmd == "load":
+            if in_pattern:
+                ops.load(int(tokens[1]), *[_num(t) for t in tokens[2:8]])
+        elif cmd == "eleLoad":
+            if in_pattern:
+                _replay_eleload(ops, tokens)
+                stats["eleload"] = stats.get("eleload", 0) + 1
+        elif cmd == "rayleigh":
+            ops.rayleigh(*[_num(t) for t in tokens[1:5]])
+        elif cmd == "eigen":
+            # eigen run is owned by the analysis drivers, not the build replay
+            continue
+        else:
+            import warnings
+
+            warnings.warn(f"{source}: unhandled Tcl command '{cmd}' skipped")
+
+
+def _replay_element(ops, tokens: list[str], stats: dict, integ_tag: int) -> int:
+    etype = tokens[1]
+    if etype == "elasticBeamColumn":
+        tag, i, j = int(tokens[2]), int(tokens[3]), int(tokens[4])
+        ops.element(
+            "elasticBeamColumn",
+            tag,
+            i,
+            j,
+            _num(tokens[5]),
+            _num(tokens[6]),
+            _num(tokens[7]),
+            _num(tokens[8]),
+            _num(tokens[9]),
+            _num(tokens[10]),
+            int(tokens[11]),
+        )
+        stats["elastic_beam"] = stats.get("elastic_beam", 0) + 1
+    elif etype == "forceBeamColumn":
+        tag, i, j = int(tokens[2]), int(tokens[3]), int(tokens[4])
+        transf = int(tokens[5])
+        if len(tokens) > 6 and tokens[6] == "HingeRadau":
+            # inline integration → explicit beamIntegration tag
+            sec_i, lp_i = int(tokens[7]), _num(tokens[8])
+            sec_j, lp_j = int(tokens[9]), _num(tokens[10])
+            sec_e = int(tokens[11])
+            ops.beamIntegration("HingeRadau", integ_tag, sec_i, lp_i, sec_j, lp_j, sec_e)
+            ops.element("forceBeamColumn", tag, i, j, transf, integ_tag)
+            integ_tag += 1
+        else:
+            ops.element("forceBeamColumn", tag, i, j, transf, int(tokens[6]))
+        stats["force_beam"] = stats.get("force_beam", 0) + 1
+    elif etype == "zeroLength":
+        tag, i, j = int(tokens[2]), int(tokens[3]), int(tokens[4])
+        rest = tokens[5:]
+        assert rest[0] == "-mat"
+        mats = [int(t) for t in rest[1:7]]
+        assert rest[7] == "-dir"
+        dirs = [int(t) for t in rest[8:14]]
+        args = ["-mat", *mats, "-dir", *dirs]
+        if len(rest) > 14:
+            assert rest[14] == "-orient"
+            args += ["-orient", *[_num(t) for t in rest[15:21]]]
+        ops.element("zeroLength", tag, i, j, *args)
+        stats["zero_length"] = stats.get("zero_length", 0) + 1
+    else:
+        import warnings
+
+        warnings.warn(f"unhandled element type '{etype}' skipped")
+    return integ_tag
+
+
+def _replay_eleload(ops, tokens: list[str]) -> None:
+    # eleLoad -ele <tags…> -type -beamUniform <vals…>
+    i = 2
+    ele_tags: list[int] = []
+    while tokens[i] != "-type":
+        ele_tags.append(int(tokens[i]))
+        i += 1
+    load_type = tokens[i + 1]
+    vals = [_num(t) for t in tokens[i + 2 :]]
+    ops.eleLoad("-ele", *ele_tags, "-type", load_type, *vals)
+
+
+# ═══════════════════════════════════════════════════════════════
+# Builders
+# ═══════════════════════════════════════════════════════════════
+
+#: Files sourced in the order ``main.tcl`` sources them.
+_SOURCED_FILES = (
+    "definitions.tcl",
+    "materials.tcl",
+    "sections.tcl",
+    "nodes.tcl",
+    "RCJointModel3D.tcl",
+    "elements.tcl",
+    "analysis_steps.tcl",
+)
+
+
+def build_bare_frame(tcl_dir, ops=None) -> dict:
+    """Build the G+4 bare frame in the current OpenSees domain.
+
+    Replays every sourced model file (materials, sections, nodes, the
+    ``RCJointModel3D`` rigid joints, elements) plus the constraints, gravity
+    ``eleLoad`` pattern and Rayleigh damping from ``analysis_steps.tcl``.  The
+    gravity pattern is defined but inert until an analysis run, so this builder
+    serves both the modal check and the static/transient drivers.
+
+    Args:
+        tcl_dir: Path to the ``G+4 Bare Frame`` model directory.
+        ops: The ``openseespy.opensees`` module.  Imported lazily when ``None``.
+
+    Returns:
+        A ``dict`` of per-file element/node counts for the build smoke test.
+    """
+    if ops is None:
+        import openseespy.opensees as ops
+
+    ops.wipe()
+    ops.model("basic", "-ndm", 3, "-ndf", 6)
+    stats: dict = {}
+    tcl_dir = Path(tcl_dir)
+    for fname in _SOURCED_FILES:
+        path = tcl_dir / fname
+        if not path.exists():
+            raise FileNotFoundError(f"missing model file: {path}")
+        _replay(ops, path.read_text(), fname, stats)
+    return stats
+
+
+def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
+    """Build the bare frame and return its first ``n_modes`` periods (s).
+
+    The modal check uses the initial (elastic) tangent stiffness, so it runs
+    without the gravity analysis; the committed DesignSafe periods are the
+    comparison target.
+    """
+    import math
+
+    import openseespy.opensees as ops
+
+    build_bare_frame(tcl_dir, ops=ops)
+    eigenvals = ops.eigen(n_modes)
+    return [2.0 * math.pi / math.sqrt(max(ev, 1e-30)) for ev in eigenvals]

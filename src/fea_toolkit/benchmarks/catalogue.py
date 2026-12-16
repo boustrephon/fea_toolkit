@@ -131,6 +131,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         test=("test_benchmark_peer2015_01_column.py",),
     ),
     BenchmarkEntry(
+        id="designsafe_rc_frame",
+        title="DesignSafe RC frame (Bhat & Singh 2024, G+4 bare)",
+        structural_type="RC moment frame",
+        load_type="modal/NLTHA",
+        tier="T4",
+        status="in_progress",
+        doc=("designsafe_rc_frame_benchmark.md",),
+        test=("test_benchmark_designsafe_rc_frame.py",),
+    ),
+    BenchmarkEntry(
         id="przemieniecki_paz_shear_building",
         title="Przemieniecki/Paz shear building + CQC",
         structural_type="shear building",
