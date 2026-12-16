@@ -97,6 +97,67 @@ def test_sampler_rejects_an_unknown_component():
         sample_member_forces((0, 0, 0, 0, 0, 0), [], 1.0, "not_a_component")
 
 
+def test_sampler_inserts_point_load_stations():
+    """A point load's position (and a point just past it) land on the sample grid."""
+    ts, _ = sample_member_forces(
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        [],
+        5.0,
+        "mz",
+        n_samples=5,
+        point_loads=[{"a": 0.3, "px": 0.0, "py": -10.0, "pz": 0.0}],
+    )
+    assert 0.3 in ts
+    # A point just past the load captures the right limit of the jump.
+    assert any(0.0 < t - 0.3 < 1e-5 for t in ts)
+
+
+def test_sampler_inserts_span_load_boundaries():
+    """A partial-span load's start and end land on the sample grid."""
+    ts, _ = sample_member_forces(
+        (0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+        [
+            {
+                "a": 0.2,
+                "b": 0.7,
+                "wx_a": 0.0,
+                "wy_a": 0.0,
+                "wz_a": -10.0,
+                "wx_b": 0.0,
+                "wy_b": 0.0,
+                "wz_b": -10.0,
+            }
+        ],
+        5.0,
+        "my",
+        n_samples=5,
+    )
+    assert 0.2 in ts
+    assert 0.7 in ts
+
+
+def test_sampler_captures_a_point_moment_jump_sharply():
+    """The two stations bracketing a point moment differ by the moment magnitude."""
+    L, M = 5.0, 10.0
+    end_i = (0.0, -0.5 * M / L, 0.0, 0.0, 0.0, -0.25 * M)
+    record = {
+        "a": 0.5,
+        "px": 0.0,
+        "py": 0.0,
+        "pz": 0.0,
+        "mx": 0.0,
+        "my": 0.0,
+        "mz": M,
+        "fe_fy": -1.5 * M / L,
+        "fe_mz": -0.25 * M,
+    }
+    ts, values = sample_member_forces(end_i, [], L, "mz", n_samples=5, point_loads=[record])
+    left = values[np.argmin(np.abs(ts - 0.5))]
+    right = values[ts > 0.5][0]
+    assert left == pytest.approx(-0.5 * M)
+    assert right - left == pytest.approx(M, rel=1e-3)
+
+
 # ── NPZ span-load block round-trip ───────────────────────────────────
 
 

@@ -1239,6 +1239,39 @@ _LOCAL_FORCE_COMPONENT_INDEX = {
 }
 
 
+def _insert_load_breakpoints(ts: np.ndarray, span_loads: list, point_loads: list) -> np.ndarray:
+    """Refine a sampling grid with the loads' boundary stations.
+
+    Inserts each load boundary into *ts* so a step / kink / jump lands on a
+    station instead of being smeared across a whole sampling interval:
+
+    * a span-load ``a``/``b`` boundary is a **kink** (continuous value, slope
+      change) — the boundary itself suffices;
+    * a point load is a **jump** in some component (a shear step for a force, a
+      moment jump for a moment) — both the position and a point an infinitesimal
+      distance *past* it are inserted, because :func:`member_force_at_t` applies
+      the point-load step only for ``t > a`` (so ``t = a`` is the left limit and
+      ``t = a + eps`` the right limit).
+
+    The result is sorted and de-duplicated.
+    """
+    eps = 1e-6
+    extra: list[float] = []
+    for pl in point_loads:
+        p = min(max(float(pl.get("a", 0.0)), 0.0), 1.0)
+        extra.append(p)
+        if p < 1.0:
+            extra.append(min(p + eps, 1.0))
+    for ld in span_loads:
+        a = min(max(float(ld.get("a", 0.0)), 0.0), 1.0)
+        b = min(max(float(ld.get("b", 1.0)), 0.0), 1.0)
+        if b > a:
+            extra.extend([a, b])
+    if not extra:
+        return ts
+    return np.unique(np.concatenate([ts, np.asarray(extra, dtype=float)]))
+
+
 def sample_member_forces(
     end_force_i,
     span_loads,
@@ -1254,9 +1287,12 @@ def sample_member_forces(
     I-end force plus the span loads into the interior distribution via
     :func:`member_force_at_t` and returns the chosen component at ``n_samples``
     evenly spaced parametric stations, so a loaded member's parabolic (or
-    piecewise-uniform) shape is drawn instead of a straight I→J line.  With no
-    span loads the transport reduces to "force constant, moment linear", so
-    the two end values are recovered at ``t = 0`` and ``t = 1``.
+    piecewise-uniform) shape is drawn instead of a straight I→J line.  The
+    evenly spaced grid is refined with each load boundary (a span-load ``a``/``b``
+    and a point-load ``a`` plus a point just past it) so a step / kink / jump is
+    drawn sharply instead of smeared across an interval.  With no span loads the
+    transport reduces to "force constant, moment linear", so the two end values
+    are recovered at ``t = 0`` and ``t = 1``.
 
     Args:
         end_force_i: The I-end local force ``(N, Vy, Vz, T, My, Mz)``.
@@ -1285,6 +1321,7 @@ def sample_member_forces(
     span_loads = list(() if span_loads is None else span_loads)
     point_loads = list(() if point_loads is None else point_loads)
     ts = np.linspace(0.0, 1.0, max(2, int(n_samples)))
+    ts = _insert_load_breakpoints(ts, span_loads, point_loads)
     values = np.array(
         [
             member_force_at_t(end_force_i, span_loads, t, length, point_loads, displaced_shape)[
