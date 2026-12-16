@@ -75,3 +75,10 @@ class TestBareFrameNLTHA:
         for i in range(5):
             rel = np.abs(mine[:, i] - ref[:, i]).max() / max(np.abs(ref[:, i]).max(), 1e-12)
             assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"
+        # Interstory drift (computed in post-processing) against DriftX_0.
+        ref_drift = np.loadtxt(RESP_DIR / "DriftX_0.txt")[:200]
+        for i in range(5):
+            rel = abs(result["peak_drift_x"][i] - abs(ref_drift[:, i]).max()) / max(
+                abs(ref_drift[:, i]).max(), 1e-12
+            )
+            assert rel < 0.02, f"level {i + 1} DriftX relative error {rel:.3%}"

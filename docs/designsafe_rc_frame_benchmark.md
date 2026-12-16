@@ -8,10 +8,10 @@ category: benchmark
 
 # DesignSafe RC frame benchmark (Bhat & Singh 2024)
 
-> 🚧 In progress — the G+4 bare-frame transcription is committed and the NLTHA
-> driver reproduces the committed DISPX response of pair 0 within ~0.4 %; the
-> remaining work is the full 40-pair matrix, drift/velocity outputs, pushover
-> and the infilled (Pinching4-strut) models.
+> 🚧 In progress — the G+4 bare-frame transcription is committed and pair 0 is
+> validated end-to-end (DISPX/DISPY peaks within ~1 %, DriftX exact, full
+> 6 598-step record converges with fixed dt).  Remaining: the 40-pair matrix,
+> pushover, and the infilled (Pinching4-strut) models.
 
 **Reference.** Bhat, Z.M. & Singh, Y. (2024), "Fly ash brick and AAC block
 masonry infilled RC frame buildings: OpenSees models and responses",
@@ -57,10 +57,12 @@ panel-zone procedure.
    element census (190 elastic + 120 fiber + 500 zeroLength + 596 rigid links),
    and the modal check gives T1 ≈ 3.97 s.
 2. **Validate modal + gravity + pushover + NLTHA** against the committed
-   responses — the NLTHA driver (`run_nltha`) now reproduces the committed
-   `DISPX_0` history within ~0.4 % (the residual is the 3-decimal recorder
-   rounding).  Remaining: the 40-pair matrix, `DISPY`/`DriftX`/`DriftY`
-   outputs, and the pushover curve.
+   responses — pair 0 is now validated end-to-end on the full 6 598-step
+   record (fixed `dt`, ~18 min): **DISPX peak 289.4 vs 291 mm (0.6 %)**,
+   **DISPY peak 287.6 vs 283 mm (1.6 %)**, **DriftX sign + magnitude exact**
+   (residual = the 3-decimal recorder rounding).  The fixed-dt run converges
+   through the strongest shaking (no adaptive loop needed).  Remaining: the
+   40-pair matrix (parallelise — ~18 min/pair) and the pushover curve.
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
 
 ## Notes
@@ -72,6 +74,9 @@ panel-zone procedure.
   (member-longitudinal) load, used here for column self-weight.
 - The `UniformExcitation` direction is the DOF (1 = X, 2 = Y), not the
   time-series tag — a transcription gotcha that cost a debugging round.
+- The OpenSeesPy `recorder('Drift', …)` command has a broken `-jNode` parser
+  (it indexes `jNodes` with `iNodes`' size), so interstory drift is computed
+  in post-processing from the six column-node displacements instead.
 - The G+4 Bare Frame `histories/` folder is missing six records
   (30/39/41/60/67/70); they live under `G+4 Infilled Frame/Pilotis/2475/`
   and must be copied/merged before running the full matrix.

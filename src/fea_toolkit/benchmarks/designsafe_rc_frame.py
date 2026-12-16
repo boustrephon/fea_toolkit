@@ -461,6 +461,14 @@ def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict
     dispy_file = str(out_dir / f"DISPY_{pair_id}.txt")
     ops.recorder("Node", "-file", dispx_file, "-time", "-node", 1, 2, 3, 4, 5, "-dof", 1, "disp")
     ops.recorder("Node", "-file", dispy_file, "-time", "-node", 1, 2, 3, 4, 5, "-dof", 2, "disp")
+    # Interstory drift is computed in post-processing from the column-node
+    # displacements (the OpenSeesPy `recorder('Drift', …)` command has a broken
+    # `-jNode` parser, so we record the six column nodes and divide ourselves).
+    drift_nodes = (137, 87, 117, 93, 97, 134)
+    drift_x_file = str(out_dir / f"DriftDispX_{pair_id}.txt")
+    drift_y_file = str(out_dir / f"DriftDispY_{pair_id}.txt")
+    ops.recorder("Node", "-file", drift_x_file, "-time", "-node", *drift_nodes, "-dof", 1, "disp")
+    ops.recorder("Node", "-file", drift_y_file, "-time", "-node", *drift_nodes, "-dof", 2, "disp")
 
     n_total = int(_math.floor(duration / dt))
     n_run = min(n_total, n_steps) if n_steps else n_total
@@ -470,21 +478,38 @@ def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict
         if ok != 0:
             break
 
-    def _peak(path: str) -> list[float]:
+    def _peak(path: str, time_col: bool) -> list[float]:
         import numpy as _np
 
         data = _np.loadtxt(path)
         if data.ndim == 1:
             data = data.reshape(1, -1)
-        return [_np.abs(data[:, i]).max() for i in range(1, data.shape[1])]
+        start = 1 if time_col else 0
+        return [_np.abs(data[:, i]).max() for i in range(start, data.shape[1])]
+
+    def _drift_peak(path: str) -> list[float]:
+        import numpy as _np
+
+        data = _np.loadtxt(path)  # columns: time + one per drift node
+        if data.ndim == 1:
+            data = data.reshape(1, -1)
+        z = [ops.nodeCoord(n)[2] for n in drift_nodes]
+        peaks = []
+        for k in range(len(drift_nodes) - 1):
+            height = z[k + 1] - z[k]
+            drift = (data[:, k + 2] - data[:, k + 1]) / height
+            peaks.append(_np.abs(drift).max())
+        return peaks
 
     return {
         "ok": ok,
         "dt": dt,
         "duration": duration,
         "n_steps": n_run,
-        "peak_disp_x": _peak(dispx_file),
-        "peak_disp_y": _peak(dispy_file),
+        "peak_disp_x": _peak(dispx_file, True),
+        "peak_disp_y": _peak(dispy_file, True),
+        "peak_drift_x": _drift_peak(drift_x_file),
+        "peak_drift_y": _drift_peak(drift_y_file),
         "dispx_file": dispx_file,
         "dispy_file": dispy_file,
     }
