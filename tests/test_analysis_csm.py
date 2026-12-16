@@ -2122,6 +2122,91 @@ def test_fully_rigid_link_beam_is_stiff_relative_to_sibling_spring():
         ops.wipe()
 
 
+def test_mixed_model_rigid_link_stays_stiff_relative_to_sibling_spring():
+    """A rigid beam scales off the stiffer of the sections and its sibling spring."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty, RectangularSection
+
+    # A 10 m rigid link (node 1 → 2) in parallel with a 1 m sibling spring
+    # (node 2 → 3), plus a deliberately soft frame member (node 4 → 5) so the
+    # model has *some* section stiffness.  The sibling spring's translational
+    # stiffness (k_t = 1000) is far stiffer than the soft member's rigidity, so
+    # the rigid beam's flexural rigidity must come from the maximum of the two —
+    # the link-derived k_t·L³ term — not from the section alone, or the beam
+    # collapses to a soft placeholder and the spring carries the whole load.
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=10.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=11.0, y=0.0, z=0.0),
+            "4": Node(node_id="4", node_tag=4, x=0.0, y=20.0, z=0.0),
+            "5": Node(node_id="5", node_tag=5, x=1.0, y=20.0, z=0.0),
+        },
+        restraints={
+            "1": Restraint([1, 1, 1, 1, 1, 1]),
+            "3": Restraint([1, 1, 1, 1, 1, 1]),
+            "4": Restraint([1, 1, 1, 1, 1, 1]),
+            "5": Restraint([1, 1, 1, 1, 1, 1]),
+        },
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "SOFT": RectangularSection(
+                name="SOFT",
+                shape="Rectangular",
+                material="M",
+                A=1e-12,
+                I33=1e-12,
+                I22=1e-12,
+                J=1e-12,
+            )
+        },
+        frame_elements={"MEMB": FrameElement("MEMB", 50, "4", "5")},
+        area_elements={},
+        frame_assignments={"MEMB": "SOFT"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[
+            LinkElement(link_id="RIGID", node_i="1", node_j="2"),
+            LinkElement(link_id="SPRING", node_i="2", node_j="3"),
+        ],
+        link_assignments={"RIGID": "RIG", "SPRING": "LIN"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6),
+            "LIN": LinkProperty(
+                name="LIN", link_type="Linear", ke=[1000.0, 1000.0, 1000.0, 0.0, 0.0, 0.0]
+            ),
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        ab.build_domain()
+        # The rigid link used the beam path (a real scaled section exists) and
+        # the soft frame member built alongside the rigid beam + sibling spring.
+        assert getattr(ab, "_rigid_section_tag", None) is not None
+        assert len(ops.getEleTags()) == 3
+
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(2, 0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+        ops.constraints("Transformation")
+        ops.numberer("RCM")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1e-8, 30)
+        ops.algorithm("Newton")
+        ops.integrator("LoadControl", 1.0)
+        ops.analysis("Static")
+        assert ops.analyze(1) == 0
+        # The rigid beam carries the load to node 1, so node 2 barely moves;
+        # scaled off the soft section alone it would deflect ~1 m via the
+        # sibling spring instead.
+        assert abs(ops.nodeDisp(2, 3)) < 0.005
+    finally:
+        ops.wipe()
+
+
 def test_fully_rigid_zero_ke_link_falls_back_to_penalty_springs():
     """A fully-rigid link with no stiffness scale uses penalty springs, not a placeholder beam."""
     import openseespy.opensees as ops

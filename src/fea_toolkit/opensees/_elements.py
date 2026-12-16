@@ -984,7 +984,11 @@ class ElementMixin:
         and ``F·L²``) for a model length ``L`` (see
         :func:`_model_characteristic_length`), instead of treating a spring
         stiffness as a modulus or using dimensionless ``A``/``I``; a fully-rigid
-        link stays rigid relative to its sibling springs.  A missing rigidity
+        link stays rigid relative to its sibling springs.  When section
+        stiffness *is* present, the same link-derived rigidities are merged by
+        maximum with the section-derived ``E·A`` / ``E·I``, so a mixed model's
+        rigid link stays rigid relative to both its section members and a
+        stiffer sibling spring.  A missing rigidity
         family is derived from the other through the link length squared
         (``E·A ↔ E·I`` differ by ``L²``).  Only a model with neither section
         stiffness nor effective link stiffness falls back to the dimensionless
@@ -1045,6 +1049,25 @@ class ElementMixin:
             return 1.0, 1.0, 1.0, 1.0 / 2.6, 1.0
 
         rigid_E = max_E
+
+        # A mixed model carries both section stiffness and link springs; the
+        # rigid link must stay stiff relative to *both*.  Convert the links'
+        # effective spring stiffnesses to rigidities — a translational spring
+        # (F/L) × length → axial rigidity (F), and a rotational spring (F·L) ×
+        # length plus the translational spring carried over the link length
+        # (F/L × L³) → flexural rigidity (F·L²) — then take the maximum against
+        # the section-derived rigidities, which are dimensionally compatible
+        # (F and F·L²) pairs only.
+        props = getattr(self.mesh_model, "link_properties", None) or {}
+        k_t = max_link_translational_stiffness(props)
+        k_r = max_link_rotational_stiffness(props)
+        if k_t > 0.0 or k_r > 0.0:
+            length = _model_characteristic_length(self.mesh_model)
+            if length <= 0.0:
+                length = 1.0
+            max_EA = max(max_EA, k_t * length)
+            max_EI = max(max_EI, k_r * length + k_t * length**3)
+
         rigid_A = factor * max_EA / rigid_E if max_EA > 0.0 else 1.0
         rigid_I = factor * max_EI / rigid_E if max_EI > 0.0 else rigid_A
         # Keep G large (≈E/2.6) so shear/torsion never become the soft DOFs of
