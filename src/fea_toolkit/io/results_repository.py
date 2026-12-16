@@ -597,41 +597,51 @@ class ResultsRepository(ABC):
         each record into the ``span_loads`` entry
         :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes
         (``a``/``b`` span + the ``wx_*`` / ``wy_*`` / ``wz_*`` local-intensity
-        trapezoid).  Empty when the archive carries no span-load block for
-        *case* — a nodal-fallback producer, or an archive written before schema
-        version 6 — a normal state, so a caller degrades to the straight I→J
-        transport rather than raising.
+        trapezoid, plus the six ``fe_*`` consistent-load components when a
+        nodalised load recorded them).  Empty when the archive carries no
+        span-load block for *case* — an archive written before schema version 6,
+        or a producer that never captured the loads — a normal state, so a
+        caller degrades to the straight I→J transport rather than raising.
 
         Args:
             case: Static load-case label, as in :meth:`cases`.
 
         Returns:
             ``{elem_id: [{"a", "b", "wx_a", "wy_a", "wz_a", "wx_b", "wy_b",
-            "wz_b"}, ...]}``, one entry per span load applied to that element,
-            in local intensities (model units).  Empty when the block is absent.
+            "wz_b", and optionally "fe_fx" … "fe_mz"}, ...]}``, one entry per
+            span load applied to that element, in local intensities (model
+            units).  Empty when the block is absent.
         """
         arrays = self.arrays_for(case)
         ids = arrays.get("span_load_frame_sap_id")
         if ids is None:
             return {}
-        columns = {name: arrays.get(name) for name in STATIC_SPAN_LOAD_ARRAYS[1:]}
+        # The six ``fe_*`` columns are optional (schema v9); a legacy archive
+        # has none and the consistent-load correction defaults to zero.
+        required = {name: arrays.get(name) for name in STATIC_SPAN_LOAD_ARRAYS[1:9]}
+        fe_names = STATIC_SPAN_LOAD_ARRAYS[9:]
         out: dict = {}
         for i, raw_id in enumerate(ids):
             elem_id = str(raw_id)
-            if any(col is None or i >= len(col) for col in columns.values()):
+            if any(col is None or i >= len(col) for col in required.values()):
                 continue
-            out.setdefault(elem_id, []).append(
-                {
-                    "a": float(columns["span_load_a"][i]),
-                    "b": float(columns["span_load_b"][i]),
-                    "wx_a": float(columns["span_load_wx_a"][i]),
-                    "wy_a": float(columns["span_load_wy_a"][i]),
-                    "wz_a": float(columns["span_load_wz_a"][i]),
-                    "wx_b": float(columns["span_load_wx_b"][i]),
-                    "wy_b": float(columns["span_load_wy_b"][i]),
-                    "wz_b": float(columns["span_load_wz_b"][i]),
-                }
-            )
+            record = {
+                "a": float(required["span_load_a"][i]),
+                "b": float(required["span_load_b"][i]),
+                "wx_a": float(required["span_load_wx_a"][i]),
+                "wy_a": float(required["span_load_wy_a"][i]),
+                "wz_a": float(required["span_load_wz_a"][i]),
+                "wx_b": float(required["span_load_wx_b"][i]),
+                "wy_b": float(required["span_load_wy_b"][i]),
+                "wz_b": float(required["span_load_wz_b"][i]),
+            }
+            for name in fe_names:
+                col = arrays.get(name)
+                if col is not None and i < len(col):
+                    value = float(col[i])
+                    if value != 0.0:
+                        record[name[len("span_load_") :]] = value
+            out.setdefault(elem_id, []).append(record)
         return out
 
     def section_force_stations(self, case: str) -> dict:

@@ -88,7 +88,14 @@ SCHEMA_VERSION_LEGACY = 1
 #:   ``point_load_px``/``py``/``pz`` the local force components — the
 #:   ``point_loads`` entries ``member_force_at_t`` consumes to reconstruct the
 #:   shear step / moment kink.  A ``7`` archive still reads: it has no block.
-SCHEMA_VERSION = 8
+#: * ``9`` — the ``span_load_*`` block gains the six ``span_load_fe_*`` columns:
+#:   the element-local **consistent load vector** at the I-end
+#:   ``(N, Vy, Vz, T, My, Mz)`` a *nodalised* distributed load applied to the
+#:   nodes.  ``member_force_at_t`` subtracts its transport before re-adding the
+#:   span-load resultants, so a nodal-fallback load's interior force diagram is
+#:   reconstructed exactly.  Zero for an ``eleLoad``-emitted load, so an ``8``
+#:   archive still reads (its records simply carry no ``fe_*`` and default to 0).
+SCHEMA_VERSION = 9
 
 # ── Required array names per result type ──────────────────────────────────
 
@@ -188,17 +195,22 @@ STATIC_LOCAL_FORCE_ARRAYS = [
 ]
 
 #: Per-case frame span-load block — the distributed loads actually applied to
-#: each element via ``eleLoad`` in *case*, projected to the element-local frame
-#: and scaled by the case's pattern factors.  Sized ``N_span_load`` (the total
-#: number of span-load records across all elements, resolved per case from the
-#: length of ``span_load_frame_sap_id``).  ``span_load_frame_sap_id`` indexes
-#: each record against the geometry's ``frame_sap_id``; the ``a``/``b`` span +
-#: ``wx_*`` / ``wy_*`` / ``wz_*`` trapezoid is exactly the ``span_loads`` entry
+#: each element in *case* (emitted via ``eleLoad``, or collapsed to a
+#: statically-equivalent nodal pair for a nodal-fallback element), projected to
+#: the element-local frame and scaled by the case's pattern factors.  Sized
+#: ``N_span_load`` (the total number of span-load records across all elements,
+#: resolved per case from the length of ``span_load_frame_sap_id``).
+#: ``span_load_frame_sap_id`` indexes each record against the geometry's
+#: ``frame_sap_id``; the ``a``/``b`` span + ``wx_*`` / ``wy_*`` / ``wz_*``
+#: trapezoid is exactly the ``span_loads`` entry
 #: :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes, so a
 #: reader reconstructs the interior force diagram without the source model.
-#: Optional, like the shell blocks: a producer that falls back to nodal loads
-#: (``dispBeamColumn`` partial-span, or a ``Corotational`` transformation)
-#: records no span load, and an archive written before version 6 has none.
+#: The six ``span_load_fe_*`` columns (schema v9) carry the element-local
+#: **consistent load vector** at the I-end that a *nodalised* load applied to
+#: the nodes; ``member_force_at_t`` subtracts its transport, so a
+#: nodal-fallback load still reconstructs exactly.  Optional, like the shell
+#: blocks: an archive written before version 6 has none, and one written before
+#: version 9 has no ``fe_*`` (treated as zero).
 STATIC_SPAN_LOAD_ARRAYS = [
     "span_load_frame_sap_id",
     "span_load_a",
@@ -209,6 +221,12 @@ STATIC_SPAN_LOAD_ARRAYS = [
     "span_load_wx_b",
     "span_load_wy_b",
     "span_load_wz_b",
+    "span_load_fe_fx",
+    "span_load_fe_fy",
+    "span_load_fe_fz",
+    "span_load_fe_mx",
+    "span_load_fe_my",
+    "span_load_fe_mz",
 ]
 
 #: Per-case frame point-load block — the concentrated loads actually applied to

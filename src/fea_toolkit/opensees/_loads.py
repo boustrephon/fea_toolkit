@@ -273,32 +273,47 @@ class LoadMixin:
         wx_b: float,
         wy_b: float,
         wz_b: float,
+        fe: Optional[tuple] = None,
     ) -> None:
         """Append one applied span load to the current case's reconstruction block.
 
-        Records the element-local, case-scaled trapezoid actually emitted via
-        ``eleLoad`` — exactly the ``span_loads`` entry
+        Records the element-local, case-scaled trapezoid — exactly the
+        ``span_loads`` entry
         :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes —
         so the archive can reconstruct the member's interior force diagram.
-        Nodal-fallback loads (``dispBeamColumn`` partial-span, ``Corotational``)
-        are deliberately **not** recorded: the element is unloaded between its
-        ends, and the end forces already carry the load's effect.
+        *fe* is the element-local **consistent load vector** at the I-end
+        ``(N, Vy, Vz, T, My, Mz)`` that a *nodalised* load applied to the nodes
+        (the ``i_local`` of ``beam_load_to_nodal_loads``, scaled); it is recorded
+        as the ``fe_*`` fields so ``member_force_at_t`` can subtract its
+        transport.  ``None`` / omitted is the ``eleLoad`` case — no correction.
         """
+        record = {
+            "frame_id": frame_id,
+            "a": max(0.0, min(1.0, a)),
+            "b": max(0.0, min(1.0, b)),
+            "wx_a": wx_a,
+            "wy_a": wy_a,
+            "wz_a": wz_a,
+            "wx_b": wx_b,
+            "wy_b": wy_b,
+            "wz_b": wz_b,
+        }
+        fe = tuple((fe or ())[:6])
+        fe = fe + (0.0,) * (6 - len(fe))
+        if any(fe):
+            record.update(
+                {
+                    "fe_fx": fe[0],
+                    "fe_fy": fe[1],
+                    "fe_fz": fe[2],
+                    "fe_mx": fe[3],
+                    "fe_my": fe[4],
+                    "fe_mz": fe[5],
+                }
+            )
         if not hasattr(self, "_case_span_loads"):
             self._case_span_loads = []
-        self._case_span_loads.append(
-            {
-                "frame_id": frame_id,
-                "a": max(0.0, min(1.0, a)),
-                "b": max(0.0, min(1.0, b)),
-                "wx_a": wx_a,
-                "wy_a": wy_a,
-                "wz_a": wz_a,
-                "wx_b": wx_b,
-                "wy_b": wy_b,
-                "wz_b": wz_b,
-            }
-        )
+        self._case_span_loads.append(record)
 
     def _record_point_load(self, frame_id: str, a: float, px: float, py: float, pz: float) -> None:
         """Append one applied point load to the current case's reconstruction block.
@@ -307,7 +322,12 @@ class LoadMixin:
         ``eleLoad -beamPoint`` — the ``point_loads`` entry
         :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes —
         so a member's shear step / moment kink is reconstructed.  Point loads
-        that fall back to nodal loads (``Corotational``) are not recorded.
+        that fall back to consistent nodal loads (``Corotational``) are not
+        recorded: the consistent-load correction that
+        :meth:`_record_span_load` now applies to *span* loads has not yet been
+        extended to point loads (the same double-counting would otherwise
+        occur), and a point **moment** has no ``-beamPoint`` form and no step
+        model in ``member_force_at_t``, so it is also not recorded.
         """
         if not hasattr(self, "_case_point_loads"):
             self._case_point_loads = []
@@ -830,12 +850,12 @@ class LoadMixin:
 
                 # ``dispBeamColumn`` (the default fiber pushover element)
                 # silently drops partial-span ``-beamUniform`` loads, so apply
-                # the statically-equivalent nodal pair instead — preserving the
-                # correct resultant (verified against support reactions).
-                # KNOWN ISSUE (docs/_pending_work.md P50): this recovers the
-                # reactions but leaves the span unloaded, so the member's
-                # interior force diagram (mid-span moment, fiber demands) is
-                # only approximate for these loads.
+                # the statically-equivalent (consistent) nodal pair instead —
+                # preserving the correct resultant (verified against support
+                # reactions).  The span load is recorded with its consistent
+                # load vector (fe) so the interior force diagram is still
+                # reconstructed exactly (schema v9); the remaining "fiber
+                # demands are approximate" gap is the P50 subdivision concern.
                 if self._is_unsectioned_frame(ld.frame_id):
                     # A no-section frame is never built, so there is no element
                     # to receive an ``eleLoad``.  Apply the distributed load's
@@ -888,6 +908,14 @@ class LoadMixin:
                         n_j["mx"],
                         n_j["my"],
                         n_j["mz"],
+                    )
+                    # Record the span load with its consistent-load correction
+                    # (schema v9): the solved end force already carries the
+                    # consistent nodal pair, so record it so the reconstruction
+                    # can subtract it and recover the true interior.
+                    fe_i = tuple(float(v) * scale for v in nodal["i_local"])
+                    self._record_span_load(
+                        ld.frame_id, aL, bL, wx_a, wy_a, wz_a, wx_b, wy_b, wz_b, fe=fe_i
                     )
                 elif is_uniform and is_full_span:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a)
@@ -1002,9 +1030,9 @@ class LoadMixin:
                 is_full_span = abs(a_overL) < 1e-12 and abs(b_overL - 1.0) < 1e-12
                 # ``dispBeamColumn`` drops partial-span eleLoad and
                 # ``Corotational`` drops eleLoad entirely in 3D — fall back to
-                # the statically-equivalent nodal pair and do not record a
-                # span-load reconstruction block (the element is unloaded
-                # between its ends).
+                # the statically-equivalent (consistent) nodal pair.  The span
+                # load is recorded with its consistent load vector (fe) so the
+                # interior is reconstructed exactly (see ``_record_span_load``).
                 if self._is_unsectioned_frame(ld.frame_id):
                     # A no-section frame is never built: apply the edge load's
                     # total force to the frame's end nodes (force only).
@@ -1055,6 +1083,21 @@ class LoadMixin:
                         n_j["mx"],
                         n_j["my"],
                         n_j["mz"],
+                    )
+                    # Record the span load with its consistent-load correction
+                    # (schema v9), as for the frame-distributed fallback above.
+                    fe_i = tuple(float(v) * scale for v in nodal["i_local"])
+                    self._record_span_load(
+                        ld.frame_id,
+                        a_overL,
+                        b_overL,
+                        wx_a,
+                        wy_a,
+                        wz_a,
+                        wx_b,
+                        wy_b,
+                        wz_b,
+                        fe=fe_i,
                     )
                 elif is_uniform and is_full_span:
                     ops.eleLoad("-ele", tag, "-type", "-beamUniform", wy_a, wz_a, wx_a)

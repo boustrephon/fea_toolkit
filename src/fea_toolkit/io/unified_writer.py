@@ -163,10 +163,11 @@ def _collect_case_span_loads(
 
     ``data["span_loads"]`` is a list of ``{"frame_id", "a", "b", "wx_a", ...}``
     records — the element-local, case-scaled trapezoids the builder recorded
-    via ``LoadMixin._record_span_load``.  Written as the ragged ``span_load_*``
-    arrays indexed by ``span_load_frame_sap_id``; absent when the producer
-    recorded none (a nodal-fallback case, or a caller that never captured
-    them), so a reader treats the block as optional.
+    via ``LoadMixin._record_span_load``, each optionally carrying the six
+    ``fe_*`` consistent-load components (zero for an ``eleLoad`` load).  Written
+    as the ragged ``span_load_*`` arrays indexed by ``span_load_frame_sap_id``;
+    absent when the producer recorded none (a caller that never captured them),
+    so a reader treats the block as optional.
     """
     records = data.get("span_loads") or []
     if not records:
@@ -181,6 +182,12 @@ def _collect_case_span_loads(
         "span_load_wx_b": [float(rec.get("wx_b", 0.0)) for rec in records],
         "span_load_wy_b": [float(rec.get("wy_b", 0.0)) for rec in records],
         "span_load_wz_b": [float(rec.get("wz_b", 0.0)) for rec in records],
+        "span_load_fe_fx": [float(rec.get("fe_fx", 0.0)) for rec in records],
+        "span_load_fe_fy": [float(rec.get("fe_fy", 0.0)) for rec in records],
+        "span_load_fe_fz": [float(rec.get("fe_fz", 0.0)) for rec in records],
+        "span_load_fe_mx": [float(rec.get("fe_mx", 0.0)) for rec in records],
+        "span_load_fe_my": [float(rec.get("fe_my", 0.0)) for rec in records],
+        "span_load_fe_mz": [float(rec.get("fe_mz", 0.0)) for rec in records],
     }
     for name, values in columns.items():
         dtype = str if name == "span_load_frame_sap_id" else float

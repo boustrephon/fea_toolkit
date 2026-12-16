@@ -440,8 +440,7 @@ def _extract_npz_span_loads(source, case_prefix: str, frames: list) -> dict:
     The per-case ``span_load_*`` arrays are indexed by ``span_load_frame_sap_id``;
     these are re-keyed to the frame *index* the storey-series builder iterates,
     matching ``frame_sap_id`` against each frame's ``id``.  Returns ``{}`` when
-    the archive carries no span-load block (a pre-v6 archive, or a
-    nodal-fallback case).
+    the archive carries no span-load block (a pre-v6 archive).
     """
     import numpy as np
 

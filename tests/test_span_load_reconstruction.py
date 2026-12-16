@@ -134,6 +134,17 @@ def test_collect_static_arrays_round_trips_span_loads():
     }
 
 
+def test_span_load_round_trip_carries_the_consistent_load_vector():
+    record = _span_load_record()
+    record.update({"fe_fy": -25.0, "fe_mz": -20.8333})
+    arrays = collect_static_arrays({"DEAD": {"element_forces": {}, "span_loads": [record]}})
+    out = NpzResultsRepository(arrays).span_loads("DEAD")
+    assert out["F1"][0]["fe_fy"] == pytest.approx(-25.0)
+    assert out["F1"][0]["fe_mz"] == pytest.approx(-20.8333)
+    # Zero components are omitted on read (the "absent = zero" convention).
+    assert "fe_fx" not in out["F1"][0]
+
+
 def test_span_loads_returns_empty_without_a_block():
     arrays = collect_static_arrays({"DEAD": {"element_forces": {}}})
     assert NpzResultsRepository(arrays).span_loads("DEAD") == {}
@@ -322,5 +333,144 @@ def test_edge_loads_are_recorded_in_the_span_load_block():
         result = b.run_static_analysis(pattern_scales={"EDGE_TEST": 1.0})
         recorded = {r["frame_id"] for r in result["span_loads"]}
         assert eid in recorded
+    finally:
+        ops.wipe()
+
+
+# ── Nodal-fallback recording (Corotational / dispBeamColumn partial-span) ──
+
+
+def _simply_supported_beam(length=5.0, w=10.0):
+    """A simply-supported beam along +X under a downward uniform load ``w``.
+
+    A horizontal +X beam's local y is +Z (and local z is −Y), so a ``Gravity``
+    load projects to a local-y load ``wy = -w`` and the bending is about local z
+    (``Mz``), sagging magnitude ``wL²/8``.
+    """
+    from fea_toolkit.model.model_builder import ModelBuilder
+    from fea_toolkit.model.sap_data import Section
+
+    b = ModelBuilder()
+    b.add_node("1", 0.0, 0.0, 0.0)
+    b.add_node("2", length, 0.0, 0.0)
+    # Pin at 1 (U1,U2,U3), roller at 2 (U2,U3); restrain torsion (R1) and the
+    # out-of-plane rotation (R3) so the 3D beam is a planar vertical-load beam.
+    b.add_restraint("1", [1, 1, 1, 1, 0, 1])
+    b.add_restraint("2", [0, 1, 1, 1, 0, 1])
+    b.add_material(
+        "Steel",
+        "Steel",
+        E_mod=2.0e11,
+        G_mod=7.7e10,
+        nu=0.3,
+        unit_weight=0.0,
+        Fy=2.5e8,
+    )
+    b.add_section(
+        Section(
+            name="S",
+            shape="I/Wide Flange",
+            material="Steel",
+            A=0.005,
+            I33=8.4e-5,
+            I22=7.7e-6,
+            J=2.0e-6,
+        )
+    )
+    b.add_frame("1", "1", "2", section="S")
+    b.add_load_pattern("DEAD", "Dead", self_weight_factor=0)
+    b.add_distributed_load(
+        "DEAD",
+        "1",
+        "Gravity",
+        load_type="Force",
+        shape="Uniform",
+        val_a=w,
+        val_b=w,
+        rdist_a=0.0,
+        rdist_b=1.0,
+        dist_a=0.0,
+        dist_b=length,
+    )
+    return b.build()
+
+
+def test_eleload_uniform_load_reconstructs_the_midspan_moment():
+    """The eleLoad path reconstructs |wL²/8| from the solved end force + span load."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.geometry import member_force_at_t
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    length, w = 5.0, 10.0
+    md = _simply_supported_beam(length, w)
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn", "split_elements": False})
+        b = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"DEAD": 1.0})
+        loads = [r for r in result["span_loads"] if r["frame_id"] == "1"]
+        assert len(loads) == 1
+        tag = b.frame_tag_map["1"]
+        end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
+        _N, _Vy, _Vz, _T, _My, Mz = member_force_at_t(end_i, loads, 0.5, length)
+        assert abs(Mz) == pytest.approx(w * length * length / 8.0)
+    finally:
+        ops.wipe()
+
+
+def test_corotational_distributed_load_is_recorded_with_its_consistent_load_vector():
+    """A nodalised distributed load is recorded with its consistent-load correction."""
+    import openseespy.opensees as ops
+
+    from examples.sample_model import make_sample_model
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    md = make_sample_model()
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn", "split_elements": False})
+        b = AnalysisBuilder(
+            mm, {"element_type": "elasticBeamColumn", "geom_transf_type": "Corotational"}
+        )
+        b.build_domain()
+        b.create_loads({"WIND": 1.0})
+        records = [r for r in b._case_span_loads if r["frame_id"] == "1"]
+        assert len(records) == 1
+        # The consistent load vector (fe) is recorded so the reconstruction can
+        # subtract it; the WIND load is a transverse load on a vertical column,
+        # so at least one fe component is non-zero.
+        assert any(
+            records[0].get(key) for key in ("fe_fx", "fe_fy", "fe_fz", "fe_mx", "fe_my", "fe_mz")
+        )
+    finally:
+        ops.wipe()
+
+
+def test_corotational_uniform_load_reconstructs_the_midspan_moment():
+    """A Corotational-nodalised uniform load reconstructs |wL²/8| via the fe correction."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.geometry import member_force_at_t
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    length, w = 5.0, 10.0
+    md = _simply_supported_beam(length, w)
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn", "split_elements": False})
+        b = AnalysisBuilder(
+            mm, {"element_type": "elasticBeamColumn", "geom_transf_type": "Corotational"}
+        )
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"DEAD": 1.0})
+        loads = [r for r in result["span_loads"] if r["frame_id"] == "1"]
+        assert len(loads) == 1
+        assert "fe_fy" in loads[0]  # the consistent load vector is recorded
+        tag = b.frame_tag_map["1"]
+        end_i = [float(v) for v in ops.eleResponse(tag, "localForces")[:6]]
+        _N, _Vy, _Vz, _T, _My, Mz = member_force_at_t(end_i, loads, 0.5, length)
+        assert abs(Mz) == pytest.approx(w * length * length / 8.0)
     finally:
         ops.wipe()

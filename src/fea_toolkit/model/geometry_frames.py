@@ -777,7 +777,11 @@ def beam_load_to_nodal_loads(
     Returns:
         A dict ``{"i": {fx, fy, fz, mx, my, mz}, "j": {fx, fy, fz, mx, my, mz}}``
         with the equivalent nodal forces at each end, expressed in **global**
-        coordinates so they can be applied via :func:`openseespy.opensees.load`.
+        coordinates so they can be applied via :func:`openseespy.opensees.load`,
+        plus ``"i_local"`` / ``"j_local"`` — the same consistent load vectors in
+        the element **local** frame as ``(N, Vy, Vz, T, My, Mz)`` 6-tuples (the
+        ``fe_*`` entries :func:`member_force_at_t` subtracts to reconstruct a
+        nodalised load's interior force).
     """
     a = np.array(node_coords[elem.node_i])
     b = np.array(node_coords[elem.node_j])
@@ -900,6 +904,11 @@ def beam_load_to_nodal_loads(
             "my": m_j_global[1],
             "mz": m_j_global[2],
         },
+        # Local (element-frame) consistent load vectors — the ``fe_*`` entries
+        # :func:`member_force_at_t` subtracts so a nodalised load can still be
+        # reconstructed.  ``(N, Vy, Vz, T, My, Mz)`` per end.
+        "i_local": (Vix, Viy, Viz, 0.0, Miy, Miz),
+        "j_local": (Vjx, Vjy, Vjz, 0.0, Mjy, Mjz),
     }
 
 
@@ -995,7 +1004,12 @@ def member_force_at_t(
             "wy_b", "wz_b"}`` — one trapezoidal distributed load over the
             parametric span ``[a, b]``, local intensities (force/length) varying
             linearly from the ``_a`` values (at ``a``) to the ``_b`` values (at
-            ``b``).
+            ``b``).  A record may additionally carry ``fe_fx`` … ``fe_mz`` — the
+            element-local **consistent load vector** at the I-end
+            ``(N, Vy, Vz, T, My, Mz)`` that a *nodalised* load applied to the
+            nodes; its transport is subtracted first, so the solved end force
+            (which already contains it) is corrected back to the true interior
+            force before the span-load resultants are re-added.
         point_loads: Optional iterable of ``{"a", "px", "py", "pz"}`` — one
             concentrated load at parametric ``a`` with local force components
             (axial, y, z).  A point load contributes a step in the shear and a
@@ -1063,6 +1077,23 @@ def member_force_at_t(
         b = min(max(float(ld["b"]), 0.0), 1.0)
         if b <= a:
             continue
+        # Subtract the element's consistent-load vector (non-zero only for a
+        # nodalised load): the solved I-end force already carries this vector,
+        # so transport it back out before re-adding the span-load resultants —
+        # together they reconstruct the *true* interior force.
+        fe_fx = float(ld.get("fe_fx", 0.0))
+        fe_fy = float(ld.get("fe_fy", 0.0))
+        fe_fz = float(ld.get("fe_fz", 0.0))
+        fe_mx = float(ld.get("fe_mx", 0.0))
+        fe_my = float(ld.get("fe_my", 0.0))
+        fe_mz = float(ld.get("fe_mz", 0.0))
+        if fe_fx or fe_fy or fe_fz or fe_mx or fe_my or fe_mz:
+            N -= fe_fx
+            Vy -= fe_fy
+            Vz -= fe_fz
+            T -= fe_mx
+            My -= fe_my + x * fe_fz
+            Mz -= fe_mz - x * fe_fy
         a_eff, b_eff = a, min(b, ts)
         if b_eff <= a_eff:
             continue
