@@ -426,8 +426,6 @@ def test_rigid_section_link_stiffness_is_unit_consistent():
     from fea_toolkit.model.sap_data import LinkElement, LinkProperty
     from fea_toolkit.opensees._elements import ElementMixin
 
-    # One physical link: 5000 N/mm = 5e6 N/m translational, and
-    # 5000 N·mm/rad = 5 N·m/rad rotational, over a 1000 mm = 1 m span.
     def _mesh(k_t, k_r, span):
         return SimpleNamespace(
             sections={},
@@ -442,16 +440,26 @@ def test_rigid_section_link_stiffness_is_unit_consistent():
             },
         )
 
-    em, am, im, _gm, _jm = ElementMixin._rigid_section_properties(
-        SimpleNamespace(mesh_model=_mesh(5.0e6, 5.0, 1.0))
-    )
-    emm, amm, imm, _gmm, _jmm = ElementMixin._rigid_section_properties(
-        SimpleNamespace(mesh_model=_mesh(5000.0, 5000.0, 1000.0))
-    )
-    # Axial rigidity E·A is a force — identical in both unit systems.
-    assert pytest.approx(em * am) == emm * amm
-    # Flexural rigidity E·I is a force·length² — 1 m² = 1e6 mm².
-    assert pytest.approx(em * im * 1.0e6) == emm * imm
+    def _check(k_t_si, k_r_si, k_t_mm, k_r_mm):
+        em, am, im, _gm, _jm = ElementMixin._rigid_section_properties(
+            SimpleNamespace(mesh_model=_mesh(k_t_si, k_r_si, 1.0))
+        )
+        emm, amm, imm, _gmm, _jmm = ElementMixin._rigid_section_properties(
+            SimpleNamespace(mesh_model=_mesh(k_t_mm, k_r_mm, 1000.0))
+        )
+        # Axial rigidity E·A is a force — identical in both unit systems.
+        assert pytest.approx(em * am) == emm * amm
+        # Flexural rigidity E·I is a force·length² — 1 m² = 1e6 mm².
+        assert pytest.approx(em * im * 1.0e6) == emm * imm
+
+    # Both families populated: 5000 N/mm = 5e6 N/m translational, and
+    # 5000 N·mm/rad = 5 N·m/rad rotational, over a 1000 mm = 1 m span.
+    _check(5.0e6, 5.0, 5000.0, 5000.0)
+    # Rotational-only (k_t = 0): E·A is derived from E·I / L².
+    _check(0.0, 5.0, 0.0, 5000.0)
+    # Translational-only (k_r = 0): E·I is derived from E·A · L² (and the
+    # translationally derived k_t·L³ term drives the flexural scale).
+    _check(5.0e6, 0.0, 5000.0, 0.0)
 
 
 def test_rigid_section_scales_shell_by_physical_width():

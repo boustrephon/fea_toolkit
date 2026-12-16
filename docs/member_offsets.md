@@ -213,7 +213,7 @@ each joint back to the reference line.
    and mm unit systems).  With no usable section/material stiffness (a
    link-only model) it scales off the links' own effective stiffness — split
    into a translational and a rotational scale so `E·A = 1000·k_t·L` and
-   `E·I = 1000·k_r·L` for a model length `L` (`ElementMixin._rigid_section_properties()`
+   `E·I = 1000·(k_r·L + k_t·L³)` for a model length `L` (`ElementMixin._rigid_section_properties()`
    and `model.link_display.max_link_*_stiffness()`) — and only a model with
    neither section stiffness nor effective link stiffness falls back to a
    dimensionless `1.0` placeholder (with a warning).

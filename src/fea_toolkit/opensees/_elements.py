@@ -477,6 +477,54 @@ def _bar_slip_args(group, fc: float, wid: float, dep: float, bond: str, units: d
     )
 
 
+def _member_stiffness_scale(mesh_model) -> tuple[float, float, float]:
+    """``(max_EA, max_EI, max_E)`` of the model's usable section/material stiffness.
+
+    Shared by :meth:`~fea_toolkit.opensees._elements.ElementMixin._rigid_section_properties`
+    and :meth:`~fea_toolkit.opensees._elements.ElementMixin._rigid_section_has_scale`
+    so the two cannot drift.  Shell sections contribute their per-unit-width
+    membrane / flexural stiffness scaled by the assigned area's in-plane width
+    (see :func:`_shell_section_widths`); frame sections contribute ``E·A`` /
+    ``E·I`` directly.  Sections whose material reference is missing (or whose
+    ``E`` is non-positive) contribute nothing.
+    """
+    max_EA = 0.0
+    max_EI = 0.0
+    max_E = 0.0
+    sections = getattr(mesh_model, "sections", {}) or {}
+    materials = getattr(mesh_model, "materials", {}) or {}
+    shell_widths = _shell_section_widths(mesh_model)
+    for sec in sections.values():
+        mat = materials.get(getattr(sec, "material", ""))
+        E = float(getattr(mat, "E_mod", 0.0) or 0.0) if mat is not None else 0.0
+        if E <= 0.0:
+            continue
+        if isinstance(sec, ShellSection):
+            t = float(getattr(sec, "thickness", 0.0) or 0.0)
+            if t > 0.0:
+                # A shell's E·t and E·t³/12 are per-unit-width stiffnesses;
+                # scale them by a physical in-plane width (model length
+                # units) so they compare against frame E·A / E·I in the same
+                # units.  With no assigned area geometry the width is
+                # unknowable — fall back to the unit-width value.
+                width = shell_widths.get(getattr(sec, "name", ""), 0.0)
+                if width <= 0.0:
+                    width = 1.0
+                max_EA = max(max_EA, E * t * width)
+                max_EI = max(max_EI, E * (t**3) / 12.0 * width)
+                max_E = max(max_E, E)
+            continue
+        A = float(getattr(sec, "A", 0.0) or 0.0)
+        sec_I = max(
+            float(getattr(sec, "I33", 0.0) or 0.0),
+            float(getattr(sec, "I22", 0.0) or 0.0),
+        )
+        max_EA = max(max_EA, E * A)
+        max_EI = max(max_EI, E * sec_I)
+        max_E = max(max_E, E)
+    return max_EA, max_EI, max_E
+
+
 class ElementMixin:
     """Frame/wall/shell element creation, brace selection, and lumped hinges."""
 
@@ -932,53 +980,22 @@ class ElementMixin:
         is scaled off the links' own effective stiffness — split into a
         translational (``F/L``) and a rotational (``F·L``) scale — so the
         axial rigidity ``E·A = 1000·k_t·L`` and flexural rigidity
-        ``E·I = 1000·k_r·L`` stay dimensionally consistent (``F`` and ``F·L²``)
-        for a model length ``L`` (see :func:`_model_characteristic_length`),
-        instead of treating a spring stiffness as a modulus or using
-        dimensionless ``A``/``I``; a fully-rigid link stays rigid relative to
-        its sibling springs.  Only a model with neither section stiffness nor
-        effective link stiffness falls back to the dimensionless ``1.0``
-        placeholder — with a warning, since that placeholder is only
+        ``E·I = 1000·(k_r·L + k_t·L³)`` stay dimensionally consistent (``F``
+        and ``F·L²``) for a model length ``L`` (see
+        :func:`_model_characteristic_length`), instead of treating a spring
+        stiffness as a modulus or using dimensionless ``A``/``I``; a fully-rigid
+        link stays rigid relative to its sibling springs.  A missing rigidity
+        family is derived from the other through the link length squared
+        (``E·A ↔ E·I`` differ by ``L²``).  Only a model with neither section
+        stiffness nor effective link stiffness falls back to the dimensionless
+        ``1.0`` placeholder — with a warning, since that placeholder is only
         approximate in the model's units.
 
         Returns:
             ``(E, A, I, G, J)`` for ``ops.section("Elastic", ...)``.
         """
         factor = 1000.0
-        max_EA = 0.0
-        max_EI = 0.0
-        max_E = 0.0
-        sections = getattr(self.mesh_model, "sections", {}) or {}
-        materials = getattr(self.mesh_model, "materials", {}) or {}
-        shell_widths = _shell_section_widths(self.mesh_model)
-        for sec in sections.values():
-            mat = materials.get(getattr(sec, "material", ""))
-            E = float(getattr(mat, "E_mod", 0.0) or 0.0) if mat is not None else 0.0
-            if E <= 0.0:
-                continue
-            if isinstance(sec, ShellSection):
-                t = float(getattr(sec, "thickness", 0.0) or 0.0)
-                if t > 0.0:
-                    # A shell's E·t and E·t³/12 are per-unit-width stiffnesses;
-                    # scale them by a physical in-plane width (model length
-                    # units) so they compare against frame E·A / E·I in the same
-                    # units.  With no assigned area geometry the width is
-                    # unknowable — fall back to the unit-width value.
-                    width = shell_widths.get(getattr(sec, "name", ""), 0.0)
-                    if width <= 0.0:
-                        width = 1.0
-                    max_EA = max(max_EA, E * t * width)
-                    max_EI = max(max_EI, E * (t**3) / 12.0 * width)
-                    max_E = max(max_E, E)
-                continue
-            A = float(getattr(sec, "A", 0.0) or 0.0)
-            sec_I = max(
-                float(getattr(sec, "I33", 0.0) or 0.0),
-                float(getattr(sec, "I22", 0.0) or 0.0),
-            )
-            max_EA = max(max_EA, E * A)
-            max_EI = max(max_EI, E * sec_I)
-            max_E = max(max_E, E)
+        max_EA, max_EI, max_E = _member_stiffness_scale(self.mesh_model)
 
         if max_E <= 0.0:
             # No usable section/material stiffness in the model — e.g. a
@@ -987,8 +1004,8 @@ class ElementMixin:
             # ``_link_fixed_stiffness``'s penalty scale), split into a
             # translational (F/L) and a rotational (F·L) scale so the beam's
             # axial and flexural rigidities are dimensionally compatible:
-            # E·A = factor·k_t·L (F) and E·I = factor·k_r·L (F·L²), for a
-            # model length L.  Only a model with no section *and* no
+            # E·A = factor·k_t·L (F) and E·I = factor·(k_r·L + k_t·L³) (F·L²),
+            # for a model length L.  Only a model with no section *and* no
             # effective link stiffness falls back to the dimensionless 1.0
             # placeholder (never a hardcoded physical constant) — and it
             # warns, because that placeholder is only approximate in the
@@ -1002,11 +1019,20 @@ class ElementMixin:
                     length = 1.0
                 rigid_E = 1.0  # reference modulus; A/I carry the stiffener
                 rigid_A = factor * k_t * length
-                rigid_I = factor * k_r * length
+                # Flexural rigidity E·I (F·L²) is scaled from the rotational
+                # spring (k_r·L, a lower bound) plus the translational spring
+                # carried over the link length (k_t·L³), so the beam stays stiff
+                # relative to a translationally stiff sibling spring too.
+                rigid_I = factor * (k_r * length + k_t * length**3)
+                # A missing rigidity family is derived from the other through
+                # the link length squared (E·A ↔ E·I differ by L²); when both
+                # carry a positive scale their independently derived values are
+                # preserved.
+                length2 = length * length
                 if rigid_A <= 0.0:
-                    rigid_A = rigid_I
+                    rigid_A = rigid_I / length2
                 if rigid_I <= 0.0:
-                    rigid_I = rigid_A
+                    rigid_I = rigid_A * length2
                 rigid_G = rigid_E / 2.6
                 rigid_J = rigid_I
                 return rigid_E, rigid_A, rigid_I, rigid_G, rigid_J
@@ -1026,6 +1052,25 @@ class ElementMixin:
         rigid_G = rigid_E / 2.6
         rigid_J = rigid_I
         return rigid_E, rigid_A, rigid_I, rigid_G, rigid_J
+
+    def _rigid_section_has_scale(self) -> bool:
+        """Whether the model supplies a usable stiffness scale for a rigid link.
+
+        ``True`` when the model carries usable section/material stiffness
+        (``E > 0``) or — for a link-only model — a positive effective link
+        stiffness to scale off; ``False`` exactly when
+        :meth:`_rigid_section_properties` would fall back to the dimensionless
+        ``1.0`` placeholder, which is not a rigid representation and must not be
+        emitted as one.
+        """
+        _max_EA, _max_EI, max_E = _member_stiffness_scale(self.mesh_model)
+        if max_E > 0.0:
+            return True
+        props = getattr(self.mesh_model, "link_properties", None) or {}
+        return (
+            max_link_translational_stiffness(props) > 0.0
+            or max_link_rotational_stiffness(props) > 0.0
+        )
 
     def _resolve_frame_endpoints(
         self, elem: "FrameElement"
