@@ -116,16 +116,18 @@ def test_point_load_total_is_tracked(monkeypatch):
     assert mixin._point_load_totals["P"]["fz"] == 5.0
 
 
-def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch):
+@pytest.mark.parametrize("rdist,i_frac,j_frac", [(0.5, 0.5, 0.5), (0.25, 0.75, 0.25)])
+def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch, rdist, i_frac, j_frac):
     """A point force on a no-section frame is split to its ends, not eleLoad.
 
     A frame with no section is never built (no element to receive an
     ``eleLoad``), so its point force is applied as a simple linear split at the
-    frame's end nodes — force only, no end moments.
+    frame's end nodes — force only, no end moments.  Both the midpoint and a
+    non-midpoint position are checked to confirm the I-end/J-end split.
     """
     rec = _RecordingOps()
     monkeypatch.setattr(loads_mod, "ops", rec)
-    mixin, pl = _mixin_with_point_load("Z", value=5.0, rdist=0.5)
+    mixin, pl = _mixin_with_point_load("Z", value=5.0, rdist=rdist)
     eid = pl.frame_id
     # A no-section frame: clear its assignment so the builder would skip it.
     mixin.mesh_model.frame_assignments[eid] = ""
@@ -137,11 +139,13 @@ def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch):
     assert not any(c[0] == "eleLoad" for c in rec.calls)
     loads = [c for c in rec.calls if c[0] == "load"]
     assert len(loads) == 2
-    # Midpoint (rdist=0.5) splits the force 50/50, with no end moments.
-    assert loads[0][1][3] == pytest.approx(2.5)  # fz at the I-end
-    assert loads[1][1][3] == pytest.approx(2.5)  # fz at the J-end
+    # The force splits (1-rdist)/rdist between the ends, with no end moments.
+    assert loads[0][1][3] == pytest.approx(5.0 * i_frac)  # fz at the I-end
+    assert loads[1][1][3] == pytest.approx(5.0 * j_frac)  # fz at the J-end
     assert loads[0][1][4:7] == (0.0, 0.0, 0.0)  # no end moments at the I-end
     assert loads[1][1][4:7] == (0.0, 0.0, 0.0)  # no end moments at the J-end
+    # Equilibrium bookkeeping: the total applied vertical force is recorded.
+    assert mixin._point_load_totals["P"]["fz"] == pytest.approx(5.0)
 
 
 def test_applied_load_totals_includes_point_loads():
