@@ -1725,6 +1725,60 @@ class TestEndToEnd:
         arrays = run.results[-1].payload
         assert any(name.startswith("static/") for name in arrays)
 
+    def test_run_static_warns_when_a_case_does_not_balance(self, monkeypatch):
+        """A solved case whose reactions don't balance its loads is flagged."""
+        from examples.sample_model import make_sample_model
+        from fea_toolkit.analysis import linear
+        from fea_toolkit.io.log import PipelineLog
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.run_static import run_static
+
+        def _run(summed_fx):
+            def _fake_case_set(md, mesh, cases, **kwargs):
+                return {
+                    "arrays": {},
+                    "cases": list(cases),
+                    "failed": [],
+                    "unreduced": [],
+                    "cancelled": False,
+                    "summaries": [
+                        {
+                            "analysis": name,
+                            "applied": {
+                                "fx": 100.0,
+                                "fy": 0.0,
+                                "fz": 0.0,
+                                "mx": 0.0,
+                                "my": 0.0,
+                                "mz": 0.0,
+                            },
+                            "summed": {
+                                "fx": summed_fx,
+                                "fy": 0.0,
+                                "fz": 0.0,
+                                "mx": 0.0,
+                                "my": 0.0,
+                                "mz": 0.0,
+                            },
+                        }
+                        for name in cases
+                    ],
+                }
+
+            monkeypatch.setattr(linear, "run_case_set", _fake_case_set)
+            log = PipelineLog(verbose=False)
+            context = StepContext(model_data=make_sample_model(), model=object(), pipeline_log=log)
+            context.log = lambda msg: log.info("workflow", msg)
+            run_static(context, Step("run_static", params={"cases": {"W": {"W": 1.0}}}))
+            return log
+
+        balanced = _run(-100.0)
+        assert not any(e["level"] == "WARN" for e in balanced.entries)
+
+        imbalanced = _run(-60.0)
+        warns = [e for e in imbalanced.entries if e["level"] == "WARN"]
+        assert any("imbalance" in e["msg"] and "W" in e["msg"] for e in warns)
+
     def test_member_design_check_reads_forces_from_a_solved_case(self):
         from fea_toolkit.model.model_builder import ModelBuilder
         from fea_toolkit.model.sap_data import Section

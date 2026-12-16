@@ -77,6 +77,13 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
         archive arrays — ``{name: ndarray}`` — ready for a viewer or an NPZ
         write.
 
+    Note:
+        After the solve, each solved case's summed reactions are compared
+        against its applied loads; a case that does not balance (beyond a small
+        numerical tolerance) is flagged through ``context.pipeline_log.warning``
+        so a dropped load or omitted support reaction is visible up front rather
+        than only as a non-zero Δ row in the load/reaction summary.
+
     Raises:
         ValueError: If a parameter is not declared by this verb.
         RuntimeError: If the out-of-process solve fails (its trailing subprocess
@@ -136,6 +143,30 @@ def run_static(context: StepContext, step: Step) -> list[StepResult]:
     # Per-case applied + summed summaries — what a later load_verification step
     # formats into the load/reaction table without a second solve.
     context.results["static_summaries"] = result["summaries"]
+
+    # ── Equilibrium check ──────────────────────────────────────────
+    # A solved case whose summed reactions don't balance its applied loads (the
+    # load/reaction summary's Δ columns) is flagged up front — a dropped load, an
+    # under-restrained model, or an omitted support reaction would otherwise only
+    # be visible as a non-zero Δ row in the table.
+    for summary in result["summaries"]:
+        applied = summary.get("applied", {})
+        summed = summary.get("summed", {})
+        scale = max(abs(float(applied.get(c, 0.0) or 0.0)) for c in ("fx", "fy", "fz"))
+        tolerance = max(1.0, 1e-3 * scale)
+        residuals = []
+        for comp in ("fx", "fy", "fz"):
+            delta = float(applied.get(comp, 0.0) or 0.0) + float(summed.get(comp, 0.0) or 0.0)
+            if abs(delta) > tolerance:
+                residuals.append(f"{comp.upper()} Δ={delta:+.1f}")
+        if residuals:
+            msg = (
+                f"Load/reaction imbalance for case '{summary['analysis']}': {', '.join(residuals)}"
+            )
+            if context.pipeline_log is not None:
+                context.pipeline_log.warning("static", msg)
+            else:
+                context.log(msg)
 
     context.log(
         f"Static cases: {len(result['cases'])} solved ({case_names})"
