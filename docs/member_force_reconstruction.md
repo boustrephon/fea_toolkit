@@ -59,6 +59,28 @@ end force right and sampling the interior, not about elasticity:
    order (`[N, Mz, My, T]`) for cross-checking the element's discretised state or
    capturing P-Δ.
 
+### Recording boundary
+
+Span loads are recorded whenever they are **reconstructable** — whether emitted
+as ``eleLoad`` or collapsed to a statically-equivalent nodal pair
+(`Corotational` in 3D, or `dispBeamColumn`/`mixedBeamColumn`/
+`ElasticTimoshenkoBeam` partial-span).  A nodalised load records, alongside the
+span-load trapezoid, the element-local **consistent load vector** at the I-end
+(the ``fe_*`` fields, schema v9): `beam_load_to_nodal_loads` applied that
+vector, so the solved end force is the true end force *plus* it, and
+`member_force_at_t` subtracts its transport before re-adding the span-load
+resultants — recovering the true interior exactly for a conforming linear
+element (`elasticBeamColumn`) and as a first-order approximation for a fibre
+element.  A no-section frame (never built) remains unrecorded.
+
+Point loads are recorded for the ``-beamPoint`` path (schema v8) only.  A point
+load collapsed to a consistent nodal pair under ``Corotational`` is **not** yet
+recorded — the ``fe`` correction above is wired for span loads, not point loads
+(see *§6 Open*).  A concentrated **moment** has no ``-beamPoint`` form and no
+step model in `member_force_at_t`, so it is never recorded.  The reconstruction
+stays **first-order** unless a `displaced_shape` bow is supplied — see
+*Second-order effects*.
+
 ## 4. Follow-ups — landed 2026-11-28
 
 1. ✅ **Auto-gate the subdivision** — `span_load_subdivision_needed` +
@@ -119,9 +141,13 @@ screening flag, not a truth.  The strategy:
 
 ## 6. Open
 
-The two original open items are resolved: point loads landed (schema v8), and
-P-Δ is now a documented screening concern rather than a reconstruction gap (see
+The original two items are resolved: point loads landed (schema v8), and P-Δ is
+now a documented screening concern rather than a reconstruction gap (see
 *Second-order effects* above).  The member P-δ/buckling check (L3,
-`capacity/stability.py` `member_stability`) has landed; the remaining open item
-is faithful reporting of an already-P-Δ analysis (B/C, deferred), scoped in
-*Second-order effects*.
+`capacity/stability.py` `member_stability`) has landed.  Remaining open items:
+
+1. **Point-load nodal-fallback reconstruction.**  A point load collapsed to a
+   consistent nodal pair under ``Corotational`` is not yet recorded; extending
+   the ``fe`` correction to point loads (and adding a step model so a
+   concentrated **moment** is reconstructable too) is the outstanding gap.
+2. **Faithful P-Δ reporting** (B/C, deferred), scoped in *Second-order effects*.

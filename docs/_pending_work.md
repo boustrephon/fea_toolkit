@@ -2035,6 +2035,16 @@ the need from the element-type signals, and the Preprocessor defaults
 end-to-end regression covers the derivation, and the edge-load recording is
 covered by a live round-trip.
 
+**Follow-up (2026-12-16) — ✅ landed — nodal-fallback reconstruction (schema v9).**
+A nodalised distributed load now records the element-local **consistent load
+vector** at the I-end (the six ``span_load_fe_*`` columns) alongside the span
+load; `member_force_at_t` subtracts its transport before re-adding the span-load
+resultants, so the interior force diagram of a nodal-fallback member is
+reconstructed exactly.  Validated end-to-end: a simply-supported beam under a
+uniform load reconstructs ``wL²/8`` at mid-span under `Corotational`.  A
+no-section frame (never built) and a concentrated moment (no step model) remain
+unrecorded — see `docs/member_force_reconstruction.md` → *Recording boundary*.
+
 #### P51 — 40-record LMSR-N acquisition + collapse re-run (IK-2005 / MK-2003)
 
 Source: `docs/nga_west2_download_guidance.md`;
