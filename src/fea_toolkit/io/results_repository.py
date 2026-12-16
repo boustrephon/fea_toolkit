@@ -37,7 +37,8 @@ from .results_schema import (
     STATIC_LOCAL_FORCE_ARRAYS,
     STATIC_ROTATION_ARRAYS,
     STATIC_SHELL_COMPONENT_ARRAYS,
-    STATIC_SPAN_LOAD_ARRAYS,
+    STATIC_SPAN_LOAD_OPTIONAL,
+    STATIC_SPAN_LOAD_REQUIRED,
     STATIC_TRANSLATION_ARRAYS,
     transient_case_names,
 )
@@ -618,8 +619,8 @@ class ResultsRepository(ABC):
             return {}
         # The six ``fe_*`` columns are optional (schema v9); a legacy archive
         # has none and the consistent-load correction defaults to zero.
-        required = {name: arrays.get(name) for name in STATIC_SPAN_LOAD_ARRAYS[1:9]}
-        fe_names = STATIC_SPAN_LOAD_ARRAYS[9:]
+        required = {name: arrays.get(name) for name in STATIC_SPAN_LOAD_REQUIRED}
+        fe_names = STATIC_SPAN_LOAD_OPTIONAL
         out: dict = {}
         for i, raw_id in enumerate(ids):
             elem_id = str(raw_id)

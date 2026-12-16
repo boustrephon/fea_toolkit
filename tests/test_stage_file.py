@@ -143,7 +143,7 @@ def test_validate_arrays_span_load_correction_columns_optional():
     """The v9 ``span_load_fe_*`` columns are optional; the original eight are required."""
     import numpy as np
 
-    from fea_toolkit.io.results_schema import STATIC_SPAN_LOAD_ARRAYS, validate_arrays
+    from fea_toolkit.io.results_schema import STATIC_SPAN_LOAD_REQUIRED, validate_arrays
 
     data = _static_validation_fixture(n_node=2, n_frame=2)
     _add_required_static_payload(data, 2, 2)
@@ -151,7 +151,7 @@ def test_validate_arrays_span_load_correction_columns_optional():
     # A v8 span-load block (original columns only, no ``fe_*``) validates clean.
     anchor = np.array(["1", "2"], dtype=str)
     data["static/DEAD/span_load_frame_sap_id"] = anchor
-    for name in STATIC_SPAN_LOAD_ARRAYS[1:9]:
+    for name in STATIC_SPAN_LOAD_REQUIRED:
         data[f"static/DEAD/{name}"] = np.zeros(len(anchor))
     assert validate_arrays(data) == []
 
@@ -170,7 +170,7 @@ def test_validate_arrays_point_load_correction_columns_optional():
     """The v10 ``point_load_mx/my/mz`` + ``fe_*`` columns are optional."""
     import numpy as np
 
-    from fea_toolkit.io.results_schema import STATIC_POINT_LOAD_ARRAYS, validate_arrays
+    from fea_toolkit.io.results_schema import STATIC_POINT_LOAD_REQUIRED, validate_arrays
 
     data = _static_validation_fixture(n_node=2, n_frame=2)
     _add_required_static_payload(data, 2, 2)
@@ -178,7 +178,7 @@ def test_validate_arrays_point_load_correction_columns_optional():
     # A v8/v9 point-load block (original columns only) validates clean.
     anchor = np.array(["1", "2"], dtype=str)
     data["static/DEAD/point_load_frame_sap_id"] = anchor
-    for name in STATIC_POINT_LOAD_ARRAYS[1:5]:
+    for name in STATIC_POINT_LOAD_REQUIRED:
         data[f"static/DEAD/{name}"] = np.zeros(len(anchor))
     assert validate_arrays(data) == []
 

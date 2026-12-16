@@ -203,25 +203,13 @@ STATIC_LOCAL_FORCE_ARRAYS = [
     "mz_j_local",
 ]
 
-#: Per-case frame span-load block — the distributed loads actually applied to
-#: each element in *case* (emitted via ``eleLoad``, or collapsed to a
-#: statically-equivalent nodal pair for a nodal-fallback element), projected to
-#: the element-local frame and scaled by the case's pattern factors.  Sized
-#: ``N_span_load`` (the total number of span-load records across all elements,
-#: resolved per case from the length of ``span_load_frame_sap_id``).
-#: ``span_load_frame_sap_id`` indexes each record against the geometry's
-#: ``frame_sap_id``; the ``a``/``b`` span + ``wx_*`` / ``wy_*`` / ``wz_*``
-#: trapezoid is exactly the ``span_loads`` entry
-#: :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes, so a
-#: reader reconstructs the interior force diagram without the source model.
-#: The six ``span_load_fe_*`` columns (schema v9) carry the element-local
-#: **consistent load vector** at the I-end that a *nodalised* load applied to
-#: the nodes; ``member_force_at_t`` subtracts its transport, so a
-#: nodal-fallback load still reconstructs exactly.  Optional, like the shell
-#: blocks: an archive written before version 6 has none, and one written before
-#: version 9 has no ``fe_*`` (treated as zero).
-STATIC_SPAN_LOAD_ARRAYS = [
-    "span_load_frame_sap_id",
+#: Required span-load columns (schema v6) — the ``a``/``b`` span and the
+#: element-local trapezoid intensities ``wx_*`` / ``wy_*`` / ``wz_*``.  These
+#: must all be present alongside ``span_load_frame_sap_id`` whenever the
+#: span-load block exists.  Together with the anchor they are the ``span_loads``
+#: entry :func:`~fea_toolkit.model.geometry_frames.member_force_at_t` consumes,
+#: so a reader reconstructs the interior force diagram without the source model.
+STATIC_SPAN_LOAD_REQUIRED = (
     "span_load_a",
     "span_load_b",
     "span_load_wx_a",
@@ -230,35 +218,56 @@ STATIC_SPAN_LOAD_ARRAYS = [
     "span_load_wx_b",
     "span_load_wy_b",
     "span_load_wz_b",
+)
+
+#: Optional span-load columns (schema v9) — the element-local **consistent load
+#: vector** at the I-end that a *nodalised* load applied to the nodes;
+#: ``member_force_at_t`` subtracts its transport, so a nodal-fallback load still
+#: reconstructs exactly.  A v8 archive has none, so they are validated only when
+#: present (treated as zero).
+STATIC_SPAN_LOAD_OPTIONAL = (
     "span_load_fe_fx",
     "span_load_fe_fy",
     "span_load_fe_fz",
     "span_load_fe_mx",
     "span_load_fe_my",
     "span_load_fe_mz",
+)
+
+#: Per-case frame span-load block — the distributed loads actually applied to
+#: each element in *case* (emitted via ``eleLoad``, or collapsed to a
+#: statically-equivalent nodal pair for a nodal-fallback element), projected to
+#: the element-local frame and scaled by the case's pattern factors.  Sized
+#: ``N_span_load`` (the total number of span-load records across all elements,
+#: resolved per case from the length of ``span_load_frame_sap_id``).
+#: ``span_load_frame_sap_id`` indexes each record against the geometry's
+#: ``frame_sap_id``.  Optional, like the shell blocks: an archive written before
+#: version 6 has none.  Built from :data:`STATIC_SPAN_LOAD_REQUIRED` and
+#: :data:`STATIC_SPAN_LOAD_OPTIONAL` so a column's required/optional status is
+#: independent of its position in this list.
+STATIC_SPAN_LOAD_ARRAYS = [
+    "span_load_frame_sap_id",
+    *STATIC_SPAN_LOAD_REQUIRED,
+    *STATIC_SPAN_LOAD_OPTIONAL,
 ]
 
-#: Per-case frame point-load block — the concentrated loads actually applied to
-#: each element in *case* (emitted via ``eleLoad -beamPoint``, or collapsed to a
-#: statically-equivalent nodal pair for a nodal-fallback element / a point
-#: moment), projected to the element-local frame and scaled by the case's
-#: pattern factors.  Sized ``N_point_load``.  ``point_load_frame_sap_id`` indexes
-#: each record against the geometry's ``frame_sap_id``; ``point_load_a`` is the
-#: parametric position, ``point_load_px``/``py``/``pz`` the local force
-#: components and ``point_load_mx``/``my``/``mz`` the local moment components of
-#: a concentrated **moment** (zero for a force).  The six ``point_load_fe_*``
-#: columns (schema v10) carry the element-local **consistent load vector** at the
-#: I-end that a *nodalised* point load applied to the nodes; ``member_force_at_t``
-#: subtracts its transport, so a nodal-fallback point load still reconstructs its
-#: shear step / moment kink, and a point moment its pure moment step.  Optional:
-#: an archive written before version 8 has none, and one written before version
-#: 10 has no ``fe_*`` or ``mx/my/mz`` (treated as zero).
-STATIC_POINT_LOAD_ARRAYS = [
-    "point_load_frame_sap_id",
+#: Required point-load columns (schema v8) — the parametric position ``a`` and
+#: the element-local force components ``px`` / ``py`` / ``pz``.  These must all
+#: be present alongside ``point_load_frame_sap_id`` whenever the point-load block
+#: exists.
+STATIC_POINT_LOAD_REQUIRED = (
     "point_load_a",
     "point_load_px",
     "point_load_py",
     "point_load_pz",
+)
+
+#: Optional point-load columns (schema v10) — the element-local moment components
+#: ``mx`` / ``my`` / ``mz`` of a concentrated **moment** (zero for a force) and
+#: the element-local **consistent load vector** at the I-end that a *nodalised*
+#: point load applied to the nodes.  A v8/v9 archive has none, so they are
+#: validated only when present (treated as zero).
+STATIC_POINT_LOAD_OPTIONAL = (
     "point_load_mx",
     "point_load_my",
     "point_load_mz",
@@ -268,6 +277,21 @@ STATIC_POINT_LOAD_ARRAYS = [
     "point_load_fe_mx",
     "point_load_fe_my",
     "point_load_fe_mz",
+)
+
+#: Per-case frame point-load block — the concentrated loads actually applied to
+#: each element in *case* (emitted via ``eleLoad -beamPoint``, or collapsed to a
+#: statically-equivalent nodal pair for a nodal-fallback element / a point
+#: moment), projected to the element-local frame and scaled by the case's
+#: pattern factors.  Sized ``N_point_load``.  ``point_load_frame_sap_id`` indexes
+#: each record against the geometry's ``frame_sap_id``.  Optional: an archive
+#: written before version 8 has none.  Built from
+#: :data:`STATIC_POINT_LOAD_REQUIRED` and :data:`STATIC_POINT_LOAD_OPTIONAL` so a
+#: column's required/optional status is independent of its position in this list.
+STATIC_POINT_LOAD_ARRAYS = [
+    "point_load_frame_sap_id",
+    *STATIC_POINT_LOAD_REQUIRED,
+    *STATIC_POINT_LOAD_OPTIONAL,
 ]
 
 #: Per-case section-force block (P19 Option B) — the interior force reconstructed
@@ -1063,7 +1087,7 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             # six ``fe_*`` correction columns (schema v9) are
                             # optional — a v8 archive has none, so they are only
                             # validated when present.
-                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[1:9]:
+                            for arr_name in STATIC_SPAN_LOAD_REQUIRED:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
@@ -1078,7 +1102,7 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                         f"  Dtype mismatch for {key}: expected float, "
                                         f"got {arr.dtype}"
                                     )
-                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[9:]:
+                            for arr_name in STATIC_SPAN_LOAD_OPTIONAL:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
@@ -1144,7 +1168,7 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             # ``mx/my/mz`` and ``fe_*`` correction columns (schema
                             # v10) are optional — a v8/v9 archive has none, so they
                             # are only validated when present.
-                            for arr_name in STATIC_POINT_LOAD_ARRAYS[1:5]:
+                            for arr_name in STATIC_POINT_LOAD_REQUIRED:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
@@ -1159,7 +1183,7 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                                         f"  Dtype mismatch for {key}: expected float, "
                                         f"got {arr.dtype}"
                                     )
-                            for arr_name in STATIC_POINT_LOAD_ARRAYS[5:]:
+                            for arr_name in STATIC_POINT_LOAD_OPTIONAL:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
