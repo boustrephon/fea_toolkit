@@ -462,6 +462,7 @@ class StaticRunnerMixin:
                 total_applied_fz += totals.get("fz", 0.0)
 
             total_reaction_fz = 0.0
+            counted_nodes: set[str] = set()
             for nid, restraint in self.mesh_model.restraints.items():
                 # Vertical equilibrium is checked against every node that
                 # restrains the vertical DOF (index 2 = Fz).  Requiring full
@@ -475,6 +476,22 @@ class StaticRunnerMixin:
                     continue
                 rxn = result.get("reactions", {}).get(nid, {})
                 total_reaction_fz += rxn.get("fz", 0.0)
+                counted_nodes.add(nid)
+
+            # Soil/foundation point-spring ground nodes are supports too, but
+            # they are not in ``mesh_model.restraints``.  Their ground-node fz
+            # reactions were folded into ``result["reactions"][node_id]`` above,
+            # so add them here for any spring-anchored node the restraint loop
+            # did not already count (a spring-anchored node absent from
+            # restraints, or present but not fz-restrained).  Tracking the
+            # counted node ids keeps a node that is both restrained and spring-
+            # anchored from being counted twice.
+            for node_id, _ground_tag in getattr(self, "_spring_ground_tags", []):
+                if node_id in counted_nodes:
+                    continue
+                rxn = result.get("reactions", {}).get(node_id, {})
+                total_reaction_fz += rxn.get("fz", 0.0)
+                counted_nodes.add(node_id)
 
             # Compare magnitudes using the established opposite-sign
             # convention: gravity loads are downward (negative Fz) while
