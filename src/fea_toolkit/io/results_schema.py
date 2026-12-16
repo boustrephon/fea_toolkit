@@ -1059,12 +1059,31 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             )
                         else:
                             n_span = len(anchor)
-                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[1:]:
+                            # The original columns (schema v6) are required; the
+                            # six ``fe_*`` correction columns (schema v9) are
+                            # optional — a v8 archive has none, so they are only
+                            # validated when present.
+                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[1:9]:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
                                     messages.append(f"Missing static array: {key}")
                                 elif np.ndim(arr) == 0 or len(arr) != n_span:
+                                    messages.append(
+                                        f"  Length mismatch for {key}: expected {n_span}, "
+                                        f"got {np.shape(arr)}"
+                                    )
+                                elif arr.dtype.kind != "f":
+                                    messages.append(
+                                        f"  Dtype mismatch for {key}: expected float, "
+                                        f"got {arr.dtype}"
+                                    )
+                            for arr_name in STATIC_SPAN_LOAD_ARRAYS[9:]:
+                                key = make_static_key(str(case), arr_name)
+                                arr = data.get(key)
+                                if arr is None:
+                                    continue
+                                if np.ndim(arr) == 0 or len(arr) != n_span:
                                     messages.append(
                                         f"  Length mismatch for {key}: expected {n_span}, "
                                         f"got {np.shape(arr)}"
@@ -1121,12 +1140,31 @@ def validate_arrays(data: t.Mapping[str, t.Any]) -> list[str]:
                             )
                         else:
                             n_pl = len(pl_anchor)
-                            for arr_name in STATIC_POINT_LOAD_ARRAYS[1:]:
+                            # The original columns (schema v8) are required; the
+                            # ``mx/my/mz`` and ``fe_*`` correction columns (schema
+                            # v10) are optional — a v8/v9 archive has none, so they
+                            # are only validated when present.
+                            for arr_name in STATIC_POINT_LOAD_ARRAYS[1:5]:
                                 key = make_static_key(str(case), arr_name)
                                 arr = data.get(key)
                                 if arr is None:
                                     messages.append(f"Missing static array: {key}")
                                 elif np.ndim(arr) == 0 or len(arr) != n_pl:
+                                    messages.append(
+                                        f"  Length mismatch for {key}: expected {n_pl}, "
+                                        f"got {np.shape(arr)}"
+                                    )
+                                elif arr.dtype.kind != "f":
+                                    messages.append(
+                                        f"  Dtype mismatch for {key}: expected float, "
+                                        f"got {arr.dtype}"
+                                    )
+                            for arr_name in STATIC_POINT_LOAD_ARRAYS[5:]:
+                                key = make_static_key(str(case), arr_name)
+                                arr = data.get(key)
+                                if arr is None:
+                                    continue
+                                if np.ndim(arr) == 0 or len(arr) != n_pl:
                                     messages.append(
                                         f"  Length mismatch for {key}: expected {n_pl}, "
                                         f"got {np.shape(arr)}"

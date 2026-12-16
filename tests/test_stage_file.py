@@ -127,6 +127,72 @@ def test_validate_arrays_section_deformations():
     )
 
 
+def _add_required_static_payload(data: dict, n_node: int, n_frame: int) -> None:
+    """Add the required static translation + force arrays to *data* in place."""
+    import numpy as np
+
+    from fea_toolkit.io.results_schema import STATIC_FORCE_ARRAYS, STATIC_TRANSLATION_ARRAYS
+
+    for name in STATIC_TRANSLATION_ARRAYS:
+        data[f"static/DEAD/{name}"] = np.zeros(n_node)
+    for name in STATIC_FORCE_ARRAYS:
+        data[f"static/DEAD/{name}"] = np.zeros(n_frame)
+
+
+def test_validate_arrays_span_load_correction_columns_optional():
+    """The v9 ``span_load_fe_*`` columns are optional; the original eight are required."""
+    import numpy as np
+
+    from fea_toolkit.io.results_schema import STATIC_SPAN_LOAD_ARRAYS, validate_arrays
+
+    data = _static_validation_fixture(n_node=2, n_frame=2)
+    _add_required_static_payload(data, 2, 2)
+
+    # A v8 span-load block (original columns only, no ``fe_*``) validates clean.
+    anchor = np.array(["1", "2"], dtype=str)
+    data["static/DEAD/span_load_frame_sap_id"] = anchor
+    for name in STATIC_SPAN_LOAD_ARRAYS[1:9]:
+        data[f"static/DEAD/{name}"] = np.zeros(len(anchor))
+    assert validate_arrays(data) == []
+
+    # A missing original column is still reported.
+    missing = dict(data)
+    missing.pop("static/DEAD/span_load_b")
+    assert any("span_load_b" in m for m in validate_arrays(missing))
+
+    # A present-but-wrong-length correction column is still validated.
+    bad = dict(data)
+    bad["static/DEAD/span_load_fe_fx"] = np.zeros(len(anchor) + 1)
+    assert any("span_load_fe_fx" in m for m in validate_arrays(bad))
+
+
+def test_validate_arrays_point_load_correction_columns_optional():
+    """The v10 ``point_load_mx/my/mz`` + ``fe_*`` columns are optional."""
+    import numpy as np
+
+    from fea_toolkit.io.results_schema import STATIC_POINT_LOAD_ARRAYS, validate_arrays
+
+    data = _static_validation_fixture(n_node=2, n_frame=2)
+    _add_required_static_payload(data, 2, 2)
+
+    # A v8/v9 point-load block (original columns only) validates clean.
+    anchor = np.array(["1", "2"], dtype=str)
+    data["static/DEAD/point_load_frame_sap_id"] = anchor
+    for name in STATIC_POINT_LOAD_ARRAYS[1:5]:
+        data[f"static/DEAD/{name}"] = np.zeros(len(anchor))
+    assert validate_arrays(data) == []
+
+    # A missing original column is still reported.
+    missing = dict(data)
+    missing.pop("static/DEAD/point_load_pz")
+    assert any("point_load_pz" in m for m in validate_arrays(missing))
+
+    # A present-but-wrong-length correction column is still validated.
+    bad = dict(data)
+    bad["static/DEAD/point_load_mx"] = np.zeros(len(anchor) + 1)
+    assert any("point_load_mx" in m for m in validate_arrays(bad))
+
+
 @pytest.mark.parametrize("fmt", ["npz", _H5_FORMAT])
 class TestStageFile:
     def test_model_round_trip(self, prepared, tmp_path, fmt):
