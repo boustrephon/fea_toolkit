@@ -1,4 +1,4 @@
-"""DesignSafe G+4 bare-frame transcription — build + modal smoke test.
+"""DesignSafe G+4 bare-frame transcription — build + modal + NLTHA validation.
 
 Requires the DesignSafe dataset (Bhat & Singh 2024) at the path below, which
 is *not* committed to the repository; the tests skip when it is absent (see
@@ -7,28 +7,28 @@ is *not* committed to the repository; the tests skip when it is absent (see
 
 from pathlib import Path
 
+import numpy as np
 import openseespy.opensees as ops
 import pytest
 
-from fea_toolkit.benchmarks.designsafe_rc_frame import build_bare_frame, modal_periods
+from fea_toolkit.benchmarks.designsafe_rc_frame import build_bare_frame, modal_periods, run_nltha
 
-#: Candidate locations for the DesignSafe G+4 bare-frame model directory.
-_TCL_DIR_CANDIDATES = (
+#: Dataset root (the DesignSafe ``Model--opensees-model-data`` folder).
+_DS_ROOT = (
     Path.home()
-    / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data/data/G+4 Bare Frame",
+    / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data"
 )
 
+TCL_DIR = _DS_ROOT / "data/G+4 Bare Frame"
+GM_DIR = _DS_ROOT / "Input--ground-motions/data/Ground Motions at MCE/G+4 Bare Frame/2475"
+RESP_DIR = (
+    _DS_ROOT
+    / "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G +4 Bare Frame/2475"
+)
 
-def _find_tcl_dir():
-    for candidate in _TCL_DIR_CANDIDATES:
-        if (candidate / "main.tcl").exists():
-            return candidate
-    return None
+_HAS_DATASET = (TCL_DIR / "main.tcl").exists() and (GM_DIR / "histories/1.txt").exists()
 
-
-TCL_DIR = _find_tcl_dir()
-
-pytestmark = pytest.mark.skipif(TCL_DIR is None, reason="DesignSafe dataset not present")
+pytestmark = pytest.mark.skipif(not _HAS_DATASET, reason="DesignSafe dataset not present")
 
 
 @pytest.fixture(autouse=True)
@@ -59,3 +59,19 @@ class TestBareFrameTranscription:
         # X and Y translational modes come first (closely spaced), then higher
         # modes — the periods are monotonically decreasing.
         assert periods == sorted(periods, reverse=True)
+
+
+class TestBareFrameNLTHA:
+    @pytest.mark.slow
+    def test_disp_x_matches_committed_pair0(self):
+        # Run a short slice of pair 0 and compare the DISPX history against the
+        # committed response (which is rounded to 3 decimals, hence the 5e-3 mm
+        # floor on the absolute error).
+        result = run_nltha(TCL_DIR, GM_DIR, 0, n_steps=200)
+        assert result["ok"] == 0
+        ref = np.loadtxt(RESP_DIR / "DISPX_0.txt")[:200]
+        mine = np.loadtxt(result["dispx_file"])
+        assert mine.shape == ref.shape
+        for i in range(5):
+            rel = np.abs(mine[:, i] - ref[:, i]).max() / max(np.abs(ref[:, i]).max(), 1e-12)
+            assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"

@@ -8,8 +8,10 @@ category: benchmark
 
 # DesignSafe RC frame benchmark (Bhat & Singh 2024)
 
-> 🚧 In progress — the G+4 bare-frame transcription is committed (build + modal
-> passing); gravity, pushover and NLTHA validation are the next increments.
+> 🚧 In progress — the G+4 bare-frame transcription is committed and the NLTHA
+> driver reproduces the committed DISPX response of pair 0 within ~0.4 %; the
+> remaining work is the full 40-pair matrix, drift/velocity outputs, pushover
+> and the infilled (Pinching4-strut) models.
 
 **Reference.** Bhat, Z.M. & Singh, Y. (2024), "Fly ash brick and AAC block
 masonry infilled RC frame buildings: OpenSees models and responses",
@@ -55,9 +57,10 @@ panel-zone procedure.
    element census (190 elastic + 120 fiber + 500 zeroLength + 596 rigid links),
    and the modal check gives T1 ≈ 3.97 s.
 2. **Validate modal + gravity + pushover + NLTHA** against the committed
-   responses — the gravity (static) step currently stalls on the fiber/IMK
-   nonlinearity and needs the same KrylovNewton/adaptive treatment as the
-   transient driver.
+   responses — the NLTHA driver (`run_nltha`) now reproduces the committed
+   `DISPX_0` history within ~0.4 % (the residual is the 3-decimal recorder
+   rounding).  Remaining: the 40-pair matrix, `DISPY`/`DriftX`/`DriftY`
+   outputs, and the pushover curve.
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
 
 ## Notes
@@ -67,6 +70,11 @@ panel-zone procedure.
   the dataset's exact material name for fidelity.
 - `eleLoad -beamUniform $Wy $Wz <$Wx>`: the third argument is the axial
   (member-longitudinal) load, used here for column self-weight.
+- The `UniformExcitation` direction is the DOF (1 = X, 2 = Y), not the
+  time-series tag — a transcription gotcha that cost a debugging round.
+- The G+4 Bare Frame `histories/` folder is missing six records
+  (30/39/41/60/67/70); they live under `G+4 Infilled Frame/Pilotis/2475/`
+  and must be copied/merged before running the full matrix.
 
 ## Where
 

@@ -51,6 +51,7 @@ __all__ = [
     "UNITS",
     "build_bare_frame",
     "modal_periods",
+    "run_nltha",
 ]
 
 # ── Model metadata ──
@@ -364,3 +365,126 @@ def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
     build_bare_frame(tcl_dir, ops=ops)
     eigenvals = ops.eigen(n_modes)
     return [2.0 * math.pi / math.sqrt(max(ev, 1e-30)) for ev in eigenvals]
+
+
+# ═══════════════════════════════════════════════════════════════
+# Ground motions + transient (NLTHA)
+# ═══════════════════════════════════════════════════════════════
+
+#: Rayleigh damping coefficients (from the dataset's ``analysis_steps.tcl``).
+_RAYLEIGH = (0.375198361753455, 0.0, 0.004324862584018895, 0.0)
+
+#: g → mm/s² scale factor for the ground-motion records (they are in units of g).
+_G_TO_MM_S2 = 9810.0
+
+
+def _read_gm_pair(gm_dir, pair_id: int) -> tuple[float, float, str, str]:
+    """Read one ground-motion pair's (dt, duration, x_file, y_file).
+
+    The dataset stores 80 components (40 pairs) with metadata in
+    ``GroundMotionInfo/{GMFileNames,GMTimeSteps,GMNumPoints}.txt``; pair ``p``
+    uses components ``2p`` and ``2p+1`` (1-based names).
+    """
+    gm_dir = Path(gm_dir)
+    info = gm_dir / "GroundMotionInfo"
+    names = (info / "GMFileNames.txt").read_text().split()
+    dts = [float(x) for x in (info / "GMTimeSteps.txt").read_text().split()]
+    npts = [int(x) for x in (info / "GMNumPoints.txt").read_text().split()]
+    xi, yi = 2 * pair_id, 2 * pair_id + 1
+    dtx, dty = dts[xi], dts[yi]
+    nx, ny = npts[xi], npts[yi]
+    duration = max(dtx * nx, dty * ny)
+    dt = min(dtx, dty)
+    x_file = str(gm_dir / "histories" / f"{names[xi]}.txt")
+    y_file = str(gm_dir / "histories" / f"{names[yi]}.txt")
+    return dt, duration, x_file, y_file
+
+
+def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict:
+    """Run one ground-motion-pair transient on the bare frame.
+
+    Builds the model, runs gravity, applies the bi-directional excitation
+    (``timeSeries Path`` in units of g × 9810 → mm/s², ``UniformExcitation`` in
+    DOF 1 and 2) and integrates with Newmark γ=½ β=¼ + KrylovNewton.  Records
+    ``DISPX`` / ``DISPY`` (nodes 1–5) and returns their peaks.
+
+    Args:
+        tcl_dir: The ``G+4 Bare Frame`` model directory.
+        gm_dir: The ground-motion directory (the ``2475`` folder).
+        pair_id: 0-based ground-motion pair index (0..39).
+        n_steps: Cap the number of transient steps (``None`` = full record).
+        out_dir: Directory for the ``DISPX_<id>.txt`` recorder files (a temp
+            dir when ``None``).
+
+    Returns:
+        ``{"ok", "dt", "duration", "peak_disp_x", "peak_disp_y"}`` where the
+        peaks are length-5 lists over the five floor-master nodes.
+    """
+    import math as _math
+    import tempfile
+
+    import openseespy.opensees as ops
+
+    out_dir = Path(out_dir) if out_dir else Path(tempfile.mkdtemp())
+    build_bare_frame(tcl_dir, ops=ops)
+
+    # ── Gravity ──
+    ops.constraints("Penalty", 1e13, 1e13)
+    ops.numberer("RCM")
+    ops.system("UmfPack")
+    ops.test("NormDispIncr", 0.001, 100)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 0.1)
+    ops.analysis("Static")
+    for _ in range(10):
+        ops.analyze(1)
+    ops.loadConst("-time", 0.0)
+
+    # ── Ground motion ──
+    dt, duration, x_file, y_file = _read_gm_pair(gm_dir, pair_id)
+    ops.timeSeries("Path", 100, "-dt", dt, "-filePath", x_file, "-factor", _G_TO_MM_S2)
+    ops.timeSeries("Path", 101, "-dt", dt, "-filePath", y_file, "-factor", _G_TO_MM_S2)
+    ops.pattern("UniformExcitation", 200, 1, "-accel", 100)  # X
+    ops.pattern("UniformExcitation", 201, 2, "-accel", 101)  # Y
+    ops.rayleigh(*_RAYLEIGH)
+
+    # ── Transient ──
+    ops.wipeAnalysis()
+    ops.constraints("Penalty", 1e13, 1e13)
+    ops.numberer("RCM")
+    ops.system("UmfPack")
+    ops.test("NormDispIncr", 0.001, 100)
+    ops.algorithm("KrylovNewton")
+    ops.integrator("Newmark", 0.5, 0.25)
+    ops.analysis("Transient")
+    dispx_file = str(out_dir / f"DISPX_{pair_id}.txt")
+    dispy_file = str(out_dir / f"DISPY_{pair_id}.txt")
+    ops.recorder("Node", "-file", dispx_file, "-time", "-node", 1, 2, 3, 4, 5, "-dof", 1, "disp")
+    ops.recorder("Node", "-file", dispy_file, "-time", "-node", 1, 2, 3, 4, 5, "-dof", 2, "disp")
+
+    n_total = int(_math.floor(duration / dt))
+    n_run = min(n_total, n_steps) if n_steps else n_total
+    ok = 0
+    for _ in range(n_run):
+        ok = ops.analyze(1, dt)
+        if ok != 0:
+            break
+
+    def _peak(path: str) -> list[float]:
+        import numpy as _np
+
+        data = _np.loadtxt(path)
+        if data.ndim == 1:
+            data = data.reshape(1, -1)
+        return [_np.abs(data[:, i]).max() for i in range(1, data.shape[1])]
+
+    return {
+        "ok": ok,
+        "dt": dt,
+        "duration": duration,
+        "n_steps": n_run,
+        "peak_disp_x": _peak(dispx_file),
+        "peak_disp_y": _peak(dispy_file),
+        "dispx_file": dispx_file,
+        "dispy_file": dispy_file,
+    }
