@@ -87,8 +87,11 @@ sequence.)
 ## Remaining
 
 - **EQ6 strength degradation** — the post-EQ5 softening is under-represented
-  (4.55 % vs 6.70 %): the Concrete01 stress–strain (residual strength, and the
-  εc-scaled effective stiffness) is the next lever to tune.
+  (4.55 % vs 6.70 %): the original study's winning models used `ReinforcingSteel`
+  rebar (with `MinMax` buckling/rupture limits) + `Concrete07` confined concrete,
+  but `ReinforcingSteel` is **not in the shipped OpenSeesPy wheel** (verified),
+  and the crude `MinMax` substitute over-degrades.  This is a tooling limitation,
+  not a modelling error.
 - **Base moment–curvature / shear–drift histories** — the report's Figure 3.2 /
   3.3 (not just the peak values) for a fuller T3 comparison.
 

@@ -175,6 +175,17 @@ peak) and the non-degrading `Steel02` rebar under-represent the strength loss
 after EQ5's heavy damage.  A damping sweep (mass- vs stiffness-proportional, 1–2
 %) trades the EQ6 error against EQ1 and EQ5 and cannot close it on its own.
 
+The original study's own modelling confirms this diagnosis.  OpenSees was the
+dominant tool — 15 of 41 teams (36 %), including two Award-of-Excellence
+winners using force-based beam-column fiber models [@terzic2015] — and the
+follow-on reproductions of this exact column use `Concrete02` (unconfined) +
+`Concrete07` (Mander-confined) + `ReinforcingSteel` rebar with `MinMax`
+buckling/rupture strain limits, i.e. the *rebar bar-buckling degradation* is
+the mechanism `Steel02` here lacks.  `ReinforcingSteel` is **not present in the
+shipped OpenSeesPy wheel** (verified at runtime), and the crude `MinMax`
+substitute degrades the bar too abruptly (it sends EQ5 to 18 % and collapses
+EQ6), so the EQ6 gap is a tooling limitation, not a modelling oversight.
+
 # Findings {#sec-limitations}
 
 1. **Damage accumulation is the load-bearing modelling step.**  A fresh-column

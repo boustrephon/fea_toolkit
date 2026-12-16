@@ -32,7 +32,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 
 | Type | Static grav | Static lateral | Modal | RS | Pushover | NLTHA | IDA |
 |---|---|---|---|---|---|---|---|
-| Vertical cantilever | ◐ | ◐ | ◐ | ◐ | ◐ | ◐ | ○ |
+| Vertical cantilever | ◐ | ◐ | ◐ | ◐ | ◐ | ● | ○ |
 | Beam-column joint | ○ | ○ | ○ | ○ | ● L&A, KLS, Melo, Melo-slab | ○ | ○ |
 | Steel moment frame | ○ | ○ | ● SAC | ○ | ○ | ● SAC | ● SAC, IK-2005 |
 | RC moment frame | ◐ | ◐ | ◐ | ◐ | ● V&E, Duong | ○ | ○ |
@@ -41,6 +41,10 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Precast / post-tensioned | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Braced frame | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 | Composite (CFT) | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
+
+> The vertical-cantilever **NLTHA** cell is now anchored by the PEER 2015/01
+> column (⚠️ partial — EQ1–EQ5 within ~11 % on peak drift, EQ6 open); its
+> **modal** cell remains the synthetic period check only.
 
 ## 3. Implemented benchmarks
 
