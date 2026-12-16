@@ -3979,12 +3979,20 @@ class MainWindow(QMainWindow):
         from ..model.sap_data import FORCE_QUANTITY_LABELS
 
         label = self._force_quantity.currentText()
+        # Thread the recorded span/point loads into the overlay so a loaded
+        # member's flag is subdivided into its reconstructed interior shape
+        # (P19 Option A) instead of a straight I→J line.
+        repository, case = self._active_results_source()
+        span_loads = repository.span_loads(case) if repository is not None and case else {}
+        point_loads = repository.point_loads(case) if repository is not None and case else {}
         self._viewer.overlay_forces(
             forces,
             quantity=FORCE_QUANTITY_LABELS.get(label, label),
             use_local=self._active_forces_are_local(),
             scale_factor=None,
             auto_fraction=self._force_scale.value() / 100.0,
+            span_loads=span_loads,
+            point_loads=point_loads,
         )
         self._viewer.show()
         self.log(f"Force diagram: {label} at {self._force_scale.value():g}% of model.")
