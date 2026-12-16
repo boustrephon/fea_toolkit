@@ -898,9 +898,13 @@ class ElementMixin:
         in-plane width taken from the shell elements in the mesh (see
         :func:`_shell_section_widths`) — are used instead, otherwise a
         shell-only model would hand the rigid link the dimensionless ``1.0``
-        placeholder as if it were a rigid connection.  Falls back to a
-        dimensionless ``1.0`` placeholder only when the model carries no usable
-        section/material stiffness at all.
+        placeholder as if it were a rigid connection.  When the model carries
+        no usable section/material stiffness (a link-only model), the stiffener
+        is scaled off the links' own effective stiffness
+        (``LinkMixin._max_link_stiffness``) instead of the dimensionless
+        placeholder, so a fully-rigid link stays rigid relative to its sibling
+        springs; only a model with neither sections nor links falls back to the
+        dimensionless ``1.0`` placeholder.
 
         Returns:
             ``(E, A, I, G, J)`` for ``ops.section("Elastic", ...)``.
@@ -942,8 +946,19 @@ class ElementMixin:
             max_E = max(max_E, E)
 
         if max_E <= 0.0:
-            # No usable section/material stiffness in the model — a
-            # dimensionless placeholder (never a hardcoded physical constant).
+            # No usable section/material stiffness in the model — e.g. a
+            # link-only model.  Scale the stiffener off the links' own
+            # effective stiffness (the same source ``_link_fixed_stiffness``
+            # uses) rather than a dimensionless placeholder, so a fully-rigid
+            # link stays rigid relative to its sibling springs.  Only a model
+            # with no section *and* no link stiffness falls back to the
+            # dimensionless 1.0 placeholder (never a hardcoded physical
+            # constant).
+            link_scale = 0.0
+            if hasattr(self, "_max_link_stiffness"):
+                link_scale = self._max_link_stiffness()
+            if link_scale > 0.0:
+                return link_scale, factor, factor, link_scale / 2.6, factor
             return 1.0, 1.0, 1.0, 1.0 / 2.6, 1.0
 
         rigid_E = max_E

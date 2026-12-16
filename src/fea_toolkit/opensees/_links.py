@@ -6,9 +6,10 @@ active DOF, using the effective stiffness written in
 ``LINK PROPERTY DEFINITIONS 02 - LINEAR``.  A grounded link (no end J) anchors
 node i to a coincident fixed ground node via ``zeroLength``.  A *fully-rigid*
 link (every DOF fixed) is the exception: ``twoNodeLink`` ignores its rotational
-DOFs, so such a link is emitted as a stiff ``elasticBeamColumn`` with a rigid
-section instead — the same rigid-section representation the frame-end offsets
-and RC-joint ties use.
+DOFs, so a *separated* rigid link is emitted as a stiff ``elasticBeamColumn``
+with a rigid section instead — the same rigid-section representation the
+frame-end offsets and RC-joint ties use — while a *coincident* rigid link (no
+I→J axis for that beam) falls back to the spring representation.
 
 ``link_model`` selects the representation:
 
@@ -30,6 +31,7 @@ backbone).
 """
 
 import logging
+import math
 import warnings
 
 import numpy as np
@@ -362,13 +364,15 @@ class LinkMixin:
             # A fully-rigid link is a true rigid connection.  ``twoNodeLink``
             # cannot carry rotational DOFs (its ``-dir 4/5/6`` are ignored, so a
             # rigid link built from it leaves the connected joints free to rotate
-            # — a lateral mechanism).  Emit a stiff ``elasticBeamColumn`` instead,
-            # the same rigid-section approach the frame-end offsets and RC-joint
-            # ties already use.  The endpoint node records are looked up here for
-            # the rigid member's geometry; they were already resolved through the
-            # ``_node_tag_from_id`` checks above, so a missing record is the same
-            # skip as a missing node tag — never a silent ``twoNodeLink`` fallback
-            # that would drop the rotational DOFs.
+            # — a lateral mechanism).  A *separated* rigid link is therefore
+            # emitted as a stiff ``elasticBeamColumn`` — the same rigid-section
+            # approach the frame-end offsets and RC-joint ties already use — while
+            # a *coincident* rigid link (no I→J axis) falls through to the spring
+            # representation below.  The endpoint node records are looked up here
+            # for the rigid member's geometry; they were already resolved through
+            # the ``_node_tag_from_id`` checks above, so a missing record is the
+            # same skip as a missing node tag — never a silent ``twoNodeLink``
+            # fallback that would drop the rotational DOFs.
             if all(prop.fixed) and not grounded:
                 nd_i = self.mesh_model.nodes.get(link.node_i)
                 nd_j = self.mesh_model.nodes.get(link.node_j)
@@ -380,24 +384,29 @@ class LinkMixin:
                         link.link_id,
                     )
                     continue
-                self._ensure_rigid_section()
                 dx = float(nd_j.x - nd_i.x)
                 dy = float(nd_j.y - nd_i.y)
                 dz = float(nd_j.z - nd_i.z)
-                vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)
-                ops.geomTransf("Linear", next_tag, *vecxz)
-                ops.element(
-                    "elasticBeamColumn",
-                    next_tag,
-                    ni,
-                    j_tag,
-                    self._rigid_section_tag,
-                    next_tag,
-                    "-mass",
-                    0.0,
-                )
-                next_tag += 1
-                continue
+                if math.hypot(dx, dy, dz) > 1e-12:
+                    self._ensure_rigid_section()
+                    vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)
+                    ops.geomTransf("Linear", next_tag, *vecxz)
+                    ops.element(
+                        "elasticBeamColumn",
+                        next_tag,
+                        ni,
+                        j_tag,
+                        self._rigid_section_tag,
+                        next_tag,
+                        "-mass",
+                        0.0,
+                    )
+                    next_tag += 1
+                    continue
+                # Coincident rigid link: a zero-length beam has no I→J axis
+                # for the geometric transformation, so fall through to the
+                # spring representation below rather than emit a degenerate
+                # ``elasticBeamColumn``.
 
             orient = self._link_orient(link)
             if orient is None:
