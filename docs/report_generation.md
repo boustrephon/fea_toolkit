@@ -869,7 +869,7 @@ dependency on other items.
 | **R3** | HPC job submission + result ingest | — | Large | Helper to submit Tcl to Xara (OpenSeesMP), wait for completion, parse output back into the unified NPZ/HDF5 schema.  Required for `project_b_nonlinear.py`. | ❌ Pending |
 | **P0-dyn** | Tcl export for nonlinear RC | — | Medium | Direct OpenSeesPy path supports RC fiber sections (`Concrete01`, `Steel02`, `forceBeamColumn`) — no Tcl required.  `export_model_to_tcl()` remains an optional alternative for standalone OpenSees executables. | ✅ Done |
 | **P1-dyn** | Nonlinear dynamic analysis | — | Large | Ground-motion input, Newmark/HHT integrator, time-history output. Requires P0-dyn. | ❌ Pending |
-| **P2-dyn** | Validation suite | 3.6 | Ongoing | Collect PEER 2017/03, PEER 2015/01, Scott & Fenves (2006), SAC Steel benchmarks as regression tests. | ❌ Pending |
+| **P2-dyn** | Validation suite | 3.6 | Ongoing | Collect PEER 2017/03, PEER 2015/01, Scott & Fenves (2006), SAC Steel benchmarks as regression tests.  SAC ✅; Scott & Fenves elastic ✅ (see [`validation_suite.md`](validation_suite.md)); PEER 2017/03 + 2015/01 not sourced. | ⚠️ Partial |
 
 ### 4.1 Damping-specific note
 

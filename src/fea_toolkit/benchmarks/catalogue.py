@@ -111,6 +111,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         test=("test_benchmark_cantilever.py",),
     ),
     BenchmarkEntry(
+        id="scott_fenves_hingeradau",
+        title="Scott & Fenves (2006) `forceBeamColumn` + `HingeRadau` (elastic)",
+        structural_type="vertical cantilever",
+        load_type="static",
+        tier="T1",
+        status="partial",
+        doc=("scott_fenves_benchmark.md",),
+        test=("test_benchmark_scott_fenves.py",),
+    ),
+    BenchmarkEntry(
         id="przemieniecki_paz_shear_building",
         title="Przemieniecki/Paz shear building + CQC",
         structural_type="shear building",
