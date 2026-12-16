@@ -10,6 +10,73 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-17 — planning-spine refresh: landed P-items relocated + the 12-15→12-17 tranche)
+
+Relocated from `_pending_work.md` on 2026-12-17.  The near-term physics/feature
+queue cleared; the fully-landed items below are archived in one pass, together
+with the 12-15 → 12-17 close-out work.
+
+#### Force reconstruction closed out — P19 / P50 / P68 (schema v9 → v10)
+
+The member-interior force-reconstruction line is complete.  P19 Option A (the
+reporting reconstruction from end-forces + span loads) landed 2026-11-28 with
+its four follow-ups (edge loads, the sparse Option-B section-force block
+schema v7, the 3-D flag/tube interiors, and point loads schema v8); P50's two
+halves landed (element subdivision for demand correctness; the P19 Option-A
+reconstruction for reporting); and P68 closed the point-load gap — the
+element-local consistent-load-vector (`fe_*`) transport for a nodal-fallback
+point **force** (Part 1) and the concentrated-**moment** step model (Part 2),
+both under **schema v10** (2026-12-16).  The nodal-fallback span-load interiors
+landed as **schema v9** (2026-12-16).  P68 keeps its PyNite-parity follow-up in
+`_pending_work.md`.
+
+#### Joint path — P13 cyclic-3D validation (2026-12-16)
+
+The PR1 cruciform's cyclic driver was extracted to a shared helper and run
+through the native 3D joint with per-frame element overrides, closing the joint
+path's cyclic dimension (`test_benchmark_lowes_altoontash.py` cyclic-3D rows);
+the pre-filled mesh step was enabled in the lowes recipe tests.
+
+#### Load protocol — P67 cyclic refinement (2026-12-15)
+
+`cyclic_push` gained curve-refinement step-halving and benchmark-matching
+example curves; the GUI gained cyclic deformed-shape and force/displacement
+history views; `Plain` was rejected as a constraint handler for cyclic push and
+the damping ratio is passed to CSM.
+
+#### Rigid links — P58 item 1 resolved (2026-12-16 → 12-17)
+
+A fully-`Fixed` rigid link is now emitted as a stiff `elasticBeamColumn`
+(section scaled off the link stiffness; link-derived rigidity merged into the
+rigid-link section scale); coincident rigid links route through springs; and
+fully-rigid links with a missing node record are skipped.  Soil-spring and
+spring-anchored ground reactions are folded into static reaction sums.
+
+#### Point loads surfaced in the GUI — P14 (2026-12-16)
+
+Frame point loads gained their own Model Tree group; POINT/JOINT/UDL demo load
+cases were added to the startup frame; point-load and frame-gravity-load cases
+are recognised; and the load source defaults to the first case, mirrored with
+the Model Tree.
+
+#### Fully-landed items relocated (no stub left in `_pending_work.md`)
+
+- **P61 / P62** — per-member integration points and per-material Steel02
+  hardening (`b`/`esh`), landed 2026-12-09.
+- **P63 / P64 / P65 / P66** — the four RC-joint production-path correctness
+  gaps (shear-panel envelope gating; rigid-tier end zones; panel extent applied
+  exactly once; joint-load retention), landed 2026-12-12.
+- **P59** — S2K parametric-section property fallback + the Z/S modulus
+  convention (plastic `Z`, elastic `S`), landed 2026-12-05.
+- **P54** — model authoring (ModelBuilder + tabular import + editing verbs),
+  landed 2026-11-30.
+- **P25** — classic support symbols (fixed/pin/roller/block), landed 2026-11-28.
+- **P7** — Python-native nonlinear dynamic (time-history) integration, landed
+  2026-12-08.
+- **P31 / P35 / P46** — the workflow front (command palette + script interop;
+  named selections + document-lifecycle verbs; benchmark library panel), landed
+  2026-11-14 → 11-16.
+
 ## DONE (2026-12-12 — P13: joint benchmarks GUI-reviewable — builders + analysis path)
 
 All four joint benchmarks are now reviewable in the GUI end-to-end.  Each

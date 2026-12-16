@@ -5,12 +5,12 @@ status: "draft"
 tags: [planning, work-log, internal]
 category: [planning]
 ---
-# Pending work — fea_toolkit (2026-12-06)
+# Pending work — fea_toolkit (2026-12-17)
 
 ## Strategy — the next steps
 
 > This log is the single source of truth for pending work; this section is the
-> *sequencing layer* over it (maintained 2026-12-14).  The standalone plan
+> *sequencing layer* over it (maintained 2026-12-17).  The standalone plan
 > documents are historical records — `archive/analysis_builder_migration_plan.md`,
 > `archive/csm_test_model_plan.md`, `archive/deprecation_plan.md` and `archive/linting_fix_plan.md`
 > are ✅ complete and tagged `category: [archive]` (P9's Phase 3 triage resolved 2026-10-11 — baseline renewed,
@@ -37,21 +37,21 @@ category: [planning]
    non-blocking — `sum_storey_forces`' `cut` mode already provided the member
    force transport.
 3. ~~**P36** — shell (area) result display (repository seam → per-case
-   collection → renderer → GUI toggle)~~ ✅ **Landed 2026-10-12** — see the
-   P36 entry below.
+   collection → renderer → GUI toggle)~~ ✅ **Landed 2026-10-12** — see
+   `history/_done_log.md`.
 4. ~~**P35** — named selections first, then the `open`/`close`/`save`/`select`
    document verbs.~~ ✅ **Landed 2026-11-14** — `NamedSelection` +
    `Selection.selections` (round-trips through `to_string`/`from_string`), the
    `select` / `open` / `close` / `save` verbs (``SESSION`` kind + ``StepContext``
    document state + ``next_version_path``), the **Selections** tree group and
-   the `Model ▸ Name selection…` action (see the P35 entry below).
+   the `Model ▸ Name selection…` action (see `history/_done_log.md`).
    ~~**P31** (command palette) is independent input ergonomics
    and can run in parallel with any of the above.~~ ✅ **Landed 2026-11-14** —
    the command grammar (`compile_command` / `step_to_command`), `satisfied_kinds`,
-   the `Ctrl+K` palette, the command echo and `Recipe.from_python` (see the P31
-   entry below).
+   the `Ctrl+K` palette, the command echo and `Recipe.from_python` (see
+   `history/_done_log.md`).
 
-**Next — physics / feature gaps (re-ranked 2026-11-28).**  The workflow/GUI
+**Landed — physics / feature gaps (re-ranked 2026-11-28).**  The workflow/GUI
 front is complete: the near-term workflow-layer items, the six-item GUI
 follow-up batch and **P31 / P35 / P46** all landed, and **P49 — link-element
 support — landed 2026-11-22** ahead of the physics tranche (GitHub issue #3:
@@ -127,6 +127,22 @@ rectangle (previously 0.0 → a mechanism) and carry a nominal seismic mass, so
 renders the deformed shape, summary table and ADRS.  The
 `joint_shear_panel` envelope now flows on the frozen `BeamColumnJointSpec`, so
 an analysis step no longer re-supplies the builder config key.
+
+**Since 2026-12-14 — the queue is clear, and the milestone boundary is here.**
+The force-reconstruction line closed out (P19 Option A / P50 / P68: span-load
+nodal-fallback **schema v9**, and point-force + concentrated-moment
+reconstruction **schema v10**, all 2026-12-16); P13 gained the **cyclic-3D
+native-joint validation** with per-frame element overrides (2026-12-16); P67
+gained **cyclic curve-refinement step-halving** + benchmark-matching example
+curves and the GUI cyclic history views (2026-12-15); and the P58/P49 rigid-link
+path was resolved (a fully-`Fixed` rigid link is now emitted as a stiff
+`elasticBeamColumn`, coincident rigid links route through springs, and
+link-derived rigidity is merged into the rigid-link section scale, 2026-12-16 →
+12-17).  Point loads were surfaced in the GUI (Model Tree group + demo cases +
+case recognition, 2026-12-16).  With the workflow/GUI front and the near-term
+physics queue cleared, the open work is now the **named milestones**: M2 AC3/AC4
+(DesignSafe RC frames), M5 AC2 (collapse-capacity calibration), and M6
+(P53 item 3 / P39 / P6b).
 
 **Opportunistic — Tier 4.**  ~~P9 (linting Phase 3 triage)~~ ✅ **resolved
 2026-10-11** — fresh `npx pyright src/` baseline recorded, no new real bugs,
@@ -298,192 +314,17 @@ user-facing strings through a catalog, and localize only the presentation layer.
 
 ## PENDING (active — not yet done)
 
-> Priority-ordered register of **open** work (maintained 2026-12-11).  Every
-> item is cross-referenced to its source document.  Completed work — the
-> Tier 1–2 physics items, the Tier 3 workflow/GUI batch (P20–P38), and the
-> deferred-housekeeping closures — is recorded in the
-> [`history/_done_log.md`](history/_done_log.md) archive, so
-> this list shows only what remains.  **P41** and **P48** landed and are fully
-> relocated to the archive; **P42** and **P49** landed and keep only their
-> *remaining* stubs below (P42's `enrich_hinge` route; P49's deferred
-> limitations + Iwanuma follow-up) — their completed parts are archived too.
+> Priority-ordered register of **open** work (maintained 2026-12-17).  Every
+> item is cross-referenced to its source document.  Completed work is recorded
+> in the [`history/_done_log.md`](history/_done_log.md) archive, so this list
+> shows only what remains.  Fully relocated to the archive: **P41**, **P48**,
+> and (2026-12-17) the landed Tier 3/4 items **P7 / P19 / P25 / P31 / P35 / P46 /
+> P50 / P54 / P59 / P61–P67**.  **P42**, **P49** and **P68** landed and keep
+> only their *remaining* stubs below (P42's `enrich_hinge` route; P49's deferred
+> limitations + Iwanuma follow-up; P68's PyNite parity) — their completed parts
+> are archived too.
 
 ### Tier 3 — Feature gaps (placeholders / partial)
-
-#### P61 — Per-member integration points (force-based columns vs beams)
-
-Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
-production cross-check (2026-12-09).
-
-**Status: ✅ Landed (2026-12-09).**  The builder now honours the per-element
-``num_integration_points`` / ``integration_type`` that the Preprocessor resolves
-into ``frame_element_properties`` (from ``frame_overrides`` / ``frame_groups`` /
-``element_strategies``), falling back to the global ``num_int_pts`` /
-``beam_integration`` — so the benchmark's hand-specification (5 Lobatto IPs on the
-columns, only 2–3 on its gravity-split beams) is now reproducible in the
-production path.  Test: ``test_per_member_integration_points_override_global``.
-
-**What (landed 2026-12-09).**  The `Selection`-scoped `set_element_formulation`
-verb (`.clinerules` §3.12) records a `ModellingOverride` the Preprocessor resolves
-into the same `frame_groups` (Selection → `element_type` / `material_strategy` /
-`integration` / `num_int_pts`).  Test: `test_set_element_formulation_scopes_members`.
-
-**Where.** `opensees/_elements.py` (`_add_beam_column`); config `num_int_pts` /
-`beam_integration`; `workflow/verbs/`.
-
-#### P62 — Per-material Steel02 hardening (``b`` / ``esh`` ratio)
-
-Source: `docs/rc_joint_model.md` + `docs/lowes_altoontash_benchmark.md` — the PR1
-production cross-check (2026-12-09).
-
-**Status: ✅ Landed (2026-12-09).**  ``Material.hardening_ratio`` (a dimensionless
-Esh/Es ratio) is now read by both the member Steel02 (``b`` in
-``resolve_fiber_role_material``) and the joint BarSlip (``esh = ratio × Es`` in
-``_rebar_strengths``), falling back to the global ``rebar_b`` / ``rebar_esh_ratio``
-when the material carries no value.  The PR1 cross-check now asserts the column
-group's ``esh`` exactly (0.004216·196600) instead of skipping it.  Test:
-``test_member_steel02_b_reads_per_material_hardening_ratio`` + the updated
-``test_rc_joint_pr1.py``.
-
-**What (landed 2026-12-09).**  The `Selection`-scoped `set_material_model` verb
-records a `ModellingOverride` (material strategy: `elastic` / `fiber_steel` /
-`fiber_rc` / `steel02`), resolved like `frame_groups`.  The fine-grained
-*per-member concrete law* (`concrete_material` / `concrete_confinement`) still
-needs per-member fiber sections — a later increment.
-
-**Where.** `model/sap_data.py` (`Material.hardening_ratio`);
-`opensees/_fiber_role_materials.py` (`resolve_fiber_role_material` rebar role);
-`opensees/preprocessor.py` (`_rebar_strengths`).
-
-#### P63 — RC joint: gate the joint split on a resolved shear-panel envelope
-
-Source: review finding (2026-12-11) — `docs/rc_joint_model.md` + `tests/test_rc_joint_pr1.py`.
-
-**Status: ✅ Landed (2026-12-12).**  The envelope is resolved in the Preprocessor
-*after* the joint is confirmed RC (a non-concrete / rebar-less joint is skipped
-first) and *before* the split: a **missing** `joint_shear_panel` envelope for a
-`lowes_altoontash` / `shear_panel` joint raises an actionable ``ValueError``, and
-a malformed one still raises.  The ``joint3d`` tier needs no envelope (it
-calibrates from the KLS peak).  The override fallback tier is now ``joint3d``.
-Tests: ``test_missing_envelope_rejects_lowes_altoontash`` /
-``test_missing_envelope_rejects_shear_panel``; the existing RC-joint tests carry
-a minimal envelope.
-
-**What.**  Resolve the envelope in the Preprocessor and gate the split on it: when the
-tier is `lowes_altoontash` / `shear_panel` and `joint_shear_panel` is absent, either
-reject with an actionable error or preserve the original connected joint (skip the
-split).  This moves the envelope from a builder-only config into the preprocess
-config, and updates `test_rc_joints.py` / `test_set_model_verbs.py` /
-`test_rc_joint_pr1.py`, which today preprocess without the envelope and assert the split.
-
-**Where.** `opensees/preprocessor.py` (`_prepare_rc_joints`); `opensees/_elements.py`
-(`_create_rc_joints`); the three RC-joint test files.
-
-#### P64 — RC joint: `tier="rigid"` applies rigid end zones at the selected joints
-
-Source: review finding (2026-12-11) — `docs/rc_joint_model.md` (Level 1) + the
-`set_joint_model` verb.
-
-**Status: ✅ Landed (2026-12-12).**  `run()` step 3 now resolves the rigid-tier
-joints (``set_joint_model(tier="rigid")``) via ``_rigid_tier_joint_nodes`` *before*
-offset generation, derives their end zones (a ``derive_rigid_end_offsets`` result
-filtered to the joint ends) and merges them into ``effective_offsets`` so the
-members shorten at only the selected joints, even when ``rigid_end_zones=False``;
-unselected ends and explicit offsets stay unchanged.  Tests:
-``test_rigid_tier_applies_end_zones_at_selected_joint`` /
-``test_set_joint_model_rigid_tier_applies_end_zones``.
-
-**What.**  Resolve rigid-tier joints *before* offset generation (step 3 of `run()`), then
-generate offsets for only those joints' member ends (a targeted variant of
-`derive_rigid_end_offsets`) and merge them into `effective_offsets` so
-`apply_frame_end_offsets` shortens only those members; unselected ends stay unchanged.
-
-**Where.** `opensees/preprocessor.py` (`run()` step 3, `_prepare_rc_joints`);
-`model/geometry.py` (`derive_rigid_end_offsets`); `tests/test_set_model_verbs.py` +
-`tests/test_rigid_end_zones.py`.
-
-#### P65 — RC joint: apply panel extent and carried end offsets exactly once
-
-Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint` /
-`add_face`.
-
-**Status: ✅ Landed (2026-12-12).**  `_split_rc_joint` now threads the carried
-offsets through and reduces each member's longitudinal end offset at the joint by
-the panel extent (clamped at zero) so the panel and the rigid zone each apply once.
-The far end's offset and the transverse (`off_y`/`off_z`) offsets are untouched; the
-"beam"/"mpc" offset methods are a no-op (their offsets are already baked into the
-topology).  Tests: `test_joint_split_folds_carried_end_offset` /
-`test_joint_split_subsumes_small_carried_offset`.
-
-**What.**  Pass the carried/effective offsets into `_split_rc_joint` and compute each face
-position from `joint.x/y/z` + the member unit `ux/uy/uz`, offsetting by the member's
-resolved end offset so the face sits at the true joint face.
-
-**Where.** `opensees/preprocessor.py` (`_split_rc_joint`, `add_face`); a test with an
-offset member at a joint.
-
-#### P66 — RC joint: keep a joint load on the split joint connected to the frame
-
-Source: review finding (2026-12-11) — `opensees/preprocessor.py` `_split_rc_joint`
-(the four `repoint` calls).
-
-**Status: ✅ Landed (2026-12-12).**  A joint load retains the joint node J through the
-orphan pass, and the builder ties J to the bottom column face via a **stiff elastic
-link** (not a rigidLink MPC — a Z-axis ``rigidLink("beam")`` has a degenerate geometric
-transformation, and the face is already a slave of the ``Joint3D`` centre node).  The
-joint node keeps its own out-of-plane restraint (the link supplies the in-plane tie),
-and a loaded joint's reactions now balance the applied load.
-
-**What.**  Either provide a connected load-transfer point for J (keep J as a master node
-tied to the face nodes, or re-point the joint load onto a face node) or reject joints with
-unsupported centre attachments.  Add a test with a loaded joint asserting reactions
-balance the applied load.
-
-**Where.** `opensees/preprocessor.py` (`_split_rc_joint`, joint-load redistribution);
-`tests/test_rc_joints.py`.
-
-#### P67 — Unified load-protocol analysis framework (split pushover + static cyclic)
-
-Source: `docs/analysis_framework.md` (2026-12-14) — the melo_slab_joint benchmark's
-cyclic path, separate from the building-oriented modal pushover + CSM workflow.
-
-**Status: ✅ Landed — Phases 0–5 (P0–P5).**  Phase 0 (schema freeze,
-2026-12-14): the `LoadProtocol` dataclass hierarchy (`ForceProtocol` /
-`DisplacementProtocol` / `AccelerationProtocol`) plus `CurveSegment`, the
-`analysis_kind` axis, and the split result types (`CapacityCurveResult` /
-`PerformancePointResult`) are added and codec-round-trip tested;
-`SAPModelData.load_protocols` / `MeshModel.load_protocols` carry them through
-the pipeline.  Phase 1 (driver split): `analysis/pushover.py` now exposes
-`run_pushover_capacity` / `run_performance_point_analysis` and keeps
-`run_pushover_analysis` as the backward-compatible wrapper.  Phase 2a (verbs):
-`pushover` is capacity-only (modal only for `mode1`; `point`/`pattern`/
-`control_node` params), a new `performance_point` verb, and the `chart` rewire.
-Phase 2b (cyclic runner): `run_cyclic_analysis` (`SP` + `Path` prescribed
-displacement) + the `cyclic_push` verb — the Joint3D hysteresis path,
-smoke-tested to trace the cyclic ladder with no unload.  The melo_slab_joint
-benchmark's `cyclic()` (elastic `Joint3D`, column-top `sp`+`Path`, ±X beam-tip
-couple as base shear, `KrylovNewton` for the EPP reversal corner) is wired and
-tested.  The GUI presenter split (P3), right-click member/node history
-charts (P3b) and the wind force-history IO (P4) are landed.  P5 closes the
-plan: `expand_curve` (curve → `(times, values)` Path series) extracted to
-`model/load_protocol.py` and reused by the cyclic runner — an OpenSees-free
-regression gate beside the solve-side `test_six_face_joint3d_cyclic_hysteresis`
-— plus `cyclic_push` / `performance_point` verb tests in `tests/test_recipe.py`.
-All six phases are complete.
-
-**What.**  Split "pushover" into (A) a capacity analysis (backbone + hysteresis) and
-(B) a CSM/ADRS performance-point post-processing, and generalise the capacity side
-into a single static runner + dynamic runner parameterised by a `LoadProtocol`
-(reference vector × curve = OpenSees's `P(t) = λ(t)·P_ref`).  This unifies monotonic
-pushover, static cyclic loading, dynamic force/displacement (wind, machinery) and
-ground-motion time-history under one abstraction.  Passive dampers are model content
-(`twoNodeLink` + damper materials); active/closed-loop control is explicitly deferred
-(`GenericClient` / a Python `analyze(1)` feedback loop).
-
-**Where.** `model/load_protocol.py` (landed); `analysis/pushover.py` +
-`opensees/_runner_pushover.py` (runner split, P1); `workflow/verbs/`
-(`pushover` capacity-only, new `cyclic_push` + `performance_point`, P2);
-`gui/` + `plotting/` (P3); `docs/analysis_framework.md`.
 
 #### P60 — Load-dependent Ritz vector analysis (CSi parity / GB-checklist method)
 
@@ -537,104 +378,6 @@ Ritz frequencies are upper bounds (periods lower bounds).
 **Where.** `analysis/ritz.py`; `opensees/_loads.py` (the nodal-force primitive);
 `workflow/verbs/ritz.py` + `workflow/registry.py`; `tests/test_ritz.py`;
 `tests/test_benchmark_shear_building.py` / `test_benchmark_cantilever.py` (validation).
-
-#### P59 — S2K parametric-section property fallback (recompute A/I/J from dims)
-
-Source: this register — user report 2026-12-03 (a hand-edited `.s2k` section that
-kept `Shape`/`t3`/`t2` but dropped `Area`/`I33`/`I22`/`TorsConst` parsed to zero
-stiffness and zero self-weight); `.clinerules` §9 anti-pattern 18 (a silent no-op
-must not be believed to work).
-
-**Status: ✅ Landed (2026-12-05).**  Both halves are in — the US sign
-convention (`Z` = plastic, `S` = elastic) and the dimension-only `.s2k`
-fallback.  `section_properties` now returns *plastic* `Z33`/`Z22` plus new
-*elastic* `S33`/`S22`; the `Section` dataclass gained `S33`/`S22` (scaled in
-`units.py`, mapped in `sections.py`, read/written in `table_import.py` and the
-`.s2k` importer); and `s2k_parser._get_frame_sections` recomputes
-`A`/`I33`/`I22`/`J`/`S33`/`S22`/`Z33`/`Z22` from the shape dimensions (with a
-single consolidated summary warning naming the affected sections) when a
-recognised parametric shape omits the property
-columns — an explicit value (including all-zero) and `General`/`SD` are left
-as read.  An absent elastic modulus (`S33`/`S22`) is then derived from the
-*resolved* inertia on the symmetric axes (`2·I33/t3`, and `2·I22/t2` — or
-`2·I22/t3` for a circular `C`/`CHS` section, whose single diameter `t3` spans
-both axes), so a partial row that supplies `I33` but omits `S33` stays
-consistent.
-`capacity/gb50010.py`'s "elastic fallback" now uses `S33` (with a
-`2·I33/depth` derivation when `S33` is unset).
-
-**What.**  The two importers disagree on where section properties come from.  The
-`.e2k` importer treats parametric `FRAMESECTION` records as dimension-only and
-recomputes `A`/`I33`/`I22`/`J`/`Z33`/`Z22` from `D`/`B`/`TF`/`TW`/`T` via
-`model/section_properties.py` (`rect_props` / `circle_props` / `pipe_props` /
-`i_props` / `box_props` / `channel_props` / `angle_props` / `double_angle_props` /
-`tee_props`).  The `.s2k` importer instead reads the explicit
-`Area`/`I33`/`I22`/`TorsConst` columns of `FRAME SECTION PROPERTIES 01 - GENERAL`
-and **defaults a missing column to `0.0`** (`s2k_parser.py` `_get_frame_sections`),
-and never calls `*_props()`.  A hand-edited `.s2k` line carrying only
-`Shape`/`t3`/`t2` — exactly the information ETABS provides — therefore builds
-`A = I33 = I22 = J = 0`, i.e. zero stiffness (singular matrix) and zero
-self-weight (`A × unit_weight × L`), while the viewer still draws the right
-shape (geometry uses `depth`/`bf`).  Fix: a section is a **fallback candidate**
-only when it is a recognised parametric shape (`R`/`C`/`CHS`/`RHS`/`I`/`CH`/`A`/
-`AA`/`T`) **and** its `Area`/`I33`/`I22`/`TorsConst` columns are *missing*
-(absent from the row, not an explicit value) — then recompute them from `t3`/
-`t2`/`tw`/`tf` via the matching `*_props()` and emit a warning.  An explicit
-column value (including an intentional all-zero) and every non-parametric
-shape (`General`, `SD`) is preserved as written, so the fallback never rewrites
-an intentional-zero section.
-
-**Z/S modulus convention — resolved (option (a)).**  `Section.Z33`/`Z22` are
-documented as *plastic* moduli (`sap_data.py`), and the `.s2k` importer reads
-CSi's plastic `Z33`/`Z22` (`b·d²/4` for a rectangle) correctly.  But
-`section_properties.rect_props` returned the *elastic* modulus under `Z33`/`Z22`
-(`b·d²/6`) — the UK convention, the opposite of CSi.  That was reconciled on
-2026-12-05 by adopting the **US convention** (the user's direction: only Hong
-Kong still follows the reverse UK sign): `Z33`/`Z22` are now **plastic**
-everywhere, and new `S33`/`S22` fields carry the **elastic** moduli
-(`I33/(D/2)` / `I22/(B/2)`).  `section_properties` returns both, the `.e2k`
-importer inherits them via `**props`, the `.s2k` importer reads the CSI
-`S33`/`S22`/`Z33`/`Z22` columns, and `capacity/gb50010.py`'s `fy·Z33` fallback
-became `fy·S33` so a first-yield estimate no longer varies 1.5× by source
-format.
-
-**Outline steps.**
-1. Reconcile the Z/S convention (above) — one meaning for `Z33`/`Z22`, and
-   `section_properties` + both importers agree.
-2. Add the fallback in `s2k_parser.py`: a fallback candidate is a recognised
-   parametric shape whose `Area`/`I33`/`I22`/`TorsConst` columns are missing
-   (check `"Area" in row`, not `== 0.0`); dispatch to `*_props()` (for `R`
-   also set `depth=t3`/`bf=t2`) and warn once.  An explicit value — including
-   an explicit zero — is left as read.
-3. Tests: a minimal `.s2k` with only `Shape=Rectangular t3 t2` (mirroring the
-   report — the `Area`/`I33`/`I22`/`TorsConst` columns are absent) parses to
-   `A=t3·t2`, `I33=t2·t3³/12`, `I22=t3·t2³/12`, St. Venant `J` and warns; an
-   explicit `Area`/`I33`/`I22`/`TorsConst` row is left untouched and does not
-   warn; a `General` section and a parametric shape with an explicit all-zero
-   `Area=I33=I22=TorsConst=0` are preserved (not rewritten, no warning) — the
-   fallback applies only to the missing-column case; an `.e2k` rectangular
-   section still matches.
-
-**Where.** `io/s2k_parser.py`; `model/section_properties.py`;
-`tests/test_parser.py` (+ a shared `section_properties` test if the Z/S split
-lands).
-
-#### P54 — Model authoring (ModelBuilder + tabular import + editing verbs)
-
-Source: `docs/model_authoring.md` (new); `.clinerules` §9 anti-pattern 14 (examples
-must not accumulate reusable logic).
-
-**Status: ✅ Landed (2026-11-30).**  All three phases are in: the
-`model/model_builder.py` authoring surface (A), `io/table_import.py` (B), and the
-editing verbs (`add_nodes` / `add_frames` / `add_areas` / `assign_section` /
-`add_loads` / `remove_frames`) plus the `new_model` / `import_tables` `SESSION`
-verbs in `workflow/` (C), all covered by `tests/test_model_builder.py`,
-`tests/test_table_import.py` and `tests/test_model_edit_verbs.py`.
-The **grid-and-click GUI authoring** (§6 of `docs/model_authoring.md`) is a
-separate, unscheduled future milestone.
-
-**Where.** `model/model_builder.py`; `io/table_import.py`; `workflow/verbs/*.py`
-+ `workflow/registry.py`; `docs/model_authoring.md`.
 
 #### P53 — Material coverage beyond steel: masonry (incl. infill) and timber analysis + capacity
 
@@ -723,33 +466,6 @@ and the modal / pushover / drift-demand validation — is archived in
 *collapse-capacity calibration* question (a reliable collapse-capacity model
 calibrated against benchmark data) stays open.
 
-#### P25 — classic support symbols as a third ``"standard"`` style
-
-Source: this register, *DONE — support restraints*; `docs/dev_notes.md` →
-*Support symbols*.
-
-**Status: ✅ Landed (2026-11-28).**  The textbook symbols landed as a third,
-opt-in ``restraint_style`` beside ``"block"`` (still the default) and
-``"arrow"``, in `plotting/restraint_glyphs.py`:
-
-- a hatched "ground" band for a fully **fixed** base;
-- a **pin** triangle for `[1,1,1,0,0,0]`;
-- a **roller** (triangle on two circles) for the single-translation sets;
-- the **block** glyphs as the fallback for everything else, so no restraint set
-  is ever left undrawn.
-
-The two decisions were settled: **fixed/pin draw in the global X-Z plane** (a
-vertical elevation) and **the roller in the plane normal to its restrained
-axis**; and **the rotation glyphs fold into the fixed base** (one hatch, not
-three squares + three circles — the per-DOF detail lives in the Inspector row).
-`model/supports.py` names the three single-translation sets **"Roller"**, so the
-glyph and the Inspector label agree.  The style is selectable from the View
-toolbar's **Support** selector and persisted under ``display.restraint_style``.
-
-Deferred: a rotation-only symbol (some codes draw a single roller for an
-R-restraint) is **not** part of the standard set — those fall back to the block
-discs.
-
 #### P23 — GUI Milestone 4 remainder: interaction modes, element labels, macOS name, Property Tree
 Source: `docs/gui_roadmap.md` milestone rows 3–4 and design rule 7;
 `docs/dev_notes.md` ("macOS application-menu label", "PyVista picking contract",
@@ -805,7 +521,8 @@ centroid-shifted `patch('rect')` decompositions + per-shape tests); still
 fiber contract - see P6b below.
 "Frame Member Types (RC)" is `⚠️ Partial` in the README - materials, RC
 section shapes, rebar auto-placement and Mander confinement are wired; the
-remaining gaps are the P6b shape patches plus benchmark validation (see P5).
+remaining gaps are the P6b shape patches plus benchmark validation
+(see `history/_done_log.md`, P5 — post-peak / shear-failure modelling).
 
 **Done (P6a, 2026-08-25).**
 1. Channel / Angle / DoubleAngle / Tee decomposed into disjoint
@@ -880,122 +597,6 @@ hand-computable SD sections, at `ANGLE 0` and a known rotation).
 
 **Where.**  `src/fea_toolkit/model/section_tools.py` (pure geometry, no
 OpenSees); wire `st_venant_j` into `polygon_props()` once item 1 lands.
-
-#### P7 — Python-native nonlinear dynamic (time-history) integration
-Source: `docs/nonlinear_dynamic_analysis.md`; repo-root `README.md`.
-
-**Status: ✅ Landed (2026-12-08).**  `run_nonlinear_dynamic_analysis()` runs
-in-process through the **native Newmark runner**
-(`opensees/_runner_dynamic.py` → `AnalysisBuilder.run_transient_analysis`), so
-nonlinear time-history no longer depends on Tcl/Xara.  The native path itself
-landed 2026-11-23 (recorded under P43 in `history/_done_log.md`); the two
-remaining close-out items landed 2026-12-08:
-
-1. **Failure path.**  `run_nonlinear_dynamic_analysis` now sets
-   `metadata["error"]` when `converged_steps == 0` (partial non-convergence
-   stays unmarked — a legitimate dynamic-instability / collapse, not an error);
-   `tests/test_nonlinear_dynamic.py`.
-2. **Tcl/Xara comparison re-scoped.**  The original "native matches the
-   Tcl/Xara path" check is dropped (`milestones.md` M2 AC2): the Tcl export
-   never applied seismic mass (a `UniformExcitation` with no mass produces
-   zero response), and a native-vs-Tcl match would only compare two OpenSees
-   front-ends, not independent physics.  The native runner is instead anchored
-   to the SDOF resonance closed form, the published SAC El Centro / LA21
-   response and the base-shear equilibrium identity
-   (`tests/test_runner_dynamic.py`, `tests/test_benchmark_sac3_nltha.py`).
-
-**Deferred.**  `HHT` (α=−0.1) as an alternative integrator — Newmark β=¼ γ=½
-is the working default; HHT remains a future option, not an AC item.
-
-**Where.** `opensees/_runner_dynamic.py`, `analysis/nonlinear_dynamic.py`;
-`tests/test_runner_dynamic.py`, `tests/test_nonlinear_dynamic.py`.
-
-#### P19 — Member-interior force stations (storey profiles are end-force only)
-
-Source: `docs/force_diagram_unification.md` → *Storey profile (2D default)*;
-internal benchmark notes.
-
-**Landed (2026-11-28) — Option A's reporting reconstruction.**  The per-case
-span-load block is stored (schema v6: ``static/<case>/span_load_*``), projected
-to element-local intensities via ``span_load_local_intensities`` and read back
-through ``ResultsRepository.span_loads()``; ``member_force_at_t`` +
-``sample_member_forces`` re-expand the I-end force + span loads; and the
-per-member 2-D diagram / object report reconstruct the interior instead of a
-straight I→J line, degrading gracefully when the block is absent.  The
-`sum_storey_forces(mode="cut")` wiring and Option B's ``eleResponse``
-section-force sampler (``AnalysisBuilder.extract_section_force_stations``) are
-in.  The per-element-type strategy (reconstruct where linear, split where
-nonlinear, store true section forces only sparsely) is recorded in
-`docs/member_force_reconstruction.md`; the remaining follow-ups are below.
-
-**What.** Every element-force archive stores **two samples per member** — the
-I- and J-end local forces (`eleResponse(tag, "localForces")`, 12 components) —
-and **no span-load arrays**.  Two consequences, both measured on the benchmark
-model:
-
-1. The 2D storey profile's cut transport assumes force constant / moment linear
-   along the member.  For the **2832 frame distributed loads** in that model
-   (pipe dead/live, wind, pipe lateral) the internal force varies *between* the
-   ends, so the reconstructed interior value is wrong mid-span.
-2. "Where does the vertical load enter the structure" is not answerable at all:
-   the load is distributed along members, so it has no level of entry — only the
-   two integrated end values are visible.  (The `"end"` storey mode's base value
-   is the support *reaction*, not arriving load; see the design note.)
-
-The interpolation is exact for an unloaded member and approximate for a loaded
-one, with the largest error exactly where the model is most interesting — the
-long-span beams carrying pipe load.
-
-**Outline steps.**
-
-1. **Option A (recommended first) — exact reconstruction from end forces +
-   span loads.**
-   * Store the per-element span loads in the NPZ.  They exist as
-     `FrameDistributedLoad` on the mesh model; the archive currently omits them,
-     so this is a schema addition + version bump (P18's marker).
-   * Add `member_force_at_t(end_forces, span_loads, t)` in `model/` — the
-     closed-form internal force/moment at parametric `t` (constant shear + linear
-     moment with no load; linear shear + parabolic moment for a uniform load).
-     This is the same superposition the element performs internally, so it is
-     exact for linear-static and needs no extra OpenSees calls.
-   * Point `sum_storey_forces(mode="cut")` and the 2D per-member diagram at it,
-     replacing the "force constant, moment linear" transport.
-2. **Option B (later, for nonlinear runs) — sample section forces in OpenSees.**
-   `eleResponse(tag, "section", secNum, "force")` at `K` Gauss–Lobatto stations
-   (``secNum`` is the **integration-point number**, ``1 … numSections``, not a
-   section tag), stored as `force_stations (n_elements, K, 12)`.  Works for
-   *any* analysis (including post-yield), but bloats the archive and is still
-   only as fine as `K`.
-
-**Validation.** Simply-supported beam under a uniform load → midspan
-`M = wL²/8`; cantilever with a tip load → linear moment; a column under
-self-weight → linear axial.  Benchmark re-check: the `DEAD` cut profile must stay
-monotonic to 0 at the roof (the current invariant), and `COMB1` interior values
-must move toward the beam's true mid-span moment.
-
-**Constraints.** Keep the archive standalone (plotting must not require a model
-object); a missing span-load array must degrade to today's
-constant-force/linear-moment behaviour rather than raise.
-
-**Follow-ups (re-ranked 2026-11-28) — landed 2026-11-28.**
-
-1. ✅ **Record edge loads.**  Area→frame edge loads (`edge_loads_from_areas`) are
-   recorded in the span-load block by the builder's edge-load branch.
-2. ✅ **Option B archive block (sparse).**  Stored as the sparse per-case
-   `section_force_*` block (schema v7), read via
-   `ResultsRepository.section_force_stations`, gated by the opt-in
-   `record_section_forces` builder flag.  The interior force is reconstructed
-   from statics (end force + span loads) — exact elastic and post-yield; the raw
-   section-response order (`[N, Mz, My, T]`) is kept only for cross-checking.
-3. ✅ **3-D flag/tube interiors.**  `overlay_forces(span_loads=…)` subdivides the
-   flag into reconstructed interior stations.
-4. ✅ **Point loads.**  `member_force_at_t` / `sample_member_forces` take an
-   optional `point_loads` iterable (shear step, moment kink); the `-beamPoint`
-   branch records into the `point_load_*` block (schema v8), read via
-   `ResultsRepository.point_loads()`.
-5. ✅ **Story stability coefficient θ.**  `storey_stability_coefficient` /
-   `storey_stability_coefficients` in `model/storey_response.py` screen the
-   P-Δ sensitivity of the system — see **P52**.
 
 #### P22 — Desktop GUI (Qt/PySide6) design & roadmap
 Source: `docs/gui_roadmap.md`.
@@ -1112,169 +713,6 @@ a viable route; it is also the only way to fix the macOS application name
 The GUI's analysis actions would pick the external runner when OpenSeesPy is
 absent, or by user choice.  Deferred until a packaged app is actually wanted;
 the licensing position is recorded in `docs/licence.md`.
-
-#### P31 — Workflow Phase D: the command palette and script interop
-Source: `docs/workflow_authoring.md` § *Roadmap*.
-
-**Status: ✅ Landed 2026-11-14** — design in [docs/workflow_palette.md](workflow_palette.md).
-The command grammar (`compile_command` / `step_to_command` in
-`workflow/command.py`, reusing `Selection.scan_clauses`), `satisfied_kinds` in
-`workflow/recipe.py`, the `Ctrl+K` palette (`gui/views/command_palette.py`),
-the command echo (presets and the palette log their `step_to_command` form),
-and `Recipe.from_python` (the `RECIPE = {…}` literal, no `exec`).
-
-**What.** Authoring ergonomics, independent of P30:
-
-1. **A command palette** (`Ctrl+K`): a command string compiles into a `Step` —
-   reusing the existing `Selection.from_string` grammar for the scope, so there
-   is **no second selection language** — and is inserted into the recipe.
-2. **A command echo.**  Every mouse action appends its equivalent step (the
-   Model-menu presets already do this), and the log shows the recipe's JSON
-   form, so a session is always replayable and a workflow built by clicking can
-   be handed on as data.
-3. **Importing a Python script back into a recipe**, where the script's steps are
-   expressible as verbs — the inverse of `Recipe.to_python()`.
-4. **Precursor-aware completion.**  The palette reads the same `kind` / `needs`
-   metadata the recipe panel and the validator use (Decision 0, in
-   `docs/workflow_authoring.md` → *Precursors*), so it can grey a step whose
-   precursor is missing or offer to insert it — one ordering vocabulary, never a
-   second one.
-
-**Why it is separate from P30.** P30 is about *output*; P31 is about *input*.
-Neither blocks the other, and a user gains from either alone.
-
-#### P35 — Named selections, and the document-lifecycle verbs (open / close / save)
-
-Source: the 2026-10-02 planning session (post-review); pairs with workflow
-Phase E (P32) and the GUI model tree.
-
-**Status: ✅ Landed 2026-11-14.**  `NamedSelection` +
-`Selection.selections` / `exclude_selections` (round-tripping through
-`to_string` / `from_string`), `resolve_named_selections`, the `select` / `open`
-/ `close` / `save` verbs (``SESSION`` kind + ``StepContext`` document state +
-``next_version_path``), the **Selections** tree group and `Model ▸ Name
-selection…`.  The two follow-ups landed too: (1) **graphical-pick authoring** —
-`Name selection…` now offers to save the current viewport / tree selection (a
-pick) as the named selection's ids, falling back to the expression prompt when
-there is no pick; (2) `resolve_named_selections` is wired into the verb layer
-(`run_recipe` resolves a step's `selections` / `exclude_selections` against the
-document's store before the verb runs), so a `mesh` / `scale_sections` / check
-step that references a named selection now sees concrete ids.
-
-**What.** Two related additions, both agreed:
-
-1. **Named selections.**  Define a selection **by text** (the existing
-   ``Selection.from_string`` grammar) or **by graphical pick** (the viewport /
-   tree selection), save it under a name, and show it in the Model Tree under a
-   dedicated **Selections** node.  A named selection is a saved ``Selection`` —
-   the workflow layer's scoping primitive — so it is **not** folded into SAP
-   ``Groups`` (file-derived, already the ``Selection(groups=...)`` filter);
-   instead it follows the synthetic-``DataViews``-group precedent
-   (``gui/models/model_index.py`` ``views_group``).  **Middle path (agreed):** a
-   step may also *reference* a named selection as its scope — a new
-   ``Selection.selections=[...]`` field, serialised through
-   ``to_string()``/``from_string()`` — so it composes with the existing grammar
-   without conflating storage.
-
-2. **Document-lifecycle verbs.**  ``open`` / ``close`` / ``save`` as *recipe*
-   verbs that mutate the working document (agreed), with default versioned
-   filenames — a ``next_version_path(path)`` helper inserts ``_v1``/``_v2``…
-   before the extension.  ``close`` takes ``save`` (bool) and ``versioned``
-   (bool); ``save`` takes ``path``/``versioned``; ``open`` takes ``path`` (format
-   auto-detected via ``io.model_loader.load_model_data``).  A ``select`` verb
-   makes (or applies) a named selection (``name`` + ``expression`` or ``ids``).
-
-**Design decisions (settled 2026-10-02).**
-- ``open``/``close``/``save`` are recipe verbs that mutate document state:
-  extend ``StepContext`` with a document handle (current path + dirty flag +
-  named-selections store) and a new ``SESSION`` result kind; ``open``/``close``
-  replace/clear ``model_data``/``model``.  A recipe beginning with ``open`` is a
-  *document recipe* — the honest generalisation of ``run_recipe``.
-- Named selections render under a dedicated **Selections** node (not SAP
-  Groups), with the middle-path step-scope reference provided as well.
-
-**Sequencing.** Foundation first (``NamedSelection`` + the Selections node +
-text/graphical authoring), then the document verbs once the ``StepContext``
-extension is decided.
-
-**Touches (anticipated).** ``model/selection.py`` (``selections`` field),
-``model/named_selection.py`` (new), ``gui/models/model_index.py`` (Selections
-group), ``workflow/steps.py`` (``SESSION`` kind + ``StepContext`` document
-state), ``workflow/verbs/{open,close,save,select}.py``, ``io/`` (versioned-path
-helper), and the GUI's tree + selection-authoring surface.
-
-**Follow-up (document-recipe GUI completion).** ✅ **Landed 2026-11-16** —
-`run_recipe` records the final document state on `RecipeRun` (`document` +
-`document_reset`), and `RecipeController._finished` adopts it (via
-`RecipeController._adopt_document`) *before* registering results — so a recipe beginning with
-`open` replaces the window's `_store` and its results attach to the document
-the user is now looking at, instead of the stale one.
-
-#### P46 — Benchmark library panel (validated example models)
-
-Source: `docs/benchmark_register.md` (index/status) and
-`docs/benchmark_roadmap.md` (plan); the existing
-`gui/views/benchmark_dialog.py` / `generic_frame_dialog.py` entry points
-(`MainWindow._on_open_benchmark` / `_on_open_generic_frame`).
-
-**What.**  The benchmark models in `fea_toolkit.benchmarks` (SAC / FEMA 355C,
-the 12 Medina generic frames) are validated in headless scripts
-(`scripts/run_*.py` → `run_matrix` / `collapse_capacity_sa`); that harness
-stays **outside the GUI**.  This item gives the GUI a **library of example
-models**: a dock/tab listing the benchmark studies (tier, coverage, status)
-that lets a user open one to *follow* the documented research process, compare
-against the paper if they want, or just use it as a trusted reference model.
-
-**Status: ✅ Landed 2026-11-16.**  The `build_model` verb, the structured
-catalogue + sync test, the builder mapping (`builder` / `builder_params`) and
-`benchmark_recipe(id)`, and the **Open example…** chooser (the example builders
-then the catalogue listed with tier/status badges; "Open" presets a
-`build_model` + `mesh` recipe) are
-all in — the built model displays through the existing `document_reset` →
-`RecipeController._adopt_document` path, so no `MODEL`-result branch is needed.  The two legacy dialogs
-(`benchmark_dialog.py` / `generic_frame_dialog.py`) are retired: their
-region/stories/design/direction and frame-code pickers folded into the
-`build_model` step's `choices` (rendered as dropdowns), the IK-2005 frame is
-opened from the chooser, and FEMA 355C (supporting code, not a §3 row) is
-offered as a builder in the same *File ▸ Open example…* chooser.
-
-**Two decisions (settled 2026-11-16).**
-
-1. **Benchmarks enter as recipes, not a harness.**  "Open a benchmark" presets
-   a `Recipe` into the Recipe dock — a new `build_model` verb (delegating to
-   `build_fema355c` / `generic_frame.build_model` / `sac.load_model`, which
-   already return `SAPModelData`) followed by the existing single-run verbs
-   (`run_static` / `modal` / `pushover` / `ida`) and `chart`.  One spelling
-   (anti-pattern 17: the panel *presets* a recipe and runs it); follow /
-   modify / discard comes free from the Recipe dock.  The batch validation
-   sweep is **out of scope** and stays in `scripts/`.
-2. **Structured catalogue + hand-edited register, guarded by a sync test.**  A
-   thin `BenchmarkEntry` dataclass catalogue (`benchmarks/catalogue.py`,
-   OpenSees-free so the panel renders before any model is open) holds
-   `id / title / type / tier / status / doc / test / recipe` plus optional
-   `paper_reference` + `expected` scalars.  The register's §3 table stays
-   **hand-authored** and gains a Status + Notes column; a sync test parses §3
-   and fails CI when `title / tier / status` disagree with the catalogue.  One
-   owner per fact (§7.4): the register owns the documentation facts, the
-   catalogue owns the code facts (the recipe reference, which no Markdown
-   table can hold).
-
-**Status is a badge, not a filter.**  Every benchmark is listed, validated or
-not: in-progress studies (e.g. the IK-2005 generic-frame collapse, P42b) appear
-with a ⚠️/🚧 badge and a
-Notes pointer to the per-benchmark doc, never hidden.
-
-**Deferred (future consideration).**  A ground-motion *suite* / repeated NLTHA
-step is not in the recipe now, but it is the natural extension — seismic
-validation of a design runs one model over a suite of records — so record it
-as a future *analysis* step, not a sweep verb today.
-
-**Where.**  `benchmarks/catalogue.py` (new, OpenSees-free), a `build_model`
-verb in `workflow/verbs/`, per-benchmark recipes, a
-`gui/views/benchmark_library_panel.py` replacing the two dialogs (their
-region/n_stories/design and frame-code pickers fold into the `build_model`
-step's parameters), a sync test, and the register §3 Status/Notes columns.
-`benchmark_register.md` §3 stays hand-edited.
 
 ### Tier 4 — Deferred / low-priority
 
@@ -1524,7 +962,11 @@ landed 2026-12-12 — four production `build_model()` builders (catalogue +
 `benchmark_recipe` + Open example… presets), the members' elastic
 `A`/`I33`/`I22`/`J` derived (was a mechanism), a nominal seismic mass, the
 envelope carried on the frozen spec, and `build_model → mesh → modal → pushover`
-running on all four benchmarks.
+running on all four benchmarks; 7) ✅ the **cyclic-3D native-joint validation**
+landed 2026-12-16 — the PR1 cruciform's cyclic driver was extracted to a shared
+helper and run through the native 3D joint with per-frame element overrides
+(`test_benchmark_lowes_altoontash.py` cyclic-3D rows), closing the joint path's
+cyclic dimension.
 
 #### P14 — FRAME LOADS - POINT point loads + temperature loads
 Source: repo-root `README.md` §7 (Medium) "Improved Load Handling".
@@ -1555,6 +997,10 @@ derivatives, torsion via a linear ``rdist`` split), and a `Corotational`
 fallback to consistent nodal loads (warned once per member+type);
 3) ~~temperature loads~~ ✅ **closed 2026-10-14 — no current demand**
 (do not implement until a model actually needs them).
+4) ✅ **surfaced in the GUI 2026-12-16** — frame point loads gained their own
+Model Tree group, POINT/JOINT/UDL demo load cases were added to the startup
+frame, point-load and frame-gravity-load cases are recognised, and the load
+source defaults to the first case (mirrored with the Model Tree).
 
 
 #### P16 — Parsed-but-unconsumed parser keywords
@@ -1651,7 +1097,6 @@ with an edge length > `wall_max_size`; 2) build `AreaMesh` stubs and call
 mark the parent walls `inactive` and merge the new wall sub-elements + nodes
 into `md`; 4) re-run the SAFE integration test and inspect a large wall in the
 GUI — it should subdivide into ≈0.25 m rectangles.
-
 
 
 #### P47 — Pickable extruded frame skeleton (optional, future)
@@ -1979,7 +1424,13 @@ single-quad shell is **inert** (its corner nodes are rigid-body slaves) and
    constraints" (two rigid bodies joined by rigid links) is avoided by softening
    rather than by the constraint handler.  Consider emitting a fully-`Fixed`
    linear link as a true `rigidLink('beam')` when it is not already redundant
-   with a `BODY` constraint.
+   with a `BODY` constraint.  **Resolved 2026-12-16 → 12-17:** a fully-`Fixed`
+   rigid link is now emitted as a stiff `elasticBeamColumn` (its section scaled
+   off the link stiffness; link-derived rigidity merged into the rigid-link
+   section scale), coincident rigid links route through the spring family, and
+   a fully-rigid link with a missing node record is skipped — so the
+   cap-to-pile connection carries a real (if stiff) beam section rather than an
+   ambiguous penalty-spring fallback.
 
 2. **Rigid body + shell overlap.**  `BODY2` ties the shell's corner nodes, so
    the shell cannot bend and contributes no stiffness — the cap is rigid by
@@ -1992,63 +1443,6 @@ still need snapping-to-joints before meshing — that remains unimplemented and 
 the general form of this item.  The review's `floating_load_nodes` check
 false-positived on the Dolphin interior joints until it learned about
 constraint / link / spring membership (fixed 2026-12-03).
-
-#### P50 — Recover member-force / fiber demands for the dispBeamColumn distributed-load fallback
-Source: review of `opensees/_loads.py` / `opensees/_runner_pushover.py`
-(2026-11-20).
-
-**What.** `dispBeamColumn` (the default fiber pushover element) silently drops
-partial-span `-beamUniform` loads, so both load paths fall back to the
-statically-equivalent nodal pair (`beam_load_to_nodal_loads`).  That recovers
-the correct resultant (support reactions) but **not** the member's interior
-force diagram: the span is left unloaded, so mid-span moment and fiber demands
-are approximate.  The nodal pair is the equivalent load of a *fixed-end* beam,
-so it is only exact when the member ends are actually fixed.
-
-**Decision (2026-11-28).**
-1. **Demand correctness — element subdivision (Option 1).**  Subdivide a member
-   that carries a partial-span / non-uniform distributed load (Preprocessor,
-   frozen topology) so each child carries a full-span uniform `-beamUniform`,
-   which `dispBeamColumn` accepts — the material then sees the correct loading.
-2. **Reporting correctness — the general reconstruction in P19 Option A** (not a
-   one-off).  `member_force_at_t(end_forces, span_loads, t)` in `model/`, fed by
-   the span loads stored in the NPZ, re-expands the nodal end-forces + span
-   loads back into the interior distribution — the inverse of the in-element →
-   nodal conversion.  Exact for the force resultants of elastic **and**
-   post-yield members alike — statics sets the resultants, so they do not
-   depend on the material response (the section *deformation*/curvature is the
-   one post-yield quantity P19 Option B adds).  The reconstruction is
-   **first-order** (statics on the undeformed member); the missing second-order
-   ``N·v`` term is a separate concern documented in **P52**.  Consumers:
-   `sum_storey_forces(mode="cut")`, the per-member force diagram, the object
-   report, and this fallback.
-3. **Rejected** — `forceBeamColumn` as the default (conditioning risk, §3.13;
-   keep it opt-in via `fiber_element_type`); post-processing reconstruction
-   alone (does not fix nonlinear fiber demands); scope-and-warn alone (already
-   the interim state).
-
-**Landed (2026-11-28) — reporting half (P19 Option A) + Option 1.**  Span-load
-storage (schema v6), ``member_force_at_t`` / ``sample_member_forces``, the
-per-member diagram / object-report wiring, the `sum_storey_forces(mode="cut")`
-consumer, and Option 1's ``subdivide_members_for_span_loads`` (gated by
-``subdivide_for_span_loads``) are in.
-
-**Follow-up (2026-11-28) — ✅ landed.**  `span_load_subdivision_needed` derives
-the need from the element-type signals, and the Preprocessor defaults
-`subdivide_for_span_loads` to it (with an explicit override).  An
-end-to-end regression covers the derivation, and the edge-load recording is
-covered by a live round-trip.
-
-**Follow-up (2026-12-16) — ✅ landed — nodal-fallback reconstruction (schema v9).**
-A nodalised distributed load now records the element-local **consistent load
-vector** at the I-end (the six ``span_load_fe_*`` columns) alongside the span
-load; `member_force_at_t` subtracts its transport before re-adding the span-load
-resultants, so the interior force diagram of a nodal-fallback member is
-reconstructed exactly.  Validated end-to-end: a simply-supported beam under a
-uniform load reconstructs ``wL²/8`` at mid-span under `Corotational`.  A
-no-section frame (never built) remains unrecorded — see
-`docs/member_force_reconstruction.md` → *Recording boundary*.  Point forces under
-`Corotational` and point moments are now recorded too (P68).
 
 #### P68 — Point-load nodal-fallback reconstruction + a concentrated-moment step model
 

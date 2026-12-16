@@ -526,6 +526,10 @@ strut, so any residual is attributable to the strut alone.
   nominal seismic mass, so `build_model → mesh → modal → pushover` completes on
   all four and the GUI renders the deformed shape / summary / ADRS.  The
   `joint_shear_panel` envelope now flows on the frozen `BeamColumnJointSpec`.
+  ✅ **Cyclic-3D native-joint validation landed 2026-12-16** — the PR1
+  cruciform's cyclic driver was extracted to a shared helper and run through
+  the native 3D joint with per-frame element overrides, closing the joint
+  path's cyclic dimension.
 - **A2 — bare frame.**  P7 (native NLD) is landed; reproduce the DesignSafe
   **bare** frame modal + pushover + NLTHA (T4 — no new physics).
 - **A3 — diagonal-strut infill.**  The equivalent-strut element (the one new

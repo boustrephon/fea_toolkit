@@ -69,6 +69,13 @@ but never *carried* in the solve.  Closing this makes the flagship material's
 (`capacity/stability.py`, the in-basic-system P-δ elements) that M2/M4 will
 reuse for moment magnification.
 
+**Status.** ⚠️ Substantially landed (M1a–M1j, 2026-12-06 → 12-07): the DAM code
+module (`capacity/aisc360.py`), reduced-stiffness application, notional-load
+generation, `K = 1` member design, the four in-basic-system P-δ elements, the
+second-order `N·v` reconstruction, and the §F2 LTB / `member_design_check`
+wiring are all in.  The one tracked residual is **AC3** (below) — a solved
+reconstruction matching the cantilever numerical reference `tan(u)/u`.
+
 **Scope.**
 - Finish the DAM design note: notional loads `0.002 α Y_i`, reduced stiffness
   `0.8 τ_b EI` / `0.8 EA`, `K = 1.0` interaction (§C of AISC 360-16; the
@@ -107,6 +114,10 @@ RC has a pushover anchor but **no dynamic or collapse validation**.  Native NLD
 (P7) also removes the Tcl/Xara/OpenSeesRT dependency, which sits awkwardly with
 the portability and LLM-assistance aims.
 
+**Status.** ⚠️ AC1 (joint) + AC2 (native NLD) landed; **AC3** (DesignSafe bare
+frame + strut) and **AC4** (RC NLTHA/IDA matrix cells) remain — the active next
+benchmark tranche.
+
 **Scope.**
 - P13 (joint Level 3): rigid panel zones (the half-specified SAC track) plus the
   Lowes–Altoontash `beamColumnJoint` RC joint element.
@@ -143,12 +154,18 @@ then the Cluster 2 anchors bare-to-strut — each step unblocks the next:
    0.47 vs the digitised 0.48 (0.4 % off) are both inside the band, so the band
    is closed.  Initial stiffness is scoped out — a member-modelling choice
    (gross `E_c I_g` vs the published cracked EI, ~3× = the ACI 0.35 beam factor),
-   not a joint discrepancy.  Not covered here: the bidirectional `Joint3D` +
-   multi-specimen (Kim–LaFave–Song) validation — that is **underway** rather than complete: the Kim–LaFave–Song strength benchmark (formula-first, 2026-12-10) and the Melo/Pohoryles C-noSLT experimental anchor (2026-12-11) landed for `Joint3D`, with their element-mechanics rows now run on the locally-fixed wheel (base-shear convention validated 2026-12-11) pending the upstream `OPS_Joint3D` fix (OpenSees/OpenSees PR #1882), and the joint + slab specimens (C1, C-EC8) as the follow-on.  The 3D
-   `BeamColumnJoint3d` path has since landed (2026-12-09 — the planar-3D smoke
-   test reproduces the 2D peak exactly, and `_create_rc_joints` dispatches to
-   it), but it too sits outside AC1's acceptance, which is the single 2D
-   specimen.
+   not a joint discrepancy.  The bidirectional `Joint3D` and multi-specimen
+   validation has **also landed**: the Kim–LaFave–Song strength benchmark
+   (formula-first, 2026-12-10), the Melo/Pohoryles C-noSLT experimental anchor
+   (2026-12-11 — element-mechanics rows run on the locally-fixed wheel with the
+   base-shear convention validated, pending the upstream `OPS_Joint3D` fix,
+   OpenSees/OpenSees PR #1882), the joint + slab specimens (C1, C-EC8,
+   2026-12-12), and the cyclic-3D native-joint validation with per-frame element
+   overrides (2026-12-16).  The 3D `BeamColumnJoint3d` path has landed
+   (2026-12-09 — the planar-3D smoke test reproduces the 2D peak exactly, and
+   `_create_rc_joints` dispatches to it), though it sits outside AC1's
+   acceptance, which is the single 2D specimen.  The digitised 341-joint scatter
+   remains the one deferred cross-check (its Appendix A omits the model inputs).
 2. The native NLD runner is validated against independent anchors — the SDOF
    resonance closed form `a/(ωₙ²·2ζ)`, the published SAC El Centro / LA21
    response, and the base-shear equilibrium identity `Σ m·(a_rel + ag)` — and
@@ -210,6 +227,12 @@ IK-2005 median collapse curve was not reproducible from the OpenSees side.  This
 is not a defect to close quietly — it is the highest-value *research* the
 "benchmarks, not assertion" foundation can produce.
 
+**Status.** ⚠️ AC1 closed (2026-11-26) — the IK-2005 median collapse curve is
+**bounded, not reproduced** (a DRAIN-2DX vs OpenSees cross-code discrepancy, not
+a fixable error here; documented in `ik2005_generic_frame_benchmark.md`).  AC2
+(a calibrated collapse-capacity model with a stated uncertainty band) remains
+open.
+
 **Scope.** A named, bounded track: record → model → compare → write-up, resolving
 or bounding the DRAIN-2DX vs OpenSees discrepancy, and a collapse-capacity model
 with a stated uncertainty band.  Runs in parallel with M2–M4.
@@ -265,6 +288,10 @@ remain open.
 **Why.** The "analysis and design" job currently ends at figures + NPZ; the
 human-facing report document is the capstone, and it is also the first
 user-facing surface that must be born localizable rather than retrofitted.
+
+**Status.** 🚧 Not started — i18n rule 1 (the clause-key / display split) is
+landed; the report renderer, the catalog rollout, and the pilot translation
+remain open.
 
 **Scope.**
 - The self-contained HTML/PDF report renderer (`docs/report_generation.md`).
