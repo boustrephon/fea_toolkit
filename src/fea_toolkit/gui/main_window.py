@@ -203,6 +203,27 @@ _COLOURABLE_GROUPS = frozenset(
     {"materials", "sections", "stories", "frame_elements", "area_elements"}
 )
 
+#: Model-tree group key -> display-toggle action key.  The element-visibility
+#: mirror: a group's checkbox and its toolbar toggle are one state.
+_VISIBILITY_ACTIONS = {
+    "nodes": "view.show_nodes",
+    "frame_elements": "view.show_frames",
+    "area_elements": "view.show_shells",
+    "links": "view.show_links",
+    "springs": "view.show_springs",
+    "restraints": "view.show_restraints",
+}
+
+#: Skeleton render category -> model-tree group key, for mirroring a live
+#: skeleton toggle back into the tree (``_apply_skeleton_visibility``).
+_CATEGORY_GROUP = {
+    "nodes": "nodes",
+    "frames": "frame_elements",
+    "shells": "area_elements",
+    "links": "links",
+    "springs": "springs",
+}
+
 #: Skeleton render category -> its load-glyph category.  The load glyphs drawn
 #: on a skeleton (node loads on the node markers, frame loads on the frame
 #: elements, shell loads on the area elements) follow its visibility, so the
@@ -2650,6 +2671,7 @@ class MainWindow(QMainWindow):
     def _build_docks(self) -> None:
         """Left: the Model Tree over the Inspector; bottom: the Message Log."""
         self._tree_model = ModelTreeModel(parent=self)
+        self._tree_model.visibilityToggled.connect(self._on_tree_visibility_toggled)
         self._tree_view = QTreeView(self)
         self._tree_view.setObjectName("tree_model")
         self._tree_view.setModel(self._tree_model)
@@ -3288,6 +3310,7 @@ class MainWindow(QMainWindow):
             self._session.views.views(),
             self._session.named_selections,
         )
+        self._sync_tree_visibility()
 
     def _show_table_view(self, view: View) -> None:
         """Render a ``table`` view — a check's findings as a read-only grid.
@@ -4121,6 +4144,9 @@ class MainWindow(QMainWindow):
         if glyph is not None:
             targets[glyph] = visible
         self._backend.set_categories_visible(targets)
+        group = _CATEGORY_GROUP.get(category)
+        if group is not None:
+            self._tree_model.set_group_checked(group, visible)
 
     def _on_show_nodes(self, checked: bool) -> None:
         """Show or hide the node-marker overlay (and the loads on those nodes)."""
@@ -4181,6 +4207,33 @@ class MainWindow(QMainWindow):
         for skeleton, glyph in _SKELETON_LOAD_GLYPHS.items():
             visible[glyph] = visible[skeleton]
         self._backend.set_categories_visible(visible)
+        self._sync_tree_visibility()
+
+    def _sync_tree_visibility(self) -> None:
+        """Mirror the display toggles into the tree's group checkboxes.
+
+        The View ▸ Display toggles are the single source of truth for element
+        visibility; each element-category tree group carries a checkbox that is
+        a second, linked view of the same state.  Called whenever the toggles are
+        (re-)asserted — after a render and after a tree rebuild — so the two stay
+        in lockstep.
+        """
+        for key, action_key in _VISIBILITY_ACTIONS.items():
+            action = self._actions.get(action_key)
+            if action is not None:
+                self._tree_model.set_group_checked(key, action.isChecked())
+
+    def _on_tree_visibility_toggled(self, key: str, checked: bool) -> None:
+        """A tree group's visibility checkbox was toggled — mirror it into the display."""
+        action_key = _VISIBILITY_ACTIONS.get(key)
+        if action_key is None:
+            return
+        action = self._actions.get(action_key)
+        if action is None or action.isChecked() == checked:
+            return
+        # setChecked fires the _on_show_* handler (viewport re-render), which
+        # re-syncs the tree checkbox — a no-op here, so no feedback loop.
+        action.setChecked(checked)
 
     def _on_show_extruded(self, checked: bool) -> None:
         """**View ▸ Display ▸ Extruded shapes**: toggle extruded-solid frames.
@@ -4200,6 +4253,7 @@ class MainWindow(QMainWindow):
             self._refresh_display()
             return
         self._backend.set_category_visible("restraints", checked)
+        self._tree_model.set_group_checked("restraints", checked)
 
     def _on_show_loads(self, checked: bool) -> None:
         """**View ▸ Display ▸ Show loads**: show or hide applied-load glyphs.

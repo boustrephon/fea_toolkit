@@ -15,7 +15,7 @@ half-constructed instance for an arbitrary object.
 
 from typing import Any, Optional
 
-from qtpy.QtCore import QAbstractItemModel, QModelIndex, Qt
+from qtpy.QtCore import QAbstractItemModel, QModelIndex, Qt, Signal
 from qtpy.QtWidgets import QWidget
 
 from .model_index import TreeGroup, build_groups
@@ -23,6 +23,13 @@ from .model_index import TreeGroup, build_groups
 # A module-level null index: the Qt-idiomatic default argument, without calling
 # QModelIndex() in a signature (ruff B008).
 _ROOT = QModelIndex()
+
+
+#: Group keys that expose a visibility checkbox in the tree, mirrored from the
+#: display toggles by the MainWindow.  Other groups are inspection-only.
+_VISIBILITY_GROUP_KEYS = frozenset(
+    {"nodes", "frame_elements", "area_elements", "links", "springs", "restraints"}
+)
 
 
 class ModelTreeModel(QAbstractItemModel):
@@ -33,6 +40,10 @@ class ModelTreeModel(QAbstractItemModel):
         parent: Optional Qt parent object.
     """
 
+    #: Emitted when a user toggles a group's visibility checkbox:
+    #: ``(group_key, checked)``.  :meth:`set_group_checked` does **not** emit it.
+    visibilityToggled = Signal(str, bool)
+
     def __init__(self, model: Optional[Any] = None, parent: Optional[QWidget] = None):
         super().__init__(parent)
         self._groups: list = []
@@ -40,6 +51,7 @@ class ModelTreeModel(QAbstractItemModel):
         self._children: dict = {}
         self._view_children: dict = {}
         self._nodes: dict = {}
+        self._group_checked: dict[str, bool] = {}
         self._next_id = 0
         self.set_model(model)
 
@@ -165,6 +177,16 @@ class ModelTreeModel(QAbstractItemModel):
                 return node.label if index.column() == 0 else str(node.count)
             if role == Qt.ItemDataRole.ToolTipRole and index.column() == 0:
                 return f"{node.label}: {node.count}"
+            if (
+                role == Qt.ItemDataRole.CheckStateRole
+                and index.column() == 0
+                and node.key in _VISIBILITY_GROUP_KEYS
+            ):
+                return (
+                    Qt.CheckState.Checked
+                    if self._group_checked.get(node.key, True)
+                    else Qt.CheckState.Unchecked
+                )
             return None
 
         if not isinstance(node, tuple):
@@ -205,6 +227,31 @@ class ModelTreeModel(QAbstractItemModel):
         if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
             return ("Name", "Count")[section] if 0 <= section < 2 else None
         return None
+
+    def flags(self, index: QModelIndex) -> Qt.ItemFlag:
+        if not index.isValid():
+            return Qt.ItemFlag.NoItemFlags
+        flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+        node = self._nodes.get(index.internalId())
+        if (
+            isinstance(node, TreeGroup)
+            and index.column() == 0
+            and node.key in _VISIBILITY_GROUP_KEYS
+        ):
+            flags |= Qt.ItemFlag.ItemIsUserCheckable
+        return flags
+
+    def setData(self, index: QModelIndex, value: Any, role: int = Qt.ItemDataRole.EditRole) -> bool:
+        if role != Qt.ItemDataRole.CheckStateRole:
+            return False
+        node = self._nodes.get(index.internalId())
+        if not (isinstance(node, TreeGroup) and node.key in _VISIBILITY_GROUP_KEYS):
+            return False
+        checked = value == Qt.CheckState.Checked
+        self._group_checked[node.key] = checked
+        self.dataChanged.emit(index, index, [Qt.ItemDataRole.CheckStateRole])
+        self.visibilityToggled.emit(node.key, checked)
+        return True
 
     # ── Lazy loading ────────────────────────────────────────────────
 
@@ -350,3 +397,20 @@ class ModelTreeModel(QAbstractItemModel):
         if isinstance(node, tuple) and 0 <= node[0] < len(self._groups):
             return self._groups[node[0]]
         return None
+
+    def set_group_checked(self, key: str, checked: bool) -> None:
+        """Update a group's checkbox state without emitting :attr:`visibilityToggled`.
+
+        The programmatic counterpart of a user clicking the checkbox: it stores
+        the state and repaints the row, but does not signal a toggle — the caller
+        (the display-toggle mirror) is already the source of the change.
+        """
+        self._group_checked[key] = bool(checked)
+        row = next((r for r, group in enumerate(self._groups) if group.key == key), None)
+        if row is not None:
+            idx = self.index(row, 0)
+            self.dataChanged.emit(idx, idx, [Qt.ItemDataRole.CheckStateRole])
+
+    def group_checked(self, key: str) -> bool:
+        """The checkbox state of group *key* (defaults to checked)."""
+        return self._group_checked.get(key, True)
