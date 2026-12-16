@@ -211,9 +211,12 @@ each joint back to the reference line.
    stiffness in model units (`ElementMixin._rigid_section_properties()` in
    `opensees/_elements.py`) instead of the hardcoded `2.0e14` (wrong in kN-m
    and mm unit systems).  With no usable section/material stiffness (a
-   link-only model) it scales off the links' own effective stiffness
-   (`LinkMixin._max_link_stiffness`), and only a model with neither sections
-   nor links falls back to a dimensionless `1.0` placeholder.
+   link-only model) it scales off the links' own effective stiffness — split
+   into a translational and a rotational scale so `E·A = 1000·k_t·L` and
+   `E·I = 1000·k_r·L` for a model length `L` (`ElementMixin._rigid_section_properties()`
+   and `model.link_display.max_link_*_stiffness()`) — and only a model with
+   neither section stiffness nor effective link stiffness falls back to a
+   dimensionless `1.0` placeholder (with a warning).
 8. **Tests + docs.** ✅  Rotation, `-jntOffset` emission (incl. the Corotational
    form), the eleLoad length and the fallback stiffness are all tested; P38 is
    closed here and in `docs/parser_coverage.md` (the `off_y/off_z` consumer
