@@ -129,11 +129,22 @@ def _demo_model():
     Self-contained on purpose: the installed package must not depend on the
     repository's ``examples/`` directory.
 
+    The frame carries three demonstration load cases: a vertical point load
+    one-third along the top beam (``POINT``), a horizontal nodal load at the
+    top-left joint (``JOINT``), and a vertical uniform distributed load on the
+    top beam (``UDL``) — enough to exercise the reconstructed interior force
+    diagrams.
+
     Returns:
         A planar two-column, one-beam steel portal frame in a ``SAPModelData``.
     """
     from ..model.sap_data import (
+        FrameDistributedLoad,
         FrameElement,
+        FramePointLoad,
+        JointLoad,
+        LoadCase,
+        LoadPattern,
         Material,
         Node,
         Restraint,
@@ -186,6 +197,81 @@ def _demo_model():
         area_assignments={},
         groups={},
         frame_auto_mesh={},
+        load_patterns={
+            "POINT": LoadPattern(name="POINT", pattern_type="Live", self_weight_factor=0.0),
+            "JOINT": LoadPattern(name="JOINT", pattern_type="Live", self_weight_factor=0.0),
+            "UDL": LoadPattern(name="UDL", pattern_type="Live", self_weight_factor=0.0),
+        },
+        load_cases={
+            "POINT": LoadCase(
+                case_name="POINT",
+                case_type="LinStatic",
+                design_type_option="",
+                design_type="Live",
+                design_action_option="",
+                design_action="Non-Composite",
+                run_case=True,
+                case_data={
+                    "CASE - STATIC 1 - LOAD ASSIGNMENTS": [{"LoadName": "POINT", "LoadSF": 1.0}]
+                },
+            ),
+            "JOINT": LoadCase(
+                case_name="JOINT",
+                case_type="LinStatic",
+                design_type_option="",
+                design_type="Live",
+                design_action_option="",
+                design_action="Non-Composite",
+                run_case=True,
+                case_data={
+                    "CASE - STATIC 1 - LOAD ASSIGNMENTS": [{"LoadName": "JOINT", "LoadSF": 1.0}]
+                },
+            ),
+            "UDL": LoadCase(
+                case_name="UDL",
+                case_type="LinStatic",
+                design_type_option="",
+                design_type="Live",
+                design_action_option="",
+                design_action="Non-Composite",
+                run_case=True,
+                case_data={
+                    "CASE - STATIC 1 - LOAD ASSIGNMENTS": [{"LoadName": "UDL", "LoadSF": 1.0}]
+                },
+            ),
+        },
+        frame_point_loads=[
+            # Vertical (gravity) point load one-third along the top beam.
+            FramePointLoad(
+                pattern="POINT",
+                frame_id="3",
+                direction="Gravity",
+                load_type="Force",
+                value=10000.0,
+                rdist=1.0 / 3.0,
+                dist=4.0 * 1.0 / 3.0,
+            )
+        ],
+        joint_loads=[
+            # Horizontal load at the top-left joint (pushes the frame sideways).
+            JointLoad(pattern="JOINT", node_id="3", fx=10000.0),
+        ],
+        frame_dist_loads=[
+            # Uniform distributed load over the full top beam.
+            FrameDistributedLoad(
+                pattern="UDL",
+                frame_id="3",
+                direction="Gravity",
+                load_type="Force",
+                shape="Uniform",
+                val_a=5000.0,
+                val_b=5000.0,
+                rdist_a=0.0,
+                rdist_b=1.0,
+                dist_a=0.0,
+                dist_b=4.0,
+            )
+        ],
     )
 
 
