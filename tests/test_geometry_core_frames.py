@@ -257,6 +257,31 @@ def test_split_elements_retains_authored_loads_with_parent_links():
     assert "F1" in new_elements and new_elements["F1"].inactive
 
 
+def test_split_elements_keeps_unassigned_children_as_empty_not_none():
+    """A split child of a frame with no section assignment records ``""``.
+
+    ``assignments.get(eid)`` without a default injected ``None`` into the
+    child assignments, which later broke the section palette (``sorted``
+    comparing ``None`` to ``str``).  The child must inherit the convention the
+    rest of the pipeline uses for "no section": the empty string.
+    """
+    from fea_toolkit.model.geometry import split_elements
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=4.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=2.0, y=0.0, z=0.0),
+    }
+    elements = {"F1": FrameElement(elem_id="F1", elem_tag=1, node_i="1", node_j="2")}
+    _new_elements, new_assignments, _ = split_elements(
+        nodes, elements, {}, [], auto_mesh={"F1": {"AtJoints": True}}
+    )
+    assert "F1-0" in new_assignments and "F1-1" in new_assignments
+    assert new_assignments["F1-0"] == ""
+    assert new_assignments["F1-1"] == ""
+    assert None not in new_assignments.values()
+
+
 def test_split_elements_omits_joint_inside_rigid_zone():
     """An interior joint inside a rigid end zone is not a split point."""
     from fea_toolkit.model.geometry import split_elements

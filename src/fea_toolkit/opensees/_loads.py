@@ -108,6 +108,34 @@ class LoadMixin:
             or swf > 0.0
         )
 
+    def _is_unsectioned_frame(self, eid: str) -> bool:
+        """Whether frame *eid* has no section, so its element is never built.
+
+        The builder skips a frame whose section assignment is empty, but it
+        still records a tag for that frame in :attr:`frame_tag_map`.  A load
+        emitted against that tag would therefore target a non-existent element
+        and be silently dropped by OpenSees — so such loads are detected here
+        and routed to the frame's end nodes instead (see
+        :meth:`_apply_point_loads` and the distributed / edge load loops).
+        """
+        return not (self.mesh_model.frame_assignments or {}).get(eid, "")
+
+    def _warn_unsectioned_load(self, frame_id: str, kind: str) -> None:
+        """Warn once that a load on a no-section frame was routed to its ends."""
+        warned = getattr(self, "_warned_unsectioned_loads", None)
+        if warned is None:
+            warned = self._warned_unsectioned_loads = set()
+        key = (frame_id, kind)
+        if key in warned:
+            return
+        warned.add(key)
+        logger.warning(
+            "Frame %s has no section (its element is not built); its %s load is "
+            "applied as equivalent nodal loads at its end nodes instead.",
+            frame_id,
+            kind,
+        )
+
     def _top_node_id(self, elem: FrameElement) -> str:
         """ID of the higher-Z end of a frame element (gravity convention)."""
         ni = self.mesh_model.nodes.get(elem.node_i)
@@ -525,7 +553,32 @@ class LoadMixin:
             lx, ly, lz = float(local[0]), float(local[1]), float(local[2])
             rdist = max(0.0, min(1.0, float(pl.rdist)))
             gfx, gfy, gfz = (value * g_global).tolist()
-            if self._uses_corotational_transform():
+            if self._is_unsectioned_frame(pl.frame_id):
+                # A no-section frame is never built, so there is no element to
+                # receive an ``eleLoad``.  Apply the point force as a simple
+                # linear split between the frame's end nodes (force only — the
+                # endpoints are what the "None" frame actually connects to).
+                self._warn_unsectioned_load(pl.frame_id, "point")
+                ops.load(
+                    ni.node_tag,
+                    gfx * (1.0 - rdist),
+                    gfy * (1.0 - rdist),
+                    gfz * (1.0 - rdist),
+                    0.0,
+                    0.0,
+                    0.0,
+                )
+                if nj is not None:
+                    ops.load(
+                        nj.node_tag,
+                        gfx * rdist,
+                        gfy * rdist,
+                        gfz * rdist,
+                        0.0,
+                        0.0,
+                        0.0,
+                    )
+            elif self._uses_corotational_transform():
                 # Corotational drops eleLoad in 3D — replace the beam point
                 # load with its consistent nodal loads: transverse components
                 # via the cubic-Hermite shape functions (nodal forces *and* end
@@ -783,7 +836,27 @@ class LoadMixin:
                 # reactions but leaves the span unloaded, so the member's
                 # interior force diagram (mid-span moment, fiber demands) is
                 # only approximate for these loads.
-                if self._uses_corotational_transform() or (
+                if self._is_unsectioned_frame(ld.frame_id):
+                    # A no-section frame is never built, so there is no element
+                    # to receive an ``eleLoad``.  Apply the distributed load's
+                    # total force to the frame's end nodes (force only — the
+                    # endpoints are what the "None" frame actually connects to).
+                    self._warn_unsectioned_load(ld.frame_id, "distributed")
+                    _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
+                    nodal = beam_load_to_nodal_loads(
+                        ld,
+                        elem,
+                        {
+                            elem.node_i: (ni.x, ni.y, ni.z),
+                            elem.node_j: (nj.x, nj.y, nj.z),
+                        },
+                        _L,
+                    )
+                    n_i = {k: v * scale for k, v in nodal["i"].items()}
+                    n_j = {k: v * scale for k, v in nodal["j"].items()}
+                    ops.load(ni.node_tag, n_i["fx"], n_i["fy"], n_i["fz"], 0.0, 0.0, 0.0)
+                    ops.load(nj.node_tag, n_j["fx"], n_j["fy"], n_j["fz"], 0.0, 0.0, 0.0)
+                elif self._uses_corotational_transform() or (
                     self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
                 ):
                     _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
@@ -932,7 +1005,25 @@ class LoadMixin:
                 # the statically-equivalent nodal pair and do not record a
                 # span-load reconstruction block (the element is unloaded
                 # between its ends).
-                if self._uses_corotational_transform() or (
+                if self._is_unsectioned_frame(ld.frame_id):
+                    # A no-section frame is never built: apply the edge load's
+                    # total force to the frame's end nodes (force only).
+                    self._warn_unsectioned_load(ld.frame_id, "edge")
+                    _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)
+                    nodal = beam_load_to_nodal_loads(
+                        ld,
+                        elem,
+                        {
+                            elem.node_i: (ni.x, ni.y, ni.z),
+                            elem.node_j: (nj.x, nj.y, nj.z),
+                        },
+                        _L,
+                    )
+                    n_i = {k: v * scale for k, v in nodal["i"].items()}
+                    n_j = {k: v * scale for k, v in nodal["j"].items()}
+                    ops.load(ni.node_tag, n_i["fx"], n_i["fy"], n_i["fz"], 0.0, 0.0, 0.0)
+                    ops.load(nj.node_tag, n_j["fx"], n_j["fy"], n_j["fz"], 0.0, 0.0, 0.0)
+                elif self._uses_corotational_transform() or (
                     self._rejects_partial_span_eleload() and not (is_uniform and is_full_span)
                 ):
                     _L = math.sqrt((nj.x - ni.x) ** 2 + (nj.y - ni.y) ** 2 + (nj.z - ni.z) ** 2)

@@ -601,7 +601,7 @@ def split_elements(
                 inactive=False,
             )
             new_elements[child_id] = child
-            new_assignments[child_id] = assignments.get(eid)
+            new_assignments[child_id] = assignments.get(eid, "")
             parent.child_ids.append(child_id)
             child_elements.append(child)
 

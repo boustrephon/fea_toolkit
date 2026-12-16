@@ -116,6 +116,34 @@ def test_point_load_total_is_tracked(monkeypatch):
     assert mixin._point_load_totals["P"]["fz"] == 5.0
 
 
+def test_point_force_on_unsectioned_frame_routes_to_end_nodes(monkeypatch):
+    """A point force on a no-section frame is split to its ends, not eleLoad.
+
+    A frame with no section is never built (no element to receive an
+    ``eleLoad``), so its point force is applied as a simple linear split at the
+    frame's end nodes — force only, no end moments.
+    """
+    rec = _RecordingOps()
+    monkeypatch.setattr(loads_mod, "ops", rec)
+    mixin, pl = _mixin_with_point_load("Z", value=5.0, rdist=0.5)
+    eid = pl.frame_id
+    # A no-section frame: clear its assignment so the builder would skip it.
+    mixin.mesh_model.frame_assignments[eid] = ""
+    _patch_axes(monkeypatch, mixin)
+
+    total = mixin._apply_point_loads("P", [pl], mixin.mesh_model.frame_elements, 1.0)
+
+    assert total == 5.0
+    assert not any(c[0] == "eleLoad" for c in rec.calls)
+    loads = [c for c in rec.calls if c[0] == "load"]
+    assert len(loads) == 2
+    # Midpoint (rdist=0.5) splits the force 50/50, with no end moments.
+    assert loads[0][1][3] == pytest.approx(2.5)  # fz at the I-end
+    assert loads[1][1][3] == pytest.approx(2.5)  # fz at the J-end
+    assert loads[0][1][4:7] == (0.0, 0.0, 0.0)  # no end moments at the I-end
+    assert loads[1][1][4:7] == (0.0, 0.0, 0.0)  # no end moments at the J-end
+
+
 def test_applied_load_totals_includes_point_loads():
     """The load/reaction summary merges ``_point_load_totals`` (P14)."""
     from fea_toolkit.analysis.linear import _applied_load_totals
