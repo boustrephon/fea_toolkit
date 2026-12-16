@@ -902,6 +902,11 @@ class ConstraintMixin:
         next_mat_tag = _SOIL_SPRING_MAT_BASE
         mat_cache: dict[tuple, int] = {}
 
+        # Ground-node tags, keyed by the model node they anchor — the static
+        # reaction extraction folds these back in so the reaction sum includes
+        # the soil-spring forces (see ``_runner_static.run_static_analysis``).
+        self._spring_ground_tags: list[tuple[str, int]] = []
+
         for spring in springs:
             nd = self.mesh_model.nodes.get(spring.node_id)
             if nd is None or not any(spring.stiffness):
@@ -912,6 +917,7 @@ class ConstraintMixin:
             ops.node(ground_tag, nd.x, nd.y, nd.z)
             ops.fix(ground_tag, 1, 1, 1, 1, 1, 1)
             self._created_node_tags.add(ground_tag)
+            self._spring_ground_tags.append((spring.node_id, ground_tag))
 
             dirs: list[int] = []
             mats: list[int] = []

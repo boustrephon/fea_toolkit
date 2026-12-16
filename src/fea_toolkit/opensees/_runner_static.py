@@ -165,7 +165,9 @@ class StaticRunnerMixin:
             Dict with ``"nodal_displacements"`` (``{node_id: [dx,dy,dz,rx,ry,rz]}``)
             and - when *extract_reactions* is true - ``"reactions"``
             (``{node_id: {fx, fy, fz, mx, my, mz}}``) plus
-            ``"load_reaction_check"``.
+            ``"load_reaction_check"``.  Soil/foundation point-spring ground-node
+            reactions are folded into the model node each spring anchors, so the
+            summed reactions include the spring forces.
 
         Note:
             Element end forces are **not** returned here.  Call
@@ -427,6 +429,23 @@ class StaticRunnerMixin:
                     }
                 except Exception:
                     continue
+
+            # Soil/foundation point springs (``zeroLength`` springs to a fixed
+            # ground node) are supports too.  Their ground-node reactions must be
+            # folded into the model node they anchor, otherwise the reaction sum
+            # omits the bulk of the lateral resistance and the load/reaction
+            # summary reports a spurious imbalance (and a phantom X resultant).
+            for node_id, ground_tag in getattr(self, "_spring_ground_tags", []):
+                try:
+                    rxn = ops.nodeReaction(ground_tag)
+                except Exception:
+                    continue
+                entry = result["reactions"].setdefault(
+                    node_id,
+                    {"fx": 0.0, "fy": 0.0, "fz": 0.0, "mx": 0.0, "my": 0.0, "mz": 0.0},
+                )
+                for i, key in enumerate(("fx", "fy", "fz", "mx", "my", "mz")):
+                    entry[key] += rxn[i]
 
         # ── Gravity load/reaction sanity check ──────────────────
         if extract_reactions and (

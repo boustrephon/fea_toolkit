@@ -190,6 +190,36 @@ def test_builder_emits_zerolength_supports():
     assert len(ops.getEleTags()) == 1
 
 
+def test_reaction_sum_includes_soil_spring_forces():
+    """A lateral load carried by a soil spring is included in the reactions.
+
+    The static reaction extraction folds each soil spring's ground-node
+    reaction back onto the model node it anchors, so a load resisted by a
+    foundation spring still balances in the reaction sum — without this the
+    reaction omits the spring force and reports a phantom imbalance.
+    """
+    from fea_toolkit._cqc import sum_reactions_with_overturning
+    from fea_toolkit.model.sap_data import JointLoad
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+
+    md = _model(
+        nodes={"1": _node("1", 1, 0, 0, 0)},
+        # UX left free so the soil spring alone carries the lateral load.
+        restraints={"1": Restraint([0, 1, 1, 1, 1, 1])},
+        point_springs={"PS": PointSpring(name="PS", stiffness={"UX": 100.0})},
+        point_assigns={"1": "PS"},
+    )
+    md.joint_loads = [JointLoad(pattern="W", node_id="1", fx=100.0)]
+    mm = _run(md)
+    ab = AnalysisBuilder(mm, {"verbose": False})
+    ab.build_domain()
+    ab.create_loads()
+    result = ab.run_static_analysis(pattern_scales={"W": 1.0}, extract_reactions=True)
+    summed = sum_reactions_with_overturning(result["reactions"], mm.nodes)
+    assert summed["fx"] == pytest.approx(-100.0)
+    assert summed["fy"] == pytest.approx(0.0)
+
+
 def test_builder_skips_springs_when_disabled():
     import openseespy.opensees as ops
 
