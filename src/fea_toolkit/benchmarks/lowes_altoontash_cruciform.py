@@ -507,9 +507,7 @@ def pushover_backbone(ops, joint_type: str = "composed", dmax: float = 100.0, ds
             returns the already-completed prefix as a normal result.
     """
     build_frame(ops, joint_type)
-    ops.fix(1, 1, 1, 0)  # pinned column base
-    ops.fix(3, 0, 1, 0)  # beam tip rollers
-    ops.fix(8, 0, 1, 0)
+    _fix_planar(ops)
     _apply_gravity(ops)
     _setup_lateral(ops)
     ops.integrator("DisplacementControl", 10, 1, dstep)
@@ -525,6 +523,76 @@ def pushover_backbone(ops, joint_type: str = "composed", dmax: float = 100.0, ds
         drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
         shears.append(abs(_base_shear(ops)) / 1000.0)
     peak = max(shears) if shears else 0.0
+    return drifts, shears, peak
+
+
+def _fix_planar(ops):
+    """Restrain the column base and beam-tip rollers (2D, ``ndf=3``)."""
+    ops.fix(1, 1, 1, 0)  # pinned column base
+    ops.fix(3, 0, 1, 0)  # beam tip rollers
+    ops.fix(8, 0, 1, 0)
+
+
+def _run_cyclic_driver(
+    ops,
+    name,
+    build,
+    fix,
+    gravity,
+    lateral_setup,
+    base_shear,
+    joint_type,
+    peaks,
+    dstep,
+    budget,
+):
+    """Shared reversed-cyclic driver for the 2D and planar-3D cruciforms.
+
+    Builds the frame, applies its fixities and gravity, then drives one full
+    push-reverse-reload cycle at each amplitude with a displacement-controlled
+    step-halving fallback (down to ``dstep/16``) and a per-target step budget.
+    ``build`` / ``fix`` / ``gravity`` / ``lateral_setup`` / ``base_shear`` are
+    the domain-specific helpers (2D vs 3D); ``name`` labels the stall messages.
+    ``drifts`` and ``base_shears_kN`` are signed.
+    """
+    build(ops, joint_type)
+    fix(ops)
+    gravity(ops)
+    lateral_setup(ops)
+
+    drifts = []
+    shears = []
+
+    def take_step(direction):
+        step = dstep
+        while True:
+            ops.integrator("DisplacementControl", 10, 1, direction * step)
+            if ops.analyze(1) == 0:
+                drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
+                shears.append(base_shear(ops) / 1000.0)
+                return True
+            if step <= dstep / 16:
+                return False
+            step /= 2.0
+
+    for amp in peaks:
+        for target in (amp, -amp, amp):
+            used = 0
+            while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
+                direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
+                if not take_step(direction):
+                    raise RuntimeError(
+                        f"{name} stalled: cannot reach target {target} mm at "
+                        f"amplitude {amp} mm (take_step exhausted the step-halving fallback)"
+                    )
+                used += 1
+                if used > budget:
+                    raise RuntimeError(
+                        f"{name} stalled: exceeded the {budget}-step budget "
+                        f"reaching target {target} mm at amplitude {amp} mm"
+                    )
+
+    peak = max(abs(v) for v in shears) if shears else 0.0
     return drifts, shears, peak
 
 
@@ -548,47 +616,19 @@ def run_cyclic(
             fallback, or the per-target step budget is exhausted -- a stalled
             run never silently returns partial data.
     """
-    build_frame(ops, joint_type)
-    ops.fix(1, 1, 1, 0)
-    ops.fix(3, 0, 1, 0)
-    ops.fix(8, 0, 1, 0)
-    _apply_gravity(ops)
-    _setup_lateral(ops)
-
-    drifts = []
-    shears = []
-
-    def take_step(direction):
-        step = dstep
-        while True:
-            ops.integrator("DisplacementControl", 10, 1, direction * step)
-            if ops.analyze(1) == 0:
-                drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
-                shears.append(_base_shear(ops) / 1000.0)
-                return True
-            if step <= dstep / 16:
-                return False
-            step /= 2.0
-
-    for amp in peaks:
-        for target in (amp, -amp, amp):
-            used = 0
-            while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
-                direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
-                if not take_step(direction):
-                    raise RuntimeError(
-                        f"run_cyclic stalled: cannot reach target {target} mm at "
-                        f"amplitude {amp} mm (take_step exhausted the step-halving fallback)"
-                    )
-                used += 1
-                if used > budget:
-                    raise RuntimeError(
-                        f"run_cyclic stalled: exceeded the {budget}-step budget "
-                        f"reaching target {target} mm at amplitude {amp} mm"
-                    )
-
-    peak = max(abs(v) for v in shears) if shears else 0.0
-    return drifts, shears, peak
+    return _run_cyclic_driver(
+        ops,
+        name="run_cyclic",
+        build=build_frame,
+        fix=_fix_planar,
+        gravity=_apply_gravity,
+        lateral_setup=_setup_lateral,
+        base_shear=_base_shear,
+        joint_type=joint_type,
+        peaks=peaks,
+        dstep=dstep,
+        budget=budget,
+    )
 
 
 def hysteresis_metrics(drifts, shears):
@@ -799,8 +839,9 @@ def _setup_lateral_3d(ops):
 
     The 3D mirror of :func:`_setup_lateral`: a +x unit load at the column top
     (node 10, six DOFs) followed by the displacement-controlled static analysis.
-    The integrator itself is set by the caller (``pushover_backbone_3d`` uses a
-    fixed ``dstep``; ``run_cyclic_3d`` sets it per step for its halving fallback).
+    The integrator itself is set by the caller — ``pushover_backbone_3d`` uses a
+    fixed ``dstep``, while ``run_cyclic_3d`` sets it per step through the shared
+    :func:`_run_cyclic_driver` (for its step-halving fallback).
     """
     ops.timeSeries("Linear", 1)
     ops.pattern("Plain", 1, 1)
@@ -880,42 +921,16 @@ def run_cyclic_3d(
         RuntimeError: If a step cannot converge even after the step-halving
             fallback, or the per-target step budget is exhausted.
     """
-    build_frame_3d(ops, joint_type)
-    _fix_planar_3d(ops)
-    _apply_gravity_3d(ops)
-    _setup_lateral_3d(ops)
-
-    drifts = []
-    shears = []
-
-    def take_step(direction):
-        step = dstep
-        while True:
-            ops.integrator("DisplacementControl", 10, 1, direction * step)
-            if ops.analyze(1) == 0:
-                drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
-                shears.append(_base_shear_3d(ops) / 1000.0)
-                return True
-            if step <= dstep / 16:
-                return False
-            step /= 2.0
-
-    for amp in peaks:
-        for target in (amp, -amp, amp):
-            used = 0
-            while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
-                direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
-                if not take_step(direction):
-                    raise RuntimeError(
-                        f"run_cyclic_3d stalled: cannot reach target {target} mm at "
-                        f"amplitude {amp} mm (take_step exhausted the step-halving fallback)"
-                    )
-                used += 1
-                if used > budget:
-                    raise RuntimeError(
-                        f"run_cyclic_3d stalled: exceeded the {budget}-step budget "
-                        f"reaching target {target} mm at amplitude {amp} mm"
-                    )
-
-    peak = max(abs(v) for v in shears) if shears else 0.0
-    return drifts, shears, peak
+    return _run_cyclic_driver(
+        ops,
+        name="run_cyclic_3d",
+        build=build_frame_3d,
+        fix=_fix_planar_3d,
+        gravity=_apply_gravity_3d,
+        lateral_setup=_setup_lateral_3d,
+        base_shear=_base_shear_3d,
+        joint_type=joint_type,
+        peaks=peaks,
+        dstep=dstep,
+        budget=budget,
+    )
