@@ -818,3 +818,35 @@ def test_per_member_integration_points_override_global():
         assert sum(1 for _r, sec in emitted.values() if sec == "BEAM") == 1
     finally:
         ops.wipe()
+
+
+def test_nonlinear_beam_column_rejects_non_lobatto_integration():
+    """``nonlinearBeamColumn`` is Lobatto-only: a non-Lobatto rule is rejected.
+
+    The legacy ``nonlinearBeamColumn`` command takes an integration-point count
+    (implicitly Lobatto), not a ``beamIntegration`` rule — so a
+    ``beam_integration`` other than the default ``"Lobatto"`` must raise instead
+    of silently substituting Lobatto (the previous behavior).
+    """
+    import openseespy.opensees as ops
+
+    from examples.sample_model import make_rc_frame_model
+    from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
+    from fea_toolkit.opensees.preprocessor import preprocess_model
+
+    md = make_rc_frame_model()
+    cfg = {
+        "create_fiber_sections": True,
+        "use_elastic_sections": False,
+        "element_type": "nonlinearBeamColumn",
+        "beam_integration": "Legendre",
+        "verbose": False,
+    }
+    ops.wipe()
+    try:
+        mm = preprocess_model(md, cfg)
+        builder = AnalysisBuilder(mm, cfg)
+        with pytest.raises(ValueError, match=r"nonlinearBeamColumn.*Lobatto"):
+            builder.build_domain()
+    finally:
+        ops.wipe()

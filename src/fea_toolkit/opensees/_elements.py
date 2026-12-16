@@ -1284,6 +1284,14 @@ class ElementMixin:
             elem_type = _props.element_type
         if _props is not None and _props.num_integration_points > 0:
             n_ip = _props.num_integration_points
+        # Resolve the integration rule up front (P61): the global
+        # ``beam_integration`` setting, overridden per-member by
+        # ``integration_type``.  ``nonlinearBeamColumn`` honours it too — a
+        # non-Lobatto request must not be silently replaced by the old-style
+        # Lobatto signature in the branch below.
+        integration = self.config.get("beam_integration", "Lobatto")
+        if _props is not None and _props.integration_type:
+            integration = _props.integration_type
         if elem_type == "elasticBeamColumn":
             ops.element(elem_type, tag, *[ni.node_tag, nj.node_tag], sec_tag, transf_tag)
         elif elem_type == "ElasticTimoshenkoBeam":
@@ -1338,17 +1346,25 @@ class ElementMixin:
         else:
             # Classic force-based ``nonlinearBeamColumn`` uses the old-style
             # signature (tag, iNode, jNode, nIPs, secTag, transfTag) with an
-            # explicit integration-point count — no ``beamIntegration`` rule.
-            # Its state determination needs a *small* point count near plastic
-            # hinges (the Lowes--Altoontash benchmark uses 2–3 on its beams;
-            # 5 stalls the element), so it bypasses the new-style
-            # ``beamIntegration`` path below.
+            # explicit integration-point count — that form is Lobatto-only (the
+            # element has no ``beamIntegration`` variant).  Its state
+            # determination needs a *small* point count near plastic hinges
+            # (the Lowes--Altoontash benchmark uses 2–3 on its beams; 5 stalls
+            # the element), so under the default Lobatto rule it bypasses the
+            # new-style ``beamIntegration`` path below.  A non-Lobatto rule (the
+            # global ``beam_integration`` or a per-member ``integration_type``)
+            # is rejected rather than silently substituted by Lobatto.
             if elem_type == "nonlinearBeamColumn":
+                if integration != "Lobatto":
+                    raise ValueError(
+                        f"element_type='nonlinearBeamColumn' supports only Lobatto "
+                        f"integration (its legacy signature takes an "
+                        f"integration-point count, not a beamIntegration rule); got "
+                        f"{integration!r}.  Use element_type='forceBeamColumn' to "
+                        f"select {integration!r} integration."
+                    )
                 ops.element(elem_type, tag, ni.node_tag, nj.node_tag, n_ip, sec_tag, transf_tag)
                 return
-            integration = self.config.get("beam_integration", "Lobatto")
-            if _props is not None and _props.integration_type:
-                integration = _props.integration_type
             if elem_type in _GEOM_NL_FIBER_ELEMENTS:
                 # In-basic-system geometric nonlinearity wants Gauss-Legendre
                 # with several points to resolve the P-δ bow (the P52 note).
