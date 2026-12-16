@@ -33,6 +33,7 @@ from __future__ import annotations
 
 import math
 from pathlib import Path
+from typing import Optional
 
 # ── Specimen geometry (SI: m) ──
 DIAMETER = 1.22
@@ -332,7 +333,11 @@ def run_matrix() -> list[dict]:
     return rows
 
 
-def run_sequence(damping_ratio: float = 0.02, concrete_ec_factor: float = 0.6) -> list[dict]:
+def run_sequence(
+    damping_ratio: float = 0.02,
+    concrete_ec_factor: float = 0.6,
+    damping_type: str = "mass",
+) -> list[dict]:
     """Run the six tests **in sequence** on one column (no repair between runs).
 
     The column is built and gravity-loaded once, then each record is imposed as
@@ -349,12 +354,18 @@ def run_sequence(damping_ratio: float = 0.02, concrete_ec_factor: float = 0.6) -
     ops.model("basic", "-ndm", 3, "-ndf", 6)
     base, top = build_column(concrete_ec_factor)
 
-    # Rayleigh damping — mass-proportional at the first (fresh) mode.
+    # Rayleigh damping — anchored at the first (fresh) mode.
     ops.constraints("Plain")
     ops.numberer("Plain")
     ops.system("FullGeneral")
     eig = ops.eigen(1)
-    alpha_m = 2.0 * damping_ratio * math.sqrt(eig[0])
+    w1 = math.sqrt(eig[0])
+    if damping_type == "stiffness":
+        alpha_m = 0.0
+        beta_k = 2.0 * damping_ratio / w1
+    else:
+        alpha_m = 2.0 * damping_ratio * w1
+        beta_k = 0.0
 
     # Gravity (once), then hold it and set the damping.
     ops.timeSeries("Linear", 100)
@@ -369,7 +380,7 @@ def run_sequence(damping_ratio: float = 0.02, concrete_ec_factor: float = 0.6) -
     ops.analysis("Static")
     ops.analyze(1)
     ops.loadConst("-time", 0.0)
-    ops.rayleigh(alpha_m, 0.0, 0.0, 0.0)
+    ops.rayleigh(alpha_m, beta_k, 0.0, 0.0)
 
     rows: list[dict] = []
     for i, (name, rec, scale, d_meas, m_meas, v_meas) in enumerate(PEER2015_01_TESTS):
@@ -428,3 +439,48 @@ def run_sequence(damping_ratio: float = 0.02, concrete_ec_factor: float = 0.6) -
 
     ops.wipe()
     return rows
+
+
+def write_manifest(path: Optional[str] = None) -> str:
+    """Write the six-test comparison manifest (fresh matrix + damage sequence).
+
+    The manifest is the repository-safe record the Quarto report reads: it
+    captures the calibrated parameters, the specimen geometry, and the
+    model-vs-measured peak drift, base shear and base moment for both the fresh
+    per-record matrix and the damage-accumulating sequence.  Written to
+    ``docs/assets/peer2015_01/peer2015_01_metrics.json`` by default.
+    """
+    import json
+
+    if path is None:
+        root = (
+            Path(__file__).resolve().parent.parent.parent.parent / "docs" / "assets" / "peer2015_01"
+        )
+        root.mkdir(parents=True, exist_ok=True)
+        path = root / "peer2015_01_metrics.json"
+    payload = {
+        "calibration": {"damping_ratio": 0.02, "concrete_ec_factor": 0.6},
+        "specimen": {
+            "diameter_m": DIAMETER,
+            "clear_height_m": CLEAR_HEIGHT,
+            "cover_m": COVER,
+            "n_bars": N_BARS,
+            "bar_diameter_m": DB_LONG,
+            "hoop_diameter_m": DB_HOOP,
+            "hoop_spacing_m": HOOP_SPACING,
+            "fc_pa": FC,
+            "fy_long_pa": FY_LONG,
+            "fy_hoop_pa": FY_HOOP,
+            "axial_load_n": AXIAL_LOAD,
+            "mass_kg": SUPERSTRUCTURE_MASS,
+        },
+        "tests": [
+            {"name": n, "record": r, "scale": s, "drift": d, "shear": v, "moment": m}
+            for n, r, s, d, m, v in PEER2015_01_TESTS
+        ],
+        "matrix": run_matrix(),
+        "sequence": run_sequence(),
+    }
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(payload, f, indent=2)
+    return str(path)

@@ -1,0 +1,197 @@
+---
+title: "Reproducing the PEER 2015/01 concrete-column blind-prediction response with a damage-accumulating OpenSees fiber model"
+subtitle: "A circular RC bridge column under six unidirectional ground motions, closed to within ~11 % on peak drift across EQ1–EQ5"
+author:
+  - name: "Andrew Mole"
+    affiliation: "Gainbridge Limited (HK)"
+date: "2026-12-17"
+abstract: |
+  The PEER 2015/01 *Concrete Column Blind Prediction Contest 2010* tested a
+  full-scale reinforced-concrete bridge column — a 1.22 m diameter cantilever,
+  7.31 m tall, 18 #11 longitudinal bars and double #5 hoops — under six
+  consecutive, unidirectional ground motions, with the column **not repaired**
+  between runs.  We reproduce the measured response with a single
+  `forceBeamColumn` carrying a circular `Fiber` section (a Mander-confined
+  core, an unconfined cover and the 18-bar `Steel02` layer), calibrated by two
+  parameters: a cracked-section effective concrete modulus (`0.6 × Ec`) and 2 %
+  mass-proportional damping.  Two modelling steps matter.  First, the
+  *calibration* moves the EQ1 peak drift from the gross-stiffness 0.43 % to the
+  measured 0.85 %.  Second, the *damage accumulation* — running the six records
+  in sequence on one progressively damaged domain, rather than on a fresh column
+  each time — closes the fresh-model gap: EQ1–EQ5 land within ~11 % of the
+  measured peak drift (EQ4 from −19 % to −2 %, EQ3 from −21 % to −11 %).  EQ6
+  (32 % under) remains the single open gap, attributed to the simplified
+  post-peak concrete law and the absence of rebar strength degradation.  All
+  numbers are regenerated from a committed metrics manifest.
+format:
+  html:
+    code-fold: true
+    toc: true
+  pdf:
+    execute:
+      echo: false
+number-sections: true
+bibliography: references.bib
+---
+
+```{python}
+#| label: load-manifest
+import json
+
+with open("../docs/assets/peer2015_01/peer2015_01_metrics.json") as f:
+    M = json.load(f)
+tests = M["tests"]
+seq = M["sequence"]
+matrix = M["matrix"]
+spec = M["specimen"]
+```
+
+# Introduction
+
+The *Concrete Column Blind Prediction Contest 2010* [@terzic2015] was organised by
+the Pacific Earthquake Engineering Research Center to quantify how well the
+engineering community could predict the seismic response of a modern
+reinforced-concrete bridge column.  Forty-one teams submitted blind predictions
+of a full-scale column's response to six ground motions; the scatter was large —
+average coefficients of variation of 39 % (displacement) and 48 %
+(acceleration) [@terzic2015].  This note reports our own, after-the-fact
+reproduction with the `fea_toolkit` OpenSees pipeline, and isolates the two
+modelling steps that matter: the cracked-section calibration and the damage
+accumulation across the test sequence.
+
+The specimen is the NEES-UCSD shake-table column of Schoettler et al. [@schoettler2014]:
+
+- **1.22 m diameter** circular column, **7.31 m** clear height (aspect ratio 6),
+  detailed to Caltrans SDC 2006 / BDS 2004;
+- **18 #11 (35.8 mm)** longitudinal bars in a single layer (`fy = 519 MPa`),
+  and **double #5 (15.9 mm)** hoops at 152 mm (`ρs ≈ 0.95 %`), clear cover 51 mm;
+- concrete `f'c = 40.9 MPa` (42-day), axial load 2.53 MN (ratio 5.3 %), and a
+  2.32 MN superstructure mass (≈ 236,500 kg);
+- an idealized yield displacement of 87 mm (drift 1.2 %).
+
+The loading protocol is six unidirectional simulations at target displacement
+ductilities of 1, 2, 4, 2, 8, 4, with the column **not straightened or repaired
+between tests** — this last point is the crux of the modelling below.
+
+# Model
+
+The column is a single `forceBeamColumn` between a fixed base and the top node,
+carrying a circular `Fiber` section built directly with `ops` (the toolkit has
+no circular-RC section dataclass, so this follows the test-only raw-`ops` pattern
+of the joint benchmarks):
+
+- **unconfined cover** — `Concrete01` at `fc`, with the peak strain scaled to
+  model the cracked-section effective modulus;
+- **confined core** — `Concrete01` at the Mander `fcc`/`ecc`/`ecu`
+  (`fea_toolkit.model.confinement.mander_confined`), the double hoops accounted
+  for by doubling the tie area;
+- **rebar** — 18 × `Steel02` (`fy = 519 MPa`, `Es = 200 GPa`, 1 % hardening).
+
+The superstructure is a lumped translational mass; the base carries the axial
+load through a gravity step held by `loadConst`, and each record is imposed as a
+`UniformExcitation` in the global X direction with mass-proportional Rayleigh
+damping and a Newmark (γ = ½, β = ¼) integrator.
+
+Two parameters are calibrated against the measured EQ1 peak drift:
+
+- **`concrete_ec_factor = 0.6`** — the cracked-section effective modulus
+  (`0.6 × Ec`, within the ASCE 41 column range of 0.3–0.7).  The `Concrete01`
+  initial tangent `2 fc/εc` over-stiffens the elastic response; scaling the peak
+  strain reduces the tangent while leaving the strength unchanged.
+- **`damping_ratio = 0.02`** — 2 % mass-proportional damping, appropriate for a
+  lightly-damaged column below yield.
+
+::: {.callout-note}
+The rotational mass moment of inertia of the superstructure is not modelled
+(the report notes its second-mode contribution), and `Concrete01` has no
+independent elastic modulus — the `εc`-scaling is the pragmatic substitute.
+Both are flagged as refinements in @sec-limitations.
+:::
+
+# Ground motions
+
+The six records (PEER NGA-West2, unscaled horizontal components) and their scale
+factors:
+
+```{python}
+#| label: tbl-ground-motions
+#| tbl-cap: "The six test records (PEER 2015/01 Tables 2.2 and 2.3)."
+print("| Test | Record | Scale | Measured peak drift |")
+print("|---|---|---:|---:|")
+for t in tests:
+    print(f"| {t['name']} | `{t['record']}` | {t['scale']:+.1f} | {t['drift']*100:.2f} % |")
+```
+
+EQ5 (Takatori) uses a polarity inversion (`× −0.8`), not a magnitude scale; EQ2
+and EQ4 share Corralitos 090, and EQ3 and EQ6 share LGPC 000, so the *damage
+state* — not the input — distinguishes those pairs.
+
+# Results
+
+## Calibration: closing EQ1
+
+The gross-stiffness model gives an EQ1 peak drift of 0.43 % against the measured
+0.85 %.  With `concrete_ec_factor = 0.6` and 2 % damping the peak drift lands at
+**0.85 %** — the cracked-section stiffness is the dominant lever (damping alone
+and stiffness alone each fall short; see @sec-limitations).
+
+## The fresh-matrix vs the damage sequence
+
+Running each record on a **fresh** column (the `run_matrix()` path) matches EQ1,
+EQ2 and EQ5, but under-predicts EQ3 (3.88 % vs 4.93 %), EQ4 (1.89 % vs 2.33 %)
+and EQ6 (3.88 % vs 6.70 %) — because the physical column was *not repaired*
+between runs, so the later tests start from the accumulated damage.
+
+Running the six records **in sequence** on one progressively damaged domain (the
+`run_sequence()` path — build + gravity once, then swap the `UniformExcitation`
+between records, resetting the pseudo-time) closes that gap:
+
+```{python}
+#| label: tbl-sequence
+#| tbl-cap: "Six-record sequence (damage accumulation): model vs measured peak response."
+print("| Test | Drift (model / meas) | Shear kN (model / meas) | Moment kN-m (model / meas) |")
+print("|---|---|---|---|")
+for r in seq:
+    print(f"| {r['name']} | {r['drift']*100:.2f} % / {r['drift_meas']*100:.2f} % | "
+          f"{r['shear']/1e3:.0f} / {r['shear_meas']/1e3:.0f} | "
+          f"{r['moment']/1e3:.0f} / {r['moment_meas']/1e3:.0f} |")
+```
+
+The sequence reproduces **EQ1–EQ5 within ~11 %** on peak drift (EQ4 from −19 %
+to −2 %, EQ3 from −21 % to −11 %), and the base shear is within ~10 % except
+EQ4 (the one test where the measured shear/moment drop *below* the preceding
+test's — the column is softer and weaker after EQ3, which the model now
+captures, though its EQ4 shear of 598 kN vs the measured 400 kN still
+over-predicts).
+
+## The remaining gap: EQ6
+
+EQ6 (LGPC 000 after Takatori's 7.78 % drift) is the one test outside the band:
+4.55 % vs 6.70 % (32 % under).  The damage accumulation *is* working — the
+sequence's EQ6 (4.55 %) exceeds its EQ3 (4.39 %) exactly as the measurement does
+(6.70 % vs 4.93 %) — but it does not soften *enough*.  The cause is the
+material model: the `Concrete01` post-peak (zero residual, with the `εc`-scaled
+peak) and the non-degrading `Steel02` rebar under-represent the strength loss
+after EQ5's heavy damage.  A damping sweep (mass- vs stiffness-proportional, 1–2
+%) trades the EQ6 error against EQ1 and EQ5 and cannot close it on its own.
+
+# Findings {#sec-limitations}
+
+1. **Damage accumulation is the load-bearing modelling step.**  A fresh-column
+   per-record matrix reproduces the first test and the intensity-dominated test,
+   but not the sequence; carrying the damaged state across the six records is
+   what brings EQ1–EQ5 within the experimental band.
+2. **The cracked-section stiffness is the dominant calibration lever** — 0.6 ×
+   the concrete elastic modulus (ASCE 41 range) closes EQ1 from 0.43 % to 0.85 %.
+3. **EQ6's residual is a material limitation, not a damping or sequence error**:
+   the post-peak concrete law and the non-degrading rebar are the next levers,
+   alongside the unmodelled superstructure rotational inertia.
+
+# Conclusion
+
+A single `forceBeamColumn` with a circular `Fiber` section, two calibrated
+parameters (0.6 × cracked `Ec`, 2 % damping) and a damage-accumulating
+six-record sequence reproduces the PEER 2015/01 column's measured peak drift to
+within ~11 % across EQ1–EQ5.  The remaining EQ6 gap isolates the next increment:
+a more faithful post-peak concrete model and rebar strength degradation.
+

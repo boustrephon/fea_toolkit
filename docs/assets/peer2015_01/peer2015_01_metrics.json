@@ -1,0 +1,218 @@
+{
+  "calibration": {
+    "damping_ratio": 0.02,
+    "concrete_ec_factor": 0.6
+  },
+  "specimen": {
+    "diameter_m": 1.22,
+    "clear_height_m": 7.31,
+    "cover_m": 0.051,
+    "n_bars": 18,
+    "bar_diameter_m": 0.0358,
+    "hoop_diameter_m": 0.0159,
+    "hoop_spacing_m": 0.152,
+    "fc_pa": 40900000.0,
+    "fy_long_pa": 519000000.0,
+    "fy_hoop_pa": 454000000.0,
+    "axial_load_n": 2530000.0,
+    "mass_kg": 236574.16141087937
+  },
+  "tests": [
+    {
+      "name": "EQ1",
+      "record": "RSN737_LOMAP_AGW090.AT2",
+      "scale": 1.0,
+      "drift": 0.0085,
+      "shear": 500000.0,
+      "moment": 3930000.0
+    },
+    {
+      "name": "EQ2",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.0182,
+      "shear": 698000.0,
+      "moment": 5865000.0
+    },
+    {
+      "name": "EQ3",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.0493,
+      "shear": 877000.0,
+      "moment": 6600000.0
+    },
+    {
+      "name": "EQ4",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.0233,
+      "shear": 400000.0,
+      "moment": 3700000.0
+    },
+    {
+      "name": "EQ5",
+      "record": "RSN1120_KOBE_TAK000.AT2",
+      "scale": -0.8,
+      "drift": 0.0778,
+      "shear": 813000.0,
+      "moment": 7215000.0
+    },
+    {
+      "name": "EQ6",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.067,
+      "shear": 766000.0,
+      "moment": 6506000.0
+    }
+  ],
+  "matrix": [
+    {
+      "name": "EQ1",
+      "record": "RSN737_LOMAP_AGW090.AT2",
+      "scale": 1.0,
+      "drift": 0.008473324656913478,
+      "drift_meas": 0.0085,
+      "shear": 487547.487835235,
+      "shear_meas": 500000.0,
+      "moment": 3563972.136089408,
+      "moment_meas": 3930000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ2",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.01894580116869,
+      "drift_meas": 0.0182,
+      "shear": 696636.9879213143,
+      "shear_meas": 698000.0,
+      "moment": 5092047.976537151,
+      "moment_meas": 5865000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ3",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.038833066507916084,
+      "drift_meas": 0.0493,
+      "shear": 783501.5168819014,
+      "shear_meas": 877000.0,
+      "moment": 5727396.088406392,
+      "moment_meas": 6600000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ4",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.01894580116869,
+      "drift_meas": 0.0233,
+      "shear": 696636.9879213143,
+      "shear_meas": 400000.0,
+      "moment": 5092047.976537151,
+      "moment_meas": 3700000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ5",
+      "record": "RSN1120_KOBE_TAK000.AT2",
+      "scale": -0.8,
+      "drift": 0.07540612544506427,
+      "drift_meas": 0.0778,
+      "shear": 804424.9868794719,
+      "shear_meas": 813000.0,
+      "moment": 5880346.977139661,
+      "moment_meas": 7215000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ6",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.038833066507916084,
+      "drift_meas": 0.067,
+      "shear": 783501.5168819014,
+      "shear_meas": 766000.0,
+      "moment": 5727396.088406392,
+      "moment_meas": 6506000.0,
+      "converged": true
+    }
+  ],
+  "sequence": [
+    {
+      "name": "EQ1",
+      "record": "RSN737_LOMAP_AGW090.AT2",
+      "scale": 1.0,
+      "drift": 0.00847332465691346,
+      "drift_meas": 0.0085,
+      "shear": 487547.48783523444,
+      "shear_meas": 500000.0,
+      "moment": 3563972.1360894036,
+      "moment_meas": 3930000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ2",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.01923187107069902,
+      "drift_meas": 0.0182,
+      "shear": 701428.0331393448,
+      "shear_meas": 698000.0,
+      "moment": 5127348.714480789,
+      "moment_meas": 5865000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ3",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.043902493492619245,
+      "drift_meas": 0.0493,
+      "shear": 799172.4742639423,
+      "shear_meas": 877000.0,
+      "moment": 5841950.785770956,
+      "moment_meas": 6600000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ4",
+      "record": "RSN753_LOMAP_CLS090.AT2",
+      "scale": 1.0,
+      "drift": 0.022925295838089298,
+      "drift_meas": 0.0233,
+      "shear": 597621.3113229403,
+      "shear_meas": 400000.0,
+      "moment": 4368611.78577071,
+      "moment_meas": 3700000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ5",
+      "record": "RSN1120_KOBE_TAK000.AT2",
+      "scale": -0.8,
+      "drift": 0.07318994943185637,
+      "drift_meas": 0.0778,
+      "shear": 813961.7336020792,
+      "shear_meas": 813000.0,
+      "moment": 5950060.288522875,
+      "moment_meas": 7215000.0,
+      "converged": true
+    },
+    {
+      "name": "EQ6",
+      "record": "RSN779_LOMAP_LGP000.AT2",
+      "scale": 1.0,
+      "drift": 0.04552254399168729,
+      "drift_meas": 0.067,
+      "shear": 764666.0659295378,
+      "shear_meas": 766000.0,
+      "moment": 5589708.941959662,
+      "moment_meas": 6506000.0,
+      "converged": true
+    }
+  ]
+}
