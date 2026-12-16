@@ -43,6 +43,27 @@ def test_load_items_are_labelled_by_pattern_and_target():
     assert [label for label, _ in items] == ["WIND @ 1"]
 
 
+def test_frame_point_loads_appear_as_their_own_group():
+    from fea_toolkit.model.sap_data import FramePointLoad
+
+    md = make_sample_model()
+    assert not md.frame_point_loads
+    md.frame_point_loads.append(
+        FramePointLoad(
+            pattern="POINT",
+            frame_id="1",
+            direction="Gravity",
+            load_type="Force",
+            value=10000.0,
+            rdist=1.0 / 3.0,
+            dist=1.0 / 3.0,
+        )
+    )
+    group = _by_label(md)["Frame Point Loads"]
+    assert group.count == 1
+    assert [label for label, _ in group.load_items()] == ["POINT @ 1"]
+
+
 def test_element_label_prefers_the_entity_id():
     md = make_sample_model()
     frame = next(iter(md.frame_elements.values()))

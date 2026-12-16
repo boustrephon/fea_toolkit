@@ -47,6 +47,7 @@ _COLLECTIONS = frozenset(
         "links",
         "joint_loads",
         "frame_dist_loads",
+        "frame_point_loads",
         "area_uniform_loads",
         "frame_gravity_loads",
         "area_gravity_loads",

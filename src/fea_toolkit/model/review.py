@@ -396,6 +396,7 @@ def _inventory(md: SAPModelData) -> dict[str, int]:
         "load_patterns": len(md.load_patterns),
         "joint_loads": len(md.joint_loads),
         "frame_distributed_loads": len(md.frame_dist_loads),
+        "frame_point_loads": len(md.frame_point_loads),
         "frame_gravity_loads": len(md.frame_gravity_loads),
         "area_uniform_loads": len(md.area_uniform_loads),
         "area_gravity_loads": len(md.area_gravity_loads),

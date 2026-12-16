@@ -79,6 +79,7 @@ _DICT_GROUPS = (
 _LIST_GROUPS = (
     ("joint_loads", "Joint Loads", "load"),
     ("frame_dist_loads", "Frame Distributed Loads", "load"),
+    ("frame_point_loads", "Frame Point Loads", "load"),
     ("area_uniform_loads", "Area Uniform Loads", "load"),
     ("frame_gravity_loads", "Frame Gravity Loads", "load"),
     ("area_gravity_loads", "Area Gravity Loads", "load"),
