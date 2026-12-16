@@ -183,6 +183,15 @@ _SELECT_NODE_COLOR = (1.0, 1.0, 0.0)  # selected node — the same yellow cue
 _ALL_LOADS_LABEL = "All loads"
 _ALL_LOADS_DATA = "<fea_toolkit:all-loads>"
 
+#: A ``LoadSource.kind`` -> model-tree group key, the reverse of the load-source
+#: combo.  Used to mirror a load-source selection back into the Model Tree
+#: (``load_cases`` / ``load_combinations`` / ``load_patterns``).
+_LOAD_SOURCE_GROUPS = {
+    "case": "load_cases",
+    "combination": "load_combinations",
+    "pattern": "load_patterns",
+}
+
 #: Model-tree group key -> render category, the reverse of
 #: ``controllers.selection.CATEGORY_GROUPS`` (which maps render category ->
 #: group key).  Used to turn selected tree rows back into a highlight / a
@@ -3190,6 +3199,9 @@ class MainWindow(QMainWindow):
             return
         self._inspector.show_object(entity)
         self._highlight_entity(entity)
+        name = self._load_entity_name(entity)
+        if name is not None:
+            self._select_load_source(name)
 
     def _activate_view(self, view: View) -> None:
         """Display the scene *view* names, without disturbing the tree.
@@ -4257,6 +4269,62 @@ class MainWindow(QMainWindow):
             or self._actions["view.show_load_colours"].isChecked()
         ):
             self._refresh_display()
+        self._mirror_load_source_in_tree(name)
+
+    def _load_entity_name(self, entity) -> Optional[str]:
+        """The load-source name of a load pattern/case/combination entity, else ``None``.
+
+        Mirrors a Model Tree selection into the Display Settings' load source: a
+        :class:`~fea_toolkit.model.sap_data.LoadPattern` names its ``name``, a
+        :class:`~fea_toolkit.model.sap_data.LoadCase` its ``case_name`` and a
+        :class:`~fea_toolkit.model.sap_data.LoadCombination` its ``name`` — the
+        same names :func:`fea_toolkit.model.load_glyphs.list_load_sources` uses
+        as its source keys.
+        """
+        from ..model.sap_data import LoadCase, LoadCombination, LoadPattern
+
+        if isinstance(entity, LoadPattern):
+            return str(getattr(entity, "name", "") or "")
+        if isinstance(entity, LoadCase):
+            return str(getattr(entity, "case_name", "") or "")
+        if isinstance(entity, LoadCombination):
+            return str(getattr(entity, "name", "") or "")
+        return None
+
+    def _select_load_source(self, name: str) -> None:
+        """Select *name* in the load-source combo (remembered even while loads are hidden).
+
+        The combo is only populated while loads are shown, so the choice is
+        recorded on ``_display`` first and applied by :meth:`_load_source_factors`
+        on the next display; the combo itself is updated when it already lists
+        *name*.
+        """
+        if not name:
+            return
+        from dataclasses import replace
+
+        self._display = replace(self._display, load_source=name)
+        idx = self._load_source.findData(name)
+        if idx < 0 or self._load_source.currentData() == name:
+            return
+        self._load_source.blockSignals(True)
+        self._load_source.setCurrentIndex(idx)
+        self._load_source.blockSignals(False)
+        if (
+            self._actions["view.show_loads"].isChecked()
+            or self._actions["view.show_load_colours"].isChecked()
+        ):
+            self._refresh_display()
+
+    def _mirror_load_source_in_tree(self, name: str) -> None:
+        """Select the Model Tree row a load source *name* corresponds to (mirroring)."""
+        if name in ("", _ALL_LOADS_DATA):
+            return
+        kinds = getattr(self, "_load_source_kinds", {})
+        group = _LOAD_SOURCE_GROUPS.get(kinds.get(name, ""))
+        if group is None:
+            return
+        self._select_entity_in_tree(group, name)
 
     def _load_source_factors(self, model: Any) -> Optional[dict[str, float]]:
         """Populate the load-source combo for *model* and return the selected factors.
@@ -4276,14 +4344,19 @@ class MainWindow(QMainWindow):
         self._load_source.blockSignals(True)
         self._load_source.clear()
         self._load_source.addItem(_ALL_LOADS_LABEL, _ALL_LOADS_DATA)
+        self._load_source_kinds = {src.name: src.kind for src in sources}
         for src in sources:
             self._load_source.addItem(f"{src.kind.title()} · {src.name}", src.name)
+        resolved = False
         if desired:
             idx = self._load_source.findData(desired)
             if idx >= 0:
                 self._load_source.setCurrentIndex(idx)
-        if self._load_source.currentIndex() < 0:
-            self._load_source.setCurrentIndex(0)
+                resolved = True
+        if not resolved:
+            # ``addItem`` auto-selected "All loads" (index 0); it is an opt-in,
+            # not the startup default, so fall back to the first *source*.
+            self._load_source.setCurrentIndex(1 if self._load_source.count() > 1 else 0)
         self._load_source.blockSignals(False)
 
         selected = self._load_source.currentData()
