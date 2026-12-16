@@ -121,6 +121,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
         test=("test_benchmark_scott_fenves.py",),
     ),
     BenchmarkEntry(
+        id="peer2015_01_column",
+        title="PEER 2015/01 RC column (blind-prediction contest)",
+        structural_type="vertical cantilever",
+        load_type="modal/NLTHA",
+        tier="T3",
+        status="in_progress",
+        doc=("peer2015_01_column_benchmark.md",),
+        test=("test_benchmark_peer2015_01_column.py",),
+    ),
+    BenchmarkEntry(
         id="przemieniecki_paz_shear_building",
         title="Przemieniecki/Paz shear building + CQC",
         structural_type="shear building",

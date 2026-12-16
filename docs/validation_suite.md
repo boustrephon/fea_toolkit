@@ -22,7 +22,7 @@ related: [benchmark_register.md, benchmark_roadmap.md, report_generation.md, _pe
 |---|---|---|---|
 | 1 | **SAC Steel** (3/9/20-story) | steel MRF modal / NLTHA / IMK collapse | ✅ Done |
 | 2 | **Scott & Fenves (2006)** | `forceBeamColumn` + `HingeRadau` plastic-hinge integration | ⚠️ Partial (elastic + hardening) |
-| 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | ⚠️ Sourced |
+| 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | 🚧 In progress |
 
 ## Track 2 — Scott & Fenves (2006), `forceBeamColumn` + `HingeRadau`
 
@@ -72,8 +72,11 @@ section + `forceBeamColumn` path.  The report publishes the test results and the
 blind-prediction observations, so the measured column responses are the
 regression targets.
 
-**Status.** ⚠️ Sourced (2026-12-17) — not yet transcribed into a benchmark
-generator + test.
+**Status.** 🚧 In progress — the specimen is transcribed and the column builds
+(`benchmarks/peer2015_01_column.py`, circular fiber section + Mander core +
+18-bar layer); a modal smoke test reproduces the gross-stiffness period
+(0.61 s).  The transient comparison against the six ground-motion responses is
+the remaining work.
 
 > **Note — the original P2-dyn list was misattributed.**  The earlier
 > `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees
