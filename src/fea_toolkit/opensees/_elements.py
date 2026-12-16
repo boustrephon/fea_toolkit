@@ -1336,6 +1336,16 @@ class ElementMixin:
             ops.element("Truss", tag, ni.node_tag, nj.node_tag, _area, mat_tag)
             return
         else:
+            # Classic force-based ``nonlinearBeamColumn`` uses the old-style
+            # signature (tag, iNode, jNode, nIPs, secTag, transfTag) with an
+            # explicit integration-point count — no ``beamIntegration`` rule.
+            # Its state determination needs a *small* point count near plastic
+            # hinges (the Lowes--Altoontash benchmark uses 2–3 on its beams;
+            # 5 stalls the element), so it bypasses the new-style
+            # ``beamIntegration`` path below.
+            if elem_type == "nonlinearBeamColumn":
+                ops.element(elem_type, tag, ni.node_tag, nj.node_tag, n_ip, sec_tag, transf_tag)
+                return
             integration = self.config.get("beam_integration", "Lobatto")
             if _props is not None and _props.integration_type:
                 integration = _props.integration_type

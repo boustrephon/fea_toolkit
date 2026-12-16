@@ -662,19 +662,33 @@ def hysteresis_metrics(drifts, shears):
 
 
 # ═══════════════════════════════════════════════════════════════
-# 3D planar smoke test — native beamColumnJoint → BeamColumnJoint3d
+# 3D planar harness — the production-domain validation of the joint
 # ═══════════════════════════════════════════════════════════════
 
 
-def build_frame_3d(ops) -> FrameModel:
+def build_frame_3d(ops, joint_type: str = "native") -> FrameModel:
     """Build the PR1 cruciform as a planar 3D model (``ndm=3``, ``ndf=6``).
 
-    Identical geometry to :func:`build_frame`, but every node carries ``z = 0``,
-    the geometric transforms use the out-of-plane ``vecxz = (0, 0, 1)``, and the
-    joint is the *native* ``beamColumnJoint`` element, which dispatches to
-    ``BeamColumnJoint3d`` in the 3D domain.  The out-of-plane DOFs (``uz``,
-    ``rx``, ``ry``) are restrained by :func:`_fix_planar_3d` before analysis —
-    this is the toolkit's "planar 3D model" pattern (`.clinerules` §3.11).
+    Identical geometry to :func:`build_frame`, but every node carries ``z = 0``
+    and the geometric transforms use the out-of-plane ``vecxz = (0, 0, 1)``.
+    The joint is selected by ``joint_type`` exactly as in :func:`build_frame`;
+    the ``"native"`` choice emits the native ``beamColumnJoint`` element, which
+    dispatches to ``BeamColumnJoint3d`` in the 3D domain and reproduces the 2D
+    ``BeamColumnJoint2d`` response to the last digit.  The composed / rigid /
+    rotational builders *build* dimension-aware, but their ``rigidLink`` MPCs do
+    not converge in 3D with the force-based ``nonlinearBeamColumn`` members (the
+    ``ForceBeamColumn3d`` state determination fails on the first lateral step,
+    and a stiff-``elasticBeamColumn`` fallback is itself ill-conditioned at the
+    gravity stage — the same trade-off the production ``_create_rc_joints``
+    documents), so only ``"native"`` currently *runs* in 3D.  The out-of-plane
+    DOFs (``uz``, ``rx``, ``ry``) are restrained by :func:`_fix_planar_3d`
+    before analysis — this is the toolkit's "planar 3D model" pattern
+    (`.clinerules` §3.11).
+
+    Args:
+        ops: the OpenSeesPy module.
+        joint_type: one of ``"composed"``, ``"rigid"``, ``"rotational"`` or
+            ``"native"`` (the default — ``BeamColumnJoint3d``).
     """
     ops.model("basic", "-ndm", 3, "-ndf", 6)
 
@@ -705,10 +719,19 @@ def build_frame_3d(ops) -> FrameModel:
     ops.element("nonlinearBeamColumn", 5, 6, 7, 2, 2, 1)
     ops.element("nonlinearBeamColumn", 6, 7, 8, 3, 2, 1)
 
-    joint = build_native_joint(ops, 2, 6, 9, 5)
+    if joint_type == "composed":
+        joint = build_composed_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "rigid":
+        joint = build_rigid_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "rotational":
+        joint = build_rotational_joint(ops, 2, 6, 9, 5)
+    elif joint_type == "native":
+        joint = build_native_joint(ops, 2, 6, 9, 5)
+    else:
+        raise ValueError(f"unknown joint_type {joint_type!r}")
 
     return FrameModel(
-        joint_type="native",
+        joint_type=joint_type,
         joint=joint,
         column_bottom=1,
         column_top=10,
@@ -748,20 +771,13 @@ def _base_shear_3d(ops):
     return (r3 - r8) * BASE_SHEAR_L_BEAM / BASE_SHEAR_H_COL
 
 
-def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
-    """Build the planar 3D frame and run a monotonic lateral pushover.
+def _apply_gravity_3d(ops):
+    """Apply and hold the beam gravity load in the planar 3D domain.
 
-    Returns ``(drifts, base_shears_kN, peak_kN)`` exactly like
-    :func:`pushover_backbone`, for the native ``BeamColumnJoint3d`` joint.
-
-    Raises:
-        RuntimeError: If a push step fails to converge — a stalled run never
-            returns the already-completed prefix as a normal result.
+    The 3D mirror of :func:`_apply_gravity`: the same two 55 kN beam loads at
+    nodes 4 and 7, written with six DOFs so the load vector matches the
+    ``ndf=6`` domain.
     """
-    build_frame_3d(ops)
-    _fix_planar_3d(ops)
-
-    # ── Gravity (held) ──
     ops.timeSeries("Linear", 2)
     ops.pattern("Plain", 2, 2)
     ops.load(4, 0.0, -GRAVITY_LOAD, 0.0, 0.0, 0.0, 0.0)
@@ -777,13 +793,40 @@ def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
         raise RuntimeError("gravity analysis failed to converge")
     ops.loadConst("-time", 0.0)
 
-    # ── Lateral displacement-controlled push ──
+
+def _setup_lateral_3d(ops):
+    """Add the lateral reference load and the displacement-controlled analysis.
+
+    The 3D mirror of :func:`_setup_lateral`: a +x unit load at the column top
+    (node 10, six DOFs) followed by the displacement-controlled static analysis.
+    The integrator itself is set by the caller (``pushover_backbone_3d`` uses a
+    fixed ``dstep``; ``run_cyclic_3d`` sets it per step for its halving fallback).
+    """
     ops.timeSeries("Linear", 1)
     ops.pattern("Plain", 1, 1)
     ops.load(10, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0)
     ops.test("NormDispIncr", 1.0e-5, 200)
     ops.algorithm("Newton")
     ops.analysis("Static")
+
+
+def pushover_backbone_3d(ops, joint_type: str = "native", dmax: float = 100.0, dstep: float = 0.5):
+    """Build the planar 3D frame and run a monotonic lateral pushover.
+
+    Returns ``(drifts, base_shears_kN, peak_kN)`` exactly like
+    :func:`pushover_backbone`.  With the default ``joint_type="native"`` the
+    joint is the native ``beamColumnJoint`` element, which dispatches to
+    ``BeamColumnJoint3d`` in the 3D domain; the composed / rigid / rotational
+    builders reproduce their planar mechanism in the same domain.
+
+    Raises:
+        RuntimeError: If a push step fails to converge — a stalled run never
+            returns the already-completed prefix as a normal result.
+    """
+    build_frame_3d(ops, joint_type)
+    _fix_planar_3d(ops)
+    _apply_gravity_3d(ops)
+    _setup_lateral_3d(ops)
     ops.integrator("DisplacementControl", 10, 1, dstep)
 
     drifts = []
@@ -791,10 +834,88 @@ def pushover_backbone_3d(ops, dmax: float = 100.0, dstep: float = 0.5):
     for step in range(int(dmax / dstep) + 1):
         if ops.analyze(1) != 0:
             raise RuntimeError(
-                f"pushover_backbone_3d stalled at step {step + 1}: "
+                f"pushover_backbone_3d ({joint_type}) stalled at step {step + 1}: "
                 f"last converged drift = {drifts[-1] if drifts else 0.0}"
             )
         drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
         shears.append(abs(_base_shear_3d(ops)) / 1000.0)
     peak = max(shears) if shears else 0.0
+    return drifts, shears, peak
+
+
+def run_cyclic_3d(
+    ops,
+    joint_type: str = "native",
+    peaks=(10.0, 20.0, 30.0, 45.0, 60.0, 75.0, 90.0),
+    dstep: float = 0.1,
+    budget: int = 8000,
+):
+    """Run a reversed-cyclic pushover in the planar 3D domain (``ndm=3``/``ndf=6``).
+
+    The 3D mirror of :func:`run_cyclic`: the cruciform is built with
+    :func:`build_frame_3d`, every node's out-of-plane DOFs (``uz``, ``rx``,
+    ``ry``) are restrained, and the same PR1 protocol is driven with the same
+    ``DisplacementControl`` + step-halving regime.  With the default
+    ``joint_type="native"`` the joint is the native ``beamColumnJoint`` element,
+    which dispatches to ``BeamColumnJoint3d`` — the production-domain validation
+    of the native element under reversed cyclic loading.
+
+    Args:
+        ops: the OpenSeesPy module.
+        joint_type: the joint representation.  ``"native"`` (the default —
+            ``BeamColumnJoint3d``) is the only one that currently converges in
+            the 3D domain; the composed / rigid / rotational builders' 3D
+            ``rigidLink`` MPCs are singular (see :func:`build_frame_3d`).
+        peaks: the reversed-cyclic amplitudes (mm); one full push-reverse-reload
+            cycle is driven at each.
+        dstep: base displacement increment (mm); halved on non-convergence down
+            to ``dstep/16``.
+        budget: per-target step budget.
+
+    Returns:
+        ``(drifts, base_shears_kN, peak_kN)`` — signed drift and base shear, and
+        the peak base-shear magnitude in kN.
+
+    Raises:
+        RuntimeError: If a step cannot converge even after the step-halving
+            fallback, or the per-target step budget is exhausted.
+    """
+    build_frame_3d(ops, joint_type)
+    _fix_planar_3d(ops)
+    _apply_gravity_3d(ops)
+    _setup_lateral_3d(ops)
+
+    drifts = []
+    shears = []
+
+    def take_step(direction):
+        step = dstep
+        while True:
+            ops.integrator("DisplacementControl", 10, 1, direction * step)
+            if ops.analyze(1) == 0:
+                drifts.append(ops.nodeDisp(10, 1) / BASE_SHEAR_H_COL)
+                shears.append(_base_shear_3d(ops) / 1000.0)
+                return True
+            if step <= dstep / 16:
+                return False
+            step /= 2.0
+
+    for amp in peaks:
+        for target in (amp, -amp, amp):
+            used = 0
+            while abs(target - ops.nodeDisp(10, 1)) > dstep * 0.5:
+                direction = 1.0 if target > ops.nodeDisp(10, 1) else -1.0
+                if not take_step(direction):
+                    raise RuntimeError(
+                        f"run_cyclic_3d stalled: cannot reach target {target} mm at "
+                        f"amplitude {amp} mm (take_step exhausted the step-halving fallback)"
+                    )
+                used += 1
+                if used > budget:
+                    raise RuntimeError(
+                        f"run_cyclic_3d stalled: exceeded the {budget}-step budget "
+                        f"reaching target {target} mm at amplitude {amp} mm"
+                    )
+
+    peak = max(abs(v) for v in shears) if shears else 0.0
     return drifts, shears, peak

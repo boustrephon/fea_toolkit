@@ -92,6 +92,17 @@ MESH_PARAMS: dict[str, ParamSpec] = {
             "authored in SI and scaled to model units internally."
         ),
     ),
+    "frame_overrides": ParamSpec(
+        default={},
+        type=dict,
+        help=(
+            "Per-frame element-property overrides keyed by element id, e.g. "
+            "{'b1': {'num_int_pts': 3}}.  Fields: 'element', 'material', "
+            "'integration', 'num_int_pts', 'hinge_params' — the Preprocessor's "
+            "per-ID FrameElementProperties (a subdivided child inherits its "
+            "parent's override)."
+        ),
+    ),
 }
 
 

@@ -26,6 +26,7 @@ from fea_toolkit.benchmarks.lowes_altoontash_cruciform import (
     pushover_backbone,
     pushover_backbone_3d,
     run_cyclic,
+    run_cyclic_3d,
 )
 
 
@@ -123,6 +124,41 @@ def test_native_element_builds_and_runs_in_3d():
         ops.wipe()
     assert 65.0 < peak_3d < 92.0
     assert peak_3d == pytest.approx(peak_2d, rel=0.01)
+
+
+def test_cyclic_3d_native_converges_and_peaks_near_published():
+    """The native ``BeamColumnJoint3d`` element runs reversed-cyclic in 3D.
+
+    The production-domain (``ndm=3``/``ndf=6``) spelling of the benchmark's
+    cyclic protocol converges and lands near the published 80.3 kN — the 3D
+    element is validated cyclically, not only monotonically.
+    """
+    ops.wipe()
+    try:
+        drifts, _, peak = run_cyclic_3d(ops, "native", peaks=(30.0,), dstep=0.1)
+    finally:
+        ops.wipe()
+    assert len(drifts) > 100  # a full push-pull cycle was driven
+    assert 65.0 < peak < 92.0
+
+
+def test_cyclic_3d_native_matches_2d():
+    """``BeamColumnJoint3d`` reproduces ``BeamColumnJoint2d`` cyclically in 3D.
+
+    The native ``beamColumnJoint`` element dispatches to ``BeamColumnJoint2d`` in
+    a 2D domain and ``BeamColumnJoint3d`` in a 3D domain; under reversed-cyclic
+    loading of the same planar cruciform the two produce the same peak within
+    1%, so validating the 2D element *does* transfer to the 3D production domain.
+    """
+    ops.wipe()
+    try:
+        _, _, peak_2d = run_cyclic(ops, "native", peaks=(30.0,), dstep=0.1)
+        ops.wipe()
+        _, _, peak_3d = run_cyclic_3d(ops, "native", peaks=(30.0,), dstep=0.1)
+    finally:
+        ops.wipe()
+    assert peak_3d == pytest.approx(peak_2d, rel=0.01)
+    assert 65.0 < peak_3d < 92.0
 
 
 def _cyclic_metrics(joint_type):

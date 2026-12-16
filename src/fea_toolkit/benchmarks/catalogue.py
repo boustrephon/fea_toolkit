@@ -206,6 +206,16 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
                 "stress": [2.1932e6, 4.0872e6, 4.4862e6, 4.4862e3],
                 "distortion": [0.0002, 0.004465, 0.0131, 0.0269],
             },
+            # The classic force-based ``nonlinearBeamColumn`` element needs the
+            # benchmark's per-member point counts (5 on the columns, 3 on the
+            # single beams — 5 stalls the beams' state determination), matching
+            # the hand-built PR1 model's hand-specification.
+            "frame_overrides": {
+                "c1": {"num_int_pts": 5},
+                "c2": {"num_int_pts": 5},
+                "b1": {"num_int_pts": 3},
+                "b2": {"num_int_pts": 3},
+            },
         },
         analysis_steps=(
             (
@@ -213,6 +223,26 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
                 {
                     "control_node_id": "3",
                     "material_type": "rc",
+                    # Match the validated hand-built benchmark's member / solver
+                    # choices.  The fibre rebuild reads ``fiber_element_type``
+                    # (default ``dispBeamColumn`` — displacement-based, which
+                    # over-predicts the peak), NOT ``element_type``.  The classic
+                    # force-based ``nonlinearBeamColumn`` needs the benchmark's
+                    # per-member point counts (the mesh step's ``frame_overrides``
+                    # set 5 on the columns, 3 on the beams).  ``Linear`` +
+                    # ``NormDispIncr 1e-5/200`` replace the PDelta + 1e-4/20
+                    # defaults that stall the native beamColumnJoint's state
+                    # determination at the 60 mm reversal (~39.6 mm).  (The peak
+                    # still over-predicts ~85 kN vs the validated 72.3 kN — the
+                    # residual is the SP+Path+LoadControl cyclic driver vs the
+                    # benchmark's DisplacementControl + step-halving.)
+                    "config": {
+                        "fiber_element_type": "nonlinearBeamColumn",
+                        "num_int_pts": 3,
+                        "geom_transf_type": "Linear",
+                        "solver_test_tol": 1e-5,
+                        "solver_test_max_iter": 200,
+                    },
                     # The benchmark's reversed-cyclic protocol (Lowes–Altoontash
                     # PR1: peaks 10/30/60 mm, push–reverse–reload) at the paper's
                     # 0.1 mm ``dstep`` — the native beamColumnJoint fails its
