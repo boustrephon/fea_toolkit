@@ -21,7 +21,7 @@ related: [benchmark_register.md, benchmark_roadmap.md, report_generation.md, _pe
 | # | Track | What it validates | Status |
 |---|---|---|---|
 | 1 | **SAC Steel** (3/9/20-story) | steel MRF modal / NLTHA / IMK collapse | ✅ Done |
-| 2 | **Scott & Fenves (2006)** | `forceBeamColumn` + `HingeRadau` plastic-hinge integration | ⚠️ Partial (elastic) |
+| 2 | **Scott & Fenves (2006)** | `forceBeamColumn` + `HingeRadau` plastic-hinge integration | ⚠️ Partial (elastic + softening) |
 | 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | ⚠️ Sourced |
 
 ## Track 2 — Scott & Fenves (2006), `forceBeamColumn` + `HingeRadau`
@@ -52,10 +52,12 @@ self-contained regression target:
    follow-on extends this to cyclic loading).
 
 **Status.** ⚠️ Partial — the *elastic* properties (exact linear-elastic
-recovery, `Lp`-independence, and the peak end moment) are validated by
-`tests/test_benchmark_scott_fenves.py` (T1); the post-yield plastic-hinge
-localisation (characteristic length = `Lp`, moment–rotation = section
-moment–curvature × `Lp`) is the remaining T2/T3 increment.
+recovery, `Lp`-independence, peak end moment, and the geometric-`I` fiber
+stiffness) and the *qualitative* plastic-hinge softening (a yielding fiber
+section softens past yield) are validated by
+`tests/test_benchmark_scott_fenves.py` (T1/T2); the *quantitative*
+characteristic-length check (moment–rotation = section moment–curvature × `Lp`,
+the paper's Figure 8) is the remaining T2/T3 increment.
 
 ## Track 3 — PEER 2015/01 (Concrete Column Blind Prediction Contest 2010)
 

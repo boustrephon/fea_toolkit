@@ -47,7 +47,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Benchmark | Type | Tier | Status | Doc | Test |
 |---|---|---|---|---|---|
 | Euler cantilever `PL³/(3EI)` | vertical cantilever · static | T1 | ✅ | [cantilever_benchmark.md](cantilever_benchmark.md) | `test_benchmark_cantilever.py` |
-| Scott & Fenves (2006) `forceBeamColumn` + `HingeRadau` (elastic) | vertical cantilever · static | T1 | ⚠️ | [scott_fenves_benchmark.md](scott_fenves_benchmark.md) | `test_benchmark_scott_fenves.py` |
+| Scott & Fenves (2006) `forceBeamColumn` + `HingeRadau` | vertical cantilever · static | T1 | ⚠️ | [scott_fenves_benchmark.md](scott_fenves_benchmark.md) | `test_benchmark_scott_fenves.py` |
 | Przemieniecki/Paz shear building + CQC | shear building · modal/RS | T1 | ✅ | [shear_building_benchmark.md](shear_building_benchmark.md) | `test_benchmark_shear_building.py` |
 | SAC 3/9/20-story frame — modal | steel moment frame · modal | T2 | ✅ | [sac_benchmark.md](sac_benchmark.md) | `test_benchmark_sac3.py`, `test_benchmark_sac920.py` |
 | SAC 3/9/20-story frame — NLTHA | steel moment frame · NLTHA | T4 | ✅ | [sac_nonlinear_benchmark.md](sac_nonlinear_benchmark.md) | `test_benchmark_sac3_nltha.py`, `test_benchmark_sac920.py` |

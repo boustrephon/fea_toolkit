@@ -112,7 +112,7 @@ BENCHMARK_ENTRIES: tuple[BenchmarkEntry, ...] = (
     ),
     BenchmarkEntry(
         id="scott_fenves_hingeradau",
-        title="Scott & Fenves (2006) `forceBeamColumn` + `HingeRadau` (elastic)",
+        title="Scott & Fenves (2006) `forceBeamColumn` + `HingeRadau`",
         structural_type="vertical cantilever",
         load_type="static",
         tier="T1",

@@ -168,3 +168,121 @@ def test_base_reaction_moment_matches_closed_form():
         from openseespy.opensees import wipe
 
         wipe()
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Plastic-hinge (post-yield) validation — the paper's core contribution
+# ═══════════════════════════════════════════════════════════════════
+
+DEPTH = 0.3
+BF = 0.15
+TF = 0.01
+TW = 0.006
+
+
+def _i33_geometric() -> float:
+    """Strong-axis inertia of the I-shape from its flange + web rectangles.
+
+    The fiber section rebuilds its geometry from the shape dimensions
+    (``depth``/``bf``/``tf``/``tw``), not from the ``I33`` field, so the
+    elastic baseline must use this geometric value.
+    """
+    hw = DEPTH - 2.0 * TF
+    flange = BF * TF**3 / 12.0 + BF * TF * ((hw + TF) / 2.0) ** 2
+    web = TW * hw**3 / 12.0
+    return 2.0 * flange + web
+
+
+def _make_fiber_cantilever(fy: float, load: float) -> SAPModelData:
+    """Same cantilever as :func:`_make_cantilever`, parameterised by ``Fy`` and
+    the tip load (for the yielding / elastic fiber runs)."""
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=L),
+    }
+    restraints = {"1": Restraint([1, 1, 1, 1, 1, 1])}
+    materials = {
+        "Steel": Material(
+            name="Steel",
+            type="Steel",
+            E_mod=E,
+            G_mod=E / 2.6,
+            nu=0.3,
+            unit_weight=0.0,
+            Fy=fy,
+        ),
+    }
+    sections = {
+        "COL": ISection(
+            name="COL",
+            shape="I/Wide Flange",
+            material="Steel",
+            depth=DEPTH,
+            bf=BF,
+            tf=TF,
+            tw=TW,
+            A=A,
+            I33=I_SEC,
+            I22=I_SEC,
+            J=1.0e-5,
+        ),
+    }
+    frame_elements = {"1": FrameElement(elem_id="1", elem_tag=1, node_i="1", node_j="2")}
+    load_patterns = {"LAT": LoadPattern(name="LAT", pattern_type="Other", self_weight_factor=0)}
+    joint_loads = [JointLoad(pattern="LAT", node_id="2", fx=load)]
+    return SAPModelData(
+        nodes=nodes,
+        restraints=restraints,
+        materials=materials,
+        sections=sections,
+        frame_elements=frame_elements,
+        area_elements={},
+        frame_assignments={"1": "COL"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        load_patterns=load_patterns,
+        frame_dist_loads=[],
+        joint_loads=joint_loads,
+        mass_sources={},
+        units={"F": "N", "L": "m", "T": "C"},
+    )
+
+
+def _fiber_tip_disp(fy: float, load: float) -> float:
+    from openseespy.opensees import wipe
+
+    wipe()
+    mesh = preprocess_model(_make_fiber_cantilever(fy, load), {})
+    b = AnalysisBuilder(
+        mesh,
+        {
+            "element_type": "forceBeamColumn",
+            "beam_integration": "HingeRadau",
+            "create_fiber_sections": True,
+            "use_elastic_sections": False,
+        },
+    )
+    try:
+        b.build_domain()
+        result = b.run_static_analysis(pattern_scales={"LAT": 1.0})
+        return result["nodal_displacements"]["2"][0]
+    finally:
+        wipe()
+
+
+def test_fiber_elastic_matches_geometric_closed_form():
+    """The elastic fiber section reproduces ``PL³/(3EI)`` with the geometric I."""
+    load = 3.0e3
+    expected = load * L**3 / (3.0 * E * _i33_geometric())
+    disp = _fiber_tip_disp(fy=2.5e8, load=load)  # high Fy stays elastic
+    assert disp == pytest.approx(expected, rel=1e-2)
+
+
+def test_plastic_hinge_softens_past_yield():
+    """A yielding fiber section softens past yield — the hinge localises at the
+    member end and the stiffness drops well below the elastic value."""
+    load = 3.0e3
+    elastic = _fiber_tip_disp(fy=2.5e8, load=load)
+    yielded = _fiber_tip_disp(fy=2.5e7, load=load)
+    assert yielded > 1.5 * elastic
