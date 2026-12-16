@@ -554,7 +554,7 @@ for automated cross-referencing.
   Related: [Nonlinear link properties — plan (P49 Phase 2)](nonlinear_link_plan.md) · [E-Defense Base-Isolated Frame (TPB) Benchmark (T4)](e_defense_tpb_benchmark.md) · [Structural Modeling Guidance](modeling_guidance.md)
 
 - [Validation Suite — P2-dyn (regression benchmarks)](validation_suite.md) — 🚧 Draft
-  > Working plan and status for the P2-dyn validation suite: collecting the named OpenSees/PEER/SAC reference results (Scott & Fenves 2006, PEER 2017/03, PEER 2015/01, SAC Steel) as automated regression tests.
+  > Working plan and status for the P2-dyn validation suite: collecting the named OpenSees/PEER/SAC reference results (Scott & Fenves 2006, PEER 2015/01, SAC Steel) as automated regression tests.
   Tags: `planning`, `benchmark`, `validation`, `regression`, `force-beam-column`, `plastic-hinge`, `rc-frame`, `sac`
   Related: [Benchmark & Validation Model Register](benchmark_register.md) · [Benchmark Roadmap — extended proposals](benchmark_roadmap.md) · [Report Generation — Design Proposal](report_generation.md) · [_pending_work.md](_pending_work.md)
 

@@ -1,6 +1,6 @@
 ---
 title: "Validation Suite — P2-dyn (regression benchmarks)"
-description: "Working plan and status for the P2-dyn validation suite: collecting the named OpenSees/PEER/SAC reference results (Scott & Fenves 2006, PEER 2017/03, PEER 2015/01, SAC Steel) as automated regression tests."
+description: "Working plan and status for the P2-dyn validation suite: collecting the named OpenSees/PEER/SAC reference results (Scott & Fenves 2006, PEER 2015/01, SAC Steel) as automated regression tests."
 status: "draft"
 tags: [planning, benchmark, validation, regression, force-beam-column, plastic-hinge, rc-frame, sac]
 category: [planning]
@@ -16,14 +16,13 @@ related: [benchmark_register.md, benchmark_roadmap.md, report_generation.md, _pe
 > the conventions in [`benchmark_register.md`](benchmark_register.md) §6/§7,
 > **not** a private report-side path (`.clinerules` anti-pattern 17).
 
-## The four tracks
+## The three tracks
 
 | # | Track | What it validates | Status |
 |---|---|---|---|
 | 1 | **SAC Steel** (3/9/20-story) | steel MRF modal / NLTHA / IMK collapse | ✅ Done |
 | 2 | **Scott & Fenves (2006)** | `forceBeamColumn` + `HingeRadau` plastic-hinge integration | ⚠️ Partial (elastic) |
-| 3 | **PEER 2017/03** | Perform3D vs OpenSees RC frames (pushover + NLTHA) | ○ Not sourced |
-| 4 | **PEER 2015/01** | DRAIN-3D / Perform3D / OpenSees comparison | ○ Not sourced |
+| 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | ⚠️ Sourced |
 
 ## Track 2 — Scott & Fenves (2006), `forceBeamColumn` + `HingeRadau`
 
@@ -58,13 +57,31 @@ recovery, `Lp`-independence, and the peak end moment) are validated by
 localisation (characteristic length = `Lp`, moment–rotation = section
 moment–curvature × `Lp`) is the remaining T2/T3 increment.
 
-## Tracks 3 & 4 — PEER 2017/03 and PEER 2015/01
+## Track 3 — PEER 2015/01 (Concrete Column Blind Prediction Contest 2010)
 
-**Source (needs fetching).** `peer.berkeley.edu` — PEER 2017/03 (direct
-Perform3D vs OpenSees comparison for RC frames, pushover + ground motion) and
-PEER 2015/01 (DRAIN-3D, Perform3D, and OpenSees modelling comparison).  These
-are **gated on sourcing the reports** and transcribing the model inputs and
-published results; not yet started.
+**Source.** Terzic, V., Schoettler, M.J., Restrepo, J.I. & Mahin, S.A. (2015),
+"Concrete Column Blind Prediction Contest 2010: Outcomes and Observations",
+PEER Report 2015/01.  Downloaded to `local/references/peer_2015_01/`.
+
+**What it validates.** RC column cyclic/transient response — the contest's
+cantilever RC columns (geometry, materials, reinforcement, and measured
+force–displacement histories) are a component-level T3 anchor for the fiber
+section + `forceBeamColumn` path.  The report publishes the test results and the
+blind-prediction observations, so the measured column responses are the
+regression targets.
+
+**Status.** ⚠️ Sourced (2026-12-17) — not yet transcribed into a benchmark
+generator + test.
+
+> **Note — the original P2-dyn list was misattributed.**  The earlier
+> `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees
+> RC-frame comparison* and "PEER 2015/01" as a *DRAIN-3D/Perform3D/OpenSees
+> comparison*.  The actual PEER 2017/03 is the *NGA-East ground-motion models*
+> report (Goulet et al.), which is out of scope for a structural validation
+> suite; the actual PEER 2015/01 is the concrete-column blind-prediction
+> contest above.  The Perform3D vs OpenSees RC-frame cross-code anchor is
+> instead Haselton & Deierlein (2007), PEER Report 2007/03 (already listed in
+> `report_generation.md` §3.6).
 
 ## Conventions
 
