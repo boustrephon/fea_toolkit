@@ -142,13 +142,15 @@ class RecipeController:
     def ensure_modal_precursor(self, default_name: str = "") -> str:
         """Ensure an *enabled* ``modal`` step precedes the spectrum/pushover step.
 
-        ``response_spectrum`` and ``pushover`` declare
-        ``needs=("geometry", "modal")``, so a preset for either must run after a
-        modal step has produced the modal result.  A modal step that already ran
-        is unchecked (auto-"No" after a run), so it is re-enabled — and, through
-        the ``set_enabled`` cascade, its geometry precursor too — rather than
-        appending a duplicate.  When the recipe has no modal step, one is added
-        with ``name`` set to *default_name* (the model's modal case).
+        ``response_spectrum`` / ``nonlinear_dynamic`` / ``ida`` need a modal
+        result unconditionally, and a ``pushover`` preset needs one for its
+        default ``mode1`` lateral pattern — so a preset for any of them must run
+        after a modal step has produced the modal result.  A modal step that
+        already ran is unchecked (auto-"No" after a run), so it is re-enabled —
+        and, through the ``set_enabled`` cascade, its geometry precursor too —
+        rather than appending a duplicate.  When the recipe has no modal step,
+        one is added with ``name`` set to *default_name* (the model's modal
+        case).
 
         Args:
             default_name: The model's preferred modal-case name, or ``""``.

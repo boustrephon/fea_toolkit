@@ -20,10 +20,10 @@ pair the static verb keeps), :func:`run_modal_out_of_process`,
 :func:`run_rs_out_of_process` and :func:`run_pushover_out_of_process` delegate
 the modal / response-spectrum / pushover analyses, which return an
 :class:`~fea_toolkit.analysis.base.AnalysisResult` carried back through
-``meta.json``.  A spectrum / pushover needs the modal result a preceding
-``modal`` step produced; it is serialised with
-:func:`~fea_toolkit.opensees._exchange.analysis_result_to_jsonable` and embedded
-in the driver's ``--params-file``.
+``meta.json``.  A spectrum — and a pushover whose lateral pattern is ``mode1`` —
+needs the modal result a preceding ``modal`` step produced; it is serialised
+with :func:`~fea_toolkit.opensees._exchange.analysis_result_to_jsonable` and
+embedded in the driver's ``--params-file``.
 """
 
 from __future__ import annotations
