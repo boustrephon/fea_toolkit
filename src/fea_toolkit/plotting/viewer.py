@@ -81,6 +81,7 @@ def _section_names(model: Any) -> set[str]:
     names.update((getattr(model, "frame_assignments", {}) or {}).values())
     names.update((getattr(model, "area_assignments", {}) or {}).values())
     names.discard("")
+    names.discard(None)
     return names
 
 

@@ -1905,6 +1905,25 @@ class TestSectionPaletteFromAssignments:
         )
         assert _section_names(model) == {"COL-300", "BEAM-500", "SLAB-150"}
 
+    def test_names_discard_none_and_empty_assignments(self):
+        """A split child of an unassigned frame carries ``None``/``""``, not a name.
+
+        The Preprocessor records a split child of a frame with no section
+        assignment as ``""``, and historically as ``None``; neither is a section
+        name, so the palette must skip them rather than let ``sorted`` raise
+        ``TypeError`` comparing ``None`` to ``str``.
+        """
+        from types import SimpleNamespace
+
+        from fea_toolkit.plotting.viewer import _section_names
+
+        model = SimpleNamespace(
+            sections={},
+            frame_assignments={"1": "COL-300", "2": None, "3": ""},
+            area_assignments={"A1": "SLAB-150", "A2": None},
+        )
+        assert _section_names(model) == {"COL-300", "SLAB-150"}
+
     def test_palette_colours_every_name(self):
         from fea_toolkit.plotting.viewer import _section_palette
 
