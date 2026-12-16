@@ -419,6 +419,41 @@ def test_rigid_section_placeholder_without_material_stiffness():
     assert (E, A, sec_I, G, J) == (1.0, 1.0, 1.0, 1.0 / 2.6, 1.0)
 
 
+def test_rigid_section_link_stiffness_is_unit_consistent():
+    """The same physical link yields the same rigidity in N-m and N-mm models."""
+    from types import SimpleNamespace
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+    from fea_toolkit.opensees._elements import ElementMixin
+
+    # One physical link: 5000 N/mm = 5e6 N/m translational, and
+    # 5000 N·mm/rad = 5 N·m/rad rotational, over a 1000 mm = 1 m span.
+    def _mesh(k_t, k_r, span):
+        return SimpleNamespace(
+            sections={},
+            materials={},
+            link_properties={
+                "L": LinkProperty(name="L", link_type="Linear", ke=[k_t, k_t, k_t, k_r, k_r, k_r])
+            },
+            links=[LinkElement(link_id="L1", node_i="1", node_j="2")],
+            nodes={
+                "1": Node("1", 1, 0.0, 0.0, 0.0),
+                "2": Node("2", 2, span, 0.0, 0.0),
+            },
+        )
+
+    em, am, im, _gm, _jm = ElementMixin._rigid_section_properties(
+        SimpleNamespace(mesh_model=_mesh(5.0e6, 5.0, 1.0))
+    )
+    emm, amm, imm, _gmm, _jmm = ElementMixin._rigid_section_properties(
+        SimpleNamespace(mesh_model=_mesh(5000.0, 5000.0, 1000.0))
+    )
+    # Axial rigidity E·A is a force — identical in both unit systems.
+    assert pytest.approx(em * am) == emm * amm
+    # Flexural rigidity E·I is a force·length² — 1 m² = 1e6 mm².
+    assert pytest.approx(em * im * 1.0e6) == emm * imm
+
+
 def test_rigid_section_scales_shell_by_physical_width():
     """A shell's per-unit-width E·t / E·t³/12 are scaled by the area's width."""
     from types import SimpleNamespace

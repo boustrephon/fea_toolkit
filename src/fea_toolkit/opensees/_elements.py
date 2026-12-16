@@ -12,6 +12,7 @@ import openseespy.opensees as ops
 from ..capacity.lowes_altoontash import interface_shear_stiffness, shear_panel_pinching4_args
 from ..model.frame_segments import segment_members
 from ..model.geometry import frame_end_offsets_global, get_SAP_vecxz, polygon_area_3d
+from ..model.link_display import max_link_rotational_stiffness, max_link_translational_stiffness
 from ..model.sap_data import FrameElement, Node, ShellSection
 from ..utils import (
     DEFAULT_RHO_MC_SI,
@@ -115,6 +116,34 @@ def _shell_section_widths(mesh_model) -> dict[str, float]:
         if width > widths.get(sec_name, 0.0):
             widths[sec_name] = width
     return widths
+
+
+def _model_characteristic_length(mesh_model) -> float:
+    """A representative model length for stiffness scaling (``0.0`` if unknown).
+
+    Used only to convert a link spring stiffness into a beam rigidity by
+    multiplying by a length: a translational spring (``F/L``) × length →
+    axial rigidity (``F``), and a rotational spring (``F·L``) × length →
+    flexural rigidity (``F·L²``).  The longest link I→J span is the natural
+    scale for a link-only model; when the mesh carries no links the node
+    bounding-box diagonal is the fallback.  Both are expressed in the model's
+    own length units, so the resulting rigidities stay unit-consistent across
+    N-m / N-mm / kip-in models.
+    """
+    links = getattr(mesh_model, "links", None) or []
+    nodes = getattr(mesh_model, "nodes", None) or {}
+    best = 0.0
+    for link in links:
+        ni = nodes.get(getattr(link, "node_i", ""))
+        nj = nodes.get(getattr(link, "node_j", ""))
+        if ni is not None and nj is not None:
+            best = max(best, math.hypot(nj.x - ni.x, nj.y - ni.y, nj.z - ni.z))
+    if best <= 0.0 and nodes:
+        xs = [n.x for n in nodes.values()]
+        ys = [n.y for n in nodes.values()]
+        zs = [n.z for n in nodes.values()]
+        best = math.hypot(max(xs) - min(xs), max(ys) - min(ys), max(zs) - min(zs))
+    return best
 
 
 def _trilinear_backbone(
@@ -900,11 +929,17 @@ class ElementMixin:
         shell-only model would hand the rigid link the dimensionless ``1.0``
         placeholder as if it were a rigid connection.  When the model carries
         no usable section/material stiffness (a link-only model), the stiffener
-        is scaled off the links' own effective stiffness
-        (``LinkMixin._max_link_stiffness``) instead of the dimensionless
-        placeholder, so a fully-rigid link stays rigid relative to its sibling
-        springs; only a model with neither sections nor links falls back to the
-        dimensionless ``1.0`` placeholder.
+        is scaled off the links' own effective stiffness — split into a
+        translational (``F/L``) and a rotational (``F·L``) scale — so the
+        axial rigidity ``E·A = 1000·k_t·L`` and flexural rigidity
+        ``E·I = 1000·k_r·L`` stay dimensionally consistent (``F`` and ``F·L²``)
+        for a model length ``L`` (see :func:`_model_characteristic_length`),
+        instead of treating a spring stiffness as a modulus or using
+        dimensionless ``A``/``I``; a fully-rigid link stays rigid relative to
+        its sibling springs.  Only a model with neither section stiffness nor
+        effective link stiffness falls back to the dimensionless ``1.0``
+        placeholder — with a warning, since that placeholder is only
+        approximate in the model's units.
 
         Returns:
             ``(E, A, I, G, J)`` for ``ops.section("Elastic", ...)``.
@@ -948,17 +983,39 @@ class ElementMixin:
         if max_E <= 0.0:
             # No usable section/material stiffness in the model — e.g. a
             # link-only model.  Scale the stiffener off the links' own
-            # effective stiffness (the same source ``_link_fixed_stiffness``
-            # uses) rather than a dimensionless placeholder, so a fully-rigid
-            # link stays rigid relative to its sibling springs.  Only a model
-            # with no section *and* no link stiffness falls back to the
-            # dimensionless 1.0 placeholder (never a hardcoded physical
-            # constant).
-            link_scale = 0.0
-            if hasattr(self, "_max_link_stiffness"):
-                link_scale = self._max_link_stiffness()
-            if link_scale > 0.0:
-                return link_scale, factor, factor, link_scale / 2.6, factor
+            # effective stiffness (the link-only analogue of
+            # ``_link_fixed_stiffness``'s penalty scale), split into a
+            # translational (F/L) and a rotational (F·L) scale so the beam's
+            # axial and flexural rigidities are dimensionally compatible:
+            # E·A = factor·k_t·L (F) and E·I = factor·k_r·L (F·L²), for a
+            # model length L.  Only a model with no section *and* no
+            # effective link stiffness falls back to the dimensionless 1.0
+            # placeholder (never a hardcoded physical constant) — and it
+            # warns, because that placeholder is only approximate in the
+            # model's units.
+            props = getattr(self.mesh_model, "link_properties", None) or {}
+            k_t = max_link_translational_stiffness(props)
+            k_r = max_link_rotational_stiffness(props)
+            if k_t > 0.0 or k_r > 0.0:
+                length = _model_characteristic_length(self.mesh_model)
+                if length <= 0.0:
+                    length = 1.0
+                rigid_E = 1.0  # reference modulus; A/I carry the stiffener
+                rigid_A = factor * k_t * length
+                rigid_I = factor * k_r * length
+                if rigid_A <= 0.0:
+                    rigid_A = rigid_I
+                if rigid_I <= 0.0:
+                    rigid_I = rigid_A
+                rigid_G = rigid_E / 2.6
+                rigid_J = rigid_I
+                return rigid_E, rigid_A, rigid_I, rigid_G, rigid_J
+            logger.warning(
+                "rigid link has no usable section/material stiffness and no "
+                "effective link stiffness to scale off; using a dimensionless "
+                "placeholder section, so the rigid link is only approximate in "
+                "the model's units"
+            )
             return 1.0, 1.0, 1.0, 1.0 / 2.6, 1.0
 
         rigid_E = max_E

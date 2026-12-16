@@ -35,6 +35,7 @@ __all__ = [
     "LinkDisplayBox",
     "link_display_box",
     "link_is_rigid",
+    "max_link_rotational_stiffness",
     "max_link_translational_stiffness",
     "spring_display_box",
 ]
@@ -118,6 +119,29 @@ def max_link_translational_stiffness(properties: Optional[dict]) -> float:
     for prop in (properties or {}).values():
         ke = getattr(prop, "ke", None) or []
         for i in range(min(3, len(ke))):
+            k = float(ke[i] or 0.0)
+            best = max(best, k)
+    return best
+
+
+def max_link_rotational_stiffness(properties: Optional[dict]) -> float:
+    """Largest rotational effective stiffness (R1/R2/R3) across all properties.
+
+    The flexural counterpart to :func:`max_link_translational_stiffness`: a
+    rotational spring stiffness carries moment-per-rotation (``F·L``) units,
+    so it cannot be merged with the translational scale (``F/L``) when sizing
+    a beam's flexural rigidity (``E·I``, ``F·L²``).
+
+    Args:
+        properties: ``{name: LinkProperty}`` (or ``None``).
+
+    Returns:
+        The largest ``ke[R1..R3]`` value, or ``0.0`` when there are none.
+    """
+    best = 0.0
+    for prop in (properties or {}).values():
+        ke = getattr(prop, "ke", None) or []
+        for i in range(3, len(ke)):
             k = float(ke[i] or 0.0)
             best = max(best, k)
     return best

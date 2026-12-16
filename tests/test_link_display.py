@@ -12,6 +12,7 @@ from fea_toolkit.model.link_display import (
     LINK_LENGTH_FRACTION,
     link_display_box,
     link_is_rigid,
+    max_link_rotational_stiffness,
     max_link_translational_stiffness,
     spring_display_box,
 )
@@ -35,6 +36,16 @@ def test_max_translational_stiffness_ignores_rotational():
 def test_max_translational_stiffness_empty_is_zero():
     assert max_link_translational_stiffness({}) == 0.0
     assert max_link_translational_stiffness(None) == 0.0
+
+
+def test_max_rotational_stiffness_ignores_translational():
+    props = {"A": _prop(ke=(9e9, 9e9, 9e9, 1e5, 2e5, 3e5))}
+    assert max_link_rotational_stiffness(props) == 3e5
+
+
+def test_max_rotational_stiffness_empty_is_zero():
+    assert max_link_rotational_stiffness({}) == 0.0
+    assert max_link_rotational_stiffness(None) == 0.0
 
 
 def test_stiffer_transverse_direction_draws_larger():

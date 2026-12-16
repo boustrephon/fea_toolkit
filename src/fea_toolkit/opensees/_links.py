@@ -840,7 +840,14 @@ class LinkMixin:
         return scale * _FIXED_DOF_PENALTY
 
     def _max_link_stiffness(self) -> float:
-        """Largest effective stiffness across all link properties (0 if none)."""
+        """Largest effective stiffness across all six DOFs of every link (0 if none).
+
+        A single scalar that mixes translational (``F/L``) and rotational
+        (``F·L``) spring stiffnesses — a *scale*, not a dimensioned stiffness.
+        Only :meth:`_link_fixed_stiffness` consumes it (for its penalty
+        fallback); the rigid-section fallback uses the dimension-split helpers
+        in :mod:`fea_toolkit.model.link_display` instead.
+        """
         props = getattr(self.mesh_model, "link_properties", None) or {}
         return max((k for p in props.values() for k in p.ke if k > 0.0), default=0.0)
 
