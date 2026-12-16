@@ -214,15 +214,25 @@ def test_build_model_meshes_to_lowes_altoontash_spec():
 
 
 def test_benchmark_recipe_opens_the_pr1_joint():
-    """``benchmark_recipe('lowes_altoontash_joint')`` (build_model → mesh) yields the joint."""
+    """``benchmark_recipe('lowes_altoontash_joint')`` presets build_model + mesh + cyclic_push.
+
+    Only ``build_model`` is pre-run (the "pre-filled" recipe); the mesh and the
+    cyclic analysis are present but left for the user to edit and run.
+    """
     from examples.sample_model import make_sample_model
     from fea_toolkit.benchmarks.catalogue import benchmark_recipe
     from fea_toolkit.workflow import run_recipe
 
     recipe = benchmark_recipe("lowes_altoontash_joint")
+    assert [step.verb for step in recipe.steps] == ["build_model", "mesh", "cyclic_push"]
+    assert [step.enabled for step in recipe.steps] == [True, False, False]
+
     run = run_recipe(recipe, make_sample_model())
-    assert run.results[0].kind == "model"
-    assert run.results[1].kind == "geometry"
+    assert run.results[0].kind == "model"  # only build_model pre-ran
+
+    # Enabling the mesh step (as ticking + running does) yields the joint.
+    recipe.set_enabled(1, True)
+    run = run_recipe(recipe, make_sample_model())
     assert run.document.model.rc_joints["2"].tier == "lowes_altoontash"
 
 
@@ -261,6 +271,9 @@ def test_full_recipe_runs_modal_and_pushover():
     from fea_toolkit.workflow import Step, run_recipe
 
     recipe = benchmark_recipe("lowes_altoontash_joint")
+    # The benchmark opens pre-filled (mesh + cyclic_push unticked); enable the
+    # mesh so the appended modal/pushover steps have a prepared topology.
+    recipe.set_enabled(1, True)
     recipe.steps.append(Step("modal", params={"n_modes": 4}))
     recipe.steps.append(
         Step(
