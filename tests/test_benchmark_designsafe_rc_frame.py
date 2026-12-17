@@ -5,6 +5,7 @@ is *not* committed to the repository; the tests skip when it is absent (see
 ``docs/designsafe_rc_frame_benchmark.md``).
 """
 
+import os
 from pathlib import Path
 
 import numpy as np
@@ -20,22 +21,34 @@ from fea_toolkit.benchmarks.designsafe_rc_frame import (
     run_pushover,
 )
 
-#: Dataset root (the DesignSafe ``Model--opensees-model-data`` folder).  The
-#: download folder may carry a macOS duplicate suffix (e.g. ``… (99)``), so the
-#: root is resolved by glob rather than a fixed name.
-_DS_ROOT = next(
-    (
-        p / "data/Model--opensees-model-data"
-        for p in sorted(
-            Path.home().glob(
-                "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses*"
-            )
-        )
-        if (p / "data/Model--opensees-model-data").exists()
-    ),
-    Path.home()
-    / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data",
-)
+#: The DesignSafe download folder's basename (a macOS duplicate download may add
+#: a `` (99)``-style suffix, so it is globbed rather than named exactly).
+_DS_NAME = "Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses*"
+
+
+def _dataset_root() -> Path:
+    """Resolve the DesignSafe dataset root (``Model--opensees-model-data``).
+
+    Priority: the ``DESIGNSAFE_DS_ROOT`` environment variable, then a glob under
+    ``~/Downloads`` and the checkout's ``local/`` directory, then a conventional
+    ``~/Downloads`` fallback.
+    """
+    env = os.environ.get("DESIGNSAFE_DS_ROOT")
+    if env:
+        return Path(env)
+    repo = Path(__file__).resolve().parents[2]  # the fea_toolkit/ checkout
+    for base in (Path.home() / "Downloads", repo / "local"):
+        for p in sorted(base.glob(_DS_NAME)):
+            root = p / "data/Model--opensees-model-data"
+            if root.exists():
+                return root
+    return (
+        Path.home()
+        / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data"
+    )
+
+
+_DS_ROOT = _dataset_root()
 
 TCL_DIR = _DS_ROOT / "data/G+4 Bare Frame"
 AAC_DIR = _DS_ROOT / "data/G+4 Infilled Frame/AAC Block Infill/Full"
