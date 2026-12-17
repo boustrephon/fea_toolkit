@@ -178,5 +178,6 @@ source for the missing files.
 - Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
   dataset).  The dataset root is resolved by, in order: the `DESIGNSAFE_DS_ROOT`
   environment variable (point it at the download folder), a glob under
-  `~/Downloads` and `local/`, then a conventional `~/Downloads` fallback.
+  `~/Downloads`, `~/data` and `local/`, then a conventional `~/Downloads`
+  fallback.
 - Report: `papers/designsafe_rc_frame.qmd` — reads the metrics manifest above.
