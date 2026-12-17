@@ -52,6 +52,7 @@ __all__ = [
     "build_bare_frame",
     "modal_periods",
     "run_nltha",
+    "run_pushover",
 ]
 
 # ── Model metadata ──
@@ -513,3 +514,119 @@ def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict
         "dispx_file": dispx_file,
         "dispy_file": dispy_file,
     }
+
+
+# ═══════════════════════════════════════════════════════════════
+# Pushover
+# ═══════════════════════════════════════════════════════════════
+
+#: Fully-fixed base nodes (from ``analysis_steps.tcl`` ``fix`` commands).
+_BASE_NODES = (
+    136,
+    137,
+    138,
+    139,
+    140,
+    142,
+    143,
+    144,
+    145,
+    146,
+    147,
+    148,
+    149,
+    24,
+    25,
+    65,
+    66,
+    67,
+    68,
+    69,
+    70,
+    71,
+    72,
+    73,
+)
+
+#: Roof height (mm) — the roof-master node 5 is at z = 18000.
+_ROOF_Z = 18000.0
+
+
+def run_pushover(
+    tcl_dir,
+    control_node: int = 5,
+    control_dof: int = 1,
+    max_drift: float = 0.05,
+    n_steps: int = 300,
+    max_base_shear: float = 6.0e6,
+) -> dict:
+    """Run a load-controlled pushover on the bare frame.
+
+    Gravity is applied first, then an inverted-triangular lateral load pattern
+    (proportional to floor height, unit total) is ramped up monotonically with
+    ``LoadControl`` while the roof drift is recorded.  The base shear is the
+    applied lateral force (= load factor × 1 N), so no reaction query is
+    needed.
+
+    Args:
+        tcl_dir: The ``G+4 Bare Frame`` model directory.
+        control_node: Roof-master node whose drift is recorded (node 5).
+        control_dof: DOF pushed (1 = X, 2 = Y).
+        max_drift: Stop early if this roof drift is reached.
+        n_steps: Number of load increments.
+        max_base_shear: Stop early if this base shear (N) is reached.
+
+    Returns:
+        ``{"ok", "drift", "base_shear"}`` — ``drift`` is the roof drift
+        (fraction) and ``base_shear`` the applied base shear (N) at each step.
+    """
+    import openseespy.opensees as ops
+
+    build_bare_frame(tcl_dir, ops=ops)
+
+    # ── Gravity ──
+    ops.constraints("Penalty", 1e13, 1e13)
+    ops.numberer("RCM")
+    ops.system("UmfPack")
+    ops.test("NormDispIncr", 0.001, 100)
+    ops.algorithm("Newton")
+    ops.integrator("LoadControl", 0.1)
+    ops.analysis("Static")
+    for _ in range(10):
+        ops.analyze(1)
+    ops.loadConst("-time", 0.0)
+
+    # ── Inverted-triangular lateral pattern (unit total load) ──
+    floor_nodes = (1, 2, 3, 4, 5)  # the five rigid-diaphragm masters
+    heights = [ops.nodeCoord(n)[2] for n in floor_nodes]
+    total_h = sum(heights)
+    ops.timeSeries("Linear", 98)
+    ops.pattern("Plain", 98, 98)
+    for n, h in zip(floor_nodes, heights):
+        f = h / total_h
+        ops.load(n, *([f if i == control_dof - 1 else 0.0 for i in range(6)]))
+
+    ops.wipeAnalysis()
+    ops.constraints("Penalty", 1e13, 1e13)
+    ops.numberer("RCM")
+    ops.system("UmfPack")
+    ops.test("NormDispIncr", 0.001, 100)
+    ops.algorithm("Newton")
+    load_incr = max_base_shear / n_steps
+    ops.integrator("LoadControl", load_incr)
+    ops.analysis("Static")
+
+    height = ops.nodeCoord(control_node)[2]
+    drift: list[float] = []
+    base_shear: list[float] = []
+    ok = 0
+    for step in range(1, n_steps + 1):
+        ok = ops.analyze(1)
+        if ok != 0:
+            break
+        roof_disp = ops.nodeDisp(control_node)[control_dof - 1]
+        drift.append(roof_disp / height)
+        base_shear.append(step * load_incr)
+        if abs(roof_disp) / height >= max_drift:
+            break
+    return {"ok": ok, "drift": drift, "base_shear": base_shear}

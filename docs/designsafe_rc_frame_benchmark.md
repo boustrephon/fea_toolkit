@@ -60,9 +60,10 @@ panel-zone procedure.
    responses — pair 0 is now validated end-to-end on the full 6 598-step
    record (fixed `dt`, ~18 min): **DISPX peak 289.4 vs 291 mm (0.6 %)**,
    **DISPY peak 287.6 vs 283 mm (1.6 %)**, **DriftX sign + magnitude exact**
-   (residual = the 3-decimal recorder rounding).  The fixed-dt run converges
-   through the strongest shaking (no adaptive loop needed).  Remaining: the
-   40-pair matrix (parallelise — ~18 min/pair) and the pushover curve.
+   (residual = the 3-decimal recorder rounding).  A load-controlled
+   inverted-triangular **pushover** gives a peak base shear of ~3 740 kN at
+   ~1.9 % roof drift (base-shear coefficient ~0.19) — to be overlaid on the
+   paper's curve.  Remaining: the 40-pair matrix (parallelise — ~18 min/pair).
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
 
 ## Notes

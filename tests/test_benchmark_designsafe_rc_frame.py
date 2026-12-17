@@ -11,7 +11,12 @@ import numpy as np
 import openseespy.opensees as ops
 import pytest
 
-from fea_toolkit.benchmarks.designsafe_rc_frame import build_bare_frame, modal_periods, run_nltha
+from fea_toolkit.benchmarks.designsafe_rc_frame import (
+    build_bare_frame,
+    modal_periods,
+    run_nltha,
+    run_pushover,
+)
 
 #: Dataset root (the DesignSafe ``Model--opensees-model-data`` folder).
 _DS_ROOT = (
@@ -82,3 +87,16 @@ class TestBareFrameNLTHA:
                 abs(ref_drift[:, i]).max(), 1e-12
             )
             assert rel < 0.02, f"level {i + 1} DriftX relative error {rel:.3%}"
+
+
+class TestBareFramePushover:
+    @pytest.mark.slow
+    def test_pushover_peak_base_shear(self):
+        # Load-controlled push (inverted-triangular); the peak (pre-softening)
+        # base-shear capacity should sit in the expected band for a flexible
+        # 5-storey bare RC frame (~10–30 % of the 19 350 kN weight).
+        result = run_pushover(TCL_DIR, n_steps=150, max_base_shear=6.0e6)
+        assert len(result["drift"]) > 10
+        peak = max(result["base_shear"])
+        assert 2.0e6 < peak < 6.0e6, f"peak base shear {peak / 1e3:.0f} kN"
+        assert result["drift"][-1] > 0.0
