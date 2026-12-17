@@ -29,6 +29,13 @@ _DS_ROOT = (
 TCL_DIR = _DS_ROOT / "data/G+4 Bare Frame"
 AAC_DIR = _DS_ROOT / "data/G+4 Infilled Frame/AAC Block Infill/Full"
 GM_DIR = _DS_ROOT / "Input--ground-motions/data/Ground Motions at MCE/G+4 Bare Frame/2475"
+AAC_GM_DIR = (
+    _DS_ROOT / "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Full/2475"
+)
+AAC_RESP_DIR = (
+    _DS_ROOT
+    / "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G + 4 Infilled Frame/AAC Block/Fully Infilled/2475"
+)
 RESP_DIR = (
     _DS_ROOT
     / "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G +4 Bare Frame/2475"
@@ -106,6 +113,27 @@ class TestBareFrameNLTHA:
             assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"
         # Interstory drift (computed in post-processing) against DriftX_0.
         ref_drift = np.loadtxt(RESP_DIR / "DriftX_0.txt")[:200]
+        for i in range(5):
+            rel = abs(result["peak_drift_x"][i] - abs(ref_drift[:, i]).max()) / max(
+                abs(ref_drift[:, i]).max(), 1e-12
+            )
+            assert rel < 0.02, f"level {i + 1} DriftX relative error {rel:.3%}"
+
+
+class TestInfilledFrameNLTHA:
+    @pytest.mark.slow
+    def test_aac_full_pair1_matches_committed(self):
+        # The AAC-infilled frame: pair 0's component file is absent from the
+        # Full GM folder, so pair 1 (both components present) is the smoke pair.
+        result = run_nltha(AAC_DIR, AAC_GM_DIR, 1, n_steps=200)
+        assert result["ok"] == 0
+        ref = np.loadtxt(AAC_RESP_DIR / "DISPX_1.txt")[:200]
+        mine = np.loadtxt(result["dispx_file"])
+        assert mine.shape == ref.shape
+        for i in range(5):
+            rel = np.abs(mine[:, i] - ref[:, i]).max() / max(np.abs(ref[:, i]).max(), 1e-12)
+            assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"
+        ref_drift = np.loadtxt(AAC_RESP_DIR / "DriftX_1.txt")[:200]
         for i in range(5):
             rel = abs(result["peak_drift_x"][i] - abs(ref_drift[:, i]).max()) / max(
                 abs(ref_drift[:, i]).max(), 1e-12

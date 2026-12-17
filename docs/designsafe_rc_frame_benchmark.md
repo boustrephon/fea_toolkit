@@ -84,7 +84,12 @@ panel-zone procedure.
    differ from the bare frame), so each is built from its own directory via
    `build_frame` (renamed from `build_bare_frame`).
 4. **Validate the infilled models** against the committed responses (AAC + fly
-   ash, Full + Pilotis) — see the `materials.tcl` gap below.
+   ash, Full + Pilotis) — in progress.  The **AAC Full** model now validates
+   end-to-end: pair 1 (200 steps) matches the committed `DISPX` / `DriftX` to
+   within **0.3 %** (the Rayleigh coefficients and the Drift-recorder node
+   chain are parsed from each model's `analysis_steps.tcl`, since both differ
+   across archetypes).  The Pilotis models (AAC + fly ash) build and are next;
+   the Fly Ash Full model is blocked by its missing `materials.tcl` (below).
 
 ## Notes
 
@@ -98,9 +103,14 @@ panel-zone procedure.
 - The OpenSeesPy `recorder('Drift', …)` command has a broken `-jNode` parser
   (it indexes `jNodes` with `iNodes`' size), so interstory drift is computed
   in post-processing from the six column-node displacements instead.
-- The G+4 Bare Frame `histories/` folder is missing six records
-  (30/39/41/60/67/70); they live under `G+4 Infilled Frame/Pilotis/2475/`
-  and must be copied/merged before running the full matrix.
+- The three G+4 `2475` ground-motion folders hold **different records under the
+  same file names** (e.g. `2.txt` is 6 598 pts in the bare folder but 5 366 pts
+  in the Full folder), so each model's committed response corresponds to *its
+  own* folder's ground motions.  A component file missing from a folder cannot
+  be reconstructed by copying from another folder — the matrix runner skips
+  such pairs instead (bare is missing 30/39/41/60/67/70 → pairs 14/19/20/29/33/
+  34; Full is missing 1/26/48/68/77/79 → pairs 0/12/23/33/38/39; Pilotis is
+  missing 3/53/63 → pairs 1/26/31).
 - **`G+4 Infilled Frame/Fly Ash Brick Infill/Full` is missing `materials.tcl`**
   (the other three infilled dirs — AAC Full, AAC Pilotis, Fly Ash Pilotis — all
   have it).  The Fly Ash `Pinching4` strut strengths differ from AAC's (e.g.
@@ -114,8 +124,8 @@ panel-zone procedure.
 - Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py` —
   `build_frame` (the Tcl replayer, works for bare + infilled; `build_bare_frame`
   kept as a legacy alias), `modal_periods`, `run_nltha`, `run_pushover`, and
-  `run_matrix` (the parallel 40-pair runner; merges the six stray GMs from the
-  Pilotis folder, runs each pair in its own process, and writes
+  `run_matrix` (the parallel pair runner; skips pairs whose ground-motion
+  component files are absent, runs each pair in its own process, and writes
   `designsafe_matrix.json`).
 - Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
   dataset).

@@ -410,9 +410,6 @@ def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
 # Ground motions + transient (NLTHA)
 # ═══════════════════════════════════════════════════════════════
 
-#: Rayleigh damping coefficients (from the dataset's ``analysis_steps.tcl``).
-_RAYLEIGH = (0.375198361753455, 0.0, 0.004324862584018895, 0.0)
-
 #: g → mm/s² scale factor for the ground-motion records (they are in units of g).
 _G_TO_MM_S2 = 9810.0
 
@@ -486,21 +483,56 @@ def _run_adaptive(ops, duration: float, dt: float, max_steps=None) -> tuple[int,
     return ok, n_done
 
 
+def _parse_analysis_steps(tcl_dir) -> tuple[tuple[float, float, float, float], tuple[int, ...]]:
+    """Parse the Rayleigh coefficients and Drift-recorder node chain.
+
+    Both are model-specific — the STKO node numbering and the infill stiffness
+    change them across the bare/infilled archetypes — so ``run_nltha`` reads
+    them from the model's own ``analysis_steps.tcl`` rather than hardcoding the
+    bare-frame values.  Returns ``(rayleigh, drift_nodes)`` where ``drift_nodes``
+    is the six-node chain behind the ``recorder Drift … -iNode … -jNode …``
+    command (base … roof of one column line).
+    """
+    text = (Path(tcl_dir) / "analysis_steps.tcl").read_text().replace("\\\n", " ")
+    rayleigh = None
+    drift_nodes = None
+    for line in text.splitlines():
+        tokens = line.split()
+        if not tokens:
+            continue
+        if tokens[0] == "rayleigh" and rayleigh is None:
+            rayleigh = tuple(float(t) for t in tokens[1:5])
+        elif (
+            "recorder" in tokens
+            and "Drift" in tokens
+            and "-iNode" in tokens
+            and drift_nodes is None
+        ):
+            i = tokens.index("-iNode")
+            j = tokens.index("-jNode")
+            i_nodes = tokens[i + 1 : j]
+            drift_nodes = (*(int(t) for t in i_nodes), int(tokens[j + len(i_nodes)]))
+    if rayleigh is None or drift_nodes is None:
+        raise ValueError(f"could not parse Rayleigh/Drift from {tcl_dir}/analysis_steps.tcl")
+    return rayleigh, drift_nodes
+
+
 def run_nltha(
     tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None, adaptive: bool = True
 ) -> dict:
-    """Run one ground-motion-pair transient on the bare frame.
+    """Run one ground-motion-pair transient on a G+4 frame (bare or infilled).
 
     Builds the model, runs gravity, applies the bi-directional excitation
     (``timeSeries Path`` in units of g × 9810 → mm/s², ``UniformExcitation`` in
     DOF 1 and 2) and integrates with Newmark γ=½ β=¼ + KrylovNewton.  By
     default the dataset's adaptive time-stepping loop is used (shrink ``dt`` on
-    slow/failed steps); pass ``adaptive=False`` for fixed ``dt``.  Records
-    ``DISPX`` / ``DISPY`` and the drift node displacements, returning their
-    peaks.
+    slow/failed steps); pass ``adaptive=False`` for fixed ``dt``.  The Rayleigh
+    coefficients and the Drift-recorder node chain are read from the model's
+    ``analysis_steps.tcl`` (they differ across archetypes).  Records ``DISPX`` /
+    ``DISPY`` and the drift node displacements, returning their peaks.
 
     Args:
-        tcl_dir: The ``G+4 Bare Frame`` model directory.
+        tcl_dir: A ``G+4 …`` model directory (bare or one of the infilled dirs).
         gm_dir: The ground-motion directory (the ``2475`` folder).
         pair_id: 0-based ground-motion pair index (0..39).
         n_steps: Cap the number of converged transient steps (``None`` = full
@@ -520,6 +552,7 @@ def run_nltha(
 
     out_dir = Path(out_dir) if out_dir else Path(tempfile.mkdtemp())
     build_frame(tcl_dir, ops=ops)
+    rayleigh, drift_nodes = _parse_analysis_steps(tcl_dir)
 
     # ── Gravity ──
     ops.constraints("Penalty", 1e13, 1e13)
@@ -539,7 +572,7 @@ def run_nltha(
     ops.timeSeries("Path", 101, "-dt", dt, "-filePath", y_file, "-factor", _G_TO_MM_S2)
     ops.pattern("UniformExcitation", 200, 1, "-accel", 100)  # X
     ops.pattern("UniformExcitation", 201, 2, "-accel", 101)  # Y
-    ops.rayleigh(*_RAYLEIGH)
+    ops.rayleigh(*rayleigh)
 
     # ── Transient ──
     ops.wipeAnalysis()
@@ -557,7 +590,7 @@ def run_nltha(
     # Interstory drift is computed in post-processing from the column-node
     # displacements (the OpenSeesPy `recorder('Drift', …)` command has a broken
     # `-jNode` parser, so we record the six column nodes and divide ourselves).
-    drift_nodes = (137, 87, 117, 93, 97, 134)
+    # `drift_nodes` is parsed from the model's Drift recorder (model-specific).
     drift_x_file = str(out_dir / f"DriftDispX_{pair_id}.txt")
     drift_y_file = str(out_dir / f"DriftDispY_{pair_id}.txt")
     ops.recorder("Node", "-file", drift_x_file, "-time", "-node", *drift_nodes, "-dof", 1, "disp")
@@ -731,9 +764,19 @@ def run_pushover(
 # 40-pair NLTHA matrix runner
 # ═══════════════════════════════════════════════════════════════
 
-#: The six ground-motion records missing from the G+4 Bare Frame ``histories/``
-#: folder (they live under ``G+4 Infilled Frame/Pilotis/2475/histories/``).
-_MISSING_GMS = (30, 39, 41, 60, 67, 70)
+
+def _missing_gm_files(gm_dir) -> list[int]:
+    """Return the GM record numbers (``1`` … ``80``) absent from ``histories/``.
+
+    Each of the three G+4 ``2475`` folders is missing a different subset of the
+    80 components, and — critically — the records *differ* across the folders
+    (same file name, different earthquake/scaling), so a missing record cannot
+    be reconstructed by copying from another folder.  The matrix runner skips a
+    pair whose component file is absent rather than substituting a wrong record.
+    """
+    hist = Path(gm_dir) / "histories"
+    return [i for i in range(1, 81) if not (hist / f"{i}.txt").exists()]
+
 
 #: Committed response files → (result key suffix, has-time-column).
 _RESPONSE_SPEC = (
@@ -742,24 +785,6 @@ _RESPONSE_SPEC = (
     ("drift_x", "DriftX", False),
     ("drift_y", "DriftY", False),
 )
-
-
-def _merge_missing_gms(gm_dir, backup_gm_dir=None) -> int:
-    """Copy the six stray GM records from the backup dir; return the count."""
-    import shutil
-
-    if backup_gm_dir is None:
-        return 0
-    hist = Path(gm_dir) / "histories"
-    backup_hist = Path(backup_gm_dir) / "histories"
-    copied = 0
-    for i in _MISSING_GMS:
-        dst = hist / f"{i}.txt"
-        src = backup_hist / f"{i}.txt"
-        if not dst.exists() and src.exists():
-            shutil.copy(src, dst)
-            copied += 1
-    return copied
 
 
 def _committed_peak(path, time_col: bool, n_rows=None) -> list[float]:
@@ -788,7 +813,6 @@ def run_matrix(
     tcl_dir,
     gm_dir,
     resp_dir,
-    backup_gm_dir=None,
     n_procs: int = 4,
     pairs=None,
     n_steps=None,
@@ -799,39 +823,41 @@ def run_matrix(
     Each pair runs ``run_nltha`` in its own process (OpenSeesPy is single-
     threaded, so this is the only way to parallelise).  The per-pair peak
     comparison against the committed ``DISPX/DISPY/DriftX/DriftY`` files is
-    then aggregated into a summary (optionally written as JSON).
+    then aggregated into a summary (optionally written as JSON).  A pair whose
+    ground-motion component file is absent from ``gm_dir`` is skipped (the
+    records differ across the dataset's folders, so they are not back-filled).
 
     Args:
-        tcl_dir: The ``G+4 Bare Frame`` model directory.
+        tcl_dir: The model directory (``G+4 Bare Frame`` or an infilled dir).
         gm_dir: The ground-motion directory (the ``2475`` folder).
         resp_dir: The committed-responses directory (``Responsse at MCE/…/2475``).
-        backup_gm_dir: Directory holding the six stray GM records (the Pilotis
-            ``2475`` folder) to merge before running.
         n_procs: Number of parallel worker processes.
         pairs: Pair indices to run (default: all 0..39).
         n_steps: Cap steps per pair (``None`` = full record).
         out_dir: Write ``designsafe_matrix.json`` here when given.
 
     Returns:
-        A summary dict ``{"n_pairs", "n_converged", "overall_max_rel_err",
-        "pairs": [{pair, ok, n_steps, …_max_rel_err}, …]}``.
+        A summary dict ``{"n_pairs", "n_skipped", "n_converged",
+        "overall_max_rel_err", "pairs": [{pair, ok, n_steps, …_max_rel_err}, …]}``.
     """
     import json
     import multiprocessing as _mp
     from concurrent.futures import ProcessPoolExecutor
 
-    _merge_missing_gms(gm_dir, backup_gm_dir)
     pairs = list(pairs) if pairs is not None else list(range(40))
+    missing = set(_missing_gm_files(gm_dir))
+    runnable = [p for p in pairs if (2 * p + 1) not in missing and (2 * p + 2) not in missing]
+    skipped = [p for p in pairs if p not in runnable]
     tcl_dir, gm_dir, resp_dir = Path(tcl_dir), Path(gm_dir), Path(resp_dir)
 
     ctx = _mp.get_context("spawn")
     with ProcessPoolExecutor(max_workers=n_procs, mp_context=ctx) as ex:
         results = dict(
-            ex.map(_run_pair_worker, [(str(tcl_dir), str(gm_dir), p, n_steps) for p in pairs])
+            ex.map(_run_pair_worker, [(str(tcl_dir), str(gm_dir), p, n_steps) for p in runnable])
         )
 
     rows = []
-    for p in pairs:
+    for p in runnable:
         res = results[p]
         row = {"pair": p, "ok": res["ok"], "n_steps": res["n_steps"]}
         for key, fname, tcol in _RESPONSE_SPEC:
@@ -850,6 +876,7 @@ def run_matrix(
         overall[f"{key}_max_rel_err"] = max(errs) if errs else None
     summary = {
         "n_pairs": len(rows),
+        "n_skipped": skipped,
         "n_converged": n_converged,
         "overall_max_rel_err": overall,
         "pairs": rows,
