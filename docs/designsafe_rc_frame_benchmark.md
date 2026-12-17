@@ -176,5 +176,7 @@ source for the missing files.
   `designsafe_matrix.json`), and `write_manifest` (the short-slice validation →
   `docs/assets/designsafe_g4_bare/designsafe_metrics.json`).
 - Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
-  dataset).
+  dataset).  The dataset root is resolved by, in order: the `DESIGNSAFE_DS_ROOT`
+  environment variable (point it at the download folder), a glob under
+  `~/Downloads` and `local/`, then a conventional `~/Downloads` fallback.
 - Report: `papers/designsafe_rc_frame.qmd` — reads the metrics manifest above.

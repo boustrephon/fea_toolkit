@@ -29,13 +29,14 @@ _DS_NAME = "Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-bu
 def _dataset_root() -> Path:
     """Resolve the DesignSafe dataset root (``Model--opensees-model-data``).
 
-    Priority: the ``DESIGNSAFE_DS_ROOT`` environment variable, then a glob under
-    ``~/Downloads`` and the checkout's ``local/`` directory, then a conventional
-    ``~/Downloads`` fallback.
+    Priority: the ``DESIGNSAFE_DS_ROOT`` environment variable (pointing at the
+    download folder, i.e. the ``Simulation--fly-ash-…`` top level), then a glob
+    under ``~/Downloads`` and the checkout's ``local/`` directory, then a
+    conventional ``~/Downloads`` fallback.
     """
     env = os.environ.get("DESIGNSAFE_DS_ROOT")
     if env:
-        return Path(env)
+        return Path(env) / "data/Model--opensees-model-data"
     repo = Path(__file__).resolve().parents[2]  # the fea_toolkit/ checkout
     for base in (Path.home() / "Downloads", repo / "local"):
         for p in sorted(base.glob(_DS_NAME)):
