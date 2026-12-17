@@ -28,6 +28,15 @@ A concentrated-plasticity 3-D RC frame (``-ndm 3 -ndf 6``):
 - Rigid floor diaphragms (master nodes 1–5), base nodes fixed, Rayleigh
   damping (mass- + stiffness-proportional).
 
+Infilled variants (M2 AC4 — ``AAC Block Infill`` / ``Fly Ash Brick Infill``)
+add the masonry diagonal struts:
+
+- **380 ``truss``** struts (unit area ``A = 1.0``) spanning each infill panel,
+  driven by **12 ``Pinching4``** axial force–deformation materials (compression
+  backbone in N, negligible tension, ``dmgType cycle``).  One ``Pinching4``
+  material per strut aspect-ratio group, so tags ``70/72/76/79/82/85/87/91/95/
+  98/100/103`` appear with multiplicities 80/80/32/16/64/32/20/20/8/4/16/8.
+
 The Tcl→OpenSeesPy translation is line-based and faithful: every OpenSees
 *model* command in the sourced files is replayed in the same order, while the
 STKO scaffolding (``set``/``proc``/``source``/``getPID``/adaptive loop) and
@@ -50,6 +59,7 @@ from pathlib import Path
 __all__ = [
     "UNITS",
     "build_bare_frame",
+    "build_frame",
     "modal_periods",
     "run_matrix",
     "run_nltha",
@@ -133,6 +143,18 @@ def _num(token: str) -> float:
     return float(token)
 
 
+def _num_or_str(token: str):
+    """Parse a numeric token, keeping non-numeric tokens (e.g. ``cycle``) as-is.
+
+    Used for ``uniaxialMaterial`` arguments: most are numeric, but a few
+    materials carry a string option (``Pinching4``'s ``dmgType``).
+    """
+    try:
+        return float(token)
+    except ValueError:
+        return token
+
+
 def _replay(ops, text: str, source: str, stats: dict) -> None:
     """Replay the OpenSees model commands in ``text`` through ``ops``.
 
@@ -177,7 +199,7 @@ def _replay(ops, text: str, source: str, stats: dict) -> None:
             if tokens[1] == "Linear":
                 ops.timeSeries("Linear", int(tokens[2]))
         elif cmd == "uniaxialMaterial":
-            ops.uniaxialMaterial(tokens[1], int(tokens[2]), *[_num(t) for t in tokens[3:]])
+            ops.uniaxialMaterial(tokens[1], int(tokens[2]), *[_num_or_str(t) for t in tokens[3:]])
             stats["material"] = stats.get("material", 0) + 1
         elif cmd == "section":
             if tokens[1] == "Fiber":
@@ -287,6 +309,12 @@ def _replay_element(ops, tokens: list[str], stats: dict, integ_tag: int) -> int:
             args += ["-orient", *[_num(t) for t in rest[15:21]]]
         ops.element("zeroLength", tag, i, j, *args)
         stats["zero_length"] = stats.get("zero_length", 0) + 1
+    elif etype == "truss":
+        # element truss $tag $i $j $A $matTag — masonry diagonal strut (A = 1.0,
+        # the Pinching4 material carries the axial force directly).
+        tag, i, j = int(tokens[2]), int(tokens[3]), int(tokens[4])
+        ops.element("truss", tag, i, j, _num(tokens[5]), int(tokens[6]))
+        stats["truss"] = stats.get("truss", 0) + 1
     else:
         import warnings
 
@@ -322,17 +350,22 @@ _SOURCED_FILES = (
 )
 
 
-def build_bare_frame(tcl_dir, ops=None) -> dict:
-    """Build the G+4 bare frame in the current OpenSees domain.
+def build_frame(tcl_dir, ops=None) -> dict:
+    """Build a G+4 frame (bare or infilled) in the current OpenSees domain.
 
     Replays every sourced model file (materials, sections, nodes, the
     ``RCJointModel3D`` rigid joints, elements) plus the constraints, gravity
     ``eleLoad`` pattern and Rayleigh damping from ``analysis_steps.tcl``.  The
+    same replay builds the bare frame and the infilled variants — the infilled
+    ``materials.tcl`` adds the 12 ``Pinching4`` diagonal-strut materials and the
+    ``elements.tcl`` adds the 380 ``truss`` struts (the STKO node numbering
+    differs per archetype, so each model is built from its own directory).  The
     gravity pattern is defined but inert until an analysis run, so this builder
     serves both the modal check and the static/transient drivers.
 
     Args:
-        tcl_dir: Path to the ``G+4 Bare Frame`` model directory.
+        tcl_dir: Path to a model directory (``G+4 Bare Frame``, ``G+4 Infilled
+            Frame/AAC Block Infill/Full``, or ``…/Fly Ash Brick Infill/Full``).
         ops: The ``openseespy.opensees`` module.  Imported lazily when ``None``.
 
     Returns:
@@ -353,6 +386,10 @@ def build_bare_frame(tcl_dir, ops=None) -> dict:
     return stats
 
 
+# ── Legacy aliases ──
+build_bare_frame = build_frame  # pre-strut name; kept for callers/tests
+
+
 def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
     """Build the bare frame and return its first ``n_modes`` periods (s).
 
@@ -364,7 +401,7 @@ def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
 
     import openseespy.opensees as ops
 
-    build_bare_frame(tcl_dir, ops=ops)
+    build_frame(tcl_dir, ops=ops)
     eigenvals = ops.eigen(n_modes)
     return [2.0 * math.pi / math.sqrt(max(ev, 1e-30)) for ev in eigenvals]
 
@@ -482,7 +519,7 @@ def run_nltha(
     import openseespy.opensees as ops
 
     out_dir = Path(out_dir) if out_dir else Path(tempfile.mkdtemp())
-    build_bare_frame(tcl_dir, ops=ops)
+    build_frame(tcl_dir, ops=ops)
 
     # ── Gravity ──
     ops.constraints("Penalty", 1e13, 1e13)
@@ -640,7 +677,7 @@ def run_pushover(
     """
     import openseespy.opensees as ops
 
-    build_bare_frame(tcl_dir, ops=ops)
+    build_frame(tcl_dir, ops=ops)
 
     # ── Gravity ──
     ops.constraints("Penalty", 1e13, 1e13)

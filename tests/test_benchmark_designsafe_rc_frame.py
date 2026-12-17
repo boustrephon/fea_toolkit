@@ -13,6 +13,7 @@ import pytest
 
 from fea_toolkit.benchmarks.designsafe_rc_frame import (
     build_bare_frame,
+    build_frame,
     modal_periods,
     run_matrix,
     run_nltha,
@@ -26,6 +27,7 @@ _DS_ROOT = (
 )
 
 TCL_DIR = _DS_ROOT / "data/G+4 Bare Frame"
+AAC_DIR = _DS_ROOT / "data/G+4 Infilled Frame/AAC Block Infill/Full"
 GM_DIR = _DS_ROOT / "Input--ground-motions/data/Ground Motions at MCE/G+4 Bare Frame/2475"
 RESP_DIR = (
     _DS_ROOT
@@ -65,6 +67,27 @@ class TestBareFrameTranscription:
         # X and Y translational modes come first (closely spaced), then higher
         # modes — the periods are monotonically decreasing.
         assert periods == sorted(periods, reverse=True)
+
+
+class TestInfilledFrameTranscription:
+    def test_build_aac_strut_counts(self):
+        # The AAC-infilled model = the bare frame + 380 masonry diagonal struts
+        # (truss, unit area) driven by 12 Pinching4 materials.  The RC frame
+        # itself is unchanged; only the struts are added.
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            bare = build_frame(TCL_DIR)
+            aac = build_frame(AAC_DIR)
+        assert aac["truss"] == 380
+        assert aac["elastic_beam"] == bare["elastic_beam"] == 190
+        assert aac["force_beam"] == bare["force_beam"] == 120
+        # The 12 Pinching4 diagonal-strut materials (one per strut aspect group).
+        assert (AAC_DIR / "materials.tcl").read_text().count("uniaxialMaterial Pinching4") == 12
+        # The strut transcription must not skip any Tcl command.
+        unhandled = [w for w in caught if "unhandled" in str(w.message)]
+        assert not unhandled, unhandled
 
 
 class TestBareFrameNLTHA:

@@ -10,8 +10,9 @@ category: benchmark
 
 > 🚧 In progress — the G+4 bare-frame transcription is committed and pair 0 is
 > validated end-to-end (DISPX/DISPY peaks within ~1 %, DriftX exact, full
-> 6 598-step record converges with fixed dt).  Remaining: the 40-pair matrix,
-> pushover, and the infilled (Pinching4-strut) models.
+> 6 598-step record converges with fixed dt).  The `Pinching4` diagonal-strut
+> transcription (M2 AC4) is committed and builds cleanly.  Remaining: the
+> 40-pair matrix, pushover overlay, and the infilled-model response validation.
 
 **Reference.** Bhat, Z.M. & Singh, Y. (2024), "Fly ash brick and AAC block
 masonry infilled RC frame buildings: OpenSees models and responses",
@@ -73,7 +74,17 @@ panel-zone procedure.
    dataset's **adaptive time-stepping loop by default** (`_run_adaptive` —
    shrink `dt` on slow/failed steps; the factor is capped at 1 so it never
    exceeds the GM's native `dt`); `adaptive=False` restores fixed `dt`.
-3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
+3. ~~**Add the `Pinching4` struts** for the infilled models (M2 AC4)~~ — done:
+   the replayer now handles `uniaxialMaterial Pinching4 … cycle` (string
+   `dmgType`) and `element truss` (unit-area masonry diagonals).  The AAC model
+   builds with **380 `truss` struts + 12 `Pinching4`** materials (one per strut
+   aspect-ratio group: tags 70/72/76/79/82/85/87/91/95/98/100/103 ×
+   80/80/32/16/64/32/20/20/8/4/16/8), the frame census unchanged.  The infilled
+   models are *separate renumbered* STKO exports (the node/section/joint tags
+   differ from the bare frame), so each is built from its own directory via
+   `build_frame` (renamed from `build_bare_frame`).
+4. **Validate the infilled models** against the committed responses (AAC + fly
+   ash, Full + Pilotis) — see the `materials.tcl` gap below.
 
 ## Notes
 
@@ -90,11 +101,19 @@ panel-zone procedure.
 - The G+4 Bare Frame `histories/` folder is missing six records
   (30/39/41/60/67/70); they live under `G+4 Infilled Frame/Pilotis/2475/`
   and must be copied/merged before running the full matrix.
+- **`G+4 Infilled Frame/Fly Ash Brick Infill/Full` is missing `materials.tcl`**
+  (the other three infilled dirs — AAC Full, AAC Pilotis, Fly Ash Pilotis — all
+  have it).  The Fly Ash `Pinching4` strut strengths differ from AAC's (e.g.
+  tag 70 backbone `-381 000 N` vs AAC `-309 000 N`); the Full/Pilotis models
+  share the same strut materials and differ only in which panels carry struts,
+  so the Fly Ash Pilotis `materials.tcl` can be reused to build the Fly Ash
+  Full model — to be confirmed in the step-4 validation.
 
 ## Where
 
 - Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py` —
-  `build_bare_frame`, `modal_periods`, `run_nltha`, `run_pushover`, and
+  `build_frame` (the Tcl replayer, works for bare + infilled; `build_bare_frame`
+  kept as a legacy alias), `modal_periods`, `run_nltha`, `run_pushover`, and
   `run_matrix` (the parallel 40-pair runner; merges the six stray GMs from the
   Pilotis folder, runs each pair in its own process, and writes
   `designsafe_matrix.json`).
