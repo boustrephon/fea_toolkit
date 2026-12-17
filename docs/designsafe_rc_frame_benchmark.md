@@ -123,9 +123,10 @@ panel-zone procedure.
 ## Published-dataset gaps
 
 The published DesignSafe archive (DOI `10.17603/ds2-4acg-tt80`) is **incomplete**.
-A byte-for-byte comparison of two independent downloads (2 002 vs 2 011 files —
-the 9 extra are `.DS_Store`) shows *zero* files unique to either copy, so the
-gaps below are in the archive, not in the download; re-downloading does not help.
+The download carries a `manifest-sha512.txt` (2 000 entries); every one of those
+files is present and hash-verified (2 000/2 000 SHA-512 OK, 0 corrupt), and the
+files listed below are **not in the manifest** — so they were never part of the
+published archive, and re-downloading will not help.
 
 **Model files** (each blocks a whole archetype):
 
