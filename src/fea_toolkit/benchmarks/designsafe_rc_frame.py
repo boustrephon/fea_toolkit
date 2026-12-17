@@ -402,25 +402,79 @@ def _read_gm_pair(gm_dir, pair_id: int) -> tuple[float, float, str, str]:
     return dt, duration, x_file, y_file
 
 
-def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict:
+#: Adaptive time-stepping parameters (from the dataset's ``analysis_steps.tcl``).
+_ADAPTIVE_PARAMS = {
+    "max_factor": 1.0,
+    "min_factor": 1e-6,
+    "max_factor_increment": 1.5,
+    "min_factor_increment": 1e-6,
+    "max_iter": 200,
+    "desired_iter": 100,
+}
+
+
+def _run_adaptive(ops, duration: float, dt: float, max_steps=None) -> tuple[int, int]:
+    """Run the adaptive KrylovNewton transient loop (the dataset's algorithm).
+
+    Starts at the GM's native ``dt`` and only *shrinks* the time step (factor ≤
+    1) when a step converges slowly or fails, targeting ~100 iterations per
+    step.  Returns ``(ok, n_steps_done)`` where ``n_steps_done`` counts only the
+    converged steps (the recorder row count).
+    """
+    p = _ADAPTIVE_PARAMS
+    time_tolerance = abs(dt) * 1e-8
+
+    factor = 1.0
+    time = 0.0
+    ok = 0
+    n_done = 0
+    while abs(time) < abs(duration):
+        if max_steps is not None and n_done >= max_steps:
+            break
+        time_increment = dt * factor
+        if abs(time + time_increment) > abs(duration) - time_tolerance:
+            time_increment = duration - time
+        ok = ops.analyze(1, time_increment)
+        if ok == 0:
+            num_iter = ops.testIter()
+            factor_increment = min(p["max_factor_increment"], p["desired_iter"] / max(num_iter, 1))
+            factor = min(p["max_factor"], factor * factor_increment)
+            time += time_increment
+            n_done += 1
+        else:
+            factor_increment = max(p["min_factor_increment"], p["desired_iter"] / p["max_iter"])
+            factor *= factor_increment
+            if factor < p["min_factor"]:
+                break
+    return ok, n_done
+
+
+def run_nltha(
+    tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None, adaptive: bool = True
+) -> dict:
     """Run one ground-motion-pair transient on the bare frame.
 
     Builds the model, runs gravity, applies the bi-directional excitation
     (``timeSeries Path`` in units of g × 9810 → mm/s², ``UniformExcitation`` in
-    DOF 1 and 2) and integrates with Newmark γ=½ β=¼ + KrylovNewton.  Records
-    ``DISPX`` / ``DISPY`` (nodes 1–5) and returns their peaks.
+    DOF 1 and 2) and integrates with Newmark γ=½ β=¼ + KrylovNewton.  By
+    default the dataset's adaptive time-stepping loop is used (shrink ``dt`` on
+    slow/failed steps); pass ``adaptive=False`` for fixed ``dt``.  Records
+    ``DISPX`` / ``DISPY`` and the drift node displacements, returning their
+    peaks.
 
     Args:
         tcl_dir: The ``G+4 Bare Frame`` model directory.
         gm_dir: The ground-motion directory (the ``2475`` folder).
         pair_id: 0-based ground-motion pair index (0..39).
-        n_steps: Cap the number of transient steps (``None`` = full record).
-        out_dir: Directory for the ``DISPX_<id>.txt`` recorder files (a temp
-            dir when ``None``).
+        n_steps: Cap the number of converged transient steps (``None`` = full
+            record).
+        out_dir: Directory for the recorder files (a temp dir when ``None``).
+        adaptive: Use the adaptive time-stepping loop (default) or fixed ``dt``.
 
     Returns:
-        ``{"ok", "dt", "duration", "peak_disp_x", "peak_disp_y"}`` where the
-        peaks are length-5 lists over the five floor-master nodes.
+        ``{"ok", "dt", "duration", "n_steps", "peak_disp_x", "peak_disp_y",
+        "peak_drift_x", "peak_drift_y", "dispx_file", "dispy_file"}`` — the
+        peaks are length-5 lists over the five floor-master nodes / levels.
     """
     import math as _math
     import tempfile
@@ -472,13 +526,16 @@ def run_nltha(tcl_dir, gm_dir, pair_id: int, n_steps=None, out_dir=None) -> dict
     ops.recorder("Node", "-file", drift_x_file, "-time", "-node", *drift_nodes, "-dof", 1, "disp")
     ops.recorder("Node", "-file", drift_y_file, "-time", "-node", *drift_nodes, "-dof", 2, "disp")
 
-    n_total = int(_math.floor(duration / dt))
-    n_run = min(n_total, n_steps) if n_steps else n_total
-    ok = 0
-    for _ in range(n_run):
-        ok = ops.analyze(1, dt)
-        if ok != 0:
-            break
+    if adaptive:
+        ok, n_run = _run_adaptive(ops, duration, dt, max_steps=n_steps)
+    else:
+        n_total = int(_math.floor(duration / dt))
+        n_run = min(n_total, n_steps) if n_steps else n_total
+        ok = 0
+        for _ in range(n_run):
+            ok = ops.analyze(1, dt)
+            if ok != 0:
+                break
 
     def _peak(path: str, time_col: bool) -> list[float]:
         import numpy as _np

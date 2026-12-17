@@ -69,7 +69,10 @@ panel-zone procedure.
    A load-controlled inverted-triangular **pushover** gives a peak base shear
    of ~3 740 kN at ~1.9 % roof drift (base-shear coefficient ~0.19) — to be
    overlaid on the paper's curve.  Remaining: the 40-pair matrix (see
-   `run_matrix`, parallelised — ~18 min/pair).
+   `run_matrix`, parallelised — ~18 min/pair).  `run_nltha` now uses the
+   dataset's **adaptive time-stepping loop by default** (`_run_adaptive` —
+   shrink `dt` on slow/failed steps; the factor is capped at 1 so it never
+   exceeds the GM's native `dt`); `adaptive=False` restores fixed `dt`.
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
 
 ## Notes
