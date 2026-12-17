@@ -157,9 +157,12 @@ class TestBareFrameNLTHA:
         ref = np.loadtxt(RESP_DIR / "DISPX_0.txt")[:200]
         mine = np.loadtxt(result["dispx_file"])
         assert mine.shape == ref.shape
-        for i in range(5):
+        # Compare the time column separately, then the five displacement
+        # columns (nodes 1..5, including the roof master node).
+        assert np.allclose(mine[:, 0], ref[:, 0]), "DISPX time column mismatch"
+        for i in range(1, 6):
             rel = np.abs(mine[:, i] - ref[:, i]).max() / max(np.abs(ref[:, i]).max(), 1e-12)
-            assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"
+            assert rel < 0.02, f"node {i} DISPX relative error {rel:.3%}"
         # Interstory drift (computed in post-processing) against DriftX_0.
         ref_drift = np.loadtxt(RESP_DIR / "DriftX_0.txt")[:200]
         for i in range(5):
@@ -179,9 +182,12 @@ class TestInfilledFrameNLTHA:
         ref = np.loadtxt(AAC_RESP_DIR / "DISPX_1.txt")[:200]
         mine = np.loadtxt(result["dispx_file"])
         assert mine.shape == ref.shape
-        for i in range(5):
+        # Compare the time column separately, then the five displacement
+        # columns (nodes 1..5, including the roof master node).
+        assert np.allclose(mine[:, 0], ref[:, 0]), "DISPX time column mismatch"
+        for i in range(1, 6):
             rel = np.abs(mine[:, i] - ref[:, i]).max() / max(np.abs(ref[:, i]).max(), 1e-12)
-            assert rel < 0.02, f"node {i + 1} DISPX relative error {rel:.3%}"
+            assert rel < 0.02, f"node {i} DISPX relative error {rel:.3%}"
         ref_drift = np.loadtxt(AAC_RESP_DIR / "DriftX_1.txt")[:200]
         for i in range(5):
             rel = abs(result["peak_drift_x"][i] - abs(ref_drift[:, i]).max()) / max(

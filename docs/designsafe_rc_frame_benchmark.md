@@ -20,6 +20,18 @@ DesignSafe-CI, DOI `10.17603/ds2-4acg-tt80`.  Diagonal-strut companion: Bhat,
 Singh & Agarwal (2024), *Eng. Struct.* 317:118695, DOI
 `10.1016/j.engstruct.2024.118695`.
 
+## Scope — transcription reference, not the pipeline
+
+This benchmark is a **reference transcription**, not a `Preprocessor` →
+`AnalysisBuilder` pipeline benchmark.  The published models are STKO-generated
+Tcl exports (not SAP2000 `.s2k`/`.e2k`), and they use components the SAP-based
+pipeline does not model — the `RCJointModel3D` rigid panel-zone procedure, the
+deprecated `ModIMKPeakOriented` 24-argument hinge, and the `Pinching4` masonry
+struts.  So `build_frame` / `modal_periods` / `run_nltha` / `run_pushover`
+replay the Tcl directly through `ops` and serve as the *reference* for a future
+toolkit RC-frame driver; the pipeline itself is exercised by the SAC / IK-2005 /
+Scott–Fenves benchmarks.
+
 ## The dataset — ten archetypes
 
 G+4 and G+7 RC frames × {**bare**, fully-infilled, open-ground "Pilotis"} ×
@@ -119,6 +131,12 @@ panel-zone procedure.
   tags 70/72/76/79/82/85); the Full model additionally needs the six
   ground-floor materials (87/91/95/98/100/103), which are absent from the whole
   dataset — so the Fly Ash Full model stays **blocked**.
+- The peak comparison aligns the committed response to the simulated run's
+  physical time window (the simulated `t_end`), slicing the reference on its own
+  time column for `DISPX`/`DISPY` and, for the timestamp-less `DriftX`/`DriftY`
+  files, on the companion `DISPX`/`DISPY` reference time grid — so a short
+  simulated slice is compared against the same physical window, not the same row
+  count.
 
 ## Published-dataset gaps
 

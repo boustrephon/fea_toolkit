@@ -364,6 +364,16 @@ def build_frame(tcl_dir, ops=None) -> dict:
     gravity pattern is defined but inert until an analysis run, so this builder
     serves both the modal check and the static/transient drivers.
 
+    This is the **reference transcription**, not the toolkit-under-test path.
+    The published model is a STKO-generated Tcl export (not a SAP2000
+    ``.s2k``/``.e2k``), and it uses components the SAP-based
+    Preprocessor/AnalysisBuilder pipeline does not model — the
+    ``RCJointModel3D`` rigid panel-zone procedure, the deprecated
+    ``ModIMKPeakOriented`` 24-argument hinge, and the ``Pinching4`` masonry
+    struts.  Routing this model through the pipeline would first require a
+    SAP-model reconstruction plus those model-layer extensions; the pipeline
+    itself is exercised by the SAC / IK-2005 / Scott–Fenves benchmarks.
+
     Args:
         tcl_dir: Path to a model directory (``G+4 Bare Frame``, ``G+4 Infilled
             Frame/AAC Block Infill/Full``, or ``…/Fly Ash Brick Infill/Full``).
@@ -396,7 +406,9 @@ def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
 
     The modal check uses the initial (elastic) tangent stiffness, so it runs
     without the gravity analysis; the committed DesignSafe periods are the
-    comparison target.
+    comparison target.  This is the reference Tcl-transcription driver (raw
+    ``ops``), not the toolkit Preprocessor/AnalysisBuilder pipeline — see
+    :func:`build_frame`.
     """
     import math
 
@@ -415,12 +427,14 @@ def modal_periods(tcl_dir, n_modes: int = 6) -> list[float]:
 _G_TO_MM_S2 = 9810.0
 
 
-def _read_gm_pair(gm_dir, pair_id: int) -> tuple[float, float, str, str]:
-    """Read one ground-motion pair's (dt, duration, x_file, y_file).
+def _read_gm_pair(gm_dir, pair_id: int) -> tuple[float, float, float, str, str]:
+    """Read one ground-motion pair's (dtx, dty, duration, x_file, y_file).
 
     The dataset stores 80 components (40 pairs) with metadata in
     ``GroundMotionInfo/{GMFileNames,GMTimeSteps,GMNumPoints}.txt``; pair ``p``
-    uses components ``2p`` and ``2p+1`` (1-based names).
+    uses components ``2p`` and ``2p+1`` (1-based names).  The two components may
+    have different sample intervals, so each is returned separately; callers use
+    ``min(dtx, dty)`` as the integration interval.
     """
     gm_dir = Path(gm_dir)
     info = gm_dir / "GroundMotionInfo"
@@ -431,10 +445,9 @@ def _read_gm_pair(gm_dir, pair_id: int) -> tuple[float, float, str, str]:
     dtx, dty = dts[xi], dts[yi]
     nx, ny = npts[xi], npts[yi]
     duration = max(dtx * nx, dty * ny)
-    dt = min(dtx, dty)
     x_file = str(gm_dir / "histories" / f"{names[xi]}.txt")
     y_file = str(gm_dir / "histories" / f"{names[yi]}.txt")
-    return dt, duration, x_file, y_file
+    return dtx, dty, duration, x_file, y_file
 
 
 #: Adaptive time-stepping parameters (from the dataset's ``analysis_steps.tcl``).
@@ -448,13 +461,14 @@ _ADAPTIVE_PARAMS = {
 }
 
 
-def _run_adaptive(ops, duration: float, dt: float, max_steps=None) -> tuple[int, int]:
+def _run_adaptive(ops, duration: float, dt: float, max_steps=None) -> tuple[int, int, float]:
     """Run the adaptive KrylovNewton transient loop (the dataset's algorithm).
 
     Starts at the GM's native ``dt`` and only *shrinks* the time step (factor ≤
     1) when a step converges slowly or fails, targeting ~100 iterations per
-    step.  Returns ``(ok, n_steps_done)`` where ``n_steps_done`` counts only the
-    converged steps (the recorder row count).
+    step.  Returns ``(ok, n_steps_done, t_end)`` where ``n_steps_done`` counts
+    only the converged steps (the recorder row count) and ``t_end`` is the final
+    simulation time.
     """
     p = _ADAPTIVE_PARAMS
     time_tolerance = abs(dt) * 1e-8
@@ -481,7 +495,7 @@ def _run_adaptive(ops, duration: float, dt: float, max_steps=None) -> tuple[int,
             factor *= factor_increment
             if factor < p["min_factor"]:
                 break
-    return ok, n_done
+    return ok, n_done, time
 
 
 def _parse_analysis_steps(tcl_dir) -> tuple[tuple[float, float, float, float], tuple[int, ...]]:
@@ -525,12 +539,18 @@ def run_nltha(
 
     Builds the model, runs gravity, applies the bi-directional excitation
     (``timeSeries Path`` in units of g × 9810 → mm/s², ``UniformExcitation`` in
-    DOF 1 and 2) and integrates with Newmark γ=½ β=¼ + KrylovNewton.  By
-    default the dataset's adaptive time-stepping loop is used (shrink ``dt`` on
-    slow/failed steps); pass ``adaptive=False`` for fixed ``dt``.  The Rayleigh
-    coefficients and the Drift-recorder node chain are read from the model's
-    ``analysis_steps.tcl`` (they differ across archetypes).  Records ``DISPX`` /
-    ``DISPY`` and the drift node displacements, returning their peaks.
+    DOF 1 and 2 — each component uses its own sample interval, and their
+    minimum is the integration step) and integrates with Newmark γ=½ β=¼ +
+    KrylovNewton.  By default the dataset's adaptive time-stepping loop is used
+    (shrink ``dt`` on slow/failed steps); pass ``adaptive=False`` for fixed
+    ``dt``.  The Rayleigh coefficients and the Drift-recorder node chain are
+    read from the model's ``analysis_steps.tcl`` (they differ across
+    archetypes).  Records ``DISPX`` / ``DISPY`` and the drift node
+    displacements, returning their peaks.
+
+    Like :func:`build_frame`, this is the reference Tcl-transcription driver
+    (raw ``ops`` analysis), not the toolkit Preprocessor/AnalysisBuilder
+    pipeline — see that function's docstring for why.
 
     Args:
         tcl_dir: A ``G+4 …`` model directory (bare or one of the infilled dirs).
@@ -542,9 +562,12 @@ def run_nltha(
         adaptive: Use the adaptive time-stepping loop (default) or fixed ``dt``.
 
     Returns:
-        ``{"ok", "dt", "duration", "n_steps", "peak_disp_x", "peak_disp_y",
-        "peak_drift_x", "peak_drift_y", "dispx_file", "dispy_file"}`` — the
-        peaks are length-5 lists over the five floor-master nodes / levels.
+        ``{"ok", "dt", "dtx", "dty", "duration", "t_end", "n_steps",
+        "peak_disp_x", "peak_disp_y", "peak_drift_x", "peak_drift_y",
+        "dispx_file", "dispy_file"}`` — ``dt`` is the integration interval
+        (``min(dtx, dty)``), ``t_end`` the actual simulated endpoint, ``n_steps``
+        the number of *completed* transient steps, and the peaks are length-5
+        lists over the five floor-master nodes / levels.
     """
     import math as _math
     import tempfile
@@ -564,13 +587,15 @@ def run_nltha(
     ops.integrator("LoadControl", 0.1)
     ops.analysis("Static")
     for _ in range(10):
-        ops.analyze(1)
+        if ops.analyze(1) != 0:
+            raise RuntimeError("gravity analysis failed to converge before loadConst")
     ops.loadConst("-time", 0.0)
 
     # ── Ground motion ──
-    dt, duration, x_file, y_file = _read_gm_pair(gm_dir, pair_id)
-    ops.timeSeries("Path", 100, "-dt", dt, "-filePath", x_file, "-factor", _G_TO_MM_S2)
-    ops.timeSeries("Path", 101, "-dt", dt, "-filePath", y_file, "-factor", _G_TO_MM_S2)
+    dtx, dty, duration, x_file, y_file = _read_gm_pair(gm_dir, pair_id)
+    dt = min(dtx, dty)
+    ops.timeSeries("Path", 100, "-dt", dtx, "-filePath", x_file, "-factor", _G_TO_MM_S2)
+    ops.timeSeries("Path", 101, "-dt", dty, "-filePath", y_file, "-factor", _G_TO_MM_S2)
     ops.pattern("UniformExcitation", 200, 1, "-accel", 100)  # X
     ops.pattern("UniformExcitation", 201, 2, "-accel", 101)  # Y
     ops.rayleigh(*rayleigh)
@@ -598,15 +623,18 @@ def run_nltha(
     ops.recorder("Node", "-file", drift_y_file, "-time", "-node", *drift_nodes, "-dof", 2, "disp")
 
     if adaptive:
-        ok, n_run = _run_adaptive(ops, duration, dt, max_steps=n_steps)
+        ok, n_run, t_end = _run_adaptive(ops, duration, dt, max_steps=n_steps)
     else:
         n_total = int(_math.floor(duration / dt))
-        n_run = min(n_total, n_steps) if n_steps else n_total
+        n_requested = min(n_total, n_steps) if n_steps else n_total
         ok = 0
-        for _ in range(n_run):
+        n_run = 0
+        for _ in range(n_requested):
             ok = ops.analyze(1, dt)
             if ok != 0:
                 break
+            n_run += 1
+        t_end = n_run * dt
 
     def _peak(path: str, time_col: bool) -> list[float]:
         import numpy as _np
@@ -634,7 +662,10 @@ def run_nltha(
     return {
         "ok": ok,
         "dt": dt,
+        "dtx": dtx,
+        "dty": dty,
         "duration": duration,
+        "t_end": t_end,
         "n_steps": n_run,
         "peak_disp_x": _peak(dispx_file, True),
         "peak_disp_y": _peak(dispy_file, True),
@@ -695,7 +726,8 @@ def run_pushover(
     (proportional to floor height, unit total) is ramped up monotonically with
     ``LoadControl`` while the roof drift is recorded.  The base shear is the
     applied lateral force (= load factor × 1 N), so no reaction query is
-    needed.
+    needed.  This is the reference Tcl-transcription driver (raw ``ops``), not
+    the toolkit Preprocessor/AnalysisBuilder pipeline — see :func:`build_frame`.
 
     Args:
         tcl_dir: The ``G+4 Bare Frame`` model directory.
@@ -722,7 +754,8 @@ def run_pushover(
     ops.integrator("LoadControl", 0.1)
     ops.analysis("Static")
     for _ in range(10):
-        ops.analyze(1)
+        if ops.analyze(1) != 0:
+            raise RuntimeError("gravity analysis failed to converge before loadConst")
     ops.loadConst("-time", 0.0)
 
     # ── Inverted-triangular lateral pattern (unit total load) ──
@@ -788,20 +821,63 @@ _RESPONSE_SPEC = (
 )
 
 
-def _committed_peak(path, time_col: bool, n_rows=None) -> list[float]:
+def _committed_peak(path, time_col: bool, t_end=None, ref_time_path=None) -> list[float]:
+    """Peak of a committed response, aligned to the simulated time window.
+
+    Slices the committed history to the same physical time window as the
+    simulated run (``t_end``) on its own time column when present.  Responses
+    without a time column (the Drift files) are sliced by row count, taken from
+    a companion reference time grid (the DISPX/DISPY file that shares the same
+    reference sampling).
+    """
     import numpy as _np
 
     data = _np.loadtxt(path)
     if data.ndim == 1:
         data = data.reshape(1, -1)
-    if n_rows:
-        data = data[:n_rows]
+    n_cols = data.shape[1]
+    if t_end is not None:
+        if time_col:
+            data = data[data[:, 0] <= t_end]
+        elif ref_time_path is not None:
+            times = _np.loadtxt(ref_time_path)[:, 0]
+            n_rows = int(_np.searchsorted(times, t_end, side="right"))
+            data = data[:n_rows]
     start = 1 if time_col else 0
-    return [_np.abs(data[:, i]).max() for i in range(start, data.shape[1])]
+    if data.shape[0] == 0:
+        return [0.0] * (n_cols - start)
+    return [_np.abs(data[:, i]).max() for i in range(start, n_cols)]
 
 
 def _max_rel_error(mine, ref) -> float:
     return max(abs(m - r) / max(r, 1e-12) for m, r in zip(mine, ref))
+
+
+#: Companion reference time grid for the timestamp-less Drift responses — the
+#: DISPX/DISPY file from the same simulation, whose time column is the grid the
+#: drift rows sit on.
+_DRIFT_TIME_GRID = {"drift_x": "DISPX", "drift_y": "DISPY"}
+
+
+def _peak_errors(resp_dir, pair, res) -> dict:
+    """Compare the simulated peaks in ``res`` to the committed responses.
+
+    Each committed history is aligned to the simulated run's physical time
+    window (``res["t_end"]``); the timestamp-less Drift files are aligned via
+    their companion DISPX/DISPY reference time grid.
+    """
+    errors = {}
+    for key, fname, tcol in _RESPONSE_SPEC:
+        ref_path = resp_dir / f"{fname}_{pair}.txt"
+        if ref_path.exists():
+            ref_time_path = None
+            if not tcol:
+                ref_time_path = resp_dir / f"{_DRIFT_TIME_GRID[key]}_{pair}.txt"
+            ref = _committed_peak(ref_path, tcol, res["t_end"], ref_time_path)
+            errors[f"{key}_max_rel_err"] = _max_rel_error(res[f"peak_{key}"], ref)
+        else:
+            errors[f"{key}_max_rel_err"] = None
+    return errors
 
 
 def _run_pair_worker(args):
@@ -861,13 +937,7 @@ def run_matrix(
     for p in runnable:
         res = results[p]
         row = {"pair": p, "ok": res["ok"], "n_steps": res["n_steps"]}
-        for key, fname, tcol in _RESPONSE_SPEC:
-            ref_path = resp_dir / f"{fname}_{p}.txt"
-            if ref_path.exists():
-                ref = _committed_peak(ref_path, tcol, res["n_steps"])
-                row[f"{key}_max_rel_err"] = _max_rel_error(res[f"peak_{key}"], ref)
-            else:
-                row[f"{key}_max_rel_err"] = None
+        row.update(_peak_errors(resp_dir, p, res))
         rows.append(row)
 
     n_converged = sum(1 for r in rows if r["ok"] == 0)
@@ -956,14 +1026,7 @@ def write_manifest(ds_root, out_dir, n_steps: int = 200) -> dict:
         stats = build_frame(tcl_dir)
         pair = _VALIDATION_PAIR[key]
         res = run_nltha(str(tcl_dir), str(gm_dir), pair, n_steps=n_steps)
-        errors = {}
-        for spec_key, fname, tcol in _RESPONSE_SPEC:
-            ref_path = resp_dir / f"{fname}_{pair}.txt"
-            if ref_path.exists():
-                ref = _committed_peak(ref_path, tcol, res["n_steps"])
-                errors[f"{spec_key}_max_rel_err"] = _max_rel_error(res[f"peak_{spec_key}"], ref)
-            else:
-                errors[f"{spec_key}_max_rel_err"] = None
+        errors = _peak_errors(resp_dir, pair, res)
         manifest["archetypes"][key] = {
             "model_dir": tcl_rel,
             "pair": pair,
