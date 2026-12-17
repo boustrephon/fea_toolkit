@@ -43,8 +43,8 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Composite (CFT) | ○ | ○ | ○ | ○ | ○ | ○ | ○ |
 
 > The vertical-cantilever **NLTHA** cell is now anchored by the PEER 2015/01
-> column (⚠️ partial — EQ1–EQ5 within ~11 % on peak drift, EQ6 open); its
-> **modal** cell remains the synthetic period check only.
+> column (🚧 — EQ1–EQ6 within ~8 % on peak drift; EQ6 base shear/moment still
+> open); its **modal** cell remains the synthetic period check only.
 
 ## 3. Implemented benchmarks
 

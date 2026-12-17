@@ -22,7 +22,7 @@ related: [benchmark_register.md, benchmark_roadmap.md, report_generation.md, _pe
 |---|---|---|---|
 | 1 | **SAC Steel** (3/9/20-story) | steel MRF modal / NLTHA / IMK collapse | ✅ Done |
 | 2 | **Scott & Fenves (2006)** | `forceBeamColumn` + `HingeRadau` plastic-hinge integration | ⚠️ Partial (elastic + hardening) |
-| 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | ⚠️ Partial (EQ1–EQ5) |
+| 3 | **PEER 2015/01** (Terzic et al.) | Concrete Column Blind Prediction Contest 2010 — RC column validation | ⚠️ Partial (EQ1–EQ6 drift) |
 
 ## Track 2 — Scott & Fenves (2006), `forceBeamColumn` + `HingeRadau`
 
@@ -77,11 +77,13 @@ regression targets.
 18-bar layer); the six ground motions are sourced into the local mirror (see
 `data/ground_motion/local/PEER2015_01_RECORDS.md`); and `run_transient()` /
 `run_sequence()` (with base shear/moment extraction) are wired.  The
-damage-accumulating sequence reproduces the measured EQ1–EQ5 peak drift within
-~11 % (EQ4 −2 %, EQ3 −11 %).  EQ6 (32 % under) is **accepted as a documented
-limitation**: it needs the `ReinforcingSteel` rebar bar-buckling material, which
-is absent from the shipped OpenSeesPy wheel (verified) — see
-`papers/peer2015_01_column.qmd`.  Track **closed** at 5-of-6.
+damage-accumulating sequence reproduces the measured peak drift for all six
+records within ~8 % (EQ4 +2 %, EQ3 −5 %, EQ6 +4 %).  EQ6's **base shear and
+moment** (−44 % / −33 %) are **accepted as a documented limitation**: the
+post-EQ5 strength loss needs the `ReinforcingSteel` rebar bar-buckling material,
+which is absent from the shipped OpenSeesPy wheel (verified) — see
+`papers/peer2015_01_column.qmd`.  Track **closed** on drift (6-of-6); EQ6's base
+shear/moment remain open.
 
 > **Note — the original P2-dyn list was misattributed.**  The earlier
 > `report_generation.md` §3.6 named "PEER 2017/03" as a *Perform3D vs OpenSees

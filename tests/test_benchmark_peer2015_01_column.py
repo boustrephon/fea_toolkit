@@ -84,12 +84,14 @@ def test_six_record_matrix_eq1_matches_and_all_converge():
         assert row["moment"] > 0.0
 
 
-def test_sequence_carries_damage_and_matches_eq1_eq5():
-    """The six-test sequence (no repair) carries damage and matches EQ1–EQ5.
+def test_sequence_carries_damage_and_matches_measured_drift():
+    """The six-test sequence (no repair) carries damage and matches the measured
+    peak drift across EQ1–EQ6.
 
-    EQ6 still under-predicts drift (documented — the material strength
-    degradation after EQ5's heavy damage is the next refinement).  Gated on all
-    six records being present in the mirror.
+    EQ6's base shear/moment remain under-predicted (documented tooling
+    limitation — the `ReinforcingSteel` rebar bar-buckling material is absent
+    from the shipped OpenSeesPy wheel).  Gated on all six records being present
+    in the mirror.
     """
     if not all(Path(record_path(r)).exists() for _, r, *_ in PEER2015_01_TESTS):
         pytest.skip("PEER NGA records not in the local ground-motion mirror")
@@ -99,8 +101,8 @@ def test_sequence_carries_damage_and_matches_eq1_eq5():
     for row in rows:
         assert row["converged"], f"{row['name']} did not converge"
         assert row["drift"] > 0.0 and row["shear"] > 0.0 and row["moment"] > 0.0
-    # EQ1–EQ5 drift within ±20 % of the measured value.
-    for name in ("EQ1", "EQ2", "EQ3", "EQ4", "EQ5"):
+    # EQ1–EQ6 drift within ±20 % of the measured value.
+    for name in ("EQ1", "EQ2", "EQ3", "EQ4", "EQ5", "EQ6"):
         row = by_name[name]
         lo, hi = 0.8 * row["drift_meas"], 1.2 * row["drift_meas"]
         assert lo < row["drift"] < hi, (
