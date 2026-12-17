@@ -114,10 +114,11 @@ panel-zone procedure.
 - **`G+4 Infilled Frame/Fly Ash Brick Infill/Full` is missing `materials.tcl`**
   (the other three infilled dirs — AAC Full, AAC Pilotis, Fly Ash Pilotis — all
   have it).  The Fly Ash `Pinching4` strut strengths differ from AAC's (e.g.
-  tag 70 backbone `-381 000 N` vs AAC `-309 000 N`); the Full/Pilotis models
-  share the same strut materials and differ only in which panels carry struts,
-  so the Fly Ash Pilotis `materials.tcl` can be reused to build the Fly Ash
-  Full model — to be confirmed in the step-4 validation.
+  tag 70 backbone `-381 000 N` vs AAC `-309 000 N`).  The Fly Ash **Pilotis**
+  file carries only **six** of the twelve strut materials (the upper-floor
+  tags 70/72/76/79/82/85); the Full model additionally needs the six
+  ground-floor materials (87/91/95/98/100/103), which are absent from the whole
+  dataset — so the Fly Ash Full model stays **blocked**.
 
 ## Where
 
@@ -126,6 +127,8 @@ panel-zone procedure.
   kept as a legacy alias), `modal_periods`, `run_nltha`, `run_pushover`, and
   `run_matrix` (the parallel pair runner; skips pairs whose ground-motion
   component files are absent, runs each pair in its own process, and writes
-  `designsafe_matrix.json`).
+  `designsafe_matrix.json`), and `write_manifest` (the short-slice validation →
+  `docs/assets/designsafe_g4_bare/designsafe_metrics.json`).
 - Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
   dataset).
+- Report: `papers/designsafe_rc_frame.qmd` — reads the metrics manifest above.

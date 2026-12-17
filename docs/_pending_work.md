@@ -397,6 +397,19 @@ in philosophy order:
    `docs/masonry_design.md` DAM-equivalent design note.  The benchmark side is
    already queued — `benchmark_roadmap.md` §6 (URM Benchmark Project BS1–BS6)
    and §4 (the DesignSafe infilled-RC diagonal-strut work).
+
+   > **DesignSafe tranche — in progress (2026-12-17).**  The G+4 **bare**,
+   > **AAC fully-infilled**, **AAC Pilotis** and **fly-ash Pilotis** models are
+   > transcribed and short-slice-validated (< 0.6 % `DISPX`/`DriftX` over a
+   > 200-step pair; see `docs/designsafe_rc_frame_benchmark.md` +
+   > `papers/designsafe_rc_frame.qmd`).  **Pending suite runs** (come back to
+   > these): **(a)** the full 6 000-step 40-pair NLTHA matrix via `run_matrix`
+   > (`designsafe_matrix.json`; the runner skips pairs whose component files are
+   > absent — the three G+4 `2475` folders hold *different records under the same
+   > names*, so nothing is back-filled); **(b)** the pushover overlay on the
+   > paper's capacity curve; **(c)** the **fly-ash fully-infilled** model —
+   > *blocked*, its `materials.tcl` is absent from the dataset (only six of the
+   > twelve `Pinching4` strut materials survive in the Pilotis file).
 2. **Timber.**  Elastic `E0`/`E90` first-order + amplification (Tier 1) and
    nonlinear connection/brace models (Tier 2); a `capacity/timber.py`
    (NDS (AWC), EN 1995-1-1, GB 50005); a `docs/timber_design.md` design note.

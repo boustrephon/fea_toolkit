@@ -1,0 +1,201 @@
+---
+title: "Reproducing the Bhat & Singh (2024) G+4 RC frame models — bare and masonry-infilled — from STKO-generated OpenSees Tcl"
+subtitle: "A line-faithful Tcl→OpenSeesPy replay, with the Pinching4 diagonal struts closed to within ~1 % of the committed responses"
+author:
+  - name: "Andrew Mole"
+    affiliation: "Gainbridge Limited (HK)"
+date: "2026-12-17"
+abstract: |
+  Bhat & Singh (2024) published, on DesignSafe-CI, the STKO-generated OpenSees
+  Tcl models and the maximum-considered-earthquake responses of ten reinforced
+  concrete frame archetypes — G+4 and G+7 frames, each bare, fully masonry-
+  infilled and open-ground "Pilotis", in fly-ash brick and AAC block.  We
+  reproduce the G+4 tranche in `fea_toolkit` by replaying the model files in
+  `main.tcl` order through a line-based Tcl→OpenSeesPy translator, then running
+  the toolkit's Newmark/KrylovNewton transient driver.  Four archetypes are
+  transcribed — the bare frame, the AAC fully-infilled frame, and the AAC and
+  fly-ash Pilotis frames — the infilled models adding 380 unit-area `truss`
+  diagonal struts driven by 12 `Pinching4` axial materials.  A short-slice
+  (200-step) validation of one complete ground-motion pair per archetype closes
+  the committed `DISPX`/`DriftX` response to within ~0.5 %.  Two dataset
+  irregularities are documented rather than papered over: the three G+4 ground-
+  motion folders hold *different records under the same file names* (so a
+  missing component cannot be back-filled from another folder), and the fly-ash
+  fully-infilled model is missing its `materials.tcl`.  All numbers are
+  regenerated from a committed metrics manifest.
+format:
+  html:
+    code-fold: true
+    toc: true
+  pdf:
+    execute:
+      echo: false
+number-sections: true
+bibliography: references.bib
+---
+
+```{python}
+#| label: load-manifest
+import json
+
+with open("../docs/assets/designsafe_g4_bare/designsafe_metrics.json") as f:
+    M = json.load(f)
+arch = M["archetypes"]
+gm = M["ground_motions"]
+labels = {
+    "bare": "Bare frame",
+    "aac_full": "AAC fully-infilled",
+    "aac_pilotis": "AAC Pilotis (open ground)",
+    "flyash_pilotis": "Fly-ash Pilotis (open ground)",
+}
+```
+
+# Introduction
+
+[@bhat2024designsafe] published the STKO-generated OpenSees models and the
+maximum-considered-earthquake (MCE) responses of ten RC frame archetypes: G+4
+and G+7 frames, each **bare**, **fully masonry-infilled** and open-ground
+**"Pilotis"**, in **fly-ash brick** and **AAC block**.  The models are in
+N/mm/MPa units, with 40 bidirectional ground-motion pairs and the committed
+per-record `DISPX/DISPY/DriftX/DriftY` time histories.  The diagonal-strut
+modelling follows the companion paper [@bhat2024struts].
+
+This note reports our independent reproduction of the **G+4 tranche** in
+`fea_toolkit`, and isolates two findings that are easy to get wrong: the
+faithful replay of the STKO dialect, and the fact that the three ground-motion
+folders are *not* interchangeable.
+
+# Dataset and archetypes
+
+The ten archetypes live under `Model--opensees-model-data/data/`:
+
+- `G+4 Bare Frame`, `G+7 Bare Frame`;
+- `G+4 Infilled Frame/{AAC Block, Fly Ash Brick} Infill/{Full, Pilotis}`;
+- `G+7 Infilled Frame/{AAC Block, Fly Ash Brick Infill}/{Full, Pilotis}`.
+
+The infilled folders share one STKO Tcl dialect with the bare frame; the only
+genuinely new OpenSees syntax is the `Pinching4` strut material and the `truss`
+element.  Four G+4 archetypes are transcribed here:
+
+| Archetype | Model directory | Ground-motion pair |
+|---|---|---:|
+| Bare frame | `G+4 Bare Frame` | 0 |
+| AAC fully-infilled | `G+4 Infilled Frame/AAC Block Infill/Full` | 1 |
+| AAC Pilotis | `G+4 Infilled Frame/AAC Block Infill/Pilotis` | 0 |
+| Fly-ash Pilotis | `G+4 Infilled Frame/Fly Ash Brick Infill/Pilotis` | 0 |
+
+# Transcription
+
+`fea_toolkit.benchmarks.designsafe_rc_frame.build_frame` replays every OpenSees
+*model* command in `main.tcl` order — `definitions`, `materials`, `sections`,
+`nodes`, `RCJointModel3D`, `elements`, then the constraints/gravity/Rayleigh
+from `analysis_steps.tcl` — while skipping the STKO scaffolding (`set`/`proc`/
+`source`/`getPID`) and the solver setup, which the analysis drivers re-express
+natively.  Three translations are non-trivial:
+
+- **`forceBeamColumn … HingeRadau $secI $lpI $secJ $lpJ $secE`** — the inline
+  integration spec is rewritten to an explicit `beamIntegration` tag, because
+  the OpenSeesPy `element('forceBeamColumn', …)` wrapper only accepts a tag.
+- **`uniaxialMaterial Pinching4 … cycle`** — the trailing `dmgType` is a string,
+  so the material parser keeps non-numeric tokens rather than coercing them.
+- **`recorder Drift … -iNode … -jNode …`** — the OpenSeesPy `recorder('Drift', …)`
+  `-jNode` parser is broken, so interstorey drift is computed in post-processing
+  from the six column-node displacements; the node chain is parsed from each
+  model's own `analysis_steps.tcl` because the STKO node numbering differs per
+  archetype.
+
+The Rayleigh coefficients are likewise parsed per model (they differ with the
+infill stiffness).
+
+# Models
+
+The bare frame is a concentrated-plasticity 3-D frame (`-ndm 3 -ndf 6`): 120
+`forceBeamColumn` fibre sections (`Concrete02` cover and Mander-confined core,
+`Steel02` rebar, `HingeRadau` hinges), 380 `zeroLength` `ModIMKPeakOriented`
+hinges, 190 `elasticBeamColumn` interiors, and rigid `RCJointModel3D` panel
+zones.  The infilled models add the masonry diagonal struts:
+
+```{python}
+#| label: tbl-census
+#| tbl-cap: "Element census per archetype (from the build smoke test)."
+rows = ["elastic_beam", "force_beam", "zero_length", "truss", "rigid_link"]
+print("| Archetype | " + " | ".join(rows) + " |")
+print("|---|---|---:|---:|---:|---:|")
+for k, lab in labels.items():
+    c = arch[k]["census"]
+    print(f"| {lab} | " + " | ".join(str(c.get(r, 0)) for r in rows) + " |")
+```
+
+The struts are **380 `truss` elements of unit area** (`A = 1.0`), each driven by
+one of **12 `Pinching4`** axial force–deformation materials — a compression
+backbone in N (e.g. AAC tag 70 at `-309 kN`), a near-zero tension backbone, and
+`dmgType cycle`.  One `Pinching4` material serves each strut aspect-ratio group,
+so tags 70/72/76/79/82/85/87/91/95/98/100/103 appear with multiplicities
+80/80/32/16/64/32/20/20/8/4/16/8 (summing to 380).  The fly-ash struts are
+stronger than the AAC struts (tag 70 at `-381 kN`).
+
+# Validation
+
+For each archetype, the model is built, gravity is applied, one complete
+ground-motion pair is imposed as a `UniformExcitation` (in g × 9810 → mm/s²),
+and the response is integrated with Newmark (γ = ½, β = ¼) + KrylovNewton with
+the dataset's adaptive time-stepping loop (which only *shrinks* the step — the
+factor is capped at 1, so it never exceeds the native `dt`).  The committed
+comparison is a **short slice** — the first 200 converged steps — because the
+full 6 000-step records are the pending matrix runs.
+
+```{python}
+#| label: tbl-validation
+#| tbl-cap: "Short-slice (200-step) peak relative error vs the committed response."
+print("| Archetype | DISPX | DISPY | DriftX | DriftY |")
+print("|---|---:|---:|---:|---:|")
+def pct(x, k):
+    return f"{x[k]:.2%}" if x and x[k] is not None else "—"
+for k, lab in labels.items():
+    e = arch[k]["errors"]
+    print(f"| {lab} | {pct(e, 'disp_x_max_rel_err')} | {pct(e, 'disp_y_max_rel_err')} | "
+          f"{pct(e, 'drift_x_max_rel_err')} | {pct(e, 'drift_y_max_rel_err')} |")
+```
+
+The four archetypes close the committed `DISPX`/`DriftX` peaks to within ~0.5 %
+over the 200-step slice (`DISPY`/`DriftY` within ~1 %) — the bare frame
+reproduces the earlier full-record pair-0 result (0.6 % roof displacement), and
+the strut models land at or below 0.5 % on the displacement/drift of primary
+interest.
+
+# Ground-motion availability
+
+The three G+4 `2475` folders each lack a few of the 80 component files, and —
+less obviously — hold **different records under the same file names**:
+
+```{python}
+#| label: tbl-gm
+#| tbl-cap: "Ground-motion component availability per G+4 folder."
+print("| Folder | Components present | Missing pairs |")
+print("|---|---:|---:|")
+for k in ["bare", "full", "pilotis"]:
+    mf = gm[k]["missing_files"]
+    mp = gm[k]["missing_pairs"]
+    print(f"| {k} | {80 - len(mf)}/80 | {', '.join(map(str, mp)) or '—'} |")
+```
+
+For example `2.txt` is 6 598 points in the bare folder but 5 366 points in the
+Full folder.  Consequently a component missing from one folder **cannot** be
+reconstructed by copying from another — the `run_matrix` driver therefore
+*skips* a pair whose component file is absent rather than substituting a wrong
+record.
+
+# Limitations and pending work {#sec-limitations}
+
+- **Short-slice validation only.**  The reported errors are over 200 steps; the
+  full 6 000-step matrix (all runnable pairs, in parallel) is pending and listed
+  in `docs/_pending_work.md`.
+- **Fly-ash fully-infilled model not transcribed.**  Its `materials.tcl` is
+  absent from the dataset, and the fly-ash Pilotis file carries only six of the
+  twelve strut materials (the Full model needs six more ground-floor `Pinching4`
+  materials that are not present anywhere in the dataset).
+- **Pushover overlay pending.**  The bare-frame pushover peak base shear
+  (~3 740 kN at ~1.9 % roof drift) is computed but not yet overlaid on the
+  paper's curve.
+
+# References

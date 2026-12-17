@@ -20,10 +20,21 @@ from fea_toolkit.benchmarks.designsafe_rc_frame import (
     run_pushover,
 )
 
-#: Dataset root (the DesignSafe ``Model--opensees-model-data`` folder).
-_DS_ROOT = (
+#: Dataset root (the DesignSafe ``Model--opensees-model-data`` folder).  The
+#: download folder may carry a macOS duplicate suffix (e.g. ``… (99)``), so the
+#: root is resolved by glob rather than a fixed name.
+_DS_ROOT = next(
+    (
+        p / "data/Model--opensees-model-data"
+        for p in sorted(
+            Path.home().glob(
+                "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses*"
+            )
+        )
+        if (p / "data/Model--opensees-model-data").exists()
+    ),
     Path.home()
-    / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data"
+    / "Downloads/Simulation--fly-ash-brick-and-aac-block-masonry-infilled-rc-frame-buildings-opensees-models-and-responses/data/Model--opensees-model-data",
 )
 
 TCL_DIR = _DS_ROOT / "data/G+4 Bare Frame"

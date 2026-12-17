@@ -1,0 +1,149 @@
+{
+  "archetypes": {
+    "bare": {
+      "model_dir": "data/G+4 Bare Frame",
+      "pair": 0,
+      "ok": 0,
+      "n_steps": 200,
+      "census": {
+        "material": 140,
+        "elastic_section": 1,
+        "fiber_section": 10,
+        "node": 1245,
+        "zero_length": 500,
+        "rigid_link": 596,
+        "elastic_beam": 190,
+        "force_beam": 120,
+        "eleload": 13
+      },
+      "errors": {
+        "disp_x_max_rel_err": 0.0006082317073169621,
+        "disp_y_max_rel_err": 0.0016983471074379947,
+        "drift_x_max_rel_err": 0.0016327632763275778,
+        "drift_y_max_rel_err": 0.0008781915758655178
+      }
+    },
+    "aac_full": {
+      "model_dir": "data/G+4 Infilled Frame/AAC Block Infill/Full",
+      "pair": 1,
+      "ok": 0,
+      "n_steps": 200,
+      "census": {
+        "material": 134,
+        "elastic_section": 1,
+        "fiber_section": 10,
+        "node": 1128,
+        "zero_length": 482,
+        "truss": 380,
+        "rigid_link": 497,
+        "elastic_beam": 190,
+        "force_beam": 120,
+        "eleload": 13
+      },
+      "errors": {
+        "disp_x_max_rel_err": 0.002849397590361386,
+        "disp_y_max_rel_err": 0.0019488372093023382,
+        "drift_x_max_rel_err": 0.0029173957074694456,
+        "drift_y_max_rel_err": 0.001636806016367906
+      }
+    },
+    "aac_pilotis": {
+      "model_dir": "data/G+4 Infilled Frame/AAC Block Infill/Pilotis",
+      "pair": 0,
+      "ok": 0,
+      "n_steps": 200,
+      "census": {
+        "material": 131,
+        "elastic_section": 1,
+        "fiber_section": 10,
+        "node": 1148,
+        "zero_length": 485,
+        "truss": 304,
+        "rigid_link": 514,
+        "elastic_beam": 190,
+        "force_beam": 120,
+        "eleload": 13
+      },
+      "errors": {
+        "disp_x_max_rel_err": 0.0004137426900585021,
+        "disp_y_max_rel_err": 0.0027430939226519195,
+        "drift_x_max_rel_err": 0.004844497607655172,
+        "drift_y_max_rel_err": 0.005825496342737726
+      }
+    },
+    "flyash_pilotis": {
+      "model_dir": "data/G+4 Infilled Frame/Fly Ash Brick Infill/Pilotis",
+      "pair": 0,
+      "ok": 0,
+      "n_steps": 200,
+      "census": {
+        "material": 131,
+        "elastic_section": 1,
+        "fiber_section": 10,
+        "node": 1148,
+        "zero_length": 485,
+        "truss": 304,
+        "rigid_link": 514,
+        "elastic_beam": 190,
+        "force_beam": 120,
+        "eleload": 13
+      },
+      "errors": {
+        "disp_x_max_rel_err": 0.0007836065573770866,
+        "disp_y_max_rel_err": 0.004962264150943361,
+        "drift_x_max_rel_err": 0.003108776839497729,
+        "drift_y_max_rel_err": 0.009318619723243791
+      }
+    }
+  },
+  "ground_motions": {
+    "bare": {
+      "missing_files": [
+        30,
+        39,
+        41,
+        60,
+        67,
+        70
+      ],
+      "missing_pairs": [
+        14,
+        19,
+        20,
+        29,
+        33,
+        34
+      ]
+    },
+    "full": {
+      "missing_files": [
+        1,
+        26,
+        48,
+        68,
+        77,
+        79
+      ],
+      "missing_pairs": [
+        0,
+        12,
+        23,
+        33,
+        38,
+        39
+      ]
+    },
+    "pilotis": {
+      "missing_files": [
+        3,
+        53,
+        63
+      ],
+      "missing_pairs": [
+        1,
+        26,
+        31
+      ]
+    }
+  }
+}

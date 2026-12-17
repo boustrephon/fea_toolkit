@@ -64,6 +64,7 @@ __all__ = [
     "run_matrix",
     "run_nltha",
     "run_pushover",
+    "write_manifest",
 ]
 
 # ── Model metadata ──
@@ -886,3 +887,98 @@ def run_matrix(
         out_dir.mkdir(parents=True, exist_ok=True)
         (out_dir / "designsafe_matrix.json").write_text(json.dumps(summary, indent=2))
     return summary
+
+
+# ═══════════════════════════════════════════════════════════════
+# Validation manifest (read by papers/designsafe_rc_frame.qmd)
+# ═══════════════════════════════════════════════════════════════
+
+#: The four transcribed G+4 archetypes → (model, GM, response) dirs relative to
+#: the ``Model--opensees-model-data`` root.  The fly-ash Full archetype is
+#: omitted because its ``materials.tcl`` is missing from the dataset.
+_ARCHETYPES = {
+    "bare": (
+        "data/G+4 Bare Frame",
+        "Input--ground-motions/data/Ground Motions at MCE/G+4 Bare Frame/2475",
+        "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G +4 Bare Frame/2475",
+    ),
+    "aac_full": (
+        "data/G+4 Infilled Frame/AAC Block Infill/Full",
+        "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Full/2475",
+        "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G + 4 Infilled Frame/AAC Block/Fully Infilled/2475",
+    ),
+    "aac_pilotis": (
+        "data/G+4 Infilled Frame/AAC Block Infill/Pilotis",
+        "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Pilotis/2475",
+        "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G + 4 Infilled Frame/AAC Block/Pilotis/2475",
+    ),
+    "flyash_pilotis": (
+        "data/G+4 Infilled Frame/Fly Ash Brick Infill/Pilotis",
+        "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Pilotis/2475",
+        "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G + 4 Infilled Frame/Fly Ash Brick/Pilotis/2475",
+    ),
+}
+
+#: A ground-motion pair whose both component files exist, per archetype.
+_VALIDATION_PAIR = {"bare": 0, "aac_full": 1, "aac_pilotis": 0, "flyash_pilotis": 0}
+
+#: The three G+4 ground-motion ``2475`` folders (for the availability table).
+_GM_FOLDERS = {
+    "bare": "Input--ground-motions/data/Ground Motions at MCE/G+4 Bare Frame/2475",
+    "full": "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Full/2475",
+    "pilotis": "Input--ground-motions/data/Ground Motions at MCE/G+4 Infilled Frame/Pilotis/2475",
+}
+
+
+def write_manifest(ds_root, out_dir, n_steps: int = 200) -> dict:
+    """Run the short-slice NLTHA validation and write ``designsafe_metrics.json``.
+
+    Builds each transcribed archetype (recording the element census), runs a
+    short slice of one complete ground-motion pair, compares the ``DISPX`` /
+    ``DISPY`` / ``DriftX`` / ``DriftY`` peaks against the committed responses,
+    and records the per-folder ground-motion availability.  The JSON is read by
+    ``papers/designsafe_rc_frame.qmd``.
+
+    Args:
+        ds_root: The dataset ``Model--opensees-model-data`` folder.
+        out_dir: Directory for ``designsafe_metrics.json``.
+        n_steps: Transient steps per archetype (``None`` = full record).
+
+    Returns:
+        The manifest dict (also written to ``out_dir/designsafe_metrics.json``).
+    """
+    import json
+
+    ds_root = Path(ds_root)
+    manifest = {"archetypes": {}, "ground_motions": {}}
+    for key, (tcl_rel, gm_rel, resp_rel) in _ARCHETYPES.items():
+        tcl_dir, gm_dir, resp_dir = ds_root / tcl_rel, ds_root / gm_rel, ds_root / resp_rel
+        stats = build_frame(tcl_dir)
+        pair = _VALIDATION_PAIR[key]
+        res = run_nltha(str(tcl_dir), str(gm_dir), pair, n_steps=n_steps)
+        errors = {}
+        for spec_key, fname, tcol in _RESPONSE_SPEC:
+            ref_path = resp_dir / f"{fname}_{pair}.txt"
+            if ref_path.exists():
+                ref = _committed_peak(ref_path, tcol, res["n_steps"])
+                errors[f"{spec_key}_max_rel_err"] = _max_rel_error(res[f"peak_{spec_key}"], ref)
+            else:
+                errors[f"{spec_key}_max_rel_err"] = None
+        manifest["archetypes"][key] = {
+            "model_dir": tcl_rel,
+            "pair": pair,
+            "ok": res["ok"],
+            "n_steps": res["n_steps"],
+            "census": dict(stats),
+            "errors": errors,
+        }
+    for key, gm_rel in _GM_FOLDERS.items():
+        missing = _missing_gm_files(ds_root / gm_rel)
+        manifest["ground_motions"][key] = {
+            "missing_files": missing,
+            "missing_pairs": sorted({(f - 1) // 2 for f in missing}),
+        }
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    (out_dir / "designsafe_metrics.json").write_text(json.dumps(manifest, indent=2))
+    return manifest
