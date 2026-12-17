@@ -120,6 +120,51 @@ panel-zone procedure.
   ground-floor materials (87/91/95/98/100/103), which are absent from the whole
   dataset — so the Fly Ash Full model stays **blocked**.
 
+## Published-dataset gaps
+
+The published DesignSafe archive (DOI `10.17603/ds2-4acg-tt80`) is **incomplete**.
+A byte-for-byte comparison of two independent downloads (2 002 vs 2 011 files —
+the 9 extra are `.DS_Store`) shows *zero* files unique to either copy, so the
+gaps below are in the archive, not in the download; re-downloading does not help.
+
+**Model files** (each blocks a whole archetype):
+
+- `data/G+4 Infilled Frame/Fly Ash Brick Infill/Full/materials.tcl` — the 12
+  fly-ash `Pinching4` strut materials (the Pilotis copy has only 6 of 12).
+- `data/G+7 Infilled Frame/AAC Block/Full/RCJointModel3D.tcl` — the rigid
+  panel-zone model (the AAC Pilotis copy exists, 725 lines).
+
+**Ground-motion component files** (`…/Ground Motions at MCE/<folder>/histories/<n>.txt`):
+
+| Folder | Missing records (1–80) |
+|---|---|
+| `G+4 Bare Frame/2475` | 30, 39, 41, 60, 67, 70 |
+| `G+4 Infilled Frame/Full/2475` | 1, 26, 48, 68, 77, 79 |
+| `G+4 Infilled Frame/Pilotis/2475` | 3, 53, 63 |
+| `G+7 Infilled Frame/Fully Infilled/2475` | 17, 28, 35, 48, 64 |
+
+**Committed response files** (`…/Responsse at MCE/<folder>/2475/`, missing pair
+indices 0–39 per output type; "—" = complete):
+
+| Folder | DISPX | DISPY | DriftX | DriftY |
+|---|---|---|---|---|
+| `G +4 Bare Frame` | 3, 8, 33, 37 | 10, 33, 38 | 14 | — |
+| `G +4 AAC Fully Infilled` | 24, 34, 36 | 3, 6, 22 | 8, 13 | 24, 32 |
+| `G +4 AAC Pilotis` | 1, 3, 4, 9 | 9, 13, 20, 23, 34 | 5, 12, 13, 17, 21, 32 | 19, 32, 34 |
+| `G +4 Fly Ash Fully Infilled` | 9, 14, 15, 18, 30 | 19 | 11, 19, 24 | 11, 34 |
+| `G +4 Fly Ash Pilotis` | 14, 17, 18, 38 | 19, 20, 35 | 24, 39 | 3, 32 |
+| `G +7 Bare Frame` | — | 3 | — | — |
+| `G +7 AAC Pilotis` | 36 | 16, 22, 29 | 18, 33, 37 | 31–39 |
+| `G +7 Fly ash Fully Infilled` | 4 | 17 | — | 7 |
+| `G +7 Fly ash Pilotis` | 4, 13, 22, 34 | — | 33 | 20 |
+| `G +7 AAC Fully Infilled` | *folder absent* | | | |
+
+Impact: the four transcribed G+4 archetypes (bare, AAC full, AAC Pilotis,
+fly-ash Pilotis) are unaffected; the fly-ash Full and G+7 AAC Full models are
+blocked, and a handful of pairs per folder have no ground-motion input and/or no
+committed reference.  The author (Z. M. Bhat, `zbhat@eq.iitr.ac.in`) is the only
+source for the missing files.
+
 ## Where
 
 - Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py` —
