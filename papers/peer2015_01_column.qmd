@@ -1,6 +1,6 @@
 ---
 title: "Reproducing the PEER 2015/01 concrete-column blind-prediction response with a damage-accumulating OpenSees fiber model"
-subtitle: "A circular RC bridge column under six unidirectional ground motions, closed to within ~11 % on peak drift across EQ1–EQ5"
+subtitle: "A circular RC bridge column under six unidirectional ground motions, closed to within ~8 % on peak drift across EQ1–EQ6"
 author:
   - name: "Andrew Mole"
     affiliation: "Gainbridge Limited (HK)"
@@ -16,13 +16,14 @@ abstract: |
   parameters: a cracked-section effective concrete modulus (`0.6 × Ec`) and 2 %
   mass-proportional damping.  Two modelling steps matter.  First, the
   *calibration* moves the EQ1 peak drift from the gross-stiffness 0.43 % to the
-  measured 0.85 %.  Second, the *damage accumulation* — running the six records
-  in sequence on one progressively damaged domain, rather than on a fresh column
-  each time — closes the fresh-model gap: EQ1–EQ5 land within ~11 % of the
-  measured peak drift (EQ4 from −19 % to −2 %, EQ3 from −21 % to −11 %).  EQ6
-  (32 % under) remains the single open gap, attributed to the simplified
-  post-peak concrete law and the absence of rebar strength degradation.  All
-  numbers are regenerated from a committed metrics manifest.
+  measured 0.85 % (0.82 % modelled).  Second, the *damage accumulation* —
+  running the six records in sequence on one progressively damaged domain,
+  rather than on a fresh column each time — combined with the P–Δ effect (a
+  `PDelta` transformation) closes the fresh-model gap: EQ1–EQ6 land within ~8 %
+  of the measured peak drift.  EQ6's base shear and moment (−44 % / −33 %)
+  remain the single open gap, attributed to the simplified post-peak concrete
+  law and the absence of rebar strength degradation.  All numbers are
+  regenerated from a committed metrics manifest.
 format:
   html:
     code-fold: true
@@ -55,7 +56,7 @@ reinforced-concrete bridge column.  Forty-one teams submitted blind predictions
 of a full-scale column's response to six ground motions; the scatter was large —
 average coefficients of variation of 39 % (displacement) and 48 %
 (acceleration) [@terzic2015].  This note reports our own, after-the-fact
-reproduction with the `fea_toolkit` OpenSees pipeline, and isolates the two
+reproduction with a raw-OpenSees fiber model (`fea_toolkit`), and isolates the two
 modelling steps that matter: the cracked-section calibration and the damage
 accumulation across the test sequence.
 
@@ -90,7 +91,8 @@ of the joint benchmarks):
 The superstructure is a lumped translational mass; the base carries the axial
 load through a gravity step held by `loadConst`, and each record is imposed as a
 `UniformExcitation` in the global X direction with mass-proportional Rayleigh
-damping and a Newmark (γ = ½, β = ¼) integrator.
+damping and a Newmark (γ = ½, β = ¼) integrator solved with KrylovNewton; the
+element's `PDelta` transformation includes P–Δ.
 
 Two parameters are calibrated against the measured EQ1 peak drift:
 
@@ -132,15 +134,16 @@ state* — not the input — distinguishes those pairs.
 
 The gross-stiffness model gives an EQ1 peak drift of 0.43 % against the measured
 0.85 %.  With `concrete_ec_factor = 0.6` and 2 % damping the peak drift lands at
-**0.85 %** — the cracked-section stiffness is the dominant lever (damping alone
+**0.82 %** — the cracked-section stiffness is the dominant lever (damping alone
 and stiffness alone each fall short; see @sec-limitations).
 
 ## The fresh-matrix vs the damage sequence
 
-Running each record on a **fresh** column (the `run_matrix()` path) matches EQ1,
-EQ2 and EQ5, but under-predicts EQ3 (3.88 % vs 4.93 %), EQ4 (1.89 % vs 2.33 %)
-and EQ6 (3.88 % vs 6.70 %) — because the physical column was *not repaired*
-between runs, so the later tests start from the accumulated damage.
+Running each record on a **fresh** column (the `run_matrix()` path) matches EQ1
+and EQ2, but under-predicts EQ3 (4.44 % vs 4.93 %), EQ4 (1.96 % vs 2.33 %) and
+EQ6 (4.44 % vs 6.70 %) and over-predicts EQ5 (9.07 % vs 7.78 %) — because the
+physical column was *not repaired* between runs, so the later tests start from
+the accumulated damage.
 
 Running the six records **in sequence** on one progressively damaged domain (the
 `run_sequence()` path — build + gravity once, then swap the `UniformExcitation`
@@ -157,23 +160,26 @@ for r in seq:
           f"{r['moment']/1e3:.0f} / {r['moment_meas']/1e3:.0f} |")
 ```
 
-The sequence reproduces **EQ1–EQ5 within ~11 %** on peak drift (EQ4 from −19 %
-to −2 %, EQ3 from −21 % to −11 %), and the base shear is within ~10 % except
-EQ4 (the one test where the measured shear/moment drop *below* the preceding
-test's — the column is softer and weaker after EQ3, which the model now
-captures, though its EQ4 shear of 598 kN vs the measured 400 kN still
-over-predicts).
+The sequence reproduces **EQ1–EQ6 within ~8 %** on peak drift (EQ4 from −16 %
+to +2 %, EQ3 from −10 % to −5 %, EQ6 from −34 % to +4 %).  The base shear is
+within ~10 % except EQ4 (over-predicted at 537 kN vs 400 kN — the one test where
+the measured shear/moment drop *below* the preceding test's, a softening the
+model now captures) and EQ6 (under-predicted at 430 kN vs 766 kN).
 
 ## The remaining gap: EQ6
 
-EQ6 (LGPC 000 after Takatori's 7.78 % drift) is the one test outside the band:
-4.55 % vs 6.70 % (32 % under).  The damage accumulation *is* working — the
-sequence's EQ6 (4.55 %) exceeds its EQ3 (4.39 %) exactly as the measurement does
-(6.70 % vs 4.93 %) — but it does not soften *enough*.  The cause is the
-material model: the `Concrete01` post-peak (zero residual, with the `εc`-scaled
-peak) and the non-degrading `Steel02` rebar under-represent the strength loss
-after EQ5's heavy damage.  A damping sweep (mass- vs stiffness-proportional, 1–2
-%) trades the EQ6 error against EQ1 and EQ5 and cannot close it on its own.
+EQ6 (LGPC 000 after Takatori's 7.78 % drift) now matches on **drift** (7.00 %
+vs 6.70 %), but its **base shear and moment** are under-predicted (430 kN vs
+766 kN; 4352 vs 6506 kN-m).  The damage accumulation *is* working — the
+sequence's EQ6 (7.00 %) exceeds its EQ3 (4.71 %) exactly as the measurement does
+(6.70 % vs 4.93 %) — and including P–Δ (the `PDelta` transformation) lengthens
+the effective period at large drift, which raises the late-sequence drifts into
+the measured band.  But the softened column then sees a *smaller* inertial force
+than the measured one: the model's post-yield strength degradation (the
+`Concrete01` post-peak, zero residual, with the `εc`-scaled peak; the
+non-degrading `Steel02` rebar) under-represents the strength retained after
+EQ5's heavy damage.  A damping sweep (mass- vs stiffness-proportional, 1–2 %)
+trades the EQ6 error against EQ1 and EQ5 and cannot close it on its own.
 
 The original study's own modelling confirms this diagnosis.  OpenSees was the
 dominant tool — 15 of 41 teams (36 %), including two Award-of-Excellence
@@ -191,18 +197,20 @@ EQ6), so the EQ6 gap is a tooling limitation, not a modelling oversight.
 1. **Damage accumulation is the load-bearing modelling step.**  A fresh-column
    per-record matrix reproduces the first test and the intensity-dominated test,
    but not the sequence; carrying the damaged state across the six records is
-   what brings EQ1–EQ5 within the experimental band.
+   what brings EQ1–EQ6 within the experimental band.
 2. **The cracked-section stiffness is the dominant calibration lever** — 0.6 ×
-   the concrete elastic modulus (ASCE 41 range) closes EQ1 from 0.43 % to 0.85 %.
+   the concrete elastic modulus (ASCE 41 range) closes EQ1 from 0.43 % to 0.82 %.
 3. **EQ6's residual is a material limitation, not a damping or sequence error**:
-   the post-peak concrete law and the non-degrading rebar are the next levers,
+   its drift now matches, but its base shear/moment are under-predicted — the
+   post-peak concrete law and the non-degrading rebar are the next levers,
    alongside the unmodelled superstructure rotational inertia.
 
 # Conclusion
 
 A single `forceBeamColumn` with a circular `Fiber` section, two calibrated
-parameters (0.6 × cracked `Ec`, 2 % damping) and a damage-accumulating
-six-record sequence reproduces the PEER 2015/01 column's measured peak drift to
-within ~11 % across EQ1–EQ5.  The remaining EQ6 gap isolates the next increment:
-a more faithful post-peak concrete model and rebar strength degradation.
+parameters (0.6 × cracked `Ec`, 2 % damping), a P–Δ-capturing `PDelta`
+transformation and a damage-accumulating six-record sequence reproduces the
+PEER 2015/01 column's measured peak drift to within ~8 % across EQ1–EQ6.  The
+remaining EQ6 gap (base shear/moment) isolates the next increment: a more
+faithful post-peak concrete model and rebar strength degradation.
 

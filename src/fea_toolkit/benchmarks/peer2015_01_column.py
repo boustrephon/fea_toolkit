@@ -62,7 +62,9 @@ def core_radius() -> float:
 
 
 def build_column(concrete_ec_factor: float = 1.0):
-    """Build the column in the current OpenSees domain (3D, ndm=3 ndf=6).
+    """Build the column in the current OpenSees domain (3D, ndm=3 ndf=6).  The
+    single element uses a ``PDelta`` geometric transformation, so the extracted
+    base reactions include P–Δ.
 
     Args:
         concrete_ec_factor: Factor on the concrete's effective elastic modulus
@@ -126,7 +128,7 @@ def build_column(concrete_ec_factor: float = 1.0):
     ops.node(1, 0.0, 0.0, 0.0)
     ops.node(2, 0.0, 0.0, CLEAR_HEIGHT)
     ops.fix(1, 1, 1, 1, 1, 1, 1)
-    ops.geomTransf("Linear", 1, 1.0, 0.0, 0.0)  # vecxz = global X (circular: isotropic)
+    ops.geomTransf("PDelta", 1, 1.0, 0.0, 0.0)  # vecxz = global X; P-Delta for base moments
     ops.beamIntegration("Lobatto", int_tag, sec_tag, 5)
     ops.element("forceBeamColumn", 1, 1, 2, 1, int_tag)
 
@@ -203,9 +205,11 @@ def run_transient(
 
     Builds the column, applies the axial load (gravity, held through the
     analysis), then imposes the scaled record as a uniform base excitation in
-    the global X direction (the shake-table shaking direction) with Rayleigh
-    damping anchored at the first two elastic modes and a Newmark
-    (γ = ½, β = ¼) integrator.
+    the global X direction (the shake-table shaking direction) with
+    mass-proportional Rayleigh damping anchored at the first elastic mode and a
+    Newmark (γ = ½, β = ¼) integrator with a KrylovNewton iteration scheme.
+    The element's ``PDelta`` geometric transformation includes P–Δ in the base
+    reactions.
 
     Args:
         record_file: Record filename in the ground-motion mirror (a key of
@@ -224,7 +228,8 @@ def run_transient(
         "num_steps": int}`` — the peak drift ratio
         (``peak_top_disp / CLEAR_HEIGHT``), the peak base shear (N, the base-node
         ``Fx`` reaction), the peak base bending moment (N·m, the base-node ``My``
-        reaction), the peak top displacement (m), and the convergence counts.
+        reaction, including P–Δ), the peak top displacement (m), and the
+        convergence counts.
     """
     import openseespy.opensees as ops
 
@@ -261,7 +266,8 @@ def run_transient(
     ops.algorithm("Newton")
     ops.integrator("LoadControl", 1.0)
     ops.analysis("Static")
-    ops.analyze(1)
+    if ops.analyze(1) != 0:
+        raise RuntimeError("gravity load step failed to converge")
     ops.loadConst("-time", 0.0)
 
     # Transient: uniform base excitation in X.
@@ -273,7 +279,7 @@ def run_transient(
     ops.numberer("RCM")
     ops.system("BandGeneral")
     ops.test("NormDispIncr", 1.0e-4, 100)
-    ops.algorithm("Newton")
+    ops.algorithm("KrylovNewton")
     ops.integrator("Newmark", 0.5, 0.25)
     ops.analysis("Transient")
 
@@ -344,7 +350,9 @@ def run_sequence(
     a uniform base excitation on the **same domain**, so a later test starts
     from the previous test's residual displacement and material damage — the
     physical protocol did not repair the column between runs.  Returns the same
-    row shape as :func:`run_matrix`.
+    row shape as :func:`run_matrix`.  If a record fails to converge the
+    sequence stops there, since a later record would otherwise start from an
+    incomplete damage state.
     """
     import openseespy.opensees as ops
 
@@ -378,7 +386,8 @@ def run_sequence(
     ops.algorithm("Newton")
     ops.integrator("LoadControl", 1.0)
     ops.analysis("Static")
-    ops.analyze(1)
+    if ops.analyze(1) != 0:
+        raise RuntimeError("gravity load step failed to converge")
     ops.loadConst("-time", 0.0)
     ops.rayleigh(alpha_m, beta_k, 0.0, 0.0)
 
@@ -403,7 +412,7 @@ def run_sequence(
         ops.numberer("RCM")
         ops.system("BandGeneral")
         ops.test("NormDispIncr", 1.0e-4, 100)
-        ops.algorithm("Newton")
+        ops.algorithm("KrylovNewton")
         ops.integrator("Newmark", 0.5, 0.25)
         ops.analysis("Transient")
 
@@ -436,6 +445,10 @@ def run_sequence(
                 "converged": converged == num_steps,
             }
         )
+        if ok != 0:
+            # A failed record leaves the column in an incomplete damage state;
+            # the dependent later records would be invalid, so abort the sequence.
+            break
 
     ops.wipe()
     return rows

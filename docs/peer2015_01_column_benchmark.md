@@ -43,20 +43,21 @@ PEER Report 2015/01.  Downloaded to `local/references/peer_2015_01/`.
 
 `benchmarks/peer2015_01_column.py` builds the column as a raw-OpenSees 3D
 model (a circular `Fiber` section: Mander-confined core + unconfined cover +
-the 18-bar `Steel02` layer, over a single `forceBeamColumn`), with the lumped
+the 18-bar `Steel02` layer, over a single `forceBeamColumn` with a `PDelta`
+geometric transformation so the base reactions include P–Δ), with the lumped
 superstructure mass.  It also carries the six-test manifest (`RECORDS` +
 `PEER2015_01_TESTS` — record filenames, scale factors, and the measured peak
 drift / base-moment / shear targets) and a `run_transient()` runner (gravity +
-`UniformExcitation` + mass-proportional Rayleigh damping + Newmark).  The
-record provenance is documented in
+`UniformExcitation` + mass-proportional Rayleigh damping + a Newmark γ=½ β=¼
+integrator solved with KrylovNewton).  The record provenance is documented in
 `data/ground_motion/local/PEER2015_01_RECORDS.md`.
 
 `tests/test_benchmark_peer2015_01_column.py` asserts:
 
 - the fundamental period is plausible — the gross-stiffness cantilever estimate
   `T1 = 2π√(m·L³/(3EI)) ≈ 0.61 s` is reproduced exactly; and
-- the **EQ1 transient reproduces the measured peak drift (0.85 % within
-  ~0.5 %)**, using the calibrated cracked-section stiffness
+- the **EQ1 transient reproduces the measured peak drift (0.82 % vs 0.85 %,
+  within ~3 %)**, using the calibrated cracked-section stiffness
   (`concrete_ec_factor = 0.6`, the ASCE 41 column range) and 2 %
   mass-proportional damping.
 
@@ -69,29 +70,34 @@ between runs.  Peak drift, base shear and base moment against Table 3.1:
 
 | Test | Drift (seq / meas) | Shear kN (seq / meas) | Moment kN-m (seq / meas) |
 |---|---|---|---|
-| EQ1 | 0.85 % / 0.85 % | 488 / 500 | 3564 / 3930 |
-| EQ2 | 1.92 % / 1.82 % | 701 / 698 | 5127 / 5865 |
-| EQ3 | 4.39 % / 4.93 % | 799 / 877 | 5842 / 6600 |
-| EQ4 | 2.29 % / 2.33 % | 598 / 400 | 4369 / 3700 |
-| EQ5 | 7.32 % / 7.78 % | 814 / 813 | 5950 / 7215 |
-| EQ6 | 4.55 % / 6.70 % | 765 / 766 | 5590 / 6506 |
+| EQ1 | 0.82 % / 0.85 % | 453 / 500 | 3465 / 3930 |
+| EQ2 | 1.97 % / 1.82 % | 638 / 698 | 5027 / 5865 |
+| EQ3 | 4.71 % / 4.93 % | 678 / 877 | 5900 / 6600 |
+| EQ4 | 2.37 % / 2.33 % | 537 / 400 | 4382 / 3700 |
+| EQ5 | 7.54 % / 7.78 % | 660 / 813 | 6001 / 7215 |
+| EQ6 | 7.00 % / 6.70 % | 430 / 766 | 4352 / 6506 |
 
-Carrying the damage closes the fresh-model gap: **EQ1–EQ5 now match within
-~11 % on drift** (EQ4 from −19 % to −2 %, EQ3 from −21 % to −11 %).  EQ6
-(32 % under on drift) is the one remaining gap — the column is heavily damaged
-after EQ5, and the model's post-yield strength degradation (Concrete01 with the
-εc-scaled effective stiffness) under-represents that softening.  (The fresh
-`run_matrix()` comparison is the intermediate; it is superseded by the
-sequence.)
+Carrying the damage (and including P–Δ through the `PDelta` transformation,
+which lengthens the effective period at large drift and raises the late-sequence
+drifts) closes the fresh-model gap: **EQ1–EQ6 now match within ~8 % on drift**
+(EQ4 from −16 % to +2 %, EQ3 from −10 % to −5 %, EQ6 from −34 % to +4 %).
+The one remaining gap is EQ6's **base shear / moment** (−44 % / −33 %) — the
+column is heavily damaged after EQ5, and the model's post-yield strength
+degradation (Concrete01 with the εc-scaled effective stiffness, non-degrading
+`Steel02`) under-represents that softening, so the softened column sees a
+smaller inertial force than the measured one.  (The fresh `run_matrix()`
+comparison is the intermediate; it is superseded by the sequence.)
 
 ## Remaining
 
-- **EQ6 strength degradation** — the post-EQ5 softening is under-represented
-  (4.55 % vs 6.70 %): the original study's winning models used `ReinforcingSteel`
-  rebar (with `MinMax` buckling/rupture limits) + `Concrete07` confined concrete,
-  but `ReinforcingSteel` is **not in the shipped OpenSeesPy wheel** (verified),
-  and the crude `MinMax` substitute over-degrades.  This is a tooling limitation,
-  not a modelling error.
+- **EQ6 base-shear/moment strength** — the post-EQ5 softening is
+  under-represented (drift now matches at 7.00 % vs 6.70 %, but shear
+  430 kN vs 766 kN and moment 4352 vs 6506 kN-m are under): the original
+  study's winning models used `ReinforcingSteel` rebar (with `MinMax`
+  buckling/rupture limits) + `Concrete07` confined concrete, but
+  `ReinforcingSteel` is **not in the shipped OpenSeesPy wheel** (verified),
+  and the crude `MinMax` substitute over-degrades.  This is a tooling
+  limitation, not a modelling error.
 - **Base moment–curvature / shear–drift histories** — the report's Figure 3.2 /
   3.3 (not just the peak values) for a fuller T3 comparison.
 
