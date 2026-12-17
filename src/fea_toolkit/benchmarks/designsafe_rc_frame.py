@@ -51,6 +51,7 @@ __all__ = [
     "UNITS",
     "build_bare_frame",
     "modal_periods",
+    "run_matrix",
     "run_nltha",
     "run_pushover",
 ]
@@ -630,3 +631,137 @@ def run_pushover(
         if abs(roof_disp) / height >= max_drift:
             break
     return {"ok": ok, "drift": drift, "base_shear": base_shear}
+
+
+# ═══════════════════════════════════════════════════════════════
+# 40-pair NLTHA matrix runner
+# ═══════════════════════════════════════════════════════════════
+
+#: The six ground-motion records missing from the G+4 Bare Frame ``histories/``
+#: folder (they live under ``G+4 Infilled Frame/Pilotis/2475/histories/``).
+_MISSING_GMS = (30, 39, 41, 60, 67, 70)
+
+#: Committed response files → (result key suffix, has-time-column).
+_RESPONSE_SPEC = (
+    ("disp_x", "DISPX", True),
+    ("disp_y", "DISPY", True),
+    ("drift_x", "DriftX", False),
+    ("drift_y", "DriftY", False),
+)
+
+
+def _merge_missing_gms(gm_dir, backup_gm_dir=None) -> int:
+    """Copy the six stray GM records from the backup dir; return the count."""
+    import shutil
+
+    if backup_gm_dir is None:
+        return 0
+    hist = Path(gm_dir) / "histories"
+    backup_hist = Path(backup_gm_dir) / "histories"
+    copied = 0
+    for i in _MISSING_GMS:
+        dst = hist / f"{i}.txt"
+        src = backup_hist / f"{i}.txt"
+        if not dst.exists() and src.exists():
+            shutil.copy(src, dst)
+            copied += 1
+    return copied
+
+
+def _committed_peak(path, time_col: bool, n_rows=None) -> list[float]:
+    import numpy as _np
+
+    data = _np.loadtxt(path)
+    if data.ndim == 1:
+        data = data.reshape(1, -1)
+    if n_rows:
+        data = data[:n_rows]
+    start = 1 if time_col else 0
+    return [_np.abs(data[:, i]).max() for i in range(start, data.shape[1])]
+
+
+def _max_rel_error(mine, ref) -> float:
+    return max(abs(m - r) / max(r, 1e-12) for m, r in zip(mine, ref))
+
+
+def _run_pair_worker(args):
+    """One matrix worker (module-level for the process pool)."""
+    tcl_dir, gm_dir, pair_id, n_steps = args
+    return pair_id, run_nltha(str(tcl_dir), str(gm_dir), pair_id, n_steps=n_steps)
+
+
+def run_matrix(
+    tcl_dir,
+    gm_dir,
+    resp_dir,
+    backup_gm_dir=None,
+    n_procs: int = 4,
+    pairs=None,
+    n_steps=None,
+    out_dir=None,
+) -> dict:
+    """Run the NLTHA matrix over ``pairs`` in parallel; compare peaks vs committed.
+
+    Each pair runs ``run_nltha`` in its own process (OpenSeesPy is single-
+    threaded, so this is the only way to parallelise).  The per-pair peak
+    comparison against the committed ``DISPX/DISPY/DriftX/DriftY`` files is
+    then aggregated into a summary (optionally written as JSON).
+
+    Args:
+        tcl_dir: The ``G+4 Bare Frame`` model directory.
+        gm_dir: The ground-motion directory (the ``2475`` folder).
+        resp_dir: The committed-responses directory (``Responsse at MCE/…/2475``).
+        backup_gm_dir: Directory holding the six stray GM records (the Pilotis
+            ``2475`` folder) to merge before running.
+        n_procs: Number of parallel worker processes.
+        pairs: Pair indices to run (default: all 0..39).
+        n_steps: Cap steps per pair (``None`` = full record).
+        out_dir: Write ``designsafe_matrix.json`` here when given.
+
+    Returns:
+        A summary dict ``{"n_pairs", "n_converged", "overall_max_rel_err",
+        "pairs": [{pair, ok, n_steps, …_max_rel_err}, …]}``.
+    """
+    import json
+    import multiprocessing as _mp
+    from concurrent.futures import ProcessPoolExecutor
+
+    _merge_missing_gms(gm_dir, backup_gm_dir)
+    pairs = list(pairs) if pairs is not None else list(range(40))
+    tcl_dir, gm_dir, resp_dir = Path(tcl_dir), Path(gm_dir), Path(resp_dir)
+
+    ctx = _mp.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=n_procs, mp_context=ctx) as ex:
+        results = dict(
+            ex.map(_run_pair_worker, [(str(tcl_dir), str(gm_dir), p, n_steps) for p in pairs])
+        )
+
+    rows = []
+    for p in pairs:
+        res = results[p]
+        row = {"pair": p, "ok": res["ok"], "n_steps": res["n_steps"]}
+        for key, fname, tcol in _RESPONSE_SPEC:
+            ref_path = resp_dir / f"{fname}_{p}.txt"
+            if ref_path.exists():
+                ref = _committed_peak(ref_path, tcol, res["n_steps"])
+                row[f"{key}_max_rel_err"] = _max_rel_error(res[f"peak_{key}"], ref)
+            else:
+                row[f"{key}_max_rel_err"] = None
+        rows.append(row)
+
+    n_converged = sum(1 for r in rows if r["ok"] == 0)
+    overall = {}
+    for key, _, _ in _RESPONSE_SPEC:
+        errs = [r[f"{key}_max_rel_err"] for r in rows if r[f"{key}_max_rel_err"] is not None]
+        overall[f"{key}_max_rel_err"] = max(errs) if errs else None
+    summary = {
+        "n_pairs": len(rows),
+        "n_converged": n_converged,
+        "overall_max_rel_err": overall,
+        "pairs": rows,
+    }
+    if out_dir is not None:
+        out_dir = Path(out_dir)
+        out_dir.mkdir(parents=True, exist_ok=True)
+        (out_dir / "designsafe_matrix.json").write_text(json.dumps(summary, indent=2))
+    return summary

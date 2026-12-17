@@ -57,13 +57,19 @@ panel-zone procedure.
    element census (190 elastic + 120 fiber + 500 zeroLength + 596 rigid links),
    and the modal check gives T1 ≈ 3.97 s.
 2. **Validate modal + gravity + pushover + NLTHA** against the committed
-   responses — pair 0 is now validated end-to-end on the full 6 598-step
-   record (fixed `dt`, ~18 min): **DISPX peak 289.4 vs 291 mm (0.6 %)**,
-   **DISPY peak 287.6 vs 283 mm (1.6 %)**, **DriftX sign + magnitude exact**
-   (residual = the 3-decimal recorder rounding).  A load-controlled
-   inverted-triangular **pushover** gives a peak base shear of ~3 740 kN at
-   ~1.9 % roof drift (base-shear coefficient ~0.19) — to be overlaid on the
-   paper's curve.  Remaining: the 40-pair matrix (parallelise — ~18 min/pair).
+   responses — pair 0 is validated end-to-end on the full 6 598-step record
+   (fixed `dt`, ~18 min).  Peak comparison (all magnitudes, not sign checks):
+
+   | Output | Mine | Committed | Error |
+   |---|---|---|---|
+   | DISPX roof | 289.4 mm | 291 mm | 0.6 % |
+   | DISPY roof | 287.6 mm | 283 mm | 1.6 % |
+   | DriftX L1–L5 (peak) | 0.89–2.37 % | 0.91–2.38 % | 0.3–1.8 % |
+
+   A load-controlled inverted-triangular **pushover** gives a peak base shear
+   of ~3 740 kN at ~1.9 % roof drift (base-shear coefficient ~0.19) — to be
+   overlaid on the paper's curve.  Remaining: the 40-pair matrix (see
+   `run_matrix`, parallelised — ~18 min/pair).
 3. **Add the `Pinching4` struts** for the infilled models (M2 AC4).
 
 ## Notes
@@ -84,6 +90,10 @@ panel-zone procedure.
 
 ## Where
 
-- Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py`.
+- Generator: `src/fea_toolkit/benchmarks/designsafe_rc_frame.py` —
+  `build_bare_frame`, `modal_periods`, `run_nltha`, `run_pushover`, and
+  `run_matrix` (the parallel 40-pair runner; merges the six stray GMs from the
+  Pilotis folder, runs each pair in its own process, and writes
+  `designsafe_matrix.json`).
 - Tests: `tests/test_benchmark_designsafe_rc_frame.py` (skips without the
   dataset).

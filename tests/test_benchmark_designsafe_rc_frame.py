@@ -14,6 +14,7 @@ import pytest
 from fea_toolkit.benchmarks.designsafe_rc_frame import (
     build_bare_frame,
     modal_periods,
+    run_matrix,
     run_nltha,
     run_pushover,
 )
@@ -100,3 +101,14 @@ class TestBareFramePushover:
         peak = max(result["base_shear"])
         assert 2.0e6 < peak < 6.0e6, f"peak base shear {peak / 1e3:.0f} kN"
         assert result["drift"][-1] > 0.0
+
+
+class TestBareFrameMatrix:
+    @pytest.mark.slow
+    def test_matrix_runner_smoke(self):
+        # One pair, short slice — validates the parallel runner + the peak
+        # comparison plumbing without the full ~18-min record.
+        summary = run_matrix(TCL_DIR, GM_DIR, RESP_DIR, n_procs=1, pairs=[0], n_steps=100)
+        assert summary["n_pairs"] == 1
+        assert summary["n_converged"] == 1
+        assert summary["overall_max_rel_err"]["disp_x_max_rel_err"] < 0.05
