@@ -47,6 +47,8 @@ AAC_RESP_DIR = (
     _DS_ROOT
     / "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G + 4 Infilled Frame/AAC Block/Fully Infilled/2475"
 )
+AAC_PILOTIS_DIR = _DS_ROOT / "data/G+4 Infilled Frame/AAC Block Infill/Pilotis"
+FLYASH_PILOTIS_DIR = _DS_ROOT / "data/G+4 Infilled Frame/Fly Ash Brick Infill/Pilotis"
 RESP_DIR = (
     _DS_ROOT
     / "Input--ground-motions/Output--responses-at-maximum-considered-earthquake/data/Responsse at MCE/G +4 Bare Frame/2475"
@@ -104,6 +106,28 @@ class TestInfilledFrameTranscription:
         # The 12 Pinching4 diagonal-strut materials (one per strut aspect group).
         assert (AAC_DIR / "materials.tcl").read_text().count("uniaxialMaterial Pinching4") == 12
         # The strut transcription must not skip any Tcl command.
+        unhandled = [w for w in caught if "unhandled" in str(w.message)]
+        assert not unhandled, unhandled
+
+    def test_build_pilotis_strut_counts(self):
+        # The Pilotis (open-ground) models drop the ground-floor struts: 304
+        # truss elements driven by 6 Pinching4 materials (vs 380/12 for Full).
+        # This is also the first test to build a fly-ash model, so it exercises
+        # the fly-ash Pinching4 replay.
+        import warnings
+
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            aac = build_frame(AAC_PILOTIS_DIR)
+            flyash = build_frame(FLYASH_PILOTIS_DIR)
+        assert aac["truss"] == flyash["truss"] == 304
+        assert aac["elastic_beam"] == flyash["elastic_beam"] == 190
+        assert (AAC_PILOTIS_DIR / "materials.tcl").read_text().count(
+            "uniaxialMaterial Pinching4"
+        ) == 6
+        assert (FLYASH_PILOTIS_DIR / "materials.tcl").read_text().count(
+            "uniaxialMaterial Pinching4"
+        ) == 6
         unhandled = [w for w in caught if "unhandled" in str(w.message)]
         assert not unhandled, unhandled
 
