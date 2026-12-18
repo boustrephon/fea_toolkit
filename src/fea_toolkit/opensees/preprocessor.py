@@ -1390,6 +1390,15 @@ class Preprocessor:
                 referenced.add(link.node_i)
             if link.node_j:
                 referenced.add(link.node_j)
+        # Coincident shell↔frame tie endpoints must be retained too.  The
+        # builder emits an equalDOF between each pair, and RC joint splitting
+        # re-points a frame off its joint node J — so J (the tie's frame
+        # endpoint) can end up with no other retaining reference and would
+        # otherwise be orphaned, leaving the published tie pair with a stale
+        # endpoint the retained-joint connector can no longer reach.
+        for _frame_id, _shell_id in coincident_shell_ties:
+            referenced.add(_frame_id)
+            referenced.add(_shell_id)
         # Opening (void) corner nodes are moved to ``orphan_nodes`` rather than
         # kept in ``nodes``, so no OpenSees-domain consumer can accidentally
         # create them; ``net_area`` resolves opening vertices from both
@@ -3407,12 +3416,16 @@ class Preprocessor:
                     sub_nodes[nid] = nd
 
         if not sub_nodes:
+            # Match the documented six-value unpacking contract of both callers
+            # (the trailing ``coincident_ties`` list is empty when there are no
+            # shell nodes to split against — including the all-excluded case).
             return (
                 frame_elements,
                 frame_assignments,
                 dist_loads,
                 frame_element_types,
                 (edge_loads or []),
+                [],
             )
 
         # Build spatial grid of sub-nodes
