@@ -84,11 +84,21 @@ def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Opt
     than the spurious value the iterative ARPACK reports on a singular matrix.
     """
     mesh = builder.mesh_model
-    n_dof = len(getattr(mesh, "nodes", None) or {}) * 6
+    nodes = getattr(mesh, "nodes", None) or {}
+    # Bound the eigen request by the free-DOF count.  ``ops.systemSize()`` would
+    # give the exact assembled equation count, but it reports 0 until a commit
+    # and this probe re-sets ``constraints/numberer/system``, so the mesh's
+    # explicitly-restrained-DOF count is the reliable upper bound (edge-propagated,
+    # MPC and drilling constraints only lower the true count; the trailing zeros
+    # those would produce are filtered below).
+    n_fixed = sum(
+        1 for r in (getattr(mesh, "restraints", None) or {}).values() for d in r.dofs[:6] if d
+    )
+    n_eq = max(len(nodes) * 6 - n_fixed, 1)
     try:
         if not ops.getNodeTags():
             return None, None  # domain not built
-        if n_dof > _EIGEN_MAX_DOF:
+        if n_eq > _EIGEN_MAX_DOF:
             return None, None  # full eigen is O(n³) — skip large models
         ops.constraints(builder.config.get("solver_constraints", "Transformation"))
         ops.numberer("RCM")
@@ -106,7 +116,7 @@ def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Opt
         try:
             for tag in node_tags:
                 ops.mass(tag, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
-            all_vals = ops.eigen("-fullGenLapack", n_dof)
+            all_vals = ops.eigen("-fullGenLapack", n_eq)
         finally:
             for tag, mass in saved_mass.items():
                 with contextlib.suppress(Exception):  # pragma: no cover — defensive
@@ -115,8 +125,9 @@ def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Opt
         if not finite:
             return None, None
         # ``fullGenLapack`` returns the genuine eigenvalues ascending, followed
-        # by trailing zeros for the over-requested modes (``n_dof`` exceeds the
-        # free-DOF count).  The smallest genuine eigenvalue is therefore the
+        # by trailing zeros for any residual over-requesting (edge-propagated /
+        # MPC / drilling constraints reduce the true free count below ``n_eq``).
+        # The smallest genuine eigenvalue is therefore the
         # *first* element — ``min()`` would pick up a trailing zero and misreport
         # a healthy model as a mechanism — while ``max()`` is unaffected by them.
         return finite[0], max(finite)
@@ -148,7 +159,7 @@ def _check_null_dof(builder: "AnalysisBuilder") -> list[Finding]:
             ),
             recommendation=(
                 "Restrain the DOF, connect the node to a structural member, or set "
-                "fix_shell_drilling=True for a shell-only drilling (R3) node."
+                "fix_shell_drilling=True for a thin shell's drilling rotation."
             ),
         )
     ]

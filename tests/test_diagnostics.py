@@ -119,13 +119,13 @@ def test_probe_eigenvalues_works_on_massless_model():
     assert list(ops.nodeMass(2)) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 
 
-def test_probe_eigenvalues_filters_dbl_max_sentinels():
-    """fullGenLapack over-requesting pads DBL_MAX; λ_max must exclude them.
+def test_probe_eigenvalues_reports_axial_stiffness_as_lam_max():
+    """λ_max is the largest genuine stiffness eigenvalue, not a sentinel.
 
-    The probe requests ``len(nodes) * 6`` modes, which exceeds the model's six
-    free DOFs, so OpenSees pads the result with DBL_MAX sentinels that
-    ``math.isfinite`` alone does not reject.  The largest genuine eigenvalue is
-    the axial stiffness ``EA/L = 2e11·0.01/5 = 4e8``.
+    The probe bounds its request by the free-DOF count (six here), so a DBL_MAX
+    sentinel or an over-requesting trailing zero leaking into λ_max would
+    corrupt it; the largest genuine eigenvalue is the axial stiffness
+    ``EA/L = 2e11·0.01/5 = 4e8``.
     """
     mm = preprocess_model(_cantilever_md(), {"split_elements": False})
     ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "verbose": False})
