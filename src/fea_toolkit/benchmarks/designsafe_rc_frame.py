@@ -842,6 +842,13 @@ def _peak_errors(resp_dir, pair, res) -> dict:
             ref_time_path = None
             if not tcol:
                 ref_time_path = resp_dir / f"{_DRIFT_TIME_GRID[key]}_{pair}.txt"
+                if not ref_time_path.exists():
+                    # The timestamp-less Drift history cannot be aligned to the
+                    # simulated time window without its companion DISPX/DISPY
+                    # reference time grid — leave the comparison unavailable
+                    # rather than raising on the missing grid file.
+                    errors[f"{key}_max_rel_err"] = None
+                    continue
             ref = _committed_peak(ref_path, tcol, res["t_end"], ref_time_path)
             errors[f"{key}_max_rel_err"] = _max_rel_error(res[f"peak_{key}"], ref)
         else:
