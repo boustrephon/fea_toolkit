@@ -383,6 +383,7 @@ def diagnose_static_failure(
     *,
     mode: str = "failed",
     last_error: Optional[BaseException] = None,
+    probe: bool = True,
 ) -> AnalysisDiagnostic:
     """Assess why a static solve failed or is ill-conditioned.
 
@@ -390,13 +391,19 @@ def diagnose_static_failure(
     ``mode="failed"`` runs the full check set (topology, stiffness, solver);
     ``mode="ill_conditioned"`` runs the stiffness and solver checks only (the
     model solved, so the singularity checks are skipped).  *last_error* is
-    folded into the summary for context.
+    folded into the summary for context.  *probe* gates the eigenvalue-based
+    checks (A3 mechanism, B1 stiffness contrast): when ``False`` the probe is
+    skipped entirely, so the diagnostic never touches the live OpenSees domain
+    (used when the caller has not successfully built a domain).
 
     Args:
         builder: The :class:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder`
             whose ``run_static_analysis`` failed or reported ill-conditioning.
         mode: ``"failed"`` or ``"ill_conditioned"``.
         last_error: The exception that aborted the solve, if any.
+        probe: Run the eigenvalue probe for A3 / B1 (default ``True``).  Set
+            ``False`` when no domain has been successfully built, so those
+            checks are skipped rather than run against a partial domain.
 
     Returns:
         An :class:`AnalysisDiagnostic` of severity-ordered :class:`Finding` s.
@@ -405,8 +412,10 @@ def diagnose_static_failure(
     if mode == "failed":
         findings.extend(_check_null_dof(builder))
         findings.extend(_check_floating_components(builder))
-        findings.extend(_check_mechanism(builder))
+        if probe:
+            findings.extend(_check_mechanism(builder))
         findings.extend(_check_mpc_conflicts(builder))
+    if probe:
         findings.extend(_check_stiffness_contrast(builder))
     findings.extend(_check_thin_shell(builder))
     findings.extend(_check_link_method(builder))

@@ -85,13 +85,24 @@ def run_diagnose(context: StepContext, step: Step) -> list[StepResult]:
         return []
 
     builder = AnalysisBuilder(mesh, dict(params["config"] or {}))
+    # Probe the eigenvalue-based checks (A3 / B1) only after the requested
+    # domain has built successfully.  A mesh-only run (``build_domain`` off) or
+    # a failed build must not let the diagnostic touch a partial/live OpenSees
+    # domain — instead the eigen checks are skipped and, for a failed build,
+    # the build error is folded into the diagnostic summary.
+    probe = False
+    build_error = None
     if params["build_domain"]:
         try:
             builder.build_domain()
-        except Exception as exc:  # pragma: no cover — the eigen checks degrade
+            probe = True
+        except Exception as exc:
+            build_error = exc
             context.log(f"Diagnose: build_domain failed ({exc}) — eigen checks skipped")
 
-    diag = diagnose_static_failure(builder, mode=params["mode"])
+    diag = diagnose_static_failure(
+        builder, mode=params["mode"], probe=probe, last_error=build_error
+    )
 
     if diag.findings:
         rows = tuple(tuple(row[c] for c in _DIAGNOSE_COLUMNS) for row in diag.to_table_rows())
