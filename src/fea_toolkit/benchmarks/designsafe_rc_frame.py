@@ -680,37 +680,6 @@ def run_nltha(
 # Pushover
 # ═══════════════════════════════════════════════════════════════
 
-#: Fully-fixed base nodes (from ``analysis_steps.tcl`` ``fix`` commands).
-_BASE_NODES = (
-    136,
-    137,
-    138,
-    139,
-    140,
-    142,
-    143,
-    144,
-    145,
-    146,
-    147,
-    148,
-    149,
-    24,
-    25,
-    65,
-    66,
-    67,
-    68,
-    69,
-    70,
-    71,
-    72,
-    73,
-)
-
-#: Roof height (mm) — the roof-master node 5 is at z = 18000.
-_ROOF_Z = 18000.0
-
 
 def run_pushover(
     tcl_dir,
