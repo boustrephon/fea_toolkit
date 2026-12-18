@@ -1,6 +1,8 @@
-# Local build (both env vars silence the MkDocs 2.0 notices from
-# mkdocs-gen-files/properdocs and the mkdocs-material theme; CI sets the same
-# two vars in .github/workflows/docs.yml):
+# Local build — prefer `scripts/build_docs.sh`, which sets the two env vars that
+# silence the advisory "MkDocs 2.0" notices from mkdocs-gen-files/properdocs and
+# the mkdocs-material theme (CI sets the same vars in .github/workflows/docs.yml).
+# Those notices are plain stderr prints, not log warnings, so they never abort a
+# `--strict` build; the vars only keep the output clean:
 #   DISABLE_MKDOCS_2_WARNING=true NO_MKDOCS_2_WARNING=true mkdocs build --strict
 
 site_name: fea_toolkit

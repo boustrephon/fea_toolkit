@@ -32,6 +32,16 @@ cosmetic differences vs the old 3.10 build: mkdocstrings 1.0.7 logs an INFO
 notice that signature formatting wants Black/Ruff (non-strict-failing), and the
 build is ~4x slower (~244 s vs ~58 s) on griffelib 2.x.
 
+The two "MkDocs 2.0" advisory notices that print at the top of a build (from
+`properdocs`, pulled in by `mkdocs-gen-files`, and from the `mkdocs-material`
+theme) are plain `print(..., file=sys.stderr)` calls — they bypass mkdocs'
+logging, so `--strict` never aborts on them.  `scripts/build_docs.sh` sets the
+two silencing env vars (`DISABLE_MKDOCS_2_WARNING` / `NO_MKDOCS_2_WARNING`) so
+a local `mkdocs build --strict` stays clean; CI sets the same pair in
+`.github/workflows/docs.yml`.  The vendored `rc_section` N-M-M engine
+(`fea_toolkit.capacity._nmm`) is a private submodule that mkdocstrings does not
+surface, so it generates no strict-failing warnings either.
+
 ## 2. CSM (Capacity Spectrum Method)
 - `pushover_to_adrs()`: Converts pushover curve to ADRS format.
   - Uses best_mode (max participation in push direction) from modal_props.
