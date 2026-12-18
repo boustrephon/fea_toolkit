@@ -815,7 +815,7 @@ class Preprocessor:
                 getattr(md, "frame_dist_loads", []),
                 getattr(md, "frame_auto_mesh", {}),
                 frame_end_offsets=getattr(md, "frame_end_offsets", None) or None,
-                tol=1e-6,
+                tol=self.config.get("split_tolerance", 1e-3),
                 verbose=self.config.get("verbose", False),
             )
         else:

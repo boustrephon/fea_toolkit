@@ -51,7 +51,7 @@ def split_elements_at_joints(
     dist_loads: dict[str, Any],
     auto_mesh: dict[str, dict[str, Any]],
     frame_dist_loads: dict[str, Any],
-    tol: float = 1e-6,
+    tol: float = 1e-3,
     verbose: bool = False,
 ) -> tuple[dict[str, dict], dict[str, Any], dict[str, Any]]:
     """Split frame elements at nodes that lie on them, using spatial grid.
@@ -67,7 +67,8 @@ def split_elements_at_joints(
         dist_loads: Distributed loads — split proportionally across children.
         auto_mesh: ``{elem_id: {AtJoints: bool}}``.
         frame_dist_loads: Legacy parameter (unused, kept for signature compat).
-        tol: Geometric tolerance (default 1e-6).
+        tol: Perpendicular-distance tolerance for a joint lying on a member, in
+            model length units (default ``1e-3``).
         verbose: Print progress if True.
 
     Returns:
@@ -266,7 +267,7 @@ def split_elements(
     assignments: dict[str, str],
     dist_loads: list[FrameDistributedLoad],
     auto_mesh: dict[str, dict[str, Any]],
-    tol: float = 1e-6,
+    tol: float = 1e-3,
     verbose: bool = False,
     frame_end_offsets: Optional[dict[str, FrameEndOffset]] = None,
 ) -> tuple[dict[str, FrameElement], dict[str, str], list[FrameDistributedLoad]]:
@@ -310,7 +311,8 @@ def split_elements(
         assignments: ``{elem_id: section_name}``.
         dist_loads: Distributed loads to redistribute across children.
         auto_mesh: ``{elem_id: {AtJoints: bool, AtFrames: bool}}``.
-        tol: Geometric tolerance for intersection and proximity checks.
+        tol: Perpendicular-distance tolerance for a joint lying on a member, in
+            model length units (default ``1e-3``).
         verbose: Print progress.
         frame_end_offsets: Optional ``{elem_id: FrameEndOffset}`` of parsed
             longitudinal/lateral end offsets.  Longitudinal offsets shorten the

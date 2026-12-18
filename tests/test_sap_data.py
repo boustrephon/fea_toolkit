@@ -929,6 +929,17 @@ class TestPointOnSegment:
     def test_off_line(self):
         assert not point_on_segment([2.0, 1.0, 0.0], [0.0, 0.0, 0.0], [5.0, 0.0, 0.0])
 
+    def test_tolerance_is_a_perpendicular_distance(self):
+        """``tol`` is a perpendicular distance, not a cross-product magnitude."""
+        # 0.5 mm off a 5 m member: within tol=1e-3 → on the segment.
+        assert point_on_segment([2.5, 0.0005, 0.0], [0.0, 0.0, 0.0], [5.0, 0.0, 0.0], tol=1e-3)
+        # The same 0.5 mm offset on a 10× shorter member is still accepted —
+        # the tolerance is a true distance, so it does not shrink with length
+        # (the old cross-product check would have rejected the long member).
+        assert point_on_segment([0.25, 0.0005, 0.0], [0.0, 0.0, 0.0], [0.5, 0.0, 0.0], tol=1e-3)
+        # 2 mm off → beyond the tolerance → rejected.
+        assert not point_on_segment([2.5, 0.002, 0.0], [0.0, 0.0, 0.0], [5.0, 0.0, 0.0], tol=1e-3)
+
 
 class TestComputeTLocation:
     def test_at_start(self):

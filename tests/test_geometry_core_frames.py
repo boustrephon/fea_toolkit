@@ -282,6 +282,29 @@ def test_split_elements_keeps_unassigned_children_as_empty_not_none():
     assert None not in new_assignments.values()
 
 
+def test_split_elements_splits_at_a_joint_slightly_off_the_axis():
+    """A joint a fraction of a millimetre off the member axis still splits it.
+
+    Regression for the ``1e-6`` cross-product tolerance: a joint 0.5 mm off a
+    4 m member (S2K coordinate rounding) was silently dropped, leaving the
+    member unsplit and the joint orphaned.  The perpendicular-distance
+    tolerance (default ``1e-3``) must accept it.
+    """
+    from fea_toolkit.model.geometry import split_elements
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=4.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=2.0, y=0.0005, z=0.0),  # 0.5 mm off
+    }
+    elements = {"F1": FrameElement(elem_id="F1", elem_tag=1, node_i="1", node_j="2")}
+    new_elements, _assigns, _ = split_elements(
+        nodes, elements, {"F1": "SEC"}, [], auto_mesh={"F1": {"AtJoints": True}}
+    )
+    assert new_elements["F1"].inactive
+    assert set(new_elements["F1"].child_ids) == {"F1-0", "F1-1"}
+
+
 def test_split_elements_omits_joint_inside_rigid_zone():
     """An interior joint inside a rigid end zone is not a split point."""
     from fea_toolkit.model.geometry import split_elements

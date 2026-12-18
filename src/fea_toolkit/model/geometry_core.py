@@ -356,31 +356,47 @@ def point_on_segment(
     b: Union[Sequence[float], np.ndarray],
     tol: float = 1e-6,
 ) -> bool:
-    """Check if point p lies on the closed line segment from a to b.
+    """Check if point *p* lies on the closed line segment from *a* to *b*.
+
+    *tol* is a **perpendicular-distance** tolerance in the same length units as
+    the coordinates: the distance from *p* to the segment's infinite line must
+    not exceed it, and *p*'s projection must fall within the segment (allowing
+    a small ``tol``-scaled overhang at the endpoints).  The tolerance is
+    compared against the perpendicular distance ``‖ab × ap‖ / ‖ab‖`` — never
+    against the cross-product magnitude directly — so it is a true distance and
+    does **not** shrink for longer segments (a ``1e-6`` cross-product tolerance
+    on a 5 m member admits only a 0.2 μm offset, which silently drops any joint
+    a fraction of a millimetre off the member's axis).
 
     Args:
         p: Point coordinates.
         a: Start point of segment.
         b: End point of segment.
-        tol: Tolerance for collinearity and projection.
+        tol: Perpendicular-distance tolerance (default ``1e-6``).
 
     Returns:
-        True if p is within the segment (including endpoints).
+        True if *p* is within the segment (including endpoints).
     """
     p = np.asarray(p)
     a = np.asarray(a)
     b = np.asarray(b)
     ab = b - a
     ap = p - a
-    bp = p - b
+    length = float(np.linalg.norm(ab))
+    if length < 1e-12:
+        return bool(np.linalg.norm(ap) <= tol)
 
-    # Collinearity check
-    cross = np.cross(ab, ap)
-    if np.linalg.norm(cross) > tol:
+    # Perpendicular distance (length), not the cross-product magnitude (length²),
+    # so the tolerance is independent of the segment length.
+    dist = float(np.linalg.norm(np.cross(ab, ap))) / length
+    if dist > tol:
         return False
 
-    # Check if projection lies between a and b
-    return not (np.dot(ap, ab) < -tol or np.dot(bp, -ab) < -tol)
+    # Projection within the segment, allowing a small tol-scaled overhang so an
+    # exactly-coincident endpoint is still accepted.
+    t = float(np.dot(ap, ab)) / (length * length)
+    t_tol = tol / length
+    return -t_tol <= t <= 1.0 + t_tol
 
 
 def compute_t_location(point, a, b) -> float:
