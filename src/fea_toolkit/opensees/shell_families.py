@@ -88,13 +88,27 @@ def bending_thickness_modifier(sec: ShellSection) -> float:
     return (bend / h) ** 3
 
 
+def _present_or_one(mods: dict, key: str) -> float:
+    """Return ``mods[key]`` defaulting an absent value (``None``) to ``1.0``.
+
+    An explicit ``0.0`` is preserved — it is *not* silently replaced by unity —
+    so a zero directional modifier reaches the (rejecting) emitters instead of
+    being treated as "no reduction".
+    """
+    value = mods.get(key)
+    return 1.0 if value is None else float(value)
+
+
 def is_orthotropic_section(sec: ShellSection) -> bool:
     """Return ``True`` when a shell section's stiffness modifiers are anisotropic.
 
     Anisotropic means the *direct* modifiers differ between the two local
     in-plane directions: ``M11Mod ≠ M22Mod`` (bending) or ``F11Mod ≠ F22Mod``
-    (membrane).  Such a section cannot be represented by the isotropic
-    ``ElasticMembranePlateSection`` and is emitted as an orthotropic
+    (membrane).  Absent modifiers are treated as ``1.0`` (consistent with
+    :func:`orthotropic_plate_constants`), so a directional reduction authored on
+    only one modifier — e.g. ``M11Mod=0.5`` with ``M22Mod`` absent — is still
+    detected as anisotropic.  Such a section cannot be represented by the
+    isotropic ``ElasticMembranePlateSection`` and is emitted as an orthotropic
     ``LayeredShell`` instead — see :func:`orthotropic_plate_constants`.
 
     Args:
@@ -105,12 +119,12 @@ def is_orthotropic_section(sec: ShellSection) -> bool:
         ``True`` when the section's direct stiffness modifiers are anisotropic.
     """
     mods = getattr(sec, "stiffness_modifiers", None) or {}
-    m11 = mods.get("M11Mod")
-    m22 = mods.get("M22Mod")
-    f11 = mods.get("F11Mod")
-    f22 = mods.get("F22Mod")
-    bending_aniso = m11 is not None and m22 is not None and abs(m11 - m22) > 1e-12
-    membrane_aniso = f11 is not None and f22 is not None and abs(f11 - f22) > 1e-12
+    m11 = _present_or_one(mods, "M11Mod")
+    m22 = _present_or_one(mods, "M22Mod")
+    f11 = _present_or_one(mods, "F11Mod")
+    f22 = _present_or_one(mods, "F22Mod")
+    bending_aniso = abs(m11 - m22) > 1e-12
+    membrane_aniso = abs(f11 - f22) > 1e-12
     return bending_aniso or membrane_aniso
 
 
@@ -128,10 +142,13 @@ def orthotropic_plate_constants(
     ``V13Mod``/``V23Mod`` scale the two transverse shears.
 
     The directional **bending** stiffness is reproduced exactly: OpenSees's
-    orthotropic plate carries a ``(1 - vxy·vyx)`` factor (with ``vxy = nu`` and
-    ``vyx = nu·Ey/Ex`` by symmetry), so ``Ex``/``Ey`` are corrected to recover
-    the isotropic ``(1 - nu²)`` denominator, giving
-    ``D_b = Ex·h³ / (12(1-nu²)) = M11Mod·E·h³ / (12(1-nu²))``.
+    orthotropic plate carries a ``(1 - vxy·vyx)`` factor, so ``Ex``/``Ey`` are
+    corrected to recover the isotropic ``(1 - nu²)`` denominator, giving
+    ``D_b = Ex·h³ / (12(1-nu²)) = M11Mod·E·h³ / (12(1-nu²))``.  The reciprocal
+    Poisson coupling is chosen to keep that denominator positive definite: the
+    "minor" Poisson ratio equals ``nu`` and the "major" one is derived from
+    symmetry (``vxy·Ey = vyx·Ex``), so ``vxy·vyx ≤ nu² < 1`` even for a strongly
+    one-way section.
 
     .. note::
 
@@ -151,14 +168,14 @@ def orthotropic_plate_constants(
         A dict with keys ``Ex, Ey, Ez, vxy, vyz, vzx, Gxy, Gyz, Gzx``.
     """
     mods = modifiers or {}
-    m11 = mods.get("M11Mod", 1.0) or 1.0
-    m22 = mods.get("M22Mod", 1.0) or 1.0
-    f11 = mods.get("F11Mod", 1.0) or 1.0
-    f22 = mods.get("F22Mod", 1.0) or 1.0
-    m12 = mods.get("M12Mod", 1.0) or 1.0
-    f12 = mods.get("F12Mod", 1.0) or 1.0
-    v13 = mods.get("V13Mod", 1.0) or 1.0
-    v23 = mods.get("V23Mod", 1.0) or 1.0
+    m11 = _present_or_one(mods, "M11Mod")
+    m22 = _present_or_one(mods, "M22Mod")
+    f11 = _present_or_one(mods, "F11Mod")
+    f22 = _present_or_one(mods, "F22Mod")
+    m12 = _present_or_one(mods, "M12Mod")
+    f12 = _present_or_one(mods, "F12Mod")
+    v13 = _present_or_one(mods, "V13Mod")
+    v23 = _present_or_one(mods, "V23Mod")
 
     if abs(m11 - m22) > 1e-12:
         ex_scale, ey_scale, shear_scale = m11, m22, m12
@@ -167,8 +184,28 @@ def orthotropic_plate_constants(
     else:  # isotropic — the caller should not have reached here
         ex_scale = ey_scale = shear_scale = 1.0
 
-    vxy = nu
-    vyx = nu * (ey_scale / ex_scale) if ex_scale else 0.0
+    # A zero (or negative) direct modifier would force a zero/negative emitted
+    # modulus, which ``ElasticOrthotropic`` cannot represent safely (its
+    # stiffness matrix must stay positive definite).  Reject it explicitly
+    # rather than silently replacing it with unity.
+    if ex_scale <= 0.0 or ey_scale <= 0.0:
+        raise ValueError(
+            "A zero (or negative) directional stiffness modifier cannot be "
+            "represented by an ElasticOrthotropic section: the direct moduli "
+            "must stay positive."
+        )
+
+    # Reciprocal Poisson coupling, chosen so the derived orthotropic stiffness
+    # stays positive definite: the "minor" Poisson ratio equals ``nu`` and the
+    # "major" one is derived from symmetry (``vxy·Ey = vyx·Ex``), so
+    # ``vxy·vyx = nu²·min(ex_scale, ey_scale)/max(ex_scale, ey_scale) ≤ nu² < 1``
+    # even for a strongly one-way section (e.g. ``M11Mod=0.001, M22Mod=1``).
+    if ex_scale >= ey_scale:
+        vxy = nu
+        vyx = nu * ey_scale / ex_scale
+    else:
+        vyx = nu
+        vxy = nu * ex_scale / ey_scale
     denom = 1.0 - nu * nu
     correction = (1.0 - vxy * vyx) / denom if denom else 1.0
     G = E / (2.0 * (1.0 + nu))
