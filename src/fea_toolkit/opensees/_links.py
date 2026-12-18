@@ -430,11 +430,6 @@ class LinkMixin:
                 next_tag += 1
                 continue
 
-            mats, dirs = self._link_spring_mats(prop, mat_cache, model, wen_model)
-            if not dirs:
-                logger.warning("link %s has no active DOFs — skipped", link.link_id)
-                continue
-
             # A fully-rigid link is a true rigid connection.  With
             # ``link_method="mpc"`` (the default) a separated rigid link is
             # modelled as a real ``ops.rigidLink("beam")`` MPC — no stiffness is
@@ -505,6 +500,15 @@ class LinkMixin:
                 # Coincident rigid link (no I→J axis) or no usable rigidity
                 # scale: fall through to the spring representation below rather
                 # than emit a degenerate / placeholder ``elasticBeamColumn``.
+
+            # Spring materials are computed only for the links that actually use
+            # the spring representation — a separated fully-rigid link that took
+            # the MPC or stiff-beam path above must not trigger the
+            # ``_link_fixed_stiffness`` penalty fallback (and its warning).
+            mats, dirs = self._link_spring_mats(prop, mat_cache, model, wen_model)
+            if not dirs:
+                logger.warning("link %s has no active DOFs — skipped", link.link_id)
+                continue
 
             orient = self._link_orient(link)
             if orient is None:
@@ -920,20 +924,28 @@ class LinkMixin:
         scales the penalty off the stiffest effective stiffness across *all*
         link properties; only when the model has none does it fall back to the
         bare :data:`_FIXED_DOF_PENALTY` multiplier with a warning (the
-        fixed-DOF stiffness is then only approximate in the model's units).
+        fixed-DOF stiffness is then only approximate in the model's units).  The
+        warning is emitted once per property per build — the fallback depends
+        only on the property and the model, not on any individual link, so
+        repeating it for every link that uses the property adds no information.
         """
         scale = max((k for k in prop.ke if k > 0.0), default=0.0)
         if scale <= 0.0:
             scale = self._max_link_stiffness()
             if scale <= 0.0:
-                logger.warning(
-                    "link property %r has fixed DOFs but no effective stiffness "
-                    "anywhere in the model to scale the penalty off; using a bare "
-                    "%g per fixed DOF in the model's units (dimensionless, so the "
-                    "fixed-DOF stiffness is only approximate)",
-                    prop.name,
-                    _FIXED_DOF_PENALTY,
-                )
+                warned = getattr(self, "_warned_fixed_dof_penalty", None)
+                if warned is None:
+                    warned = self._warned_fixed_dof_penalty = set()
+                if prop.name not in warned:
+                    warned.add(prop.name)
+                    logger.warning(
+                        "link property %r has fixed DOFs but no effective stiffness "
+                        "anywhere in the model to scale the penalty off; using a bare "
+                        "%g per fixed DOF in the model's units (dimensionless, so the "
+                        "fixed-DOF stiffness is only approximate)",
+                        prop.name,
+                        _FIXED_DOF_PENALTY,
+                    )
                 scale = 1.0
         return scale * _FIXED_DOF_PENALTY
 

@@ -674,6 +674,9 @@ class AnalysisBuilder(
             self._shell_sec_variants.clear()
             # Reset cached rigid section tag so it is recomputed fresh
             self._rigid_section_tag = None
+            # Reset the per-build penalty-fallback warning dedup so a rebuild
+            # re-warns once per affected property (not once per link).
+            self._warned_fixed_dof_penalty = set()
             ops.model("basic", "-ndm", 3, "-ndf", 6)
 
             # Pre-compute frame tag map so shell elements can avoid clashing

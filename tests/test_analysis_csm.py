@@ -2365,6 +2365,95 @@ def test_fully_rigid_link_defaults_to_rigid_link_mpc():
         ops.wipe()
 
 
+def test_separated_rigid_link_mpc_does_not_warn_penalty_fallback(caplog):
+    """A separated fully-rigid link (MPC path) never triggers the penalty warning.
+
+    ``_link_spring_mats`` used to run *before* the fully-rigid branch, so a
+    separated rigid link that took the ``rigidLink`` MPC (or stiff-beam) path
+    still computed the spring materials and emitted the "no effective stiffness"
+    penalty-fallback warning.  The springs are now computed only for links that
+    actually use the spring representation, so the warning must not appear for
+    an MPC rigid link.
+    """
+    import logging
+
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty, RectangularSection
+
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=1.0, y=0.0, z=2.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "S": RectangularSection(
+                name="S", shape="Rectangular", material="M", A=0.01, I33=1e-4, I22=1e-4, J=1e-4
+            )
+        },
+        frame_elements={"F": FrameElement("F", 50, "2", "3")},
+        area_elements={},
+        frame_assignments={"F": "S"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[LinkElement(link_id="RIGID", node_i="1", node_j="2")],
+        link_assignments={"RIGID": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})  # default link_method="mpc"
+        with caplog.at_level(logging.WARNING):
+            ab.build_domain()
+        assert "no effective stiffness" not in caplog.text
+    finally:
+        ops.wipe()
+
+
+def test_grounded_rigid_link_penalty_fallback_warns_once_per_property(caplog):
+    """Two grounded fully-rigid links sharing a property warn once, not per link."""
+    import logging
+
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    md = SAPModelData(
+        nodes={"1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0)},
+        restraints={},
+        materials={},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[
+            LinkElement(link_id="R1", node_i="1", node_j=None),
+            LinkElement(link_id="R2", node_i="1", node_j=None),
+        ],
+        link_assignments={"R1": "RIG", "R2": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        with caplog.at_level(logging.WARNING):
+            ab.build_domain()
+        assert caplog.text.count("no effective stiffness") == 1
+    finally:
+        ops.wipe()
+
+
 def test_rigid_link_chain_does_not_reuse_constrained_node_as_mpc_master():
     """A fully-rigid 1→2→3 chain never makes node 2 a second rigidLink master.
 
