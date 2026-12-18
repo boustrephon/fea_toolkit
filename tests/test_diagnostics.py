@@ -18,6 +18,7 @@ from fea_toolkit.opensees.analysis_builder import AnalysisBuilder
 from fea_toolkit.opensees.diagnostics import (
     AnalysisDiagnostic,
     Finding,
+    _probe_eigenvalues,
     diagnose_static_failure,
 )
 from fea_toolkit.opensees.preprocessor import preprocess_model
@@ -96,6 +97,42 @@ def test_diagnose_healthy_cantilever_no_findings():
     diag = diagnose_static_failure(ab, mode="failed")
     assert diag.findings == []
     assert "no issues found" in diag.summary
+
+
+def test_probe_eigenvalues_works_on_massless_model():
+    """The stiffness probe returns finite eigenvalues without seismic mass.
+
+    OpenSees's ``eigen`` command only poses the generalised problem ``Kφ = λMφ``,
+    so a massless domain would otherwise degrade the probe to ``(None, None)``
+    and silently skip the A3/B1 checks.  The probe poses ``M = I`` (unit mass)
+    and must restore the real masses afterwards.
+    """
+    mm = preprocess_model(_cantilever_md(), {"split_elements": False})
+    ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "verbose": False})
+    ab.build_domain()
+    lam_min, lam_max = _probe_eigenvalues(ab)
+    # A healthy cantilever is not a mechanism, so the smallest stiffness
+    # eigenvalue is positive and finite.
+    assert lam_min is not None and lam_min > 0
+    assert lam_max is not None and lam_max >= lam_min
+    # The probe must not leave unit mass behind on the free node.
+    assert list(ops.nodeMass(2)) == [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+
+
+def test_probe_eigenvalues_filters_dbl_max_sentinels():
+    """fullGenLapack over-requesting pads DBL_MAX; λ_max must exclude them.
+
+    The probe requests ``len(nodes) * 6`` modes, which exceeds the model's six
+    free DOFs, so OpenSees pads the result with DBL_MAX sentinels that
+    ``math.isfinite`` alone does not reject.  The largest genuine eigenvalue is
+    the axial stiffness ``EA/L = 2e11·0.01/5 = 4e8``.
+    """
+    mm = preprocess_model(_cantilever_md(), {"split_elements": False})
+    ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "verbose": False})
+    ab.build_domain()
+    _, lam_max = _probe_eigenvalues(ab)
+    assert lam_max is not None
+    assert lam_max == pytest.approx(2e11 * 0.01 / 5, rel=1e-6)
 
 
 def test_diagnose_newton_on_linear_flags_c1():

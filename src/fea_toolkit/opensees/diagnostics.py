@@ -6,12 +6,15 @@ recommends *how* to fix it.
 
 Each check is an independent ``(builder) -> list[Finding]`` function, so new
 checks can be appended without reworking the orchestrator
-(:func:`diagnose_static_failure`).  The module imports ``ops`` at module level —
-it is the *implementation*, not the workflow manifest, so a GUI can still import
-a ``diagnose`` verb's parameter form without loading OpenSees (the verb imports
-this module lazily inside its function).
+(:func:`diagnose_static_failure`) — the two eigenvalue-based checks (A3/B1) are
+the one exception: they share a single precomputed spectrum and take
+``lam_min``/``lam_max`` instead of ``builder``.  The module imports ``ops`` at
+module level — it is the *implementation*, not the workflow manifest, so a GUI
+can still import a ``diagnose`` verb's parameter form without loading OpenSees
+(the verb imports this module lazily inside its function).
 """
 
+import contextlib
 import logging
 import math
 from dataclasses import dataclass, field
@@ -90,6 +93,14 @@ _SEVERITY_RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
 #: (B1) only computes the smallest eigenvalue (mechanism check), not λ_max.
 _EIGEN_MAX_DOF = 1200
 
+#: Largest stiffness eigenvalue (ω², rad²/s²) accepted as a genuine mode in the
+#: eigen probe — the same DBL_MAX-sentinel separator the modal runner uses
+#: (``_runner_modal._MAX_EIGENVALUE``).  ``ops.eigen("-fullGenLapack", N)`` on a
+#: model with fewer free DOFs than ``N`` pads the result with ``DBL_MAX ≈
+#: 1.8e308`` sentinels that ``math.isfinite`` alone does not reject, so λ_max
+#: (and the B1 condition-number estimate) would be corrupted by them.
+_MAX_EIGENVALUE = 1.0e30
+
 
 def _is_linear(builder: "AnalysisBuilder") -> Optional[bool]:
     """Call the builder's ``_model_is_linear()`` defensively."""
@@ -105,29 +116,60 @@ def _is_linear(builder: "AnalysisBuilder") -> Optional[bool]:
 def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Optional[float]]:
     """Return ``(lambda_min, lambda_max)`` via a defensive eigenvalue probe.
 
-    ``lambda_max`` (and therefore a condition-number estimate) is only computed
-    for small models; for larger models only the cheapest smallest-eigenvalue
-    solve runs, so the mechanism check (A3) still works.  Returns ``(None, None)``
+    The full eigen is O(n³), so the probe only runs for small models (≤
+    ``_EIGEN_MAX_DOF``); above that it returns ``(None, None)`` and the static
+    A1/A2 checks still carry the mechanism detection.  Returns ``(None, None)``
     when the domain is not built or the probe raises.
+
+    The stiffness checks (A3 mechanism, B1 condition number) want the
+    *standard* eigenproblem ``Kφ = λφ`` — mass-independent.  OpenSees's
+    ``eigen`` command only poses the generalised problem ``Kφ = λMφ``, so a
+    massless domain (``M = 0``) yields "undetermined/infinite" eigenvalues
+    (``fullGenLapack`` returns DBL_MAX sentinels) and ARPACK fails outright
+    ("Starting vector is zero").  The probe therefore temporarily gives every
+    free DOF a unit mass (``M = I``, reducing the generalised problem to the
+    standard one) and restores the real masses afterwards — it never leaves a
+    model's seismic mass mutated.  It uses ``fullGenLapack`` (a direct solver),
+    which returns the true zero eigenvalue of a rigid-body mechanism rather
+    than the spurious value the iterative ARPACK reports on a singular matrix.
     """
     mesh = builder.mesh_model
     n_dof = len(getattr(mesh, "nodes", None) or {}) * 6
     try:
         if not ops.getNodeTags():
             return None, None  # domain not built
+        if n_dof > _EIGEN_MAX_DOF:
+            return None, None  # full eigen is O(n³) — skip large models
         ops.constraints(builder.config.get("solver_constraints", "Transformation"))
         ops.numberer("RCM")
         ops.system(builder.config.get("solver_system", "BandGen"))
-        lam_min_vals = ops.eigen(1)
-        lam_min = lam_min_vals[0] if lam_min_vals else None
-        lam_max = None
-        if lam_min is not None and n_dof <= _EIGEN_MAX_DOF:
+        # Temporarily pose M = I so the generalised solve returns the stiffness
+        # eigenvalues; save and restore the real nodal masses (including any
+        # rotational inertia) so the diagnostic is non-destructive.
+        node_tags = list(ops.getNodeTags())
+        saved_mass: dict[int, tuple[float, ...]] = {}
+        for tag in node_tags:
+            try:
+                saved_mass[tag] = tuple(float(x) for x in ops.nodeMass(tag))
+            except Exception:  # pragma: no cover — defensive
+                saved_mass[tag] = (0.0, 0.0, 0.0, 0.0, 0.0, 0.0)
+        try:
+            for tag in node_tags:
+                ops.mass(tag, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0)
             all_vals = ops.eigen("-fullGenLapack", n_dof)
-            finite = [v for v in all_vals if math.isfinite(v)]
-            if finite:
-                lam_min = min(finite)
-                lam_max = max(finite)
-        return lam_min, lam_max
+        finally:
+            for tag, mass in saved_mass.items():
+                with contextlib.suppress(Exception):  # pragma: no cover — defensive
+                    ops.mass(tag, *mass)
+        finite = [v for v in all_vals if math.isfinite(v) and v < _MAX_EIGENVALUE]
+        if not finite:
+            return None, None
+        # ``fullGenLapack`` returns the genuine eigenvalues ascending, followed
+        # by trailing zeros for the over-requested modes (``n_dof`` exceeds the
+        # free-DOF count).  The smallest genuine eigenvalue is therefore the
+        # *first* element — ``min()`` would pick up a trailing zero and misreport
+        # a healthy model as a mechanism — while ``max()`` is unaffected by them.
+        return finite[0], max(finite)
     except Exception:  # pragma: no cover — defensive
         return None, None
 
@@ -183,9 +225,8 @@ def _check_floating_components(builder: "AnalysisBuilder") -> list[Finding]:
     ]
 
 
-def _check_mechanism(builder: "AnalysisBuilder") -> list[Finding]:
+def _check_mechanism(lam_min: Optional[float]) -> list[Finding]:
     """A3 — a rigid-body mode (near-zero or negative lowest eigenvalue)."""
-    lam_min, _ = _probe_eigenvalues(builder)
     if lam_min is None or lam_min > 1e-8:
         return []
     return [
@@ -228,9 +269,8 @@ def _check_mpc_conflicts(builder: "AnalysisBuilder") -> list[Finding]:
 # ═══════════════════════════════════════════════════════════════════
 
 
-def _check_stiffness_contrast(builder: "AnalysisBuilder") -> list[Finding]:
+def _check_stiffness_contrast(lam_min: Optional[float], lam_max: Optional[float]) -> list[Finding]:
     """B1 — a wide stiffness gap (large condition number)."""
-    lam_min, lam_max = _probe_eigenvalues(builder)
     if lam_min is None or lam_max is None or lam_min <= 0 or lam_max <= 0:
         return []
     kappa = lam_max / lam_min
@@ -280,8 +320,8 @@ def _check_thin_shell(builder: "AnalysisBuilder") -> list[Finding]:
         if extreme:
             issues.append("bending modifier " + ", ".join(f"{k}={mods[k]}" for k in extreme))
         # Orthotropic modifiers (M11Mod ≠ M22Mod, F11Mod ≠ F22Mod) are honoured
-        # through an orthotropic LayeredShell, so they are no longer a gap — only
-        # an *extreme* modifier (above) is flagged, to confirm the reduction.
+        # through an orthotropic PlateFiber section, so they are no longer a gap —
+        # only an *extreme* modifier (above) is flagged, to confirm the reduction.
         if issues:
             suspects.append(f"{name}: " + "; ".join(issues))
     if not suspects:
@@ -409,14 +449,21 @@ def diagnose_static_failure(
         An :class:`AnalysisDiagnostic` of severity-ordered :class:`Finding` s.
     """
     findings: list[Finding] = []
+    # Compute the eigenvalue spectrum once and share it between the two
+    # eigenvalue-based checks (A3 mechanism, B1 condition number) — the probe is
+    # a full O(n³) eigen solve, so running it twice was pure waste.
+    lam_min: Optional[float] = None
+    lam_max: Optional[float] = None
+    if probe:
+        lam_min, lam_max = _probe_eigenvalues(builder)
     if mode == "failed":
         findings.extend(_check_null_dof(builder))
         findings.extend(_check_floating_components(builder))
         if probe:
-            findings.extend(_check_mechanism(builder))
+            findings.extend(_check_mechanism(lam_min))
         findings.extend(_check_mpc_conflicts(builder))
     if probe:
-        findings.extend(_check_stiffness_contrast(builder))
+        findings.extend(_check_stiffness_contrast(lam_min, lam_max))
     findings.extend(_check_thin_shell(builder))
     findings.extend(_check_link_method(builder))
     findings.extend(_check_solver_config(builder))
