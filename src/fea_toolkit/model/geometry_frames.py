@@ -115,11 +115,21 @@ def split_elements_at_joints(
         maxs = np.maximum(a, b) + tol
         candidates = grid.points_in_bbox(tuple(mins), tuple(maxs))
 
+        ab = b - a
+        length_sq = float(np.dot(ab, ab))
         intermediate = []
         for nid, coord in candidates:
             if nid == el["i"] or nid == el["j"]:
                 continue
             if point_on_segment(coord, a, b, tol):
+                # Un-clamped projection within the member endpoints — exclude a
+                # candidate that overhangs an end (``point_on_segment`` admits a
+                # ``tol``-scaled overhang, and admitting it would fabricate a
+                # zero-length child at the clamp).
+                if length_sq > 0.0:
+                    t_raw = float(np.dot(np.asarray(coord) - a, ab) / length_sq)
+                    if t_raw < 0.0 or t_raw > 1.0:
+                        continue
                 intermediate.append((nid, coord))
 
         if not intermediate:
@@ -399,18 +409,17 @@ def split_elements(
                 p, s, t = _segment_intersection_3d(a, b, c, d, tol=tol)
                 if p is None:
                     continue
-                # Convert parametric tol to absolute distance for the longer
-                # segment, so endpoint and reuse checks have consistent scale
+                # Dimensionless tolerance for each member (physical ``tol`` ÷ its
+                # own length), so the endpoint / rigid-zone / t-dedup checks are
+                # scale-free; the coordinate-based node-reuse check below stays
+                # a physical distance in model length units.
                 len_a = float(np.linalg.norm(b - a))
                 len_b = float(np.linalg.norm(d - c))
-                abs_tol = max(tol, tol * max(len_a, len_b))
+                tol_a = tol / len_a if len_a > 0.0 else tol
+                tol_b = tol / len_b if len_b > 0.0 else tol
 
-                # Parametric tolerance (dimensionless fraction) for s/t
-                # endpoint checks — distinct from abs_tol (physical distance)
-                # used later for coordinate-based node reuse.
-                param_tol = tol
-                split_a = param_tol < s < 1 - param_tol
-                split_b = param_tol < t < 1 - param_tol
+                split_a = tol_a < s < 1 - tol_a
+                split_b = tol_b < t < 1 - tol_b
                 # Omit splits that land inside a rigid end zone — the rigid
                 # offset already bridges that region, so there is no flexible
                 # material there to split (and a child spanning only the rigid
@@ -419,7 +428,7 @@ def split_elements(
                     off_a = (frame_end_offsets or {}).get(eid_a)
                     if off_a is not None and (off_a.end_i > 0.0 or off_a.end_j > 0.0):
                         t_i, t_j = _flexible_interval(a, b, off_a.end_i, off_a.end_j)
-                        if not (t_i + tol < s < t_j - tol):
+                        if not (t_i + tol_a < s < t_j - tol_a):
                             split_a = False
                             _warn_split_in_rigid_zone(
                                 eid_a, s, off_a.end_i, off_a.end_j, "frame intersection"
@@ -428,7 +437,7 @@ def split_elements(
                     off_b = (frame_end_offsets or {}).get(eid_b)
                     if off_b is not None and (off_b.end_i > 0.0 or off_b.end_j > 0.0):
                         t_i, t_j = _flexible_interval(c, d, off_b.end_i, off_b.end_j)
-                        if not (t_i + tol < t < t_j - tol):
+                        if not (t_i + tol_b < t < t_j - tol_b):
                             split_b = False
                             _warn_split_in_rigid_zone(
                                 eid_b, t, off_b.end_i, off_b.end_j, "frame intersection"
@@ -436,17 +445,19 @@ def split_elements(
                 if not split_a and not split_b:
                     continue
 
-                # Reuse any existing node at this location (joint or split_n_)
+                # Reuse any existing node at this location (joint or split_n_).
+                # The match is a physical distance in model length units, so the
+                # raw ``tol`` is used — never scaled by member length.
                 used_nid = None
-                mins = (float(p[0]) - abs_tol, float(p[1]) - abs_tol, float(p[2]) - abs_tol)
-                maxs = (float(p[0]) + abs_tol, float(p[1]) + abs_tol, float(p[2]) + abs_tol)
+                mins = (float(p[0]) - tol, float(p[1]) - tol, float(p[2]) - tol)
+                maxs = (float(p[0]) + tol, float(p[1]) + tol, float(p[2]) + tol)
                 for nid_check, coord in grid.points_in_bbox(mins, maxs):
                     dist = math.hypot(
                         coord[0] - float(p[0]),
                         coord[1] - float(p[1]),
                         coord[2] - float(p[2]),
                     )
-                    if dist <= abs_tol:
+                    if dist <= tol:
                         used_nid = nid_check
                         break
                 if used_nid is None:
@@ -475,7 +486,7 @@ def split_elements(
                     deduped = []
                     prev = None
                     for val in merged:
-                        if prev is None or abs(val - prev) > tol:
+                        if prev is None or abs(val - prev) > tol_a:
                             deduped.append(val)
                         prev = val
                     # Copy-on-write: replace instead of assigning, so the
@@ -491,7 +502,7 @@ def split_elements(
                     deduped = []
                     prev = None
                     for val in merged:
-                        if prev is None or abs(val - prev) > tol:
+                        if prev is None or abs(val - prev) > tol_b:
                             deduped.append(val)
                         prev = val
                     # Copy-on-write: replace instead of assigning (see above).
@@ -529,6 +540,10 @@ def split_elements(
                 new_assignments[eid] = assignments[eid]
             continue
 
+        # Dimensionless tolerance (physical ``tol`` ÷ member length) for the
+        # parametric endpoint / rigid-zone / dedup checks below.
+        t_tol = tol / length if length > 0.0 else tol
+
         # Find intermediate nodes
         mins = np.minimum(a, b) - tol
         maxs = np.maximum(a, b) + tol
@@ -540,6 +555,8 @@ def split_elements(
         end_j = off.end_j if off is not None else 0.0
         has_rigid_zone = off is not None and (end_i > 0.0 or end_j > 0.0)
         t_i, t_j = _flexible_interval(a, b, end_i, end_j)
+        ab = b - a
+        length_sq = float(np.dot(ab, ab))
         for nid, coord in candidates:
             if nid in (el.node_i, el.node_j):
                 continue
@@ -547,9 +564,17 @@ def split_elements(
                 # If AtJoints is False, only split at AtFrames-tracked nodes
                 if not at_joints and nid not in at_frames_nodes:
                     continue
+                # Un-clamped projection: exclude a candidate whose projection
+                # overhangs the member endpoints (``point_on_segment`` admits a
+                # ``tol``-scaled overhang and ``compute_t_location`` would clamp
+                # it to 0/1, fabricating a zero-length child).  An interior
+                # off-axis joint stays eligible.
+                t_raw = float(np.dot(np.asarray(coord) - a, ab) / length_sq)
+                if t_raw < 0.0 or t_raw > 1.0:
+                    continue
                 t = compute_t_location(coord, a, b)
                 # Omit splits inside a rigid end zone (see the AtFrames note).
-                if has_rigid_zone and not (t_i + tol < t < t_j - tol):
+                if has_rigid_zone and not (t_i + t_tol < t < t_j - t_tol):
                     _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"joint {nid!r}")
                     continue
                 intermediate.append((nid, t))
@@ -568,7 +593,7 @@ def split_elements(
         deduped = []
         prev_t = None
         for nid, t in intermediate:
-            if prev_t is not None and abs(t - prev_t) <= tol:
+            if prev_t is not None and abs(t - prev_t) <= t_tol:
                 continue  # skip — already have a node at this t
             deduped.append((nid, t))
             prev_t = t

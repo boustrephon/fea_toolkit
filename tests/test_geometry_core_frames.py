@@ -305,6 +305,34 @@ def test_split_elements_splits_at_a_joint_slightly_off_the_axis():
     assert set(new_elements["F1"].child_ids) == {"F1-0", "F1-1"}
 
 
+def test_split_elements_keeps_two_joints_50_and_50_05_on_100_unit_member_distinct():
+    """Two joints 0.05 apart on a 100-unit member are two distinct splits.
+
+    Regression for the dimensionless dedup tolerance: the physical ``tol``
+    (default ``1e-3``) must be divided by the member length before comparing
+    parametric locations, so joints at t=0.5 and t=0.5005 stay two separate
+    splits (3 children) rather than being merged (the old code compared them
+    against the raw physical ``tol``, which is larger than ``0.05/100``).
+    """
+    from fea_toolkit.model.geometry import split_elements
+
+    nodes = {
+        "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+        "2": Node(node_id="2", node_tag=2, x=100.0, y=0.0, z=0.0),
+        "3": Node(node_id="3", node_tag=3, x=50.0, y=0.0, z=0.0),
+        "4": Node(node_id="4", node_tag=4, x=50.05, y=0.0, z=0.0),
+    }
+    elements = {"A": FrameElement(elem_id="A", elem_tag=10, node_i="1", node_j="2")}
+    auto_mesh = {"A": {"AtJoints": True, "AtFrames": False}}
+    new_elems, _, _ = split_elements(
+        nodes=nodes, elements=elements, assignments={}, dist_loads=[], auto_mesh=auto_mesh
+    )
+    assert new_elems["A"].inactive
+    assert len(new_elems["A"].child_ids) == 3, (
+        f"Expected 3 children (two distinct splits), got {len(new_elems['A'].child_ids)}"
+    )
+
+
 def test_split_elements_omits_joint_inside_rigid_zone():
     """An interior joint inside a rigid end zone is not a split point."""
     from fea_toolkit.model.geometry import split_elements
@@ -597,18 +625,13 @@ class TestSplitElementsAtFrames:
         assert len(at_frames_nodes) == 1
 
     def test_at_frames_dedup_near_duplicate_t(self):
-        """Two intersections that create separate nodes via node-reuse.
+        """Two near-coincident intersections share one node via node-reuse.
 
-        Elements B and C cross A at positions close enough (1e-8 m apart)
-        that the 3D node-reuse check (abs_tol ≈ 1e-5) creates only one
-        shared split_n_ node.  This exercises the coordinate-based node
-        reuse path.
-
-        The secondary t-based dedup (in the main splitting loop) cannot
-        currently be triggered by AtFrames-only splits because the node-
-        reuse threshold (abs_tol ≈ tol × L) equals the t-dedup threshold
-        (tol × L) for equal-length segments.  It guards against future
-        cross-source merging (e.g., storey-level + AtFrames).
+        Elements B and C cross A at positions close enough (1e-8 m apart) that
+        the coordinate-based node-reuse check — a physical distance compared
+        against ``tol`` (default 1e-3), never a length-scaled distance — merges
+        them into one shared ``split_n_`` node.  This exercises the
+        coordinate-based node reuse path.
         """
         from fea_toolkit.model.geometry import split_elements
 
@@ -616,8 +639,8 @@ class TestSplitElementsAtFrames:
         # Two other elements cross it at nearly the same point:
         #   Element B: crosses at (5,0,0) exactly
         #   Element C: crosses at (5.00000001, 0, 0) — 10 nm off
-        # Distance from (5,0,0) to (5.00000001,0,0) = 1e-8 ≤ 1e-6 tol, so
-        # split_n_1 is reused. Cross product over 10m = 10×1e-8 = 1e-7 ≤ tol.
+        # Distance from (5,0,0) to (5.00000001,0,0) = 1e-8 ≤ tol (default 1e-3),
+        # so split_n_1 is reused by the physical-distance node-reuse check.
         nodes = {
             "1": Node(node_id="1", node_tag=1, x=0, y=0, z=0),
             "2": Node(node_id="2", node_tag=2, x=10, y=0, z=0),
@@ -670,16 +693,16 @@ class TestSplitElementsAtFrames:
     def test_at_frames_t_dedup_direct(self):
         """Integration test: t-based dedup via split_elements().
 
-        Two existing model nodes at nearly the same parametric location
-        on element A (AtJoints=True) produce intermediate (nid, t) pairs
-        with |t₁ - t₂| ≤ tol.  The main loop's t-dedup drops the second
-        node, leaving a single split → 2 children instead of 3.
+        Two existing model nodes at nearly the same parametric location on
+        element A (AtJoints=True) produce intermediate (nid, t) pairs whose
+        ``|t₁ - t₂|`` is within the dimensionless t-dedup threshold
+        (``tol / length``).  The main loop's t-dedup drops the second node,
+        leaving a single split → 2 children instead of 3.
 
-        AtFrames-only splits cannot trigger this path because the node-
-        reuse threshold (abs_tol = tol × L) equals the t-dedup threshold
-        (tol × L), so node-reuse always catches near-coincident points
-        first in the AtFrames double-loop.  AtJoints nodes bypass that
-        check and feed directly into the intermediate list.
+        AtFrames-only splits cannot trigger this path because the coordinate-
+        based node-reuse check (physical ``tol``) always catches near-coincident
+        intersection points first in the AtFrames double-loop.  AtJoints nodes
+        bypass that check and feed directly into the intermediate list.
         """
         from fea_toolkit.model.geometry import split_elements
 
