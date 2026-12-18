@@ -26,6 +26,8 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Optional
 
 if TYPE_CHECKING:
+    import numpy as np
+
     from ..model.sap_data import ShellSection
 
 #: Sentinel ``AreaElementProperties.element_type`` value meaning "no explicit
@@ -68,6 +70,60 @@ def quad_to_tri(quad: str) -> Optional[str]:
     """Return the 3-node sibling of a quad shell element, or ``None``."""
     entry = SHELL_FAMILIES.get(quad)
     return entry["tri"] if entry is not None else None
+
+
+def resolved_shell_element(sec, props, is_layered: bool) -> Optional[str]:
+    """Return the resolved quad shell element name for a section/area.
+
+    The single spelling of the family-selection precedence, shared by
+    ``_create_shell_elements`` (the element path) and ``_apply_restraints``
+    (the drilling-constraint path): an explicit ``element_type`` wins, then the
+    nonlinear DKT family for a layered section, then the section's ``shell_type``
+    (thin DKT vs thick MITC).  Returns ``None`` for a loads-only area (no shell
+    element, no stiffness).
+
+    Args:
+        sec: The area's :class:`~fea_toolkit.model.sap_data.ShellSection` (may
+            be ``None``).
+        props: The area's ``AreaElementProperties`` (may be ``None``).
+        is_layered: Whether the section is a nonlinear layered shell.
+    """
+    explicit = props.element_type if props is not None else SHELL_FAMILY_AUTO
+    if explicit is None:
+        return None
+    if explicit == SHELL_FAMILY_AUTO:
+        return "ShellNLDKGQ" if is_layered else default_shell_element(sec)
+    return explicit
+
+
+def shell_family(quad: str) -> Optional[str]:
+    """Return ``"thin"`` or ``"thick"`` for a quad shell element name.
+
+    The thin family (DKT-based: ``ShellDKGQ``/``ShellDKGT``/``ShellNLDKGQ``/
+    ``ShellNLDKGT``) carries no drilling stiffness, so its drilling rotation is
+    a mechanism; the thick family (``ShellMITC4``/``ASDShellQ4``/``ASDShellT3``)
+    carries Hughes–Brezzi drilling and has no such mechanism.  ``None`` for an
+    unknown name.  See ``docs/dev_notes.md`` §36.
+    """
+    entry = SHELL_FAMILIES.get(quad)
+    return entry["family"] if entry is not None else None
+
+
+def shell_normal(area, nodes) -> Optional[np.ndarray]:
+    """Return the unit normal of an area (``(3,)`` array), or ``None``.
+
+    ``None`` for a degenerate (zero-area) face or one whose node ids are not all
+    present in *nodes*.
+    """
+    from ..model.geometry_core import polygon_unit_normal
+
+    pts = []
+    for nid in getattr(area, "node_ids", None) or []:
+        nd = nodes.get(nid)
+        if nd is None:
+            return None
+        pts.append((nd.x, nd.y, nd.z))
+    return polygon_unit_normal(pts)
 
 
 def bending_thickness_modifier(sec: ShellSection) -> float:

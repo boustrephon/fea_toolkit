@@ -9,12 +9,11 @@ from ..model.sap_data import ShellSection
 from ..utils import stress_scale_factor
 from ._fiber_role_materials import resolve_fiber_role_material
 from .shell_families import (
-    SHELL_FAMILY_AUTO,
     bending_thickness_modifier,
-    default_shell_element,
     is_orthotropic_section,
     orthotropic_plate_constants,
     quad_to_tri,
+    resolved_shell_element,
 )
 
 logger = logging.getLogger(__name__)
@@ -589,16 +588,13 @@ class SectionMixin:
 
             # ── Element-family selection ──
             # Precedence: explicit element_type → LayeredShell (nonlinear) →
-            # section shell_type (thin/thick) → thin default.
+            # section shell_type (thin/thick) → thin default — factored into
+            # ``resolved_shell_element`` so the constraint path shares one spelling.
             props = self.mesh_model.area_element_properties.get(aid)
-            explicit = props.element_type if props is not None else SHELL_FAMILY_AUTO
-            if explicit is None:
-                continue  # loads-only (no stiffness; mass handled elsewhere)
             is_layered = sec_name in self.mesh_model.layered_shell_sections
-            if explicit == SHELL_FAMILY_AUTO:
-                quad = "ShellNLDKGQ" if is_layered else default_shell_element(sec)
-            else:
-                quad = explicit
+            quad = resolved_shell_element(sec, props, is_layered)
+            if quad is None:
+                continue  # loads-only (no stiffness; mass handled elsewhere)
 
             if len(node_tags) == 3:
                 ops.element(quad_to_tri(quad) or "ASDShellT3", elem_tag, *node_tags[:3], sec_tag)

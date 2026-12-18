@@ -110,11 +110,11 @@ def shell_only_base_node_ids(md: Any) -> set[str]:
     """The model's shell-only base node ids — read-only.
 
     A shell-only base node is a bottom node (``min z``) referenced by an area
-    element but no frame element.  These are the nodes whose pinned
-    ``[1,1,1,0,0,0]`` restraint is a rotational mechanism for shells (which
-    carry no drilling stiffness), and so the set that both
-    :func:`fix_shell_only_base_restraints` and the build-time
-    ``fix_shell_only_base`` option upgrade to full fixity.
+    element but no frame element.  A shell-only base pinned ``[1,1,1,0,0,0]`` is
+    a **hinge** — the shell tips about the pinned edge — a genuine under-support,
+    so these are the nodes that both :func:`fix_shell_only_base_restraints` and
+    the build-time ``fix_shell_only_base`` option upgrade to full fixity (see
+    ``docs/dev_notes.md`` §36).
 
     Args:
         md: A ``SAPModelData`` or ``MeshModel`` — anything with ``nodes``,
@@ -149,13 +149,15 @@ def shell_only_node_ids(md: Any) -> set[str]:
     """The model's shell-only node ids — read-only, at any elevation.
 
     A shell-only node is any node referenced by an area element but no frame
-    element.  A shell carries no drilling stiffness, so such a node's drilling
-    rotation (``R3``) has no stiffness source — a mechanism that makes the
-    stiffness matrix singular.  This is the *general* set (every elevation); a
-    meshed slab's interior nodes — between the supporting beams — are shell-only
-    at any elevation.  :func:`shell_only_base_node_ids` is the base-restricted
-    subset.  This set is what the build-time ``fix_shell_drilling`` option
-    constrains to ``R3 = 0``.
+    element.  A **thin** shell (DKT-based) carries no drilling stiffness, so
+    such a node's drilling rotation — about the shell's local normal — is a
+    mechanism; a **thick** shell (``ShellMITC4``/``ASDShellQ4``) carries
+    Hughes–Brezzi drilling and has no such mechanism (``docs/dev_notes.md`` §36).
+    This is the *general* set (every elevation); a meshed slab's interior nodes
+    — between the supporting beams — are shell-only at any elevation.
+    :func:`shell_only_base_node_ids` is the base-restricted subset.  This set is
+    what the build-time ``fix_shell_drilling`` option constrains (thin shells,
+    about their local normal).
 
     Args:
         md: A ``SAPModelData`` or ``MeshModel`` — anything with ``nodes``,
@@ -180,11 +182,10 @@ def fix_shell_only_base_restraints(md: Any) -> tuple[int, list[str]]:
 
     A shell-only base node is a bottom node referenced by an area element but no
     frame element.  SAP2000 exports every base node as pinned ``[1,1,1,0,0,0]``,
-    but a shell (e.g. ``ShellMITC4``) has no drilling stiffness, so a shell-only
-    pinned base is a rotational mechanism that makes the stiffness matrix
-    singular — the ``matrix singular U(i,i)=0`` modal failure.  This upgrades
-    exactly those nodes (see :func:`shell_only_base_node_ids`) to
-    ``[1,1,1,1,1,1]``, the set
+    but a pinned base is a **hinge** — the shell tips about the pinned edge — a
+    genuine under-support that makes the stiffness matrix singular (the
+    ``matrix singular U(i,i)=0`` modal failure).  This upgrades exactly those
+    nodes (see :func:`shell_only_base_node_ids`) to ``[1,1,1,1,1,1]``, the set
     :func:`~fea_toolkit.model.checks.check_model_connectivity` reports under
     ``shell_only_base_nodes``.
 

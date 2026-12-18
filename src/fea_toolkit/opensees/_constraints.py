@@ -961,18 +961,20 @@ class ConstraintMixin:
         """
         import numpy as np
 
-        # Node tags whose drilling rotation (R3) is already constrained — the
+        # ``(node_tag, dof)`` pairs already constrained by an explicit restraint,
+        # an edge-propagated restraint, or ``fix_shell_only_base`` — the
         # ``fix_shell_drilling`` pass below skips them to avoid a duplicate SP
-        # constraint.
-        r3_constrained: set[int] = set()
+        # constraint (OpenSees rejects re-fixing a constrained DOF).
+        constrained_dofs: set[tuple[int, int]] = set()
 
         for node_id, restraint in self.mesh_model.restraints.items():
             nd = self.mesh_model.nodes.get(node_id)
             if nd is None:
                 continue
             ops.fix(nd.node_tag, *restraint.dofs[:6])
-            if restraint.dofs[5]:
-                r3_constrained.add(nd.node_tag)
+            for dof, flag in enumerate(restraint.dofs[:6], start=1):
+                if flag:
+                    constrained_dofs.add((nd.node_tag, dof))
 
         # ── Propagate edge restraints to mesh nodes ──────────────
         # For each subdivided area parent, check if both corner nodes
@@ -1027,8 +1029,9 @@ class ConstraintMixin:
                     if np.linalg.norm(p - proj) > 0.01:
                         continue
                     ops.fix(nd.node_tag, *combined)
-                    if combined[5]:
-                        r3_constrained.add(nd.node_tag)
+                    for dof, flag in enumerate(combined, start=1):
+                        if flag:
+                            constrained_dofs.add((nd.node_tag, dof))
 
         # ── Shell-only base drilling fix (build-time, opt-in) ──────
         # ``fix_shell_only_base`` upgrades shell-only base nodes to full fixity
@@ -1049,26 +1052,74 @@ class ConstraintMixin:
                 additions = [1 if flag == 0 else 0 for flag in dofs]
                 if any(additions):
                     ops.fix(nd.node_tag, *additions)
-                    if additions[5]:
-                        r3_constrained.add(nd.node_tag)
+                    for dof, flag in enumerate(additions, start=1):
+                        if flag:
+                            constrained_dofs.add((nd.node_tag, dof))
 
         # ── Shell drilling stabilisation (build-time, opt-in) ──────
-        # ``fix_shell_drilling`` constrains the drilling rotation (R3) of every
+        # ``fix_shell_drilling`` constrains the drilling rotation of every
         # shell-only node (an area node with no frame) to zero *here, in the
-        # OpenSees domain only*.  A shell carries no drilling stiffness, so an
-        # unconstrained R3 is a mechanism that makes the stiffness matrix
-        # singular (the frame-to-shell drilling failure).  Only R3 is added, so
-        # the node's translations / bending rotations stay with the shell and
-        # any existing restraints are untouched.  Nodes whose R3 is already
-        # constrained (an explicit restraint, an edge-propagated restraint, or
-        # ``fix_shell_only_base``) are skipped to avoid a duplicate SP
-        # constraint.
+        # OpenSees domain only*.  Only the THIN family (DKT-based) has a null
+        # drilling rotation; the THICK family carries Hughes–Brezzi drilling and
+        # is left alone.  The rotation fixed is about the area's local normal
+        # (mapped to the dominant global axis 4/5/6), not a blanket global R3 —
+        # for a vertical wall the normal is horizontal, so R3 would be a bending
+        # rotation.  See docs/dev_notes.md §36.
         if self.config.get("fix_shell_drilling"):
             from ..model.supports import shell_only_node_ids
 
             for node_id in sorted(shell_only_node_ids(self.mesh_model)):
                 nd = self.mesh_model.nodes.get(node_id)
-                if nd is None or nd.node_tag in r3_constrained:
+                if nd is None:
                     continue
-                ops.fix(nd.node_tag, 0, 0, 0, 0, 0, 1)
-                r3_constrained.add(nd.node_tag)
+                dof = self._shell_drilling_dof(node_id)
+                if dof is None or (nd.node_tag, dof) in constrained_dofs:
+                    continue
+                flags = [0, 0, 0, 0, 0, 0]
+                flags[dof - 1] = 1
+                ops.fix(nd.node_tag, *flags)
+                constrained_dofs.add((nd.node_tag, dof))
+
+    def _shell_drilling_dof(self, node_id: str) -> Optional[int]:
+        """Return the global rotation DOF of a thin shell-only node's drilling.
+
+        Collects the areas referencing *node_id*; if any is thick
+        (``ShellMITC4``/``ASDShellQ4`` — Hughes–Brezzi drilling) the node already
+        has drilling stiffness and ``None`` is returned.  Otherwise the drilling
+        rotation is about the area's local normal, mapped to the dominant global
+        axis (``4`` = RX, ``5`` = RY, ``6`` = RZ); it is returned only when every
+        thin area's normal is (near-)parallel, because mixed orientations make
+        the rotation axis ambiguous (left to the connectivity check).
+
+        Args:
+            node_id: The SAP node id of the shell-only node.
+        """
+        from .shell_families import resolved_shell_element, shell_family, shell_normal
+
+        normals: list = []
+        for aid, area in self.mesh_model.area_elements.items():
+            if node_id not in (getattr(area, "node_ids", None) or []):
+                continue
+            sec_name = self.mesh_model.area_assignments.get(aid, "")
+            sec = self.mesh_model.sections.get(sec_name)
+            props = self.mesh_model.area_element_properties.get(aid)
+            is_layered = sec_name in self.mesh_model.layered_shell_sections
+            quad = resolved_shell_element(sec, props, is_layered)
+            if quad is None:
+                continue  # loads-only area (no shell element)
+            if shell_family(quad) == "thick":
+                return None  # Hughes–Brezzi drilling already stabilises the node
+            normal = shell_normal(area, self.mesh_model.nodes)
+            if normal is not None:
+                normals.append(normal)
+        if not normals:
+            return None
+        ref = normals[0]
+        if not all(abs(float(np.dot(ref, n))) > 0.99 for n in normals[1:]):
+            self._log.warning(
+                "constraints",
+                f"shell-only node {node_id} spans areas with mixed normals — "
+                "skipping the drilling fix (ambiguous rotation axis)",
+            )
+            return None
+        return int(np.argmax(np.abs(ref))) + 4

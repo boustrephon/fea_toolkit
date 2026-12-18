@@ -33,10 +33,11 @@ class ModalRunnerMixin:
         no frame element (see
         :func:`~fea_toolkit.model.supports.shell_only_base_node_ids`).  When such
         a node's restraint pins translations but not rotations (``[1,1,1,0,0,0]``,
-        or no restraint at all), the shell it anchors can rotate freely — a
-        drilling mechanism that makes the stiffness matrix singular.  The set
-        returned is what :func:`~fea_toolkit.model.supports.fix_shell_only_base_restraints`
-        (and the build-time ``fix_shell_only_base`` option) would upgrade.
+        or no restraint at all), the shell it anchors can tip about the pinned
+        edge — a hinge, a genuine under-support that makes the stiffness matrix
+        singular.  The set returned is what
+        :func:`~fea_toolkit.model.supports.fix_shell_only_base_restraints` (and
+        the build-time ``fix_shell_only_base`` option) would upgrade.
 
         Returns:
             The offending node ids, in sorted order.
@@ -181,7 +182,7 @@ class ModalRunnerMixin:
                     raise RuntimeError(
                         "Modal analysis skipped: the model has "
                         f"{len(singular_nodes)} shell-only base node(s) whose rotation "
-                        "is free (a shell has no drilling stiffness), so the stiffness "
+                        "is free (a shell-only pinned base is a hinge), so the stiffness "
                         "matrix is singular and the eigenvalue solver cannot converge.  "
                         "Fix them with a fix_shell_only_base step before meshing, or "
                         f"set fix_shell_only_base: True in this step's config, then "
@@ -272,8 +273,8 @@ class ModalRunnerMixin:
                 "Modal analysis found no positive eigenvalues — the stiffness "
                 "matrix is singular, which means the model has a mechanism (an "
                 "unconstrained DOF).  A common cause is a shell-only base node "
-                "pinned [1,1,1,0,0,0]: a shell (e.g. ShellMITC4) has no drilling "
-                "stiffness, so a shell-only pinned base can rotate freely.  Use "
+                "pinned [1,1,1,0,0,0], a hinge the shell tips about — or a thin "
+                "shell (DKT) whose drilling rotation is free.  Use "
                 "check_model_connectivity() to locate them, and "
                 "fix_shell_only_base_restraints() to fix them, before retrying."
             )
