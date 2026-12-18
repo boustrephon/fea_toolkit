@@ -35,6 +35,8 @@ import math
 from pathlib import Path
 from typing import Optional
 
+from fea_toolkit._unit_scaling import g_from_units
+
 # ── Specimen geometry (SI: m) ──
 DIAMETER = 1.22
 CLEAR_HEIGHT = 7.31
@@ -53,7 +55,19 @@ ES = 200e9
 
 # ── Loading ──
 AXIAL_LOAD = 2.53e6  # N, at the column base
-SUPERSTRUCTURE_MASS = 2.32e6 / 9.80665  # kg (≈236,500 kg)
+
+#: The specimen's SI unit system (N / m / °C), used to derive gravity via
+#: :func:`~fea_toolkit._unit_scaling.g_from_units` instead of a hardcoded
+#: ``9.80665`` literal.
+UNITS = {"F": "N", "L": "m", "T": "C"}
+
+#: Calibrated mass-proportional Rayleigh damping ratio ξ (see ``run_transient``).
+DAMPING_RATIO = 0.02
+
+#: Calibrated cracked-section factor on the concrete effective elastic modulus.
+CONCRETE_EC_FACTOR = 0.6
+
+SUPERSTRUCTURE_MASS = 2.32e6 / g_from_units(UNITS)  # kg (≈236,500 kg)
 
 
 def core_radius() -> float:
@@ -198,8 +212,8 @@ def record_path(filename: str) -> str:
 def run_transient(
     record_file: str,
     scale_factor: float = 1.0,
-    damping_ratio: float = 0.02,
-    concrete_ec_factor: float = 0.6,
+    damping_ratio: float = DAMPING_RATIO,
+    concrete_ec_factor: float = CONCRETE_EC_FACTOR,
 ) -> dict:
     """Run one ground-motion transient on the column and return the peak drift.
 
@@ -340,8 +354,8 @@ def run_matrix() -> list[dict]:
 
 
 def run_sequence(
-    damping_ratio: float = 0.02,
-    concrete_ec_factor: float = 0.6,
+    damping_ratio: float = DAMPING_RATIO,
+    concrete_ec_factor: float = CONCRETE_EC_FACTOR,
     damping_type: str = "mass",
 ) -> list[dict]:
     """Run the six tests **in sequence** on one column (no repair between runs).
@@ -472,7 +486,10 @@ def write_manifest(path: Optional[str] = None) -> str:
         root.mkdir(parents=True, exist_ok=True)
         path = root / "peer2015_01_metrics.json"
     payload = {
-        "calibration": {"damping_ratio": 0.02, "concrete_ec_factor": 0.6},
+        "calibration": {
+            "damping_ratio": DAMPING_RATIO,
+            "concrete_ec_factor": CONCRETE_EC_FACTOR,
+        },
         "specimen": {
             "diameter_m": DIAMETER,
             "clear_height_m": CLEAR_HEIGHT,
