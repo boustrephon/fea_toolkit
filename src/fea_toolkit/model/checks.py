@@ -22,6 +22,7 @@ else:  # pragma: no cover - runtime branch
     DataFrame = Any
 
 from .sap_data import (
+    LINK_DOF_ORDER,
     SAPModelData,
     ShellSection,
 )
@@ -237,8 +238,8 @@ def connected_components(md: Any) -> list[dict[str, Any]]:
     # Z-axis diaphragms) tie their joints together — an unsupported EQUAL /
     # WELD / X- or Y-axis diaphragm assignment is not applied, so it must not
     # merge components.
-    for group in _supported_constraint_groups(md).values():
-        present = [nid for nid in group if nid in dsu._parent]
+    for tie_nodes, _dofs in _constraint_ties(md):
+        present = [nid for nid in tie_nodes if nid in dsu._parent]
         for nid in present[1:]:
             dsu.union(present[0], nid)
 
@@ -290,6 +291,226 @@ def connected_components(md: Any) -> list[dict[str, Any]]:
     return components
 
 
+def _constraint_dofs(con: Any) -> list[bool]:
+    """Which of the six global DOFs a *supported* constraint couples (``True`` = tied).
+
+    A global-coordinate ``BODY`` ties all six DOFs (a rigid body).  A Z-axis
+    ``DIAPHRAGM`` couples the in-plane DOFs (UX, UY, RZ) and leaves the
+    remaining DOFs free.  Any other definition — including an unsupported one
+    the toolkit does not apply — ties nothing, because the builder never
+    reproduces it.
+    """
+    if con is None or not _constraint_is_supported(con):
+        return [False] * 6
+    ctype = str(getattr(con, "constraint_type", "") or "").upper()
+    if ctype == "BODY":
+        return [True] * 6
+    if ctype == "DIAPHRAGM":
+        return [True, True, False, False, False, True]
+    return [False] * 6
+
+
+def _constraint_ties(md: Any) -> list[tuple[list[str], list[bool]]]:
+    """``(node_ids, dof_flags)`` for every supported joint-constraint tie.
+
+    The single spelling both :func:`connected_components` (which unions the
+    member nodes) and :func:`_node_dof_stiffness` (which ties the DOFs)
+    consume, so a raw definition and its resolved mesh form can never drift
+    apart.  A raw ``SAPModelData`` carries ``constraints`` +
+    ``constraint_assignments`` (a global-coordinate ``BODY`` ties all six DOFs,
+    a Z-axis ``DIAPHRAGM`` the in-plane UX/UY/RZ); a processed ``MeshModel``
+    carries the Preprocessor's resolved ``rigid_body_components`` (with their
+    per-constraint enabled-DOF list) and ``diaphragm_components`` (in-plane
+    UX/UY/RZ).  Unsupported definitions are dropped by
+    :func:`_constraint_is_supported` and never appear in the resolved lists.
+
+    Args:
+        md: Parsed model data (``SAPModelData`` or ``MeshModel``).
+
+    Returns:
+        ``(node_ids, dof_flags)`` per tie, ``dof_flags`` the six ``[UX, UY, UZ,
+        RX, RY, RZ]`` enabled flags.
+    """
+    ties: list[tuple[list[str], list[bool]]] = []
+    constraints = getattr(md, "constraints", None) or {}
+    by_group: dict[str, list[str]] = defaultdict(list)
+    for nid, cname in (getattr(md, "constraint_assignments", None) or {}).items():
+        con = constraints.get(cname)
+        if con is not None and _constraint_is_supported(con):
+            by_group[cname].append(nid)
+    for cname, node_ids in by_group.items():
+        ties.append((node_ids, _constraint_dofs(constraints[cname])))
+    for _name, node_ids, dofs in getattr(md, "rigid_body_components", None) or []:
+        ties.append((list(node_ids), [bool(d) for d in dofs]))
+    for _z, node_ids in getattr(md, "diaphragm_components", None) or []:
+        ties.append((list(node_ids), [True, True, False, False, False, True]))
+    return ties
+
+
+def _node_dof_stiffness(md: Any) -> dict[str, list[bool]]:
+    """Per-node six-DOF stiffness census (``True`` = some source supplies stiffness).
+
+    DOF order is ``U1..R3`` (indices 0..5).  A frame element supplies all six
+    DOFs; a shell supplies the three translations and the two bending rotations
+    but **not** the drilling rotation (R3, index 5); a link supplies the DOFs it
+    ties (``fixed``) or springs (``ke``); a joint spring supplies its nonzero
+    stiffness components; a supported ``BODY`` constraint ties all six, a Z-axis
+    ``DIAPHRAGM`` the in-plane DOFs.  Member-end *frame releases* are not
+    subtracted — they are authored in member-local axes, which a static census
+    cannot map to global DOFs without the element orientation — so a node whose
+    only rotational stiffness comes from a released member end is
+    *under*-reported (a missed mechanism), never over-reported.
+
+    Mirrors SAP2000's "active vs null degree-of-freedom" classification: a DOF
+    with no contributor here is a null DOF the OpenSees domain leaves free.
+    """
+    nodes = getattr(md, "nodes", None) or {}
+    stiff: dict[str, list[bool]] = {nid: [False] * 6 for nid in nodes}
+
+    for nid, r in (getattr(md, "restraints", None) or {}).items():
+        if nid not in stiff:
+            continue
+        for i, flag in enumerate((getattr(r, "dofs", None) or [])[:6]):
+            if flag:
+                stiff[nid][i] = True
+
+    for elem in (getattr(md, "frame_elements", None) or {}).values():
+        if getattr(elem, "inactive", False):
+            continue
+        for nid in (getattr(elem, "node_i", None), getattr(elem, "node_j", None)):
+            if nid in stiff:
+                stiff[nid] = [True] * 6
+
+    for area in (getattr(md, "area_elements", None) or {}).values():
+        if getattr(area, "inactive", False):
+            continue
+        if getattr(area, "null", False) or getattr(area, "opening", False):
+            continue
+        for nid in getattr(area, "node_ids", None) or []:
+            if nid in stiff:
+                for i in (0, 1, 2, 3, 4):
+                    stiff[nid][i] = True
+
+    link_props = getattr(md, "link_properties", None) or {}
+    link_assigns = getattr(md, "link_assignments", None) or {}
+    link_elements = list(getattr(md, "link_connectivity", None) or [])
+    link_elements.extend(getattr(md, "links", None) or [])
+    for link in link_elements:
+        prop = link_props.get(link_assigns.get(getattr(link, "link_id", "")))
+        if prop is None:
+            continue
+        fixed = getattr(prop, "fixed", None) or [False] * 6
+        ke = getattr(prop, "ke", None) or [0.0] * 6
+        for nid in (getattr(link, "node_i", None), getattr(link, "node_j", None)):
+            if not nid or nid not in stiff:
+                continue
+            for i in range(6):
+                if fixed[i] or (ke[i] or 0.0) > 0.0:
+                    stiff[nid][i] = True
+
+    for js in getattr(md, "joint_springs", None) or []:
+        nid = getattr(js, "node_id", None)
+        if nid not in stiff:
+            continue
+        for i, k in enumerate((getattr(js, "stiffness", None) or [])[:6]):
+            if k:
+                stiff[nid][i] = True
+
+    # Resolved nodal springs (``MeshModel.point_springs`` — SAFE soil supports
+    # folded into one ``NodalSpring`` per node).  A SAFE ``SAPModelData`` stores
+    # ``point_springs`` as a *name → PointSpring* dict instead, whose keys have
+    # no ``node_id`` and are skipped here (the ``point_spring_assignments``
+    # mapping is not resolved in this static census).
+    for ps in getattr(md, "point_springs", None) or []:
+        nid = getattr(ps, "node_id", None)
+        if nid not in stiff:
+            continue
+        for i, k in enumerate((getattr(ps, "stiffness", None) or [])[:6]):
+            if k:
+                stiff[nid][i] = True
+
+    for tie_nodes, dofs in _constraint_ties(md):
+        for nid in tie_nodes:
+            if nid in stiff:
+                for i, tied in enumerate(dofs):
+                    if tied:
+                        stiff[nid][i] = True
+
+    return stiff
+
+
+def link_release_mechanisms(md: Any) -> list[dict[str, Any]]:
+    """Nodes left with a free DOF because a link *releases* it — a mechanism.
+
+    A SAP2000 "rigid" link is often authored with its translations ``Fixed`` and
+    its rotations ``Free`` (``RotKE=0``) — a pin.  The builder emits such a link
+    as a ``twoNodeLink`` with translational springs only, so a node connected to
+    the structure **only** through that link has its rotational DOFs with no
+    stiffness anywhere: a mechanism that makes the stiffness matrix singular
+    (the ``matrix singular U(i,i)=0`` / diverging-residual failure).  This is the
+    link analogue of the shell-only-base drilling mechanism, and of SAP2000's
+    "null degree of freedom" concept.
+
+    A released DOF is only reported when **neither** endpoint node has any other
+    stiffness in that DOF (a frame member, another link, a spring, a restraint
+    or a constraint) — a node whose rotation is supplied elsewhere is fine.
+
+    Args:
+        md: Parsed model data (``SAPModelData`` or ``MeshModel``).
+
+    Returns:
+        One dict per offending node: ``node_id``, ``coord``, ``dofs`` (labels),
+        ``links`` (the link ids releasing them) and ``link_prop`` (the property
+        name), sorted by node id.
+    """
+    stiff = _node_dof_stiffness(md)
+    nodes = getattr(md, "nodes", None) or {}
+    link_props = getattr(md, "link_properties", None) or {}
+    link_assigns = getattr(md, "link_assignments", None) or {}
+    link_elements = list(getattr(md, "link_connectivity", None) or [])
+    link_elements.extend(getattr(md, "links", None) or [])
+
+    released_by: dict[tuple[str, int], set[str]] = {}
+    prop_names: dict[tuple[str, int], str] = {}
+    for link in link_elements:
+        prop = link_props.get(link_assigns.get(getattr(link, "link_id", "")))
+        if prop is None:
+            continue
+        fixed = getattr(prop, "fixed", None) or [False] * 6
+        ke = getattr(prop, "ke", None) or [0.0] * 6
+        released = [i for i in range(6) if not fixed[i] and (ke[i] or 0.0) <= 0.0]
+        if not released:
+            continue
+        for nid in (getattr(link, "node_i", None), getattr(link, "node_j", None)):
+            if not nid or nid not in stiff:
+                continue
+            for i in released:
+                if not stiff[nid][i]:
+                    key = (nid, i)
+                    released_by.setdefault(key, set()).add(getattr(link, "link_id", "?"))
+                    prop_names.setdefault(key, getattr(prop, "name", "?"))
+
+    by_node: dict[str, set[int]] = {}
+    for nid, dof in released_by:
+        by_node.setdefault(nid, set()).add(dof)
+
+    findings: list[dict[str, Any]] = []
+    for nid in sorted(by_node):
+        dofs = sorted(by_node[nid])
+        links = sorted({lid for i in dofs for lid in released_by.get((nid, i), set())})
+        nd = nodes.get(nid)
+        findings.append(
+            {
+                "node_id": nid,
+                "coord": (nd.x, nd.y, nd.z) if nd is not None else None,
+                "dofs": [LINK_DOF_ORDER[i] for i in dofs],
+                "links": links,
+                "link_prop": prop_names.get((nid, dofs[0]), "?"),
+            }
+        )
+    return findings
+
+
 def check_model_connectivity(
     md: SAPModelData,
     tol: float = 1e-6,
@@ -307,7 +528,7 @@ def check_model_connectivity(
         Dict with keys ``orphan_nodes``, ``shell_only_base_nodes``,
         ``duplicate_coords``, ``zero_area_sections``, ``n_components``,
         ``components``, ``floating_components``, ``n_structural_components``,
-        ``structural_components`` and ``summary``.
+        ``structural_components``, ``link_release_mechanisms`` and ``summary``.
     """
     report: dict[str, Any] = {}
 
@@ -414,6 +635,10 @@ def check_model_connectivity(
     report["n_structural_components"] = len(structural)
     report["structural_components"] = structural
 
+    # ── Link-released DOF mechanisms ────────────────────────────────
+    link_mech = link_release_mechanisms(md)
+    report["link_release_mechanisms"] = link_mech
+
     # ── Summary ────────────────────────────────────────────────────
     report["summary"] = (
         f"Nodes: {len(md.nodes)} | Frames: {len(md.frame_elements)} | "
@@ -422,8 +647,107 @@ def check_model_connectivity(
         f"Shell-only base: {len(shell_only)} | "
         f"Duplicate coords: {len(dupes)} | "
         f"Zero-area sections: {len(zero_secs)} | "
+        f"Link-released DOFs: {len(link_mech)} | "
         f"Components: {len(components)} | "
         f"Floating components: {len(floating)}"
+    )
+    return report
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Post-mesh connectivity check (the processed MeshModel)
+# ═══════════════════════════════════════════════════════════════════
+
+
+def null_dof_nodes(md: Any) -> list[dict[str, Any]]:
+    """Nodes with a DOF no element / restraint / link / spring / constraint supplies.
+
+    The generalisation of :func:`link_release_mechanisms`: instead of only the
+    DOFs a *link* releases, report every node DOF with no stiffness contributor
+    — a shell's drilling rotation (``R3``, which ``ShellMITC4`` does not carry),
+    a member-end release, a missing support, a link-only pin.  Each is a null
+    DOF that makes the stiffness matrix singular (or near-singular, surfacing
+    as a diverging solver).
+
+    Args:
+        md: Parsed model data (``SAPModelData`` or ``MeshModel``).
+
+    Returns:
+        One dict per offending node — ``node_id``, ``coord``, ``dofs`` (labels)
+        — sorted by node id.
+    """
+    stiff = _node_dof_stiffness(md)
+    nodes = getattr(md, "nodes", None) or {}
+    findings: list[dict[str, Any]] = []
+    for nid in sorted(stiff):
+        free = [LINK_DOF_ORDER[i] for i, flag in enumerate(stiff[nid]) if not flag]
+        if not free:
+            continue
+        nd = nodes.get(nid)
+        findings.append(
+            {
+                "node_id": nid,
+                "coord": (nd.x, nd.y, nd.z) if nd is not None else None,
+                "dofs": free,
+            }
+        )
+    return findings
+
+
+def check_mesh_connectivity(mesh: Any) -> dict[str, Any]:
+    """Post-mesh connectivity check on the processed ``MeshModel``.
+
+    The mesh-stage analogue of :func:`check_model_connectivity`: after the
+    Preprocessor has split / meshed the model, the raw-model findings have
+    changed shape — orphan nodes are *removed* into ``MeshModel.orphan_nodes``,
+    and meshing can merge previously-floating sub-structures.  This check
+    reports the findings that survive onto the topology the solver actually
+    analyses, plus the one capability the raw check cannot offer — a
+    **null-DOF census** (:func:`null_dof_nodes`) — which names the free DOFs
+    that make the stiffness matrix singular.
+
+    Args:
+        mesh: The processed :class:`~fea_toolkit.model.mesh_model.MeshModel`.
+
+    Returns:
+        Dict with keys ``orphan_nodes``, ``components``, ``n_components``,
+        ``floating_components``, ``link_release_mechanisms``,
+        ``null_dof_nodes`` and ``summary``.
+    """
+    report: dict[str, Any] = {}
+
+    # Orphan nodes the Preprocessor removed (kept for display only, never
+    # emitted into the OpenSees domain).
+    orphans = [
+        {"node_id": nid, "coord": (nd.x, nd.y, nd.z)}
+        for nid, nd in (getattr(mesh, "orphan_nodes", None) or {}).items()
+    ]
+    report["orphan_nodes"] = orphans
+
+    components = connected_components(mesh)
+    floating = [
+        comp
+        for comp in components
+        if not comp["is_supported"] and (comp["n_frames"] + comp["n_areas"]) > 0
+    ]
+    report["components"] = components
+    report["n_components"] = len(components)
+    report["floating_components"] = floating
+
+    link_mech = link_release_mechanisms(mesh)
+    report["link_release_mechanisms"] = link_mech
+
+    null_dofs = null_dof_nodes(mesh)
+    report["null_dof_nodes"] = null_dofs
+
+    report["summary"] = (
+        f"Nodes: {len(mesh.nodes)} | Frames: {len(mesh.frame_elements)} | "
+        f"Areas: {len(mesh.area_elements)} | "
+        f"Orphans (removed): {len(orphans)} | "
+        f"Components: {len(components)} | "
+        f"Floating components: {len(floating)} | "
+        f"Link-released DOFs: {len(link_mech)} | "
+        f"Null-DOF nodes: {len(null_dofs)}"
     )
     return report
 

@@ -1,0 +1,431 @@
+"""Failure diagnostics for the static solver.
+
+Read-only assessment run after ``AnalysisBuilder.run_static_analysis`` fails (or
+reports an ill-conditioned solve): explains *why* the analysis failed and
+recommends *how* to fix it.
+
+Each check is an independent ``(builder) -> list[Finding]`` function, so new
+checks can be appended without reworking the orchestrator
+(:func:`diagnose_static_failure`).  The module imports ``ops`` at module level —
+it is the *implementation*, not the workflow manifest, so a GUI can still import
+a ``diagnose`` verb's parameter form without loading OpenSees (the verb imports
+this module lazily inside its function).
+"""
+
+import logging
+import math
+from dataclasses import dataclass, field
+from typing import TYPE_CHECKING, Optional
+
+import openseespy.opensees as ops
+
+from ..model.checks import check_mesh_connectivity, null_dof_nodes
+from ..model.sap_data import ShellSection
+
+if TYPE_CHECKING:
+    from .analysis_builder import AnalysisBuilder
+
+logger = logging.getLogger(__name__)
+
+__all__ = ["AnalysisDiagnostic", "Finding", "diagnose_static_failure"]
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Result containers
+# ═══════════════════════════════════════════════════════════════════
+
+
+@dataclass
+class Finding:
+    """A single diagnosed problem, with a code, severity and recommendation."""
+
+    code: str  # e.g. "A1" .. "C3"
+    severity: str  # "CRITICAL" | "WARNING" | "INFO"
+    title: str  # short headline
+    detail: str  # what was found, with the offending node/section ids
+    recommendation: str  # what to change
+
+
+@dataclass
+class AnalysisDiagnostic:
+    """The full read-only assessment produced by :func:`diagnose_static_failure`."""
+
+    mode: str  # "failed" | "ill_conditioned"
+    findings: list[Finding] = field(default_factory=list)
+    summary: str = ""
+
+    def render(self) -> str:
+        """Render the findings as a plain-text report."""
+        if not self.findings:
+            return f"{self.summary} (no issues found)"
+        lines = [self.summary, ""]
+        for f in self.findings:
+            lines.append(f"{f.severity:8} {f.code}: {f.title}")
+            lines.append(f"            {f.detail}")
+            lines.append(f"            → {f.recommendation}")
+            lines.append("")
+        return "\n".join(lines).rstrip()
+
+    def to_table_rows(self) -> list[dict[str, str]]:
+        """Flatten the findings into rows a ``Table`` verb can render."""
+        return [
+            {
+                "Code": f.code,
+                "Severity": f.severity,
+                "Issue": f.title,
+                "Detail": f.detail,
+                "Recommendation": f.recommendation,
+            }
+            for f in self.findings
+        ]
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Helpers
+# ═══════════════════════════════════════════════════════════════════
+
+_SEVERITY_RANK = {"CRITICAL": 0, "WARNING": 1, "INFO": 2}
+
+#: Full eigen is O(n³); above this many free DOFs the condition-number probe
+#: (B1) only computes the smallest eigenvalue (mechanism check), not λ_max.
+_EIGEN_MAX_DOF = 1200
+
+
+def _is_linear(builder: "AnalysisBuilder") -> Optional[bool]:
+    """Call the builder's ``_model_is_linear()`` defensively."""
+    fn = getattr(builder, "_model_is_linear", None)
+    if fn is None:
+        return None
+    try:
+        return bool(fn())
+    except Exception:  # pragma: no cover — defensive
+        return None
+
+
+def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Optional[float]]:
+    """Return ``(lambda_min, lambda_max)`` via a defensive eigenvalue probe.
+
+    ``lambda_max`` (and therefore a condition-number estimate) is only computed
+    for small models; for larger models only the cheapest smallest-eigenvalue
+    solve runs, so the mechanism check (A3) still works.  Returns ``(None, None)``
+    when the domain is not built or the probe raises.
+    """
+    mesh = builder.mesh_model
+    n_dof = len(getattr(mesh, "nodes", None) or {}) * 6
+    try:
+        if not ops.getNodeTags():
+            return None, None  # domain not built
+        ops.constraints(builder.config.get("solver_constraints", "Transformation"))
+        ops.numberer("RCM")
+        ops.system(builder.config.get("solver_system", "BandGen"))
+        lam_min_vals = ops.eigen(1)
+        lam_min = lam_min_vals[0] if lam_min_vals else None
+        lam_max = None
+        if lam_min is not None and n_dof <= _EIGEN_MAX_DOF:
+            all_vals = ops.eigen("-fullGenLapack", n_dof)
+            finite = [v for v in all_vals if math.isfinite(v)]
+            if finite:
+                lam_min = min(finite)
+                lam_max = max(finite)
+        return lam_min, lam_max
+    except Exception:  # pragma: no cover — defensive
+        return None, None
+
+
+# ═══════════════════════════════════════════════════════════════════
+# A — topology / restraint (singularity, mechanism, disconnection)
+# ═══════════════════════════════════════════════════════════════════
+
+
+def _check_null_dof(builder: "AnalysisBuilder") -> list[Finding]:
+    """A1 — nodes with a stiffness-free (null) degree of freedom."""
+    nulls = null_dof_nodes(builder.mesh_model)
+    if not nulls:
+        return []
+    preview = ", ".join(f"{m['node_id']} ({', '.join(m['dofs'])})" for m in nulls[:6])
+    if len(nulls) > 6:
+        preview += f", … (+{len(nulls) - 6} more)"
+    return [
+        Finding(
+            code="A1",
+            severity="CRITICAL",
+            title=f"{len(nulls)} node(s) with a null (stiffness-free) degree of freedom",
+            detail=(
+                f"Node(s): {preview}. A null DOF leaves the stiffness matrix "
+                "singular — the solve reports a zero pivot or a diverging residual."
+            ),
+            recommendation=(
+                "Restrain the DOF, connect the node to a structural member, or set "
+                "fix_shell_drilling=True for a shell-only drilling (R3) node."
+            ),
+        )
+    ]
+
+
+def _check_floating_components(builder: "AnalysisBuilder") -> list[Finding]:
+    """A2 — structural components not connected to a support (rigid-body)."""
+    report = check_mesh_connectivity(builder.mesh_model)
+    floating = report.get("floating_components") or []
+    if not floating:
+        return []
+    total = sum(c["n_nodes"] for c in floating)
+    kinds = ", ".join(f"{c['kind']}×{c['n_nodes']}" for c in floating[:6])
+    if len(floating) > 6:
+        kinds += f", … (+{len(floating) - 6} more)"
+    return [
+        Finding(
+            code="A2",
+            severity="CRITICAL",
+            title=f"{len(floating)} floating component(s) not connected to a support ({total} node(s))",
+            detail=f"Component(s): {kinds}. An unsupported component is a rigid-body mechanism.",
+            recommendation="Connect each component to the structure, or add a support.",
+        )
+    ]
+
+
+def _check_mechanism(builder: "AnalysisBuilder") -> list[Finding]:
+    """A3 — a rigid-body mode (near-zero or negative lowest eigenvalue)."""
+    lam_min, _ = _probe_eigenvalues(builder)
+    if lam_min is None or lam_min > 1e-8:
+        return []
+    return [
+        Finding(
+            code="A3",
+            severity="CRITICAL",
+            title="The model has a rigid-body mechanism",
+            detail=f"Lowest eigenvalue λ_min = {lam_min:.3e} ≤ 0 — a free rigid-body mode.",
+            recommendation="Restrain the free DOF, or remove the member-end release that leaves it free.",
+        )
+    ]
+
+
+def _check_mpc_conflicts(builder: "AnalysisBuilder") -> list[Finding]:
+    """A4 — rigid-link endpoints already tied by another MPC."""
+    if builder.config.get("link_method", "mpc") != "mpc":
+        return []
+    fn = getattr(builder, "_link_mpc_conflict_nodes", None)
+    if fn is None:
+        return []
+    try:
+        conflict = fn()
+    except Exception:  # pragma: no cover — defensive
+        return []
+    if not conflict:
+        return []
+    return [
+        Finding(
+            code="A4",
+            severity="WARNING",
+            title=f"{len(conflict)} rigid-link endpoint(s) already tied by another MPC",
+            detail=f"Node(s): {', '.join(sorted(conflict)[:8])}. Overlapping MPCs silently degrade the domain.",
+            recommendation="Resolve the overlapping constraint, or set link_method='element' for those links.",
+        )
+    ]
+
+
+# ═══════════════════════════════════════════════════════════════════
+# B — stiffness / ill-conditioning
+# ═══════════════════════════════════════════════════════════════════
+
+
+def _check_stiffness_contrast(builder: "AnalysisBuilder") -> list[Finding]:
+    """B1 — a wide stiffness gap (large condition number)."""
+    lam_min, lam_max = _probe_eigenvalues(builder)
+    if lam_min is None or lam_max is None or lam_min <= 0 or lam_max <= 0:
+        return []
+    kappa = lam_max / lam_min
+    if kappa < 1e8:
+        return []
+    return [
+        Finding(
+            code="B1",
+            severity="WARNING",
+            title=f"Large stiffness contrast (condition number κ ≈ {kappa:.1e})",
+            detail=(
+                f"λ_min ≈ {lam_min:.3e} vs λ_max ≈ {lam_max:.3e}. A wide stiffness "
+                "gap (e.g. a thin slab beside very stiff links) makes the solve "
+                "ill-conditioned — Newton's residual check fails even though the "
+                "displacements are correct."
+            ),
+            recommendation=(
+                "Use solver_algorithm='Linear' (or 'auto'); model rigid links as "
+                "MPCs (link_method='mpc'); verify the thin-shell bending thickness."
+            ),
+        )
+    ]
+
+
+def _check_thin_shell(builder: "AnalysisBuilder") -> list[Finding]:
+    """B2 — shell sections with a distinct bending thickness or extreme modifier."""
+    suspects: list[str] = []
+    for name, sec in (getattr(builder.mesh_model, "sections", None) or {}).items():
+        if not isinstance(sec, ShellSection):
+            continue
+        issues: list[str] = []
+        bend = sec.bend_thick
+        if (
+            bend is not None
+            and sec.thickness > 0
+            and abs(bend - sec.thickness) / sec.thickness > 0.5
+        ):
+            issues.append(
+                f"BendThick={bend} vs Thickness={sec.thickness} ({bend / sec.thickness:.1f}×)"
+            )
+        mods = sec.stiffness_modifiers or {}
+        extreme = [
+            k
+            for k in ("M11Mod", "M22Mod", "M12Mod")
+            if mods.get(k) is not None and (mods[k] < 0.5 or mods[k] > 2.0)
+        ]
+        if extreme:
+            issues.append("bending modifier " + ", ".join(f"{k}={mods[k]}" for k in extreme))
+        # Orthotropic modifiers (M11Mod ≠ M22Mod, F11Mod ≠ F22Mod) are honoured
+        # through an orthotropic LayeredShell, so they are no longer a gap — only
+        # an *extreme* modifier (above) is flagged, to confirm the reduction.
+        if issues:
+            suspects.append(f"{name}: " + "; ".join(issues))
+    if not suspects:
+        return []
+    detail = "; ".join(suspects[:6]) + ("; …" if len(suspects) > 6 else "")
+    return [
+        Finding(
+            code="B2",
+            severity="WARNING",
+            title=f"{len(suspects)} shell section(s) with a distinct bending thickness or extreme modifier",
+            detail=detail,
+            recommendation=(
+                "Confirm the shell's flexural (bending) thickness is intended — a "
+                "thin membrane slab beside stiff links is a common ill-conditioning source."
+            ),
+        )
+    ]
+
+
+def _check_link_method(builder: "AnalysisBuilder") -> list[Finding]:
+    """B3 — rigid links modelled as very stiff beams rather than MPCs."""
+    method = builder.config.get("link_method", "mpc")
+    if method == "mpc":
+        return []
+    return [
+        Finding(
+            code="B3",
+            severity="INFO",
+            title="Rigid links are modelled as very stiff beam elements (link_method='element')",
+            detail="A very stiff elastic beam beside soft members creates a wide stiffness contrast.",
+            recommendation="Prefer link_method='mpc' (default) — a rigidLink MPC adds no stiffness.",
+        )
+    ]
+
+
+# ═══════════════════════════════════════════════════════════════════
+# C — solver configuration
+# ═══════════════════════════════════════════════════════════════════
+
+
+def _check_solver_config(builder: "AnalysisBuilder") -> list[Finding]:
+    """C1–C3 — solver-algorithm / solver-system configuration advice."""
+    findings: list[Finding] = []
+    algo = builder.config.get("solver_algorithm", "auto")
+    is_linear = _is_linear(builder)
+
+    if is_linear is True and algo == "Newton":
+        findings.append(
+            Finding(
+                code="C1",
+                severity="WARNING",
+                title="Iterative Newton on a linear model (solver_algorithm='Newton')",
+                detail=(
+                    "Newton's convergence test (NormDispIncr) can fail on an "
+                    "ill-conditioned linear model even when the solution is correct."
+                ),
+                recommendation=(
+                    "Use solver_algorithm='Linear' (or 'auto', which auto-selects "
+                    "Linear for linear models)."
+                ),
+            )
+        )
+    if algo == "Linear" and is_linear is False:
+        findings.append(
+            Finding(
+                code="C2",
+                severity="WARNING",
+                title="solver_algorithm='Linear' on a nonlinear model",
+                detail="A single direct solve linearises the response (fiber / P-Delta / nonlinear links are ignored).",
+                recommendation="Use solver_algorithm='auto' or 'Newton' for the nonlinear response.",
+            )
+        )
+
+    system = builder.config.get("solver_system", "BandGen")
+    n_nodes = len(getattr(builder.mesh_model, "nodes", None) or {})
+    if system == "BandGen" and n_nodes >= 600:
+        findings.append(
+            Finding(
+                code="C3",
+                severity="INFO",
+                title=f"BandGen equation solver on a {n_nodes}-node model",
+                detail="The banded solver is memory-heavy on large models.",
+                recommendation=(
+                    "Use solver_system='UmfPack' (or omit it — the builder "
+                    "auto-selects UmfPack above 600 nodes)."
+                ),
+            )
+        )
+    return findings
+
+
+# ═══════════════════════════════════════════════════════════════════
+# Orchestrator
+# ═══════════════════════════════════════════════════════════════════
+
+
+def diagnose_static_failure(
+    builder: "AnalysisBuilder",
+    *,
+    mode: str = "failed",
+    last_error: Optional[BaseException] = None,
+) -> AnalysisDiagnostic:
+    """Assess why a static solve failed or is ill-conditioned.
+
+    Read-only: it inspects the built domain and the mesh and never mutates them.
+    ``mode="failed"`` runs the full check set (topology, stiffness, solver);
+    ``mode="ill_conditioned"`` runs the stiffness and solver checks only (the
+    model solved, so the singularity checks are skipped).  *last_error* is
+    folded into the summary for context.
+
+    Args:
+        builder: The :class:`~fea_toolkit.opensees.analysis_builder.AnalysisBuilder`
+            whose ``run_static_analysis`` failed or reported ill-conditioning.
+        mode: ``"failed"`` or ``"ill_conditioned"``.
+        last_error: The exception that aborted the solve, if any.
+
+    Returns:
+        An :class:`AnalysisDiagnostic` of severity-ordered :class:`Finding` s.
+    """
+    findings: list[Finding] = []
+    if mode == "failed":
+        findings.extend(_check_null_dof(builder))
+        findings.extend(_check_floating_components(builder))
+        findings.extend(_check_mechanism(builder))
+        findings.extend(_check_mpc_conflicts(builder))
+        findings.extend(_check_stiffness_contrast(builder))
+    findings.extend(_check_thin_shell(builder))
+    findings.extend(_check_link_method(builder))
+    findings.extend(_check_solver_config(builder))
+
+    findings.sort(key=lambda f: _SEVERITY_RANK.get(f.severity, 3))
+
+    n_crit = sum(1 for f in findings if f.severity == "CRITICAL")
+    n_warn = sum(1 for f in findings if f.severity == "WARNING")
+    n_info = sum(1 for f in findings if f.severity == "INFO")
+    parts = []
+    if n_crit:
+        parts.append(f"{n_crit} critical")
+    if n_warn:
+        parts.append(f"{n_warn} warning")
+    if n_info:
+        parts.append(f"{n_info} info")
+    body = ", ".join(parts) if parts else "no issues found"
+    err_note = f"; last error: {last_error}" if last_error is not None else ""
+    summary = f"Diagnostics ({mode}): {body}{err_note}"
+
+    return AnalysisDiagnostic(mode=mode, findings=findings, summary=summary)

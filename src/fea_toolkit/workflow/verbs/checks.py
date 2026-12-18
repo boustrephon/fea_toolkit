@@ -45,10 +45,12 @@ __all__ = [
     "MEMBER_DESIGN_CHECK_PARAMS",
     "MEMBER_SHEAR_CAPACITY_PARAMS",
     "MESH_CHECKS_PARAMS",
+    "MESH_CONNECTIVITY_PARAMS",
     "SELF_WEIGHT_PARAMS",
     "WALL_SHEAR_CHECK_PARAMS",
     "run_check_brace_buckling",
     "run_check_connectivity",
+    "run_check_mesh_connectivity",
     "run_check_self_weight",
     "run_hinge_length",
     "run_member_design_check",
@@ -62,6 +64,40 @@ CONNECTIVITY_PARAMS: dict[str, ParamSpec] = {
         default=1e-6,
         type=float,
         help="Coordinate tolerance for duplicate-node detection, in model length units.",
+    ),
+    "make_selections": ParamSpec(
+        default=True,
+        type=bool,
+        label="Create selections",
+        help=(
+            "Create a named selection for each disconnected (floating) structure and "
+            "each orphaned node, so they can be reviewed and fixed one at a time."
+        ),
+    ),
+}
+
+#: Name prefixes for the diagnostic selections this check publishes — one per
+#: floating (disconnected) structure and one per orphaned node.  A re-run clears
+#: any name under these prefixes before re-creating them, so the store never
+#: accumulates stale diagnostics from an earlier, differently-shaped model.
+_FLOATING_SEL_PREFIX = "Floating component "
+_ORPHAN_SEL_PREFIX = "Orphan node "
+
+#: Name prefix for the null-DOF diagnostic selections the mesh check publishes —
+#: one per node with a free degree of freedom (a shell's drilling rotation, a
+#: missing support, …).
+_NULL_DOF_SEL_PREFIX = "Null DOF node "
+
+MESH_CONNECTIVITY_PARAMS: dict[str, ParamSpec] = {
+    "make_selections": ParamSpec(
+        default=True,
+        type=bool,
+        label="Create selections",
+        help=(
+            "Create a named selection for each null-DOF node (a free degree of "
+            "freedom) and each floating (disconnected) structure, so they can be "
+            "reviewed and fixed one at a time."
+        ),
     ),
 }
 
@@ -253,15 +289,69 @@ def _num(value: Any) -> str:
     return str(value)
 
 
+def _publish_diagnostic_selections(context: StepContext, result: dict[str, Any]) -> int:
+    """Publish one named selection per floating structure and orphaned node.
+
+    The connectivity check names its findings so the user can review (and then
+    fix) them one at a time: each disconnected (floating) component becomes a
+    named selection carrying its frames and nodes, and each orphaned node a
+    named selection carrying that node.  Selections published by an earlier run
+    are cleared first, so a re-run on a changed model refreshes rather than
+    accumulates.
+
+    Args:
+        context: The run's working state; its ``named_selections`` store is
+            written and the document marked dirty when anything is created.
+        result: The :func:`fea_toolkit.model.checks.check_model_connectivity`
+            report.
+
+    Returns:
+        The number of selections created.
+    """
+    from ...model.named_selection import NamedSelection
+
+    for name in list(context.named_selections):
+        if name.startswith((_FLOATING_SEL_PREFIX, _ORPHAN_SEL_PREFIX)):
+            del context.named_selections[name]
+
+    created = 0
+    for i, comp in enumerate(result.get("floating_components") or [], start=1):
+        name = f"{_FLOATING_SEL_PREFIX}{i}"
+        context.named_selections[name] = NamedSelection(
+            name=name,
+            element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
+            node_ids=list(comp.get("nodes") or []),
+        )
+        created += 1
+    for orphan in result.get("orphan_nodes") or []:
+        nid = orphan.get("node_id")
+        if not nid:
+            continue
+        name = f"{_ORPHAN_SEL_PREFIX}{nid}"
+        context.named_selections[name] = NamedSelection(
+            name=name,
+            node_ids=[nid],
+        )
+        created += 1
+
+    if created:
+        context.document_dirty = True
+        context.log(f"connectivity: created {created} diagnostic selection(s)")
+    return created
+
+
 def run_check_connectivity(context: StepContext, step: Step) -> list[StepResult]:
     """Check the model for the faults that make a stiffness matrix singular.
 
-    Wraps :func:`fea_toolkit.model.checks.check_model_connectivity`.
+    Wraps :func:`fea_toolkit.model.checks.check_model_connectivity`.  When
+    ``make_selections`` is on (the default), each disconnected structure and
+    orphaned node is also published as a named selection.
 
     Args:
         context: The run's working state.  ``model_data`` is the model checked —
             the copy an earlier step may have edited, not the caller's original.
-        step: The step to run; ``params`` carries the tolerance.
+        step: The step to run; ``params`` carries the tolerance and the
+            ``make_selections`` switch.
 
     Returns:
         One :data:`~fea_toolkit.workflow.steps.TABLE` result counting each fault
@@ -275,6 +365,9 @@ def run_check_connectivity(context: StepContext, step: Step) -> list[StepResult]
     params: dict[str, Any] = validate_params("check_connectivity", CONNECTIVITY_PARAMS, step.params)
     result = check_model_connectivity(context.model_data, tol=params["tol"])
 
+    if params["make_selections"]:
+        _publish_diagnostic_selections(context, result)
+
     table = _pairs(
         "Connectivity",
         {
@@ -284,11 +377,111 @@ def run_check_connectivity(context: StepContext, step: Step) -> list[StepResult]
             "zero-area sections": len(result.get("zero_area_sections") or []),
             "components": len(result.get("components") or []),
             "floating components": len(result.get("floating_components") or []),
+            "link-released DOFs (mechanisms)": len(result.get("link_release_mechanisms") or []),
             "summary": result.get("summary", ""),
         },
     )
     context.log(f"Connectivity: {table.rows[-1][1]}")
     return [StepResult(kind=TABLE, label="Connectivity", payload=table)]
+
+
+def _publish_mesh_diagnostic_selections(context: StepContext, result: dict[str, Any]) -> int:
+    """Publish one named selection per null-DOF node and floating structure.
+
+    The mesh connectivity check's diagnostic selections: each node with a free
+    degree of freedom (a shell's drilling rotation, a missing support) becomes a
+    named selection carrying that node, and each floating (disconnected)
+    structure a named selection carrying its frames and nodes.  Selections
+    published by an earlier run are cleared first, so a re-run on a changed
+    mesh refreshes rather than accumulates.
+
+    Args:
+        context: The run's working state; its ``named_selections`` store is
+            written and the document marked dirty when anything is created.
+        result: The :func:`fea_toolkit.model.checks.check_mesh_connectivity`
+            report.
+
+    Returns:
+        The number of selections created.
+    """
+    from ...model.named_selection import NamedSelection
+
+    for name in list(context.named_selections):
+        if name.startswith((_NULL_DOF_SEL_PREFIX, _FLOATING_SEL_PREFIX)):
+            del context.named_selections[name]
+
+    created = 0
+    for entry in result.get("null_dof_nodes") or []:
+        nid = entry.get("node_id")
+        if not nid:
+            continue
+        name = f"{_NULL_DOF_SEL_PREFIX}{nid}"
+        context.named_selections[name] = NamedSelection(name=name, node_ids=[nid])
+        created += 1
+    for i, comp in enumerate(result.get("floating_components") or [], start=1):
+        name = f"{_FLOATING_SEL_PREFIX}{i}"
+        context.named_selections[name] = NamedSelection(
+            name=name,
+            element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
+            node_ids=list(comp.get("nodes") or []),
+        )
+        created += 1
+
+    if created:
+        context.document_dirty = True
+        context.log(f"check_mesh_connectivity: created {created} diagnostic selection(s)")
+    return created
+
+
+def run_check_mesh_connectivity(context: StepContext, step: Step) -> list[StepResult]:
+    """Check the meshed topology for the faults that make a stiffness matrix singular.
+
+    Wraps :func:`fea_toolkit.model.checks.check_mesh_connectivity`, which reads
+    the ``MeshModel`` a ``mesh`` step produced — the checks are about the
+    *meshed* topology the solver actually analyses, so this verb needs a
+    prepared model (unlike ``check_connectivity``, which reads the raw model).
+    Its headline finding is the **null-DOF census**: every node with a free
+    degree of freedom, which is the direct cause of a singular stiffness matrix.
+    When ``make_selections`` is on (the default), each such node and each
+    floating structure is also published as a named selection.
+
+    Args:
+        context: The run's working state.  ``model`` must hold the ``MeshModel``
+            a previous ``mesh`` step produced; ``model_data`` is not consulted.
+        step: The step to run; ``params`` carry the ``make_selections`` switch.
+
+    Returns:
+        One :data:`~fea_toolkit.workflow.steps.TABLE` result counting each fault.
+
+    Raises:
+        ValueError: If a parameter is not declared by this verb.
+    """
+    from ...model.checks import check_mesh_connectivity
+
+    params: dict[str, Any] = validate_params(
+        "check_mesh_connectivity", MESH_CONNECTIVITY_PARAMS, step.params
+    )
+    result = check_mesh_connectivity(context.model)
+
+    if params["make_selections"]:
+        _publish_mesh_diagnostic_selections(context, result)
+
+    null_dofs = result.get("null_dof_nodes") or []
+    null_detail = ", ".join(f"{m['node_id']} ({', '.join(m['dofs'])})" for m in null_dofs) or "none"
+    table = _pairs(
+        "Mesh connectivity",
+        {
+            "orphan nodes (removed)": len(result.get("orphan_nodes") or []),
+            "components": len(result.get("components") or []),
+            "floating components": len(result.get("floating_components") or []),
+            "link-released DOFs": len(result.get("link_release_mechanisms") or []),
+            "null-DOF nodes": len(null_dofs),
+            "null-DOF nodes (details)": null_detail,
+            "summary": result.get("summary", ""),
+        },
+    )
+    context.log(f"Mesh connectivity: {result.get('summary', '')}")
+    return [StepResult(kind=TABLE, label="Mesh connectivity", payload=table)]
 
 
 def run_check_self_weight(context: StepContext, step: Step) -> list[StepResult]:

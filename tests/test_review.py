@@ -29,6 +29,7 @@ from fea_toolkit.model.sap_data import (
     FrameRelease,
     JointLoad,
     LinkElement,
+    LinkProperty,
     MassSource,
     Material,
     Node,
@@ -205,6 +206,83 @@ class TestConnectivity:
         assert len(report["floating_components"]) == 1
         assert sorted(report["floating_components"][0]["nodes"]) == ["3", "4"]
         assert report["floating_components"][0]["n_frames"] == 1
+
+    def test_link_release_mechanism_detected(self):
+        """A pin link (translations fixed, rotations free) is a mechanism at a link-only node."""
+        from fea_toolkit.model.checks import check_model_connectivity
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),  # column base (frame member above)
+            "2": Node("2", 2, 0.0, 0.0, -1.0),  # foundation node (link-only)
+            "3": Node("3", 3, 0.0, 0.0, 3.0),  # column top
+        }
+        frames = {"1": FrameElement("1", 1, "1", "3")}
+        md = _synthetic(nodes, frames, {"1": Restraint([1, 1, 1, 0, 0, 0])})
+        md.link_connectivity = [LinkElement(link_id="10", node_i="1", node_j="2")]
+        md.link_properties = {
+            "Rigid LINK": LinkProperty(
+                name="Rigid LINK",
+                link_type="Linear",
+                fixed=[True, True, True, False, False, False],
+                ke=[0.0] * 6,
+            )
+        }
+        md.link_assignments = {"10": "Rigid LINK"}
+
+        report = check_model_connectivity(md)
+        flagged = {m["node_id"]: m for m in report["link_release_mechanisms"]}
+        # Only the foundation node is flagged — the column base keeps its
+        # rotations from the frame member.
+        assert set(flagged) == {"2"}
+        assert sorted(flagged["2"]["dofs"]) == ["R1", "R2", "R3"]
+        assert flagged["2"]["links"] == ["10"]
+        assert flagged["2"]["link_prop"] == "Rigid LINK"
+
+    def test_fully_rigid_link_is_not_a_mechanism(self):
+        """A fully-fixed link releases nothing, so it is never flagged."""
+        from fea_toolkit.model.checks import check_model_connectivity
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 0.0, 0.0, -1.0),
+        }
+        md = _synthetic(nodes, {}, {"1": Restraint([1, 1, 1, 1, 1, 1])})
+        md.link_connectivity = [LinkElement(link_id="10", node_i="1", node_j="2")]
+        md.link_properties = {
+            "Rigid LINK": LinkProperty(
+                name="Rigid LINK",
+                link_type="Linear",
+                fixed=[True] * 6,
+                ke=[0.0] * 6,
+            )
+        }
+        md.link_assignments = {"10": "Rigid LINK"}
+
+        report = check_model_connectivity(md)
+        assert report["link_release_mechanisms"] == []
+
+    def test_null_dof_nodes_flags_shell_drilling_rotation(self):
+        """A shell-only node's drilling R3 (no stiffness) is reported as a null DOF."""
+        from fea_toolkit.model.checks import null_dof_nodes
+
+        nodes = {
+            "1": Node("1", 1, 0.0, 0.0, 0.0),
+            "2": Node("2", 2, 1.0, 0.0, 0.0),
+            "3": Node("3", 3, 0.0, 1.0, 0.0),
+            "4": Node("4", 4, 1.0, 1.0, 0.0),
+        }
+        md = _synthetic(nodes, {}, {"1": Restraint([1, 1, 1, 1, 1, 1])})
+        md.area_elements = {
+            "A1": AreaElement(area_id="A1", area_tag=10, node_ids=["1", "2", "4", "3"]),
+        }
+
+        by_node = {m["node_id"]: m for m in null_dof_nodes(md)}
+        # Nodes 2/3/4 carry the shell's membrane + bending stiffness but no
+        # drilling rotation, and nothing else supplies R3 → the drilling DOF is free.
+        for nid in ("2", "3", "4"):
+            assert sorted(by_node[nid]["dofs"]) == ["R3"]
+        # Node 1 is fully restrained → no null DOF.
+        assert "1" not in by_node
 
     def test_orphan_node_detected(self):
         nodes = {

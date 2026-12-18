@@ -146,6 +146,8 @@ class TestManifest:
             "check_self_weight",
             "check_brace_buckling",
             "mesh_checks",
+            "check_mesh_connectivity",
+            "diagnose",
             "hinge_length",
             "member_design_check",
             "member_shear_capacity",
@@ -267,6 +269,8 @@ class TestManifest:
         assert BUILDER_CONFIG_KEYS["solver_test_type"].choices is not None
         assert "NormDispIncr" in BUILDER_CONFIG_KEYS["solver_test_type"].choices
         assert "NewtonLineSearch" in BUILDER_CONFIG_KEYS["solver_algorithm"].choices
+        assert "Linear" in BUILDER_CONFIG_KEYS["solver_algorithm"].choices
+        assert "auto" in BUILDER_CONFIG_KEYS["solver_algorithm"].choices
         assert "Transformation" in BUILDER_CONFIG_KEYS["solver_constraints"].choices
         assert BUILDER_CONFIG_KEYS["solver_system"].choices is not None
         assert "UmfPack" in BUILDER_CONFIG_KEYS["solver_system"].choices
@@ -1417,6 +1421,64 @@ class TestCheckVerbs:
         run = run_recipe(Recipe(steps=[Step("check_connectivity")]), model)
         rows = dict(run.results[0].payload.rows)
         assert int(rows["orphan nodes"]) == 1
+
+    def test_check_connectivity_publishes_diagnostic_selections(self):
+        """Floating structures and orphaned nodes become named selections by default."""
+        from fea_toolkit.model.sap_data import FrameElement
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.checks import run_check_connectivity
+
+        model = _slab_model()
+        # A two-node frame that touches nothing — a floating (disconnected) brace.
+        model.nodes["5"] = Node("5", 5, 10.0, 0.0, 5.0)
+        model.nodes["6"] = Node("6", 6, 10.0, 0.0, 0.0)
+        model.frame_elements["F1"] = FrameElement("F1", 7, "5", "6")
+        model.nodes["99"] = Node("99", 99, 8.0, 8.0, 0.0)  # referenced by nothing
+
+        context = StepContext(model_data=model)
+        run_check_connectivity(context, Step("check_connectivity"))
+
+        floating = context.named_selections["Floating component 1"]
+        assert floating.node_ids == ["5", "6"]
+        assert floating.element_ids == ["Frame:F1"]
+        orphan = context.named_selections["Orphan node 99"]
+        assert orphan.node_ids == ["99"]
+        assert context.document_dirty is True
+
+    def test_check_connectivity_can_skip_selections(self):
+        """``make_selections: False`` leaves the named-selection store untouched."""
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.checks import run_check_connectivity
+
+        model = _slab_model()
+        model.nodes["99"] = Node("99", 99, 8.0, 8.0, 0.0)
+        context = StepContext(model_data=model)
+        run_check_connectivity(
+            context, Step("check_connectivity", params={"make_selections": False})
+        )
+        assert context.named_selections == {}
+        assert context.document_dirty is False
+
+    def test_check_connectivity_rerun_refreshes_selections(self):
+        """A re-run drops diagnostic selections that no longer match the model."""
+        from fea_toolkit.model.sap_data import FrameElement
+        from fea_toolkit.workflow.steps import StepContext
+        from fea_toolkit.workflow.verbs.checks import run_check_connectivity
+
+        model = _slab_model()
+        model.nodes["5"] = Node("5", 5, 10.0, 0.0, 5.0)
+        model.nodes["6"] = Node("6", 6, 10.0, 0.0, 0.0)
+        model.frame_elements["F1"] = FrameElement("F1", 7, "5", "6")
+
+        context = StepContext(model_data=model)
+        run_check_connectivity(context, Step("check_connectivity"))
+        assert "Floating component 1" in context.named_selections
+
+        del model.frame_elements["F1"]
+        del model.nodes["5"]
+        del model.nodes["6"]
+        run_check_connectivity(context, Step("check_connectivity"))
+        assert "Floating component 1" not in context.named_selections
 
     def test_self_weight_reports_its_verdict(self):
         run = run_recipe(Recipe(steps=[Step("check_self_weight")]), _slab_model())

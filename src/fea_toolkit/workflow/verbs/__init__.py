@@ -22,10 +22,12 @@ from .checks import (
     MEMBER_DESIGN_CHECK_PARAMS,
     MEMBER_SHEAR_CAPACITY_PARAMS,
     MESH_CHECKS_PARAMS,
+    MESH_CONNECTIVITY_PARAMS,
     SELF_WEIGHT_PARAMS,
     WALL_SHEAR_CHECK_PARAMS,
     run_check_brace_buckling,
     run_check_connectivity,
+    run_check_mesh_connectivity,
     run_check_self_weight,
     run_hinge_length,
     run_member_design_check,
@@ -37,6 +39,7 @@ from .close import CLOSE_PARAMS, run_close
 from .combine import COMBINE_PARAMS, run_combine
 from .cyclic_push import CYCLIC_PUSH_PARAMS, run_cyclic_push
 from .dam_reduced_stiffness import DAM_REDUCED_STIFFNESS_PARAMS, run_dam_reduced_stiffness
+from .diagnose import DIAGNOSE_PARAMS, run_diagnose
 from .fix_shell_only_base import FIX_SHELL_ONLY_BASE_PARAMS, run_fix_shell_only_base
 from .ida import IDA_PARAMS, run_ida
 from .import_tables import IMPORT_TABLES_PARAMS, run_import_tables
@@ -99,6 +102,7 @@ __all__ = [
     "CONNECTIVITY_PARAMS",
     "CYCLIC_PUSH_PARAMS",
     "DAM_REDUCED_STIFFNESS_PARAMS",
+    "DIAGNOSE_PARAMS",
     "FIX_SHELL_ONLY_BASE_PARAMS",
     "HINGE_LENGTH_PARAMS",
     "HYSTERETIC_CHECK_PARAMS",
@@ -109,6 +113,7 @@ __all__ = [
     "MEMBER_DESIGN_CHECK_PARAMS",
     "MEMBER_SHEAR_CAPACITY_PARAMS",
     "MESH_CHECKS_PARAMS",
+    "MESH_CONNECTIVITY_PARAMS",
     "MESH_PARAMS",
     "MODAL_PARAMS",
     "NEW_MODEL_PARAMS",
@@ -143,11 +148,13 @@ __all__ = [
     "run_check_brace_buckling",
     "run_check_connectivity",
     "run_check_hysteretic_backbone",
+    "run_check_mesh_connectivity",
     "run_check_self_weight",
     "run_close",
     "run_combine",
     "run_cyclic_push",
     "run_dam_reduced_stiffness",
+    "run_diagnose",
     "run_fix_shell_only_base",
     "run_hinge_length",
     "run_ida",

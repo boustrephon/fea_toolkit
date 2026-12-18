@@ -43,6 +43,7 @@ from .verbs import (
     CONNECTIVITY_PARAMS,
     CYCLIC_PUSH_PARAMS,
     DAM_REDUCED_STIFFNESS_PARAMS,
+    DIAGNOSE_PARAMS,
     FIX_SHELL_ONLY_BASE_PARAMS,
     HINGE_LENGTH_PARAMS,
     HYSTERETIC_CHECK_PARAMS,
@@ -53,6 +54,7 @@ from .verbs import (
     MEMBER_DESIGN_CHECK_PARAMS,
     MEMBER_SHEAR_CAPACITY_PARAMS,
     MESH_CHECKS_PARAMS,
+    MESH_CONNECTIVITY_PARAMS,
     MESH_PARAMS,
     MODAL_PARAMS,
     NEW_MODEL_PARAMS,
@@ -87,11 +89,13 @@ from .verbs import (
     run_check_brace_buckling,
     run_check_connectivity,
     run_check_hysteretic_backbone,
+    run_check_mesh_connectivity,
     run_check_self_weight,
     run_close,
     run_combine,
     run_cyclic_push,
     run_dam_reduced_stiffness,
+    run_diagnose,
     run_fix_shell_only_base,
     run_hinge_length,
     run_ida,
@@ -216,6 +220,31 @@ STEP_SPECS: dict[str, StepSpec] = {
         kind=TABLE,
         needs=("geometry",),
         help="Report mesh quality — aspect ratios, flatness and skew.",
+    ),
+    "check_mesh_connectivity": StepSpec(
+        verb="check_mesh_connectivity",
+        run=run_check_mesh_connectivity,
+        params=MESH_CONNECTIVITY_PARAMS,
+        kind=TABLE,
+        needs=("geometry",),
+        help=(
+            "Check the meshed topology for null DOFs (free degrees of freedom), "
+            "floating structures and orphaned nodes."
+        ),
+        docs=("model_review.md",),
+    ),
+    "diagnose": StepSpec(
+        verb="diagnose",
+        run=run_diagnose,
+        params=DIAGNOSE_PARAMS,
+        kind=TABLE,
+        needs=("geometry",),
+        help=(
+            "Assess why a static solve would fail or be ill-conditioned — "
+            "null DOFs, floating components, mechanisms, stiffness contrast, "
+            "thin shells, link representation and solver configuration."
+        ),
+        docs=("diagnostics.md", "model_review.md"),
     ),
     "hinge_length": StepSpec(
         verb="hinge_length",
