@@ -181,6 +181,44 @@ def _read_section_modulus(
         return None
 
 
+#: SAP2000 area-section stiffness modifier columns — membrane (``F``), bending
+#: (``M``) and transverse shear (``V``) — read from ``AREA SECTION PROPERTIES``
+#: into :attr:`ShellSection.stiffness_modifiers`.
+_SHELL_MODIFIER_COLS = (
+    "F11Mod",
+    "F22Mod",
+    "F12Mod",
+    "M11Mod",
+    "M22Mod",
+    "M12Mod",
+    "V13Mod",
+    "V23Mod",
+)
+
+
+def _read_shell_stiffness_modifiers(sec: dict[str, Any]) -> Optional[dict[str, float]]:
+    """Collect the SAP2000 shell stiffness modifiers present in a table row.
+
+    Reads the membrane (``F11Mod``/``F22Mod``/``F12Mod``), bending
+    (``M11Mod``/``M22Mod``/``M12Mod``) and transverse-shear (``V13Mod``/``V23Mod``)
+    modifier columns from an ``AREA SECTION PROPERTIES`` row.  Returns ``None``
+    when none are present; otherwise a dict keyed by the CSI column name.
+    """
+    modifiers: Optional[dict[str, float]] = None
+    for key in _SHELL_MODIFIER_COLS:
+        raw = sec.get(key)
+        if raw is None or raw == "":
+            continue
+        try:
+            value = float(raw)
+        except (ValueError, TypeError):
+            continue
+        if modifiers is None:
+            modifiers = {}
+        modifiers[key] = value
+    return modifiers
+
+
 def _normalise_frame_dir(direction: Any) -> str:
     """Normalise a frame-load ``Dir`` value to the toolkit vocabulary.
 
@@ -2678,6 +2716,12 @@ class SAP2000Parser:
             # coerce to ``str`` and strip surrounding whitespace.
             raw_type = sec.get("Type")
             shell_type = None if raw_type is None else str(raw_type).strip()
+            # Bending thickness (``BendThick``) — distinct from the membrane
+            # thickness when the shell is authored that way (``None`` otherwise).
+            bend_thick = self._to_float(sec.get("BendThick"))
+            # Drilling DOF flag (``DrillDOF=Yes``) — ``None`` when absent.
+            drill_raw = sec.get("DrillDOF")
+            drill_dof = None if drill_raw is None or drill_raw == "" else self._to_bool(drill_raw)
 
             sections[name] = ShellSection(
                 name=name,
@@ -2690,6 +2734,9 @@ class SAP2000Parser:
                 thickness=thickness,
                 shell_type=shell_type,
                 rebar_material=area_rebar_mat.get(name),
+                bend_thick=bend_thick,
+                stiffness_modifiers=_read_shell_stiffness_modifiers(sec),
+                drill_dof=drill_dof,
             )
 
         if recomputed:

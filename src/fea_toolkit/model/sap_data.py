@@ -2295,6 +2295,18 @@ class ShellSection(Section):
     # ``"Shell-Thin"``).  ``None`` = unspecified → thin default.  Selects the
     # shell element family; see ``opensees/shell_families.py``.
     shell_type: Optional[str] = None
+    # Bending (out-of-plane) thickness from SAP2000 ``BendThick``.  A shell
+    # authored with a distinct bending thickness — e.g. a thin slab whose
+    # membrane thickness differs from its flexural thickness — keeps the two
+    # apart; ``None`` means the membrane :attr:`thickness` governs bending too.
+    bend_thick: Optional[float] = None
+    # SAP2000 area-section stiffness modifiers, keyed by the CSI column name:
+    # ``F11Mod``/``F22Mod``/``F12Mod`` (membrane), ``M11Mod``/``M22Mod``/``M12Mod``
+    # (bending), ``V13Mod``/``V23Mod`` (transverse shear).  ``None`` = unmodified.
+    stiffness_modifiers: Optional[dict[str, float]] = None
+    # SAP2000 ``DrillDOF`` — whether the section retains the drilling (normal
+    # rotation) degree of freedom.  ``None`` = unspecified.
+    drill_dof: Optional[bool] = None
 
     def fiber_roles(self) -> list[str]:
         return []

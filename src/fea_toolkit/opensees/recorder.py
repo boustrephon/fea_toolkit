@@ -57,6 +57,11 @@ from ..utils import (
     stress_scale_factor,
 )
 from ._fiber_role_materials import fiber_role_material_tcl
+from .shell_families import (
+    bending_thickness_modifier,
+    is_orthotropic_section,
+    orthotropic_plate_constants,
+)
 
 
 def _emit_fiber_role_material_tcl(
@@ -887,18 +892,43 @@ def export_mesh_model_to_tcl(
                 continue
             shell_sec_tags[sec_name] = _next_tag
             _next_tag += 1
-            # Emit ElasticMembranePlateSection
+            # Emit the shell section: an orthotropic LayeredShell for anisotropic
+            # modifiers, otherwise an ElasticMembranePlateSection.
             area_sec = mesh_model.sections.get(sec_name)
-            if area_sec is not None:
+            if area_sec is not None and is_orthotropic_section(area_sec):
+                E_mod = 2.0e11
+                mat = mesh_model.materials.get(area_sec.material)
+                if mat and mat.E_mod and mat.E_mod > 0:
+                    E_mod = mat.E_mod
+                nu = mat.nu if mat and mat.nu and mat.nu > 0 else 0.2
+                consts = orthotropic_plate_constants(E_mod, nu, area_sec.stiffness_modifiers)
+                h = (
+                    getattr(area_sec, "bend_thick", None)
+                    or getattr(area_sec, "thickness", getattr(area_sec, "t", 0.2))
+                    or 0.2
+                )
+                _ortho_mat_tag = _next_mat_tag
+                _next_mat_tag += 1
+                lines.append(
+                    f"nDMaterial ElasticOrthotropic {_ortho_mat_tag} "
+                    f"{consts['Ex']:g} {consts['Ey']:g} {consts['Ez']:g} "
+                    f"{consts['vxy']:g} {consts['vyz']:g} {consts['vzx']:g} "
+                    f"{consts['Gxy']:g} {consts['Gyz']:g} {consts['Gzx']:g}"
+                )
+                lines.append(
+                    f"section LayeredShell {shell_sec_tags[sec_name]} 3 {_ortho_mat_tag} {h:g}"
+                )
+            elif area_sec is not None:
                 E_mod = 2.0e11
                 mat = mesh_model.materials.get(area_sec.material)
                 if mat and mat.E_mod and mat.E_mod > 0:
                     E_mod = mat.E_mod
                 nu = mat.nu if mat and mat.nu and mat.nu > 0 else 0.2
                 t = getattr(area_sec, "thickness", getattr(area_sec, "t", 0.2))
+                ep_mod = bending_thickness_modifier(area_sec)
                 lines.append(
                     f"section ElasticMembranePlateSection "
-                    f"{shell_sec_tags[sec_name]} {E_mod:g} {nu:g} {t:g}"
+                    f"{shell_sec_tags[sec_name]} {E_mod:g} {nu:g} {t:g} 0.0 {ep_mod:g}"
                 )
             else:
                 lines.append(

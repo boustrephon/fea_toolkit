@@ -276,6 +276,7 @@ The legacy single‑stage ``OpenSeesBuilder`` has been removed.
   2e  │ _create_sections()       │ ops.section('Elastic', tag, …)  │ includes ShellSections
   2f  │ _create_shell_elements() │ ops.element('ShellMITC4', …)    │
       │                          │ ops.section('ElasticMembranePlateSection', …)
+      │                          │   or LayeredShell (orthotropic modifiers)
   2g  │ _create_lumped_hinges()  │ ops.uniaxialMaterial(…)         │ optional
       │                          │ ops.element('zeroLength', …)    │
   2h  │ _create_elements()       │ ops.element('elasticBeamColumn')│ 🔗 Check D
@@ -310,7 +311,10 @@ extract `E_mod` and Poisson's ratio).
 > ⚠️ **Note on shell sections:** `ElasticPlateSection` creates a singular
 > stiffness matrix for `ShellMITC4` in OpenSeesPy 3.x.  The builder uses
 > `ElasticMembranePlateSection` instead, which provides correct membrane
-> + bending stiffness.  See the [Builder Reference](builder_reference.md).
+> + bending stiffness.  A shell with **anisotropic** stiffness modifiers
+> (`M11Mod ≠ M22Mod` / `F11Mod ≠ F22Mod`) is emitted as an orthotropic
+> `LayeredShell` instead — see [Shell Element Support](shell_support.md).
+> See the [Builder Reference](builder_reference.md).
 
 #### 2f — `_create_sections()`
 

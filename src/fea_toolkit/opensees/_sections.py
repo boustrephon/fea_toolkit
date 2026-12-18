@@ -8,7 +8,14 @@ import openseespy.opensees as ops
 from ..model.sap_data import ShellSection
 from ..utils import stress_scale_factor
 from ._fiber_role_materials import resolve_fiber_role_material
-from .shell_families import SHELL_FAMILY_AUTO, default_shell_element, quad_to_tri
+from .shell_families import (
+    SHELL_FAMILY_AUTO,
+    bending_thickness_modifier,
+    default_shell_element,
+    is_orthotropic_section,
+    orthotropic_plate_constants,
+    quad_to_tri,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -609,14 +616,75 @@ class SectionMixin:
         self._log.info("sections", f"Created {shell_count} shell elements")
 
     def _create_single_shell_section(self, sec, mat, tag, etype=None):
-        """Create a single ElasticMembranePlateSection in OpenSees."""
+        """Create a single shell section in OpenSees.
+
+        A section with **anisotropic** stiffness modifiers (``M11Mod ≠ M22Mod``
+        or ``F11Mod ≠ F22Mod``) is emitted as an orthotropic ``LayeredShell`` —
+        see :meth:`_create_orthotropic_shell_section`.  Otherwise an isotropic
+        ``ElasticMembranePlateSection`` is created, with a distinct bending
+        thickness (``BendThick``) honoured through its ``EpModifier`` argument —
+        see :func:`~fea_toolkit.opensees.shell_families.bending_thickness_modifier`.
+        """
+        if is_orthotropic_section(sec):
+            factor = self._get_type_factor(etype) if etype else 1.0
+            self._create_orthotropic_shell_section(sec, mat, tag, factor=factor)
+            return
         E_mod = mat.E_mod or 200e9
         nu_val = mat.nu or 0.2
         factor = self._get_type_factor(etype) if etype else 1.0
         thickness = getattr(sec, "thickness", 0.0) or 1.0
         if factor != 1.0:
             E_mod *= factor
-        ops.section("ElasticMembranePlateSection", tag, E_mod, nu_val, thickness)
+        ep_mod = bending_thickness_modifier(sec)
+        ops.section("ElasticMembranePlateSection", tag, E_mod, nu_val, thickness, 0.0, ep_mod)
+
+    def _create_orthotropic_shell_section(self, sec, mat, tag, factor=1.0) -> None:
+        """Create an orthotropic ``LayeredShell`` for a shell with anisotropic modifiers.
+
+        Emits one ``ElasticOrthotropic`` nD material (native plate-fiber) and a
+        three-layer ``LayeredShell`` of it, at the section's bending thickness
+        (``BendThick``, falling back to ``thickness``).  The material's
+        directional moduli come from
+        :func:`~fea_toolkit.opensees.shell_families.orthotropic_plate_constants`.
+
+        .. note::
+
+           OpenSees couples a shell's membrane and bending stiffness through one
+           set of material moduli, so the directional modifiers scale **both** —
+           the bending stiffness (the dominant shell behaviour) is reproduced
+           exactly, while the membrane becomes orthotropic too.  See
+           ``docs/shell_support.md`` → *Orthotropic shell section*.
+        """
+        E_mod = (mat.E_mod or 200e9) * factor
+        nu_val = mat.nu or 0.2
+        consts = orthotropic_plate_constants(E_mod, nu_val, sec.stiffness_modifiers)
+        h = getattr(sec, "bend_thick", None) or getattr(sec, "thickness", 0.0) or 1.0
+
+        if not hasattr(self, "_next_ortho_mat_tag"):
+            _max_all = max(
+                max(self.material_tags.values(), default=0),
+                max(self.section_tags.values(), default=0),
+                max(self._shell_sec_tags.values(), default=0),
+                max(getattr(self, "_nd_material_tags", {}).values(), default=0),
+            )
+            self._next_ortho_mat_tag = max(_max_all, 2000000) + 1
+        mat_tag = self._next_ortho_mat_tag
+        self._next_ortho_mat_tag += 1
+
+        ops.nDMaterial(
+            "ElasticOrthotropic",
+            mat_tag,
+            consts["Ex"],
+            consts["Ey"],
+            consts["Ez"],
+            consts["vxy"],
+            consts["vyz"],
+            consts["vzx"],
+            consts["Gxy"],
+            consts["Gyz"],
+            consts["Gzx"],
+        )
+        ops.section("LayeredShell", tag, 3, mat_tag, h)
 
     def _get_type_factor(self, etype: str) -> float:
         """Return stiffness reduction factor for a structural type."""

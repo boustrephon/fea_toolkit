@@ -840,8 +840,9 @@ def test_parse_area_section_properties(tmp_path):
     """Parse AREA SECTION PROPERTIES into ShellSection objects."""
     content = """File test.s2k was saved on m/d/yy at h:mm:ss
 TABLE:  "AREA SECTION PROPERTIES"
-   Section=Slab200   Material=C30/37   MatAngle=0   AreaType=Shell   Type=Shell-Thin   Thickness=0.2   BendThick=0.2
-   Section=Wall150   Material=C30/37   MatAngle=0   AreaType=Shell   Type=Shell-Thin   Thickness=0.15   BendThick=0.15
+   Section=Slab200   Material=C30/37   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness=0.2   BendThick=0.2   F11Mod=1   F22Mod=1   M11Mod=1   M22Mod=1
+   Section=Wall150   Material=C30/37   MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=No    Thickness=0.15  BendThick=0.15
+   Section=FSP2      Material=Q355     MatAngle=0   AreaType=Shell   Type=Shell-Thin   DrillDOF=Yes   Thickness=0.00612  BendThick=0.04714  M22Mod=0.001
 TABLE:  "AREA SECTION ASSIGNMENTS"
    Area=1   Section=Slab200
    Area=2   Section=Slab200
@@ -864,9 +865,23 @@ TABLE:  "CONNECTIVITY - AREA"
     assert slab.thickness == 0.2
     assert slab.material == "C30/37"
     assert slab.shell_type == "Shell-Thin"
+    assert slab.bend_thick == 0.2
+    assert slab.drill_dof is True
+    assert slab.stiffness_modifiers == {"F11Mod": 1.0, "F22Mod": 1.0, "M11Mod": 1.0, "M22Mod": 1.0}
     wall = md.sections["Wall150"]
     assert wall.thickness == 0.15
     assert wall.shell_type == "Shell-Thin"
+    assert wall.bend_thick == 0.15
+    assert wall.drill_dof is False
+    assert wall.stiffness_modifiers is None
+    # A shell authored with a distinct bending thickness + a bending modifier
+    # (the FSP2 thin-slab pattern) keeps both.
+    fsp2 = md.sections["FSP2"]
+    assert isinstance(fsp2, ShellSection)
+    assert fsp2.thickness == 0.00612
+    assert fsp2.bend_thick == 0.04714
+    assert fsp2.drill_dof is True
+    assert fsp2.stiffness_modifiers == {"M22Mod": 0.001}
     # Check area element thickness populated from section
     assert md.area_elements["1"].thickness == 0.2
     assert md.area_elements["2"].thickness == 0.2
@@ -1137,7 +1152,9 @@ def test_create_single_shell_section():
         _sec.ops = real_ops
         ops.wipe()
 
-    assert spy.calls["section"] == [("ElasticMembranePlateSection", 100, 3.28e10, 0.2, 0.2)]
+    assert spy.calls["section"] == [
+        ("ElasticMembranePlateSection", 100, 3.28e10, 0.2, 0.2, 0.0, 1.0)
+    ]
 
 
 # ========================================================================

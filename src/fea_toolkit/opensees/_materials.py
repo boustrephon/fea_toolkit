@@ -45,6 +45,12 @@ class MaterialMixin:
         * ``PlateFromPlaneStress`` — wraps a plane-stress material into a
           plate bending formulation
 
+        ``ElasticOrthotropic`` (the orthotropic elastic shell material) is *not*
+        created here — it is emitted inline by
+        :meth:`AnalysisBuilder._create_orthotropic_shell_section` for a shell
+        whose ``stiffness_modifiers`` are anisotropic, not configured through
+        ``nd_materials``.  See ``docs/shell_support.md``.
+
         Material tags are assigned starting from a base offset above all
         existing material, section, and frame element tags to avoid clashes.
 

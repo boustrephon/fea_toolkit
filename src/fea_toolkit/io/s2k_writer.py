@@ -315,17 +315,24 @@ def _area_sections(model: SAPModelData) -> list[dict[str, Any]]:
     for name, section in model.sections.items():
         if not isinstance(section, ShellSection):
             continue
-        rows.append(
-            {
-                "Section": name,
-                "Material": section.material,
-                "MatAngle": 0,
-                "AreaType": "Shell",
-                "Type": section.shell_type or "Shell-Thin",
-                "Thickness": section.thickness,
-                "BendThick": section.thickness,
-            }
-        )
+        row: dict[str, Any] = {
+            "Section": name,
+            "Material": section.material,
+            "MatAngle": 0,
+            "AreaType": "Shell",
+            "Type": section.shell_type or "Shell-Thin",
+            "Thickness": section.thickness,
+            # Preserve a distinct bending thickness; fall back to the membrane
+            # thickness when the section does not carry one.
+            "BendThick": section.bend_thick
+            if section.bend_thick is not None
+            else section.thickness,
+        }
+        if section.drill_dof is not None:
+            row["DrillDOF"] = "Yes" if section.drill_dof else "No"
+        if section.stiffness_modifiers:
+            row.update(section.stiffness_modifiers)
+        rows.append(row)
     return rows
 
 

@@ -480,8 +480,9 @@ def section(sec_type: str, tag: int, *args: Any) -> None:
         section('Fiber', tag, '-GJ', J)
         #   ... followed by patch / layer commands
 
-        # ElasticMembranePlateSection (for shells)
-        section('ElasticMembranePlateSection', tag, E, nu, thickness)
+        # ElasticMembranePlateSection (for shells) — thickness drives membrane
+        # (∝ h) and bending (∝ h³); EpModifier scales bending only.
+        section('ElasticMembranePlateSection', tag, E, nu, thickness, rho, EpModifier)
 
     Args:
         sec_type: ``'Elastic'``, ``'Fiber'``, ``'ElasticMembranePlateSection'``.
@@ -543,6 +544,7 @@ def nDMaterial(mat_type: str, tag: int, *args: Any) -> None:
     Common types::
 
         nDMaterial('ElasticIsotropic', tag, E, nu)
+        nDMaterial('ElasticOrthotropic', tag, Ex, Ey, Ez, vxy, vyz, vzx, Gxy, Gyz, Gzx)
         nDMaterial('J2PlateFibre', tag, E, nu, Fy, H)
         nDMaterial('ConcreteS', tag, fc, ft, Es)
         nDMaterial('PlateFromPlaneStress', tag, inner_tag, thickness)

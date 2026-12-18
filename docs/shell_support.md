@@ -4,17 +4,148 @@ description: "Shell element types, meshing strategies, and layered shell support
 status: "complete"
 tags: [shell, area-elements, meshing, elements]
 category: [model-features]
-related: [constraint_detection.md, element_classification.md, element_properties_config.md, builder_reference.md]
+related: [constraint_detection.md, element_classification.md, element_properties_config.md, builder_reference.md, diagnostics.md, benchmark_register.md]
 ---
 # Shell element support
 
 Shell elements (``ShellMITC4``) are created with
-``ops.section('ElasticMembranePlateSection', tag, E, nu, thickness)``.
+``ops.section('ElasticMembranePlateSection', tag, E, nu, thickness, rho, EpModifier)``.
 
 > ⚠️ **Important:** ``ElasticPlateSection`` does **not** work correctly
 > in OpenSeesPy 3.x — it produces a singular stiffness matrix.  Always use
 > ``ElasticMembranePlateSection`` instead.  The builder handles this
 > automatically.
+
+## Shell-section stiffness — BendThick and modifiers
+
+`ElasticMembranePlateSection` carries **one** thickness `h` that drives both
+membrane (∝ `h`) and bending (∝ `h³`) stiffness.  A shell authored with a
+distinct bending thickness (SAP2000 `BendThick`) is honoured through the
+section's optional `EpModifier` argument, which scales bending (and transverse
+shear) only:
+
+```text
+section ElasticMembranePlateSection $tag $E $nu $h $rho $EpModifier
+```
+
+`bending_thickness_modifier(sec)` in `opensees/shell_families.py` returns
+`EpModifier = (bend_thick / thickness)³`, so the membrane stiffness stays at
+`thickness` while bending becomes ∝ `bend_thick³`.  This is **exact** for thin
+shells (Kirchhoff has no transverse-shear deformation) and a minor approximation
+for thick shells (the transverse shear is also scaled by `EpModifier`).  A
+section with no distinct positive `BendThick` returns `1.0` — a no-op.
+
+### The stiffness modifiers: anisotropic applied, isotropic deferred
+
+`ShellSection.stiffness_modifiers` (`F11/F22/F12`, `M11/M22/M12`, `V13/V23`) is
+parsed.  **Anisotropic** modifiers (`M11Mod ≠ M22Mod` / `F11Mod ≠ F22Mod`) are
+now **applied** — emitted as an orthotropic `LayeredShell` (Tier 2, below).
+**Isotropic** non-unity modifiers (Tier 1, below) are still deferred.
+
+Two tiers close the gap:
+
+**Tier 1 — isotropic modifiers (deferred, cheap, exact).**  When `F11Mod == F22Mod ==
+F12Mod` and `M11Mod == M22Mod == M12Mod`, the section's two knobs map exactly:
+
+```text
+E_effective = E × F11Mod
+EpModifier  = (bend_thick / thickness)³ × (M11Mod / F11Mod)
+```
+
+(the `÷ F11Mod` cancels the membrane scaling leaking into bending).  Apply in
+`_create_single_shell_section` and the `recorder.py` Tcl export, guarded so it
+only fires when the modifiers are isotropic.  `V13Mod`/`V23Mod` cannot be
+applied independently — they ride on `EpModifier` (≈ `M11Mod`), which is
+irrelevant for thin shells but a caveat for thick shells.
+
+**Tier 2 — anisotropic modifiers (implemented).**  `M11Mod ≠ M22Mod` (the FSP2
+`M22Mod = 0.001` one-way deck) needs an **orthotropic** section.  This is now
+implemented — see below.
+
+### Orthotropic shell section
+
+> ✅ **Implemented (2026-12-18).**  `is_orthotropic_section()` detects
+> anisotropic modifiers and `_create_single_shell_section()` emits an
+> orthotropic `LayeredShell`; the B2 diagnostic no longer flags orthotropy.
+> Tracked as `_pending_work.md` P69.
+
+**Fit.**  This is a branch, not a subsystem:
+
+- `ShellSection.stiffness_modifiers` is already parsed (no parser change).
+- `_create_single_shell_section()` — the `EpModifier`/`BendThick` home —
+  branches to `_create_orthotropic_shell_section()` for anisotropic sections;
+  `_create_shell_elements` is unchanged (the linear element family is the
+  default, and the "nonlinear LayeredShell" path keys off
+  `mesh_model.layered_shell_sections`, which the orthotropic section is *not* in).
+- `ElasticOrthotropic` is a first-class nD material (documented in the typings).
+
+**OpenSees facts (verified 2026-12-18).**  `nDMaterial ElasticOrthotropic` works
+*native* (plate-fiber), wrapped in `PlateFiber`, and wrapped in
+`PlateFromPlaneStress` — all identical.  `LayeredShell` requires **≥ 3 layers**
+(2 is rejected).  A `LayeredShell` of orthotropic layers builds, runs, and
+shows **one-way action** (a simply-supported square plate deflects 1.78× more
+when `Ey → 0.001E`).  The 3-layer midpoint rule under-counts bending
+(`Σ t·z² = h³/13.5` vs the exact `h³/12`, ~11% soft) — but this only matters
+for the isotropic-limit *absolute* cross-check; the orthotropic path reproduces
+the *relative* directionality exactly.
+
+**Design.**  An anisotropic section is emitted as a **three-layer
+`LayeredShell` of one `ElasticOrthotropic` material** (native plate-fiber), at
+the section's bending thickness (`BendThick`, falling back to `thickness`).
+The material's directional moduli are driven by the **bending** modifiers
+(`M11Mod`/`M22Mod`/`M12Mod`) — the dominant shell behaviour and the one-way
+deck — falling back to the **membrane** modifiers (`F11Mod`/`F22Mod`/`F12Mod`)
+when the bending is isotropic.  `V13Mod`/`V23Mod` scale the transverse shears
+(`Gzx`/`Gyz`).
+
+The directional **bending** stiffness is reproduced exactly: the orthotropic
+plate carries a `(1 - vxy·vyx)` factor (with `vxy = ν` and `vyx = ν·Ey/Ex` by
+symmetry), so `Ex`/`Ey` are corrected by `(1 - ν²·Ey/Ex)/(1 - ν²)` to recover
+the isotropic `(1 - ν²)` denominator — `D_b = Ex·h³/(12(1-ν²)) =
+M11Mod·E·h³/(12(1-ν²))` exactly.
+
+> ⚠️ **Membrane-coupling limitation.**  OpenSees's stock shell sections couple
+> membrane and bending stiffness through one set of material moduli, so the
+> directional modifiers scale **both**.  A SAP2000 shell that authors an
+> *isotropic* membrane with *directional* bending (the FSP2's `F11=F22=1` with
+> `M22=0.001`) cannot be represented exactly: the membrane becomes orthotropic
+> too and uses `BendThick` rather than `Thickness`.  Full SAP-style
+> membrane/bending decoupling would need a custom section — no stock OpenSees
+> section provides independent membrane and bending matrices.  For a one-way
+> metal deck this is qualitatively defensible (a ribbed deck *is* soft across
+> the ribs in plane) but it is not the SAP2000 isotropic-membrane intent.
+> (`PlateRebar` only *adds* directional stiffness and cannot reproduce a
+> *reduction* like `M22Mod = 0.001`.)
+
+**The inversion (pure function).**  `orthotropic_plate_constants(E, nu,
+modifiers)` in `opensees/shell_families.py` (ops-free, next to
+`bending_thickness_modifier`) returns the nine `ElasticOrthotropic` arguments
+(`Ex, Ey, Ez, vxy, vyz, vzx, Gxy, Gyz, Gzx`); `is_orthotropic_section(sec)` is
+the gate.
+
+**Verification.**  `tests/test_orthotropic_shell.py`:
+
+- **A — round-trip (T1):** `orthotropic_plate_constants` reproduces the
+  modifier-scaled bending stiffness exactly (`Ex/(1-vxy·vyx) = M11Mod·E/(1-ν²)`
+  to 1e-12), for the bending- and membrane-driven paths, and collapses to
+  `Ex = Ey = E` in the isotropic limit.
+- **B — one-way mechanism:** a simply-supported square plate with `M22Mod = 0.01`
+  deflects > 1.3× the isotropic plate.
+- **C — build:** `build_domain()` on an orthotropic quad mesh emits
+  `ElasticOrthotropic` + `LayeredShell`; an isotropic section still emits
+  `ElasticMembranePlateSection`.
+
+**Phase 2 (deferred).**  Independent membrane+bending orthotropy — a custom
+section, or a rib-geometry-derived effective plate.  A ribbed deck's `M22Mod`
+is itself a *derived* simplification of the rib geometry, so its true
+orthotropic constants come from the ribs, not the modifier.
+
+**Touch points.**  `opensees/shell_families.py` (predicate + inversion),
+`opensees/_sections.py` (`_create_single_shell_section` branch +
+`_create_orthotropic_shell_section` + an inline nD-material tag counter),
+`opensees/recorder.py` (the Tcl-export mirror), `opensees/diagnostics.py` (B2
+no longer flags orthotropy), `typings/openseespy/opensees/__init__.pyi`
+(`ElasticOrthotropic`), `tests/test_orthotropic_shell.py`.
 
 ---
 
