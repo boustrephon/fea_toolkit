@@ -1020,7 +1020,10 @@ class MainWindow(QMainWindow):
         entity = index.data(Qt.ItemDataRole.UserRole)
         if group is None or entity is None:
             return
-        scope = self._entity_scope(group, entity)
+        if group.key == "selections":
+            scope = self._named_selection_scope(entity)
+        else:
+            scope = self._entity_scope(group, entity)
         if scope is None:
             return
         frames, areas, nodes, links = scope
@@ -1060,6 +1063,12 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         show_all = menu.addAction("Show all")
         show_all.triggered.connect(self._on_show_all)
+        if group.key == "selections":
+            menu.addSeparator()
+            name = getattr(entity, "name", None)
+            delete = menu.addAction("Delete selection")
+            delete.setEnabled(bool(name))
+            delete.triggered.connect(lambda: self._delete_named_selection(name))
         menu.exec(self._tree_view.viewport().mapToGlobal(pos))
 
     def _entity_scope(self, group, entity) -> Optional[tuple[set, set, set, set]]:
@@ -1091,6 +1100,52 @@ class MainWindow(QMainWindow):
         frames = {eid for eid, label in frame_labels(self._model, field).items() if label == name}
         areas = {aid for aid, label in shell_labels(self._model, field).items() if label == name}
         return frames, areas, set(), set()
+
+    def _named_selection_scope(self, named) -> tuple[set, set, set, set]:
+        """``(frames, areas, nodes, links)`` a named selection resolves to.
+
+        A named selection is resolved against the displayed model: its explicit
+        element / node picks plus any criteria (sections, materials, story, …)
+        expand into bare-id sets — the same shape :meth:`_entity_scope` returns,
+        so the selection-arithmetic menu actions treat it like an entity row.
+        An unresolvable selection yields four empty sets.
+        """
+        model = self._model
+        if model is None or named is None:
+            return set(), set(), set(), set()
+        from ..model.named_selection import resolve_named_selections
+        from ..model.selection import Selection
+
+        try:
+            resolved = resolve_named_selections(
+                Selection(selections=[named.name]),
+                self._session.named_selections,
+                model,
+            )
+        except ValueError:
+            self.log(f"Named selection {named.name!r} could not be resolved.", "warn")
+            return set(), set(), set(), set()
+        return (
+            set(resolved.get_frame_ids(model)),
+            set(resolved.get_area_ids(model)),
+            set(resolved.get_node_ids(model)),
+            set(resolved.get_link_ids(model)),
+        )
+
+    def _delete_named_selection(self, name) -> None:
+        """Remove the named selection *name* and rebuild the **Selections** group.
+
+        The inverse of **Model ▸ Name selection…**: drops the entry from
+        :attr:`Session.named_selections` and refreshes the tree, so the deleted
+        selection no longer appears (and a step referencing it can no longer
+        resolve it).  A name that is not present is a no-op that only logs.
+        """
+        if name in self._session.named_selections:
+            del self._session.named_selections[name]
+            self._rebuild_tree()
+            self.log(f"Deleted selection {name!r}.")
+        else:
+            self.log(f"Selection {name!r} no longer exists.", "warn")
 
     def _tree_selection_op(self, op: str, frames: set, areas: set, nodes: set, links: set) -> None:
         """Apply a set operation between the selection and the named entities."""
