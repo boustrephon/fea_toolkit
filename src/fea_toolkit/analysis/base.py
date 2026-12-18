@@ -24,7 +24,7 @@ _LINEAR_ELASTIC_DEFAULTS: dict = {
     "solver_test_type": "NormDispIncr",
     "solver_test_tol": 1e-8,
     "solver_test_max_iter": 10,
-    "solver_algorithm": "Newton",
+    "solver_algorithm": "auto",
     "solver_constraints": "Transformation",
     "solver_system": "BandGen",
     "gravity_num_substeps": 1,

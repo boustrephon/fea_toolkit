@@ -145,6 +145,36 @@ def shell_only_base_node_ids(md: Any) -> set[str]:
     return {nid for nid in (base_ids - frame_conn) if nid in area_nodes}
 
 
+def shell_only_node_ids(md: Any) -> set[str]:
+    """The model's shell-only node ids — read-only, at any elevation.
+
+    A shell-only node is any node referenced by an area element but no frame
+    element.  A shell carries no drilling stiffness, so such a node's drilling
+    rotation (``R3``) has no stiffness source — a mechanism that makes the
+    stiffness matrix singular.  This is the *general* set (every elevation); a
+    meshed slab's interior nodes — between the supporting beams — are shell-only
+    at any elevation.  :func:`shell_only_base_node_ids` is the base-restricted
+    subset.  This set is what the build-time ``fix_shell_drilling`` option
+    constrains to ``R3 = 0``.
+
+    Args:
+        md: A ``SAPModelData`` or ``MeshModel`` — anything with ``nodes``,
+            ``frame_elements`` and ``area_elements``.
+
+    Returns:
+        The node ids (a set), possibly empty.
+    """
+    frame_nodes: set = set()
+    for elem in (getattr(md, "frame_elements", None) or {}).values():
+        frame_nodes.add(getattr(elem, "node_i", None))
+        frame_nodes.add(getattr(elem, "node_j", None))
+    frame_nodes.discard(None)
+    area_nodes: set = set()
+    for area in (getattr(md, "area_elements", None) or {}).values():
+        area_nodes.update(area.node_ids)
+    return area_nodes - frame_nodes
+
+
 def fix_shell_only_base_restraints(md: Any) -> tuple[int, list[str]]:
     """Apply full fixity to the model's shell-only base nodes, in place.
 

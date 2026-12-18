@@ -25,6 +25,15 @@ MESH_PARAMS: dict[str, ParamSpec] = {
         type=bool,
         help="Split frames at their joints before analysis.",
     ),
+    "split_tolerance": ParamSpec(
+        default=1e-3,
+        type=float,
+        help=(
+            "Perpendicular-distance tolerance (model length units) for treating "
+            "a joint as lying on a member so it splits it — 1e-3 is ≈1 mm in a "
+            "metre model, large enough to absorb S2K coordinate rounding."
+        ),
+    ),
     "create_shells": ParamSpec(
         default=True,
         type=bool,

@@ -1819,6 +1819,14 @@ def format_review_report(
     for comp in conn["floating_components"]:
         add(f"      - nodes={comp['n_nodes']} frames={comp['n_frames']} areas={comp['n_areas']}")
     add(f"  Independent structural assemblies:  {conn.get('n_structural_components', 0):>8}")
+    link_mech = conn.get("link_release_mechanisms", [])
+    add(f"  Link-released DOFs (mechanisms):     {len(link_mech):>8}")
+    for row in link_mech:
+        dofs = ",".join(row["dofs"])
+        add(
+            f"      - node {row['node_id']}: {dofs} free — released by link(s) "
+            f"{','.join(row['links'])} ({row['link_prop']})"
+        )
     for row in conn.get("nonstructural_areas", []):
         add(
             f"      - non-structural patch {row['area_id']} ({row['kind']}, "
@@ -2191,6 +2199,14 @@ def format_review_markdown(
     add(f"- Duplicate coordinates: **{len(conn['duplicate_coords'])}**")
     add(f"- Floating sub-structures (no support): **{len(conn['floating_components'])}**")
     add(f"- Independent structural assemblies: **{conn.get('n_structural_components', 0)}**")
+    link_mech = conn.get("link_release_mechanisms", [])
+    add(f"- Link-released DOFs (mechanisms): **{len(link_mech)}**")
+    for row in link_mech:
+        dofs = ", ".join(f"`{d}`" for d in row["dofs"])
+        add(
+            f"  - node `{row['node_id']}`: {dofs} free — released by link(s) "
+            f"`{'`, `'.join(row['links'])}` (`{row['link_prop']}`)"
+        )
     for row in conn.get("nonstructural_areas", []):
         add(
             f"- Non-structural patch `{row['area_id']}` ({row['kind']}): "

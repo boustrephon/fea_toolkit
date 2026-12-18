@@ -961,11 +961,18 @@ class ConstraintMixin:
         """
         import numpy as np
 
+        # Node tags whose drilling rotation (R3) is already constrained — the
+        # ``fix_shell_drilling`` pass below skips them to avoid a duplicate SP
+        # constraint.
+        r3_constrained: set[int] = set()
+
         for node_id, restraint in self.mesh_model.restraints.items():
             nd = self.mesh_model.nodes.get(node_id)
             if nd is None:
                 continue
             ops.fix(nd.node_tag, *restraint.dofs[:6])
+            if restraint.dofs[5]:
+                r3_constrained.add(nd.node_tag)
 
         # ── Propagate edge restraints to mesh nodes ──────────────
         # For each subdivided area parent, check if both corner nodes
@@ -1020,6 +1027,8 @@ class ConstraintMixin:
                     if np.linalg.norm(p - proj) > 0.01:
                         continue
                     ops.fix(nd.node_tag, *combined)
+                    if combined[5]:
+                        r3_constrained.add(nd.node_tag)
 
         # ── Shell-only base drilling fix (build-time, opt-in) ──────
         # ``fix_shell_only_base`` upgrades shell-only base nodes to full fixity
@@ -1040,3 +1049,26 @@ class ConstraintMixin:
                 additions = [1 if flag == 0 else 0 for flag in dofs]
                 if any(additions):
                     ops.fix(nd.node_tag, *additions)
+                    if additions[5]:
+                        r3_constrained.add(nd.node_tag)
+
+        # ── Shell drilling stabilisation (build-time, opt-in) ──────
+        # ``fix_shell_drilling`` constrains the drilling rotation (R3) of every
+        # shell-only node (an area node with no frame) to zero *here, in the
+        # OpenSees domain only*.  A shell carries no drilling stiffness, so an
+        # unconstrained R3 is a mechanism that makes the stiffness matrix
+        # singular (the frame-to-shell drilling failure).  Only R3 is added, so
+        # the node's translations / bending rotations stay with the shell and
+        # any existing restraints are untouched.  Nodes whose R3 is already
+        # constrained (an explicit restraint, an edge-propagated restraint, or
+        # ``fix_shell_only_base``) are skipped to avoid a duplicate SP
+        # constraint.
+        if self.config.get("fix_shell_drilling"):
+            from ..model.supports import shell_only_node_ids
+
+            for node_id in sorted(shell_only_node_ids(self.mesh_model)):
+                nd = self.mesh_model.nodes.get(node_id)
+                if nd is None or nd.node_tag in r3_constrained:
+                    continue
+                ops.fix(nd.node_tag, 0, 0, 0, 0, 0, 1)
+                r3_constrained.add(nd.node_tag)

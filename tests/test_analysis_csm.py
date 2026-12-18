@@ -2054,6 +2054,50 @@ def test_linear_link_builds_and_supports():
         ops.wipe()
 
 
+def test_pin_link_release_warns_at_build(caplog):
+    """A pin link (translations Fixed, rotations Free) at a link-only node warns at build time."""
+    import logging
+
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=0.0, y=0.0, z=-1000.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[LinkElement(link_id="10", node_i="1", node_j="2")],
+        link_assignments={"10": "PIN"},
+        link_properties={
+            "PIN": LinkProperty(
+                name="PIN",
+                link_type="Linear",
+                ke=[0.0] * 6,
+                fixed=[True, True, True, False, False, False],
+            )
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        with caplog.at_level(logging.WARNING):
+            ab.build_domain()
+        assert "link element(s) release DOFs" in caplog.text
+        assert "Nodes: 2" in caplog.text
+    finally:
+        ops.wipe()
+
+
 def test_fully_rigid_link_beam_is_stiff_relative_to_sibling_spring():
     """A separated fully-rigid link becomes a stiff beam, far stiffer than its sibling."""
     import openseespy.opensees as ops
@@ -2098,7 +2142,9 @@ def test_fully_rigid_link_beam_is_stiff_relative_to_sibling_spring():
     )
     try:
         mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
-        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        # ``link_method="element"`` is explicit: the default ("mpc") would emit a
+        # real rigidLink MPC, not a stiff beam.
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "link_method": "element"})
         ab.build_domain()
         # The rigid link used the beam path (a real scaled section exists).
         assert getattr(ab, "_rigid_section_tag", None) is not None
@@ -2181,7 +2227,7 @@ def test_mixed_model_rigid_link_stays_stiff_relative_to_sibling_spring():
     )
     try:
         mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
-        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "link_method": "element"})
         ab.build_domain()
         # The rigid link used the beam path (a real scaled section exists) and
         # the soft frame member built alongside the rigid beam + sibling spring.
@@ -2239,7 +2285,10 @@ def test_fully_rigid_zero_ke_link_falls_back_to_penalty_springs():
     )
     try:
         mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
-        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+        # ``link_method="element"`` keeps the no-scale fallback on the
+        # penalty-spring path; the default ("mpc") would tie node 2 to the fixed
+        # node 1 with a rigidLink MPC instead.
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "link_method": "element"})
         ab.build_domain()
         # No beam was created — the penalty-spring path ran instead.
         assert getattr(ab, "_rigid_section_tag", None) is None
@@ -2261,6 +2310,91 @@ def test_fully_rigid_zero_ke_link_falls_back_to_penalty_springs():
         assert abs(ops.nodeDisp(2, 3)) < 0.01
     finally:
         ops.wipe()
+
+
+def test_fully_rigid_link_defaults_to_rigid_link_mpc():
+    """A separated fully-rigid link defaults to a real rigidLink('beam') MPC."""
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty, RectangularSection
+
+    # Node 1 is fixed; node 2 is tied to it by a fully-rigid link; node 3 is a
+    # cantilever off node 2.  With the default ``link_method="mpc"`` the link is
+    # a rigidLink MPC, so no link element (and no stiff-beam stiffness) is
+    # created — only the frame member survives.
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=1.0, y=0.0, z=2.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "S": RectangularSection(
+                name="S",
+                shape="Rectangular",
+                material="M",
+                A=0.01,
+                I33=1e-4,
+                I22=1e-4,
+                J=1e-4,
+            )
+        },
+        frame_elements={"F": FrameElement("F", 50, "2", "3")},
+        area_elements={},
+        frame_assignments={"F": "S"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[LinkElement(link_id="RIGID", node_i="1", node_j="2")],
+        link_assignments={"RIGID": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})  # default link_method="mpc"
+        ab.build_domain()
+        # The rigid link is a rigidLink("beam") MPC: no link element, no rigid
+        # beam section — only the frame member was created.
+        assert getattr(ab, "_rigid_section_tag", None) is None
+        assert len(ops.getEleTags()) == 1  # just the frame member
+    finally:
+        ops.wipe()
+
+
+def test_link_mpc_conflict_nodes_reports_mpc_tied_nodes():
+    """A rigid link endpoint tied by a BODY/diaphragm/offset MPC is reported."""
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty
+
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={},
+        sections={},
+        frame_elements={},
+        area_elements={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[LinkElement(link_id="RIGID", node_i="1", node_j="2")],
+        link_assignments={"RIGID": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+    mm.rigid_body_components = [("BODY1", ["2"], [True] * 6)]
+    mm.diaphragm_components = [(0.0, ["2"])]
+    ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})
+    conflict = ab._link_mpc_conflict_nodes()
+    assert "2" in conflict
 
 
 def test_issue3_transke_fixed_coincident_link_builds_and_solves(tmp_path):

@@ -14,6 +14,7 @@ from fea_toolkit.model.supports import (
     restraint_dofs,
     restraint_label,
     shell_only_base_node_ids,
+    shell_only_node_ids,
     support_rows,
 )
 
@@ -100,6 +101,31 @@ def test_shell_only_base_node_ids_is_read_only():
     assert shell_only_base_node_ids(md) == {"2"}
     # Read-only: the pinned restraint on node 2 is untouched.
     assert md.restraints["2"].dofs == [1, 1, 1, 0, 0, 0]
+
+
+def test_shell_only_node_ids_includes_non_base_nodes():
+    """A shell-only node at any elevation is reported (not just the base)."""
+    from fea_toolkit.model.sap_data import AreaElement, FrameElement, Node, SAPModelData
+
+    md = SAPModelData(
+        nodes={
+            "1": Node("1", 1, 0.0, 0.0, 0.0),  # frame-connected
+            "2": Node("2", 2, 4.0, 0.0, 0.0),  # shell-only, base
+            "3": Node("3", 3, 0.0, 0.0, 3.0),  # frame-connected
+            "4": Node("4", 4, 4.0, 0.0, 2.0),  # shell-only, mid-elevation
+        },
+        frame_elements={"F1": FrameElement("F1", 11, "1", "3")},
+        area_elements={"A1": AreaElement("A1", 21, ["2", "3", "1", "4"])},
+        restraints={},
+        materials={},
+        sections={},
+        frame_assignments={},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+    )
+
+    assert shell_only_node_ids(md) == {"2", "4"}
 
 
 def test_modal_runner_flags_only_free_rotation_shell_base_nodes():

@@ -92,7 +92,7 @@ class AnalysisBuilder(
         "solver_test_type": "NormDispIncr",
         "solver_test_tol": 1e-6,
         "solver_test_max_iter": 10,
-        "solver_algorithm": "Newton",
+        "solver_algorithm": "auto",
         "solver_constraints": "Transformation",
         "solver_system": "BandGen",
         "gravity_num_substeps": 1,
@@ -379,6 +379,15 @@ class AnalysisBuilder(
             # only*, so the shared MeshModel is untouched and other analyses
             # keep the original pinned restraints.  Off by default.
             "fix_shell_only_base": False,
+            # ── Shell drilling stabilisation (build-time, opt-in) ──
+            # Constrain the drilling rotation (R3) of every shell-only node
+            # (an area node with no frame) to zero *in the OpenSees domain
+            # only*.  A shell carries no drilling stiffness, so an
+            # unconstrained R3 is a mechanism that makes the stiffness matrix
+            # singular (the frame-to-shell drilling failure).  More general
+            # than ``fix_shell_only_base`` (any elevation, R3 only), so the
+            # node's translations / bending rotations stay with the shell.
+            "fix_shell_drilling": False,
             # Rigidity factor for the retained (non-released) DOFs on the
             # release element — must be much stiffer than the member it
             # terminates so the release does not soften the member.
@@ -514,6 +523,17 @@ class AnalysisBuilder(
             # ill-conditioning of stiff elastic links under PDelta pushover
             # (those fail to converge at the gravity stage).
             "rigid_link_mpc": False,
+            # ── SAP2000/ETABS/SAFE rigid LINK emission method ────────
+            # ``"mpc"`` (default) models a fully-rigid link as a real
+            # ``ops.rigidLink("beam")`` MPC — the same mechanism the BODY
+            # constraints and ``rigid_offset_method="mpc"`` offsets use.  A real
+            # MPC adds no stiffness, so it cannot create the ill-conditioning a
+            # very stiff elastic beam does.  ``"element"`` restores the previous
+            # stiff-beam representation.  The MPC path falls back to the stiff
+            # beam automatically when the link is not a clean rigid tie (a
+            # released DOF, a grounded or coincident link, or an endpoint
+            # already tied by another MPC).
+            "link_method": "mpc",
             # ── Elwood & Moehle column limit states (Phase 3) ─────────
             # Zero-length LimitState shear + axial springs in series with
             # the selected columns, mirroring the PEER 2003/01 §8.2.2

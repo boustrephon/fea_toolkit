@@ -12,12 +12,30 @@ from ..model.geometry import beam_load_to_nodal_loads, beam_moment_to_nodal_mome
 from ..model.load_protocol import expand_curve
 from ..model.sap_data import ShellSection
 from ..utils import g_from_units
-from ._runner_static import _normalise_frame_response
+from ._runner_static import _normalise_frame_response, _resolve_algorithm
 
 if TYPE_CHECKING:
     from .analysis_builder import AnalysisBuilder
 
 logger = logging.getLogger(__name__)
+
+
+def _resolve_pushover_algorithm(config: dict[str, Any]) -> str:
+    """Resolve the pushover lateral-stage algorithm (always nonlinear).
+
+    The lateral push is displacement-controlled with plastic hinges, so a
+    ``"Linear"`` / ``"auto"`` solver choice is invalid here: ``"auto"`` resolves
+    to ``"Newton"``, and an explicit ``"Linear"`` is coerced to ``"Newton"`` with
+    a warning (a direct solve would linearise every push step).
+    """
+    algo = _resolve_algorithm(config.get("solver_algorithm", "auto"), False)
+    if algo == "Linear":
+        logger.warning(
+            "solver_algorithm='Linear' is not valid for a pushover (the lateral "
+            "stage is always nonlinear); falling back to Newton."
+        )
+        return "Newton"
+    return algo
 
 
 class PushoverRunnerMixin:
@@ -635,7 +653,7 @@ class PushoverRunnerMixin:
         # empirical pass (P3) showed 1e-4/20 is NOT universally safe
         # (breaks the Duong flexure-only forceBeamColumn pushover).
         # Looser tolerances are an explicit per-model opt-in.
-        _algo = self.config.get("solver_algorithm", "Newton")
+        _algo = _resolve_pushover_algorithm(self.config)
         _test_type = self.config.get("solver_test_type", "NormDispIncr")
         _test_tol = self.config.get("solver_test_tol", 1e-4)
         _test_iter = self.config.get("solver_test_max_iter", 20)
@@ -1356,7 +1374,7 @@ class PushoverRunnerMixin:
         ops.sp(int(control_node_tag), dof, 1.0, _pat_tag)
 
         # ── Solver setup (Newton-only chain, as the static runner) ──
-        _algo = self.config.get("solver_algorithm", "Newton")
+        _algo = _resolve_pushover_algorithm(self.config)
         _test_type = self.config.get("solver_test_type", "NormDispIncr")
         _test_tol = self.config.get("solver_test_tol", 1e-4)
         _test_iter = self.config.get("solver_test_max_iter", 20)

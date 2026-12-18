@@ -39,6 +39,19 @@ def _uses_force_based_elements(config: dict[str, Any]) -> bool:
     ).lower() in _FORCE_BASED_ELEMENTS
 
 
+def _resolve_algorithm(algo: str, is_linear: bool) -> str:
+    """Resolve a ``solver_algorithm`` config value to a concrete OpenSees algorithm.
+
+    ``"auto"`` (the default) selects a single direct solve (``"Linear"``) when the
+    model is provably linear — mirroring SAP2000's linear static run — and the
+    iterative ``"Newton"`` chain otherwise.  Any explicit algorithm name passes
+    through unchanged.
+    """
+    if algo == "auto":
+        return "Linear" if is_linear else "Newton"
+    return algo
+
+
 # ── Mass-source load direction → global-Z (downward-positive) factor ──
 # SAP2000 defines the ``Gravity`` load direction as the negative global Z
 # ("down"), whereas a Global-``Z`` direction load is positive-up.  The MASS
@@ -137,6 +150,73 @@ def _mass_source_selection(mm) -> tuple[bool, bool]:
 class StaticRunnerMixin:
     """Static analysis execution, seismic mass derivation, and result extraction."""
 
+    def _model_is_linear(self) -> bool:
+        """Return True when the model is provably linear (constant stiffness matrix).
+
+        A linear model has a load-independent tangent stiffness ``K``, so a single
+        direct solve (``algorithm("Linear")``) is exact — the same thing SAP2000
+        does for a linear static run.  The check is deliberately conservative: it
+        returns False at the first hint of nonlinearity, because a false *linear*
+        verdict silently linearises a nonlinear model (wrong results), whereas a
+        false *nonlinear* verdict merely falls back to the iterative Newton chain
+        (safe, just slower — no worse than the pre-``Linear`` behaviour).
+        """
+        cfg = self.config
+        # Fiber sections introduce yielding stress-strain materials.
+        if cfg.get("create_fiber_sections", False):
+            return False
+        # Only the elastic beam-column has a constant (linear) stiffness; the
+        # fiber / force-based element types are nonlinear.
+        if (cfg.get("element_type", "elasticBeamColumn") or "").lower() != "elasticbeamcolumn":
+            return False
+        # Geometric nonlinearity (P-Delta / corotational) makes K
+        # configuration-dependent.
+        if cfg.get("geom_transf_type", "Linear") != "Linear":
+            return False
+        # Lumped / beam-with-hinges hinge springs use nonlinear backbone
+        # materials; the default "fiber" hinge model is elastic when the
+        # sections are elastic.
+        if cfg.get("hinge_model", "fiber") not in ("fiber", None):
+            return False
+        # Nonlinear link behaviour (isolators, friction, gaps, dampers).
+        if cfg.get("link_model", "elastic") != "elastic":
+            return False
+        # Layered (fiber-through-thickness) shell sections.
+        if getattr(self.mesh_model, "layered_shell_sections", None):
+            return False
+        # Nonlinear shear aggregation along the section (elastic aggregation is
+        # still linear, but it also requires force-based elements which already
+        # fail the element_type check above).
+        if cfg.get("aggregate_shear", False) == "nonlinear":
+            return False
+        # Rebar bond-slip springs at member ends.
+        if cfg.get("bond_slip", False):
+            return False
+        # Elwood-Moehle limit-state springs (axial + shear, in series).
+        if cfg.get("limit_state_columns", None):
+            return False
+        # Compression-only (elastic-no-tension) soil springs.
+        if cfg.get("soil_spring_compression_only", False):
+            return False
+        # RC joint shear-panel springs.  This is the last nonlinearity trigger,
+        # so the model is linear only when it is absent.
+        return not cfg.get("joint_shear_panel", None)
+
+    def _failure_diagnostics_text(self) -> str:
+        """Render the read-only failure diagnostics for a failed static solve.
+
+        Imported lazily and wrapped so a failure in the diagnostic itself can
+        never mask or compound the original convergence failure — the solve still
+        raises its ``RuntimeError`` with the plain message.
+        """
+        try:
+            from .diagnostics import diagnose_static_failure
+
+            return "\n\n" + diagnose_static_failure(self, mode="failed").render()
+        except Exception as exc:  # pragma: no cover — defensive
+            logger.warning("Failure diagnostics unavailable: %s", exc)
+            return ""
+
     def run_static_analysis(
         self,
         extract_reactions: bool = True,
@@ -212,7 +292,18 @@ class StaticRunnerMixin:
         test_type = sol_cfg.get("solver_test_type", sd["solver_test_type"])
         test_tol = sol_cfg.get("solver_test_tol", sd["solver_test_tol"])
         test_iter = sol_cfg.get("solver_test_max_iter", sd["solver_test_max_iter"])
-        algo = sol_cfg.get("solver_algorithm", sd["solver_algorithm"])
+        requested_algo = sol_cfg.get("solver_algorithm", sd["solver_algorithm"])
+        _is_linear = self._model_is_linear()
+        algo = _resolve_algorithm(requested_algo, _is_linear)
+        if algo == "Linear" and not _is_linear:
+            # Explicit "Linear" on a nonlinear model (auto would have picked
+            # Newton) — warn that the direct solve will linearise the response.
+            logger.warning(
+                "solver_algorithm='Linear' was requested for a nonlinear model "
+                "(fiber sections, P-Delta, nonlinear links/hinges or layered "
+                "shells); the direct solve will linearise the response.  Use "
+                "'auto' or 'Newton' for the nonlinear result."
+            )
         n_sub = sol_cfg.get("gravity_num_substeps", sd["gravity_num_substeps"])
 
         cs = sol_cfg.get("solver_constraints", sd["solver_constraints"])
@@ -238,7 +329,10 @@ class StaticRunnerMixin:
         # state determination (Duong flexure-shear benchmark, -2).
         _force_based = _uses_force_based_elements(sol_cfg)
         _algo_chain = [algo]
-        if not _force_based:
+        # A direct "Linear" solve has no iterative fallbacks: for a linear model
+        # it is exact, and for a singular model every iterative algorithm fails
+        # on the same singular matrix anyway.  The chain is left at ["Linear"].
+        if algo != "Linear" and not _force_based:
             if algo != "KrylovNewton":
                 _algo_chain.append("KrylovNewton")
             if algo != "NewtonLineSearch":
@@ -368,12 +462,14 @@ class StaticRunnerMixin:
                     applied_load_factor += quad_inc
 
         if ok != 0:
+            _diag = self._failure_diagnostics_text()
             raise RuntimeError(
-                f"Static analysis failed to converge after trying algorithms: {_algo_chain}"
+                f"Static analysis failed to converge after trying algorithms: {_algo_chain}{_diag}"
             )
 
         # Extract results
         result: dict[str, Any] = {}
+        result["solver_algorithm_used"] = algo
 
         # Nodal displacements
         result["nodal_displacements"] = {}
@@ -509,7 +605,9 @@ class StaticRunnerMixin:
                     "Gravity load/reaction mismatch: "
                     "applied fz=%.6e, "
                     "reaction fz=%.6e, "
-                    "Δ=%.6e (%.1f%%)",
+                    "Δ=%.6e (%.1f%%) — a large imbalance points to "
+                    "ill-conditioning (a wide stiffness contrast, e.g. a thin "
+                    "slab beside stiff links) or an unbalanced/missing restraint",
                     total_applied_fz,
                     total_reaction_fz,
                     delta,

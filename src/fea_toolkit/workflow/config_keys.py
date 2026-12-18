@@ -78,10 +78,29 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
     "apply_rigid_bodies": ParamSpec(
         True, bool, help="Apply SAP2000 BODY constraints as rigid links."
     ),
+    "link_method": ParamSpec(
+        "mpc",
+        str,
+        choices=("mpc", "element"),
+        help=(
+            "Model a fully-rigid link as a real rigidLink('beam') MPC ('mpc', "
+            "default — no stiffness, so no ill-conditioning) or as a very stiff "
+            "elastic beam ('element')."
+        ),
+    ),
     "fix_shell_only_base": ParamSpec(
         False,
         bool,
         help="Upgrade shell-only base nodes to full fixity during the build (model untouched).",
+    ),
+    "fix_shell_drilling": ParamSpec(
+        False,
+        bool,
+        help=(
+            "Constrain the drilling rotation (R3) of every shell-only node "
+            "(an area node with no frame) during the build, so the shell "
+            "stiffness matrix is not singular."
+        ),
     ),
     "simplify_distributed_loads": ParamSpec(
         False, bool, help="Decompose non-uniform member loads into uniform segments."
@@ -97,10 +116,13 @@ BUILDER_CONFIG_KEYS: dict[str, ParamSpec] = {
         ),
     ),
     "solver_algorithm": ParamSpec(
-        "Newton",
+        "auto",
         str,
-        choices=("Newton", "KrylovNewton", "ModifiedNewton", "NewtonLineSearch"),
-        help="Solution algorithm.",
+        choices=("auto", "Linear", "Newton", "KrylovNewton", "ModifiedNewton", "NewtonLineSearch"),
+        help=(
+            "Solution algorithm. 'auto' (default) resolves to a direct "
+            "'Linear' solve for provably-linear models and Newton otherwise."
+        ),
     ),
     "solver_test_type": ParamSpec(
         "NormDispIncr",

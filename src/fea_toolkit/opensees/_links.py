@@ -263,6 +263,46 @@ def _emit_friction_model(frn_tag, p):
 class LinkMixin:
     """Emit link (connection / isolator / damper) elements."""
 
+    # ── Rigid-link emission method ──────────────────────────────────
+    def _link_method(self) -> str:
+        """Resolve how fully-rigid links are carried onto the OpenSees model.
+
+        ``"mpc"`` (default) models a fully-rigid link as a real
+        ``ops.rigidLink("beam")`` MPC — no stiffness is added, so the link
+        cannot create the ill-conditioning a very stiff elastic beam does.
+        ``"element"`` restores the previous very-stiff ``elasticBeamColumn``
+        representation.  Mirrors :meth:`_rigid_offset_method` for frame-end
+        offsets.
+        """
+        method = self.config.get("link_method", "mpc")
+        if method not in ("mpc", "element"):
+            raise ValueError(f"Unknown link_method {method!r}; expected one of ('mpc', 'element').")
+        return method
+
+    def _link_mpc_conflict_nodes(self) -> set[str]:
+        """Node ids already tied by another MPC — a rigid link must not reuse them.
+
+        The ``Transformation`` constraint handler cannot chain a node that is a
+        ``rigidLink`` master/slave here and a slave of a diaphragm / BODY /
+        offset MPC elsewhere (the conflict silently degrades the domain).  A
+        fully-rigid link whose endpoint is already MPC-tied therefore falls back
+        to the stiff-element representation.
+        """
+        conflict: set[str] = set()
+        if self.config.get("apply_rigid_bodies", True):
+            for _name, node_ids, _dofs in (
+                getattr(self.mesh_model, "rigid_body_components", None) or []
+            ):
+                conflict.update(node_ids)
+        if self.config.get("rigid_diaphragms", None) is not False:
+            for _z, node_ids in getattr(self.mesh_model, "diaphragm_components", None) or []:
+                conflict.update(node_ids)
+        if self._rigid_offset_method() == "mpc":
+            for _lid, ni, nj, _tag in self._offset_rigid_links:
+                conflict.add(ni)
+                conflict.add(nj)
+        return conflict
+
     def _create_link_elements(self) -> None:
         links = getattr(self.mesh_model, "links", None) or []
         if not links:
@@ -272,6 +312,36 @@ class LinkMixin:
         model = self.config.get("link_model", "elastic")
         wen_model = self.config.get("wen_model", "steel02")
         rubber_model = self.config.get("rubber_model", "plasticity")
+        # ── Fully-rigid link emission method ────────────────────────
+        # ``link_method="mpc"`` (default) models a fully-rigid link as a real
+        # ``ops.rigidLink("beam")`` MPC; a real MPC adds no stiffness, so it
+        # cannot produce the ill-conditioning a very stiff elastic beam does.
+        # The MPC path is skipped — falling back to the stiff beam — for a link
+        # that is not a clean rigid tie (a released DOF, a grounded/coincident
+        # link, or an endpoint already tied by another MPC).
+        use_rigid_mpc = self._link_method() == "mpc"
+        mpc_conflict_nodes = self._link_mpc_conflict_nodes() if use_rigid_mpc else set()
+
+        # A pin link (translations Fixed, rotations Free) leaves the released
+        # DOFs of a link-only node with no stiffness anywhere — a mechanism.
+        # Warn once, naming the offending nodes, so a singular stiffness matrix
+        # is diagnosed at build time rather than as a diverging solver later.
+        from ..model.checks import link_release_mechanisms
+
+        mechs = link_release_mechanisms(self.mesh_model)
+        if mechs:
+            node_ids = [m["node_id"] for m in mechs]
+            logger.warning(
+                "link element(s) release DOFs that leave %d node(s) with no "
+                "stiffness — a mechanism that makes the stiffness matrix "
+                "singular (e.g. a 'rigid' link pinned against rotation at a "
+                "link-only node).  Restrain the freed rotations, connect the "
+                "node to a frame member, or fix the link's released DOFs.  "
+                "Nodes: %s%s",
+                len(node_ids),
+                ", ".join(node_ids[:10]),
+                "…" if len(node_ids) > 10 else "",
+            )
 
         try:
             max_ops_tag = max(ops.getEleTags(), default=0)
@@ -365,20 +435,22 @@ class LinkMixin:
                 logger.warning("link %s has no active DOFs — skipped", link.link_id)
                 continue
 
-            # A fully-rigid link is a true rigid connection.  ``twoNodeLink``
-            # does carry rotational directions 4–6, so it is a valid fallback,
-            # but a *separated* rigid link is preferred as a stiff
-            # ``elasticBeamColumn`` — the same rigid-section approach the
-            # frame-end offsets and RC-joint ties already use — which couples the
-            # translational and rotational DOFs and is genuinely rigid.  The beam
-            # path is only taken when a usable rigidity scale exists (a real
-            # scaled section, never the dimensionless E=A=I=1 placeholder); with
-            # no scale, or for a *coincident* rigid link (no I→J axis for that
-            # beam), the code falls through to the penalty-spring representation
-            # below.  The endpoint node records are looked up here for the rigid
-            # member's geometry; they were already resolved through the
-            # ``_node_tag_from_id`` checks above, so a missing record is the
-            # same skip as a missing node tag.
+            # A fully-rigid link is a true rigid connection.  With
+            # ``link_method="mpc"`` (the default) a separated rigid link is
+            # modelled as a real ``ops.rigidLink("beam")`` MPC — no stiffness is
+            # added, so it cannot cause the ill-conditioning a very stiff elastic
+            # beam does.  ``link_method="element"``, or a link that is not a
+            # clean rigid tie (a coincident link, or an endpoint already tied by
+            # another MPC), falls back to the stiff-beam representation below —
+            # the same rigid-section approach the frame-end offsets and RC-joint
+            # ties use.  The beam path is only taken when a usable rigidity scale
+            # exists (a real scaled section, never the dimensionless E=A=I=1
+            # placeholder); with no scale, or for a *coincident* rigid link (no
+            # I→J axis for that beam), the code falls through to the
+            # penalty-spring representation below.  The endpoint node records are
+            # looked up here for the rigid member's geometry; they were already
+            # resolved through the ``_node_tag_from_id`` checks above, so a
+            # missing record is the same skip as a missing node tag.
             if all(prop.fixed) and not grounded:
                 nd_i = self.mesh_model.nodes.get(link.node_i)
                 nd_j = self.mesh_model.nodes.get(link.node_j)
@@ -391,6 +463,20 @@ class LinkMixin:
                 dx = float(nd_j.x - nd_i.x)
                 dy = float(nd_j.y - nd_i.y)
                 dz = float(nd_j.z - nd_i.z)
+                if (
+                    use_rigid_mpc
+                    and math.hypot(dx, dy, dz) > 1e-12
+                    and link.node_i not in mpc_conflict_nodes
+                    and link.node_j not in mpc_conflict_nodes
+                ):
+                    # Real rigid-link MPC: node_i is the retained master, node_j
+                    # the eliminated slave.  A failed rigidLink call (e.g. an
+                    # endpoint already constrained) falls through to the beam.
+                    try:
+                        ops.rigidLink("beam", ni, j_tag)
+                        continue
+                    except Exception:
+                        pass
                 if math.hypot(dx, dy, dz) > 1e-12 and self._rigid_section_has_scale():
                     self._ensure_rigid_section()
                     vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)

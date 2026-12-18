@@ -73,7 +73,7 @@ class TestAnalysisDefaults:
     def test_linear_elastic_defaults_exist(self):
         d = dict(_LINEAR_ELASTIC_DEFAULTS)
         assert d["element_type"] == "elasticBeamColumn"
-        assert d["solver_algorithm"] == "Newton"
+        assert d["solver_algorithm"] == "auto"
 
     def test_pushover_steel_defaults_exist(self):
         d = dict(_PUSHOVER_STEEL_DEFAULTS)
