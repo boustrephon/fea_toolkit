@@ -474,9 +474,18 @@ class LinkMixin:
                     # endpoint already constrained) falls through to the beam.
                     try:
                         ops.rigidLink("beam", ni, j_tag)
-                        continue
                     except Exception:
                         pass
+                    else:
+                        # A successful rigid-link MPC ties both endpoints: record
+                        # them so a later link in this loop cannot reuse a
+                        # now-constrained node as another rigidLink master/slave
+                        # (the Transformation handler cannot chain overlapping
+                        # rigid-link MPCs).  That later link then takes the
+                        # existing element fallback below.
+                        mpc_conflict_nodes.add(link.node_i)
+                        mpc_conflict_nodes.add(link.node_j)
+                        continue
                 if math.hypot(dx, dy, dz) > 1e-12 and self._rigid_section_has_scale():
                     self._ensure_rigid_section()
                     vecxz = get_SAP_vecxz(np.array([dx, dy, dz]), 0.0)

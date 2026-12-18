@@ -2365,6 +2365,79 @@ def test_fully_rigid_link_defaults_to_rigid_link_mpc():
         ops.wipe()
 
 
+def test_rigid_link_chain_does_not_reuse_constrained_node_as_mpc_master():
+    """A fully-rigid 1→2→3 chain never makes node 2 a second rigidLink master.
+
+    The first link (1→2) is a ``rigidLink('beam')`` MPC that eliminates node 2;
+    the second link (2→3) must therefore fall back to the stiff-element
+    representation rather than re-using the now-constrained node 2 as a
+    rigidLink master (a chained MPC the Transformation handler cannot process).
+    """
+    import openseespy.opensees as ops
+
+    from fea_toolkit.model.sap_data import LinkElement, LinkProperty, RectangularSection
+
+    md = SAPModelData(
+        nodes={
+            "1": Node(node_id="1", node_tag=1, x=0.0, y=0.0, z=0.0),
+            "2": Node(node_id="2", node_tag=2, x=1.0, y=0.0, z=0.0),
+            "3": Node(node_id="3", node_tag=3, x=2.0, y=0.0, z=0.0),
+            "4": Node(node_id="4", node_tag=4, x=2.0, y=0.0, z=2.0),
+        },
+        restraints={"1": Restraint([1, 1, 1, 1, 1, 1])},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "S": RectangularSection(
+                name="S",
+                shape="Rectangular",
+                material="M",
+                A=0.01,
+                I33=1e-4,
+                I22=1e-4,
+                J=1e-4,
+            )
+        },
+        frame_elements={"F": FrameElement("F", 50, "3", "4")},
+        area_elements={},
+        frame_assignments={"F": "S"},
+        area_assignments={},
+        groups={},
+        frame_auto_mesh={},
+        link_connectivity=[
+            LinkElement(link_id="R1", node_i="1", node_j="2"),
+            LinkElement(link_id="R2", node_i="2", node_j="3"),
+        ],
+        link_assignments={"R1": "RIG", "R2": "RIG"},
+        link_properties={
+            "RIG": LinkProperty(name="RIG", link_type="Linear", ke=[0.0] * 6, fixed=[True] * 6)
+        },
+    )
+    try:
+        mm = preprocess_model(md, {"element_type": "elasticBeamColumn"})
+        ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn"})  # link_method="mpc"
+        ab.build_domain()
+        # R1 is the rigidLink MPC; R2 fell back to the stiff beam, so the rigid
+        # section was created and exactly two elements exist (frame F + rigid
+        # beam for R2) — not a second, conflicting rigidLink MPC.
+        assert getattr(ab, "_rigid_section_tag", None) is not None
+        assert len(ops.getEleTags()) == 2
+
+        # Solve-level: the chain must solve (no broken MPC chain / singularity).
+        ops.timeSeries("Linear", 1)
+        ops.pattern("Plain", 1, 1)
+        ops.load(4, 0.0, 0.0, -1000.0, 0.0, 0.0, 0.0)
+        ops.constraints("Transformation")
+        ops.numberer("RCM")
+        ops.system("BandGeneral")
+        ops.test("NormDispIncr", 1e-8, 30)
+        ops.algorithm("Linear")
+        ops.integrator("LoadControl", 1.0)
+        ops.analysis("Static")
+        assert ops.analyze(1) == 0
+    finally:
+        ops.wipe()
+
+
 def test_link_mpc_conflict_nodes_reports_mpc_tied_nodes():
     """A rigid link endpoint tied by a BODY/diaphragm/offset MPC is reported."""
     from fea_toolkit.model.sap_data import LinkElement, LinkProperty
