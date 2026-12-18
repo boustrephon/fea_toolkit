@@ -79,8 +79,10 @@ class NamedSelection:
     element_ids: list[str] = field(default_factory=list)
     node_ids: list[str] = field(default_factory=list)
     #: The verb/check that generated this selection (``None`` for a
-    #: user-authored selection).  Not serialised — it tracks ownership so a
-    #: re-run of a diagnostic check deletes only its own selections.
+    #: user-authored selection).  Serialised as *optional* metadata — only when
+    #: present — so a diagnostic check's ownership survives Save/Open; a
+    #: user-authored selection and any record written before ``source`` existed
+    #: stay unowned (``None``).
     source: Optional[str] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict:
@@ -88,14 +90,18 @@ class NamedSelection:
 
         The ``Selection`` is snapshotted field-by-field (not via ``to_string``)
         so an empty criterion list stays distinct from ``None`` — see
-        :func:`_selection_to_payload`.
+        :func:`_selection_to_payload`.  ``source`` is written only when it is
+        set, so a user-authored selection serialises without the key.
         """
-        return {
+        payload = {
             "name": self.name,
             "selection": _selection_to_payload(self.selection),
             "element_ids": list(self.element_ids),
             "node_ids": list(self.node_ids),
         }
+        if self.source is not None:
+            payload["source"] = self.source
+        return payload
 
     @classmethod
     def from_dict(cls, data: dict) -> "NamedSelection":
@@ -103,13 +109,15 @@ class NamedSelection:
 
         Accepts the field-payload form written by :meth:`to_dict` and, for
         documents written before that form existed, a bare expression string or
-        ``None``.
+        ``None``.  ``source`` is absent from older/user-authored records and
+        stays ``None`` there.
         """
         return cls(
             name=str(data.get("name", "")),
             selection=_selection_from_payload(data.get("selection")),
             element_ids=list(data.get("element_ids") or []),
             node_ids=list(data.get("node_ids") or []),
+            source=data.get("source"),
         )
 
 

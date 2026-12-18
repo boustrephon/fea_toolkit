@@ -10,6 +10,8 @@ import warnings
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any, Optional
 
+import numpy as np
+
 if TYPE_CHECKING:
     # Only referenced in the ``"DataFrame"`` string annotation below;
     # pandas stays a lazy (function-local) runtime import.
@@ -21,6 +23,7 @@ else:  # pragma: no cover - runtime branch
     # succeeds without importing pandas at module load time.
     DataFrame = Any
 
+from .geometry_core import link_orientation, polygon_unit_normal
 from .sap_data import (
     LINK_DOF_ORDER,
     SAPModelData,
@@ -96,6 +99,30 @@ def _constraint_is_supported(con) -> bool:
     return False
 
 
+#: BODY-constraint DOF flags, in OpenSees DOF order (1..6).
+_BODY_DOF_KEYS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
+
+
+def _constraint_flag(value) -> bool:
+    """Decode one authored constraint flag (``bool`` / ``int`` / Yes-No string).
+
+    A missing value defaults to enabled — the historic all-enabled behaviour.
+    """
+    if value is None:
+        return True
+    if isinstance(value, bool):
+        return value
+    if isinstance(value, (int, float)):
+        return bool(value)
+    return str(value).strip().lower() in ("yes", "true", "1")
+
+
+def _body_dof_flags(con: Any) -> list[bool]:
+    """Six enabled-DOF flags of a ``BODY`` constraint (missing → enabled)."""
+    data = getattr(con, "constraint_data", None) or {}
+    return [_constraint_flag(data.get(key)) for key in _BODY_DOF_KEYS]
+
+
 def _constraint_ties_translations(con) -> bool:
     """Whether a supported constraint couples all three translational DOFs.
 
@@ -117,17 +144,11 @@ def _constraint_ties_translations(con) -> bool:
         return False
     data = getattr(con, "constraint_data", None) or {}
 
-    def _flag(key: str) -> bool:
-        value = data.get(key)
-        if value is None:
-            return True
-        if isinstance(value, bool):
-            return value
-        if isinstance(value, (int, float)):
-            return bool(value)
-        return str(value).strip().lower() in ("yes", "true", "1")
-
-    return _flag("UX") and _flag("UY") and _flag("UZ")
+    return (
+        _constraint_flag(data.get("UX"))
+        and _constraint_flag(data.get("UY"))
+        and _constraint_flag(data.get("UZ"))
+    )
 
 
 def _supported_constraint_groups(md: Any) -> dict[str, list[str]]:
@@ -304,7 +325,7 @@ def _constraint_dofs(con: Any) -> list[bool]:
         return [False] * 6
     ctype = str(getattr(con, "constraint_type", "") or "").upper()
     if ctype == "BODY":
-        return [True] * 6
+        return _body_dof_flags(con)
     if ctype == "DIAPHRAGM":
         return [True, True, False, False, False, True]
     return [False] * 6
@@ -347,19 +368,87 @@ def _constraint_ties(md: Any) -> list[tuple[list[str], list[bool]]]:
     return ties
 
 
+# ── Shell / link local-to-global mapping helpers for the DOF census ──
+
+#: Thick shell elements (MITC) that carry Hughes–Brezzi drilling rotation.
+_THICK_SHELL_ELEMENTS = frozenset({"ShellMITC4", "ASDShellQ4", "ASDShellT3"})
+#: Thin shell elements (DKT) whose drilling rotation is a null DOF.
+_THIN_SHELL_ELEMENTS = frozenset({"ShellDKGQ", "ShellDKGT", "ShellNLDKGQ", "ShellNLDKGT"})
+
+
+def _area_shell_supplies_drilling(sec, props, is_layered: bool) -> Optional[bool]:
+    """Whether an area's resolved shell element carries drilling rotation.
+
+    Returns ``True`` for a thick (MITC) shell, ``False`` for a thin (DKT)
+    shell, and ``None`` for a loads-only area (no shell element, hence no shell
+    stiffness).  Mirrors ``shell_families.resolved_shell_element`` /
+    ``shell_family`` without a cross-subpackage import — this module stays
+    OpenSees-free.
+    """
+    if sec is None:
+        return None
+    explicit = getattr(props, "element_type", None) if props is not None else "auto"
+    if explicit is None:
+        return None  # loads-only area
+    if explicit in _THICK_SHELL_ELEMENTS:
+        return True
+    if explicit in _THIN_SHELL_ELEMENTS:
+        return False
+    if is_layered:
+        return False  # the nonlinear DKT family is thin
+    st = (getattr(sec, "shell_type", None) or "").lower()
+    return "thick" in st
+
+
+def _area_normal(area, nodes) -> Optional[Any]:
+    """Unit normal of an area's corners, or ``None`` when unresolved."""
+    pts = []
+    for nid in getattr(area, "node_ids", None) or []:
+        nd = nodes.get(nid)
+        if nd is None:
+            return None
+        pts.append((nd.x, nd.y, nd.z))
+    return polygon_unit_normal(pts)
+
+
+def _link_dof_to_global(link, nodes) -> Optional[list[list[int]]]:
+    """Map a link's six local DOFs to the global DOF indices each supplies.
+
+    Local DOFs 1–3 are translations along the link's ``(vx, vy, vz)`` axes and
+    DOFs 4–6 the rotations about them; each maps to the global translation /
+    rotation DOFs whose corresponding axis has a nonzero component.  Returns
+    ``None`` when the orientation is unresolved — the caller then falls back to
+    the identity mapping, which preserves the axis-aligned behaviour (an
+    X-aligned axial link supplies global X stiffness).
+    """
+    orient = link_orientation(link, nodes)
+    if orient is None:
+        return None
+    vx, vy, vz = orient
+    mapping: list[list[int]] = []
+    for axis in (vx, vy, vz):
+        mapping.append([j for j in range(3) if abs(axis[j]) > 1e-9])
+    for axis in (vx, vy, vz):
+        mapping.append([j + 3 for j in range(3) if abs(axis[j]) > 1e-9])
+    return mapping
+
+
 def _node_dof_stiffness(md: Any) -> dict[str, list[bool]]:
     """Per-node six-DOF stiffness census (``True`` = some source supplies stiffness).
 
     DOF order is ``U1..R3`` (indices 0..5).  A frame element supplies all six
     DOFs; a shell supplies the three translations and the two bending rotations
-    but **not** the drilling rotation (R3, index 5); a link supplies the DOFs it
-    ties (``fixed``) or springs (``ke``); a joint spring supplies its nonzero
-    stiffness components; a supported ``BODY`` constraint ties all six, a Z-axis
-    ``DIAPHRAGM`` the in-plane DOFs.  Member-end *frame releases* are not
-    subtracted — they are authored in member-local axes, which a static census
-    cannot map to global DOFs without the element orientation — so a node whose
-    only rotational stiffness comes from a released member end is
-    *under*-reported (a missed mechanism), never over-reported.
+    — a **thick** MITC shell also carries its Hughes–Brezzi drilling rotation,
+    while a **thin** DKT shell leaves the drilling (about the area's local
+    normal) null; a link supplies the global DOFs its local ``fixed``/``ke``
+    directions map onto (an X-aligned axial link supplies global X); a joint
+    spring supplies its nonzero stiffness components; a supported ``BODY``
+    constraint ties its authored DOFs, a Z-axis ``DIAPHRAGM`` the in-plane
+    DOFs.  Member-end *frame releases* are not subtracted — they are authored
+    in member-local axes, which a static census cannot map to global DOFs
+    without the element orientation — so a node whose only rotational stiffness
+    comes from a released member end is *under*-reported (a missed mechanism),
+    never over-reported.
 
     Mirrors SAP2000's "active vs null degree-of-freedom" classification: a DOF
     with no contributor here is a null DOF the OpenSees domain leaves free.
@@ -381,15 +470,45 @@ def _node_dof_stiffness(md: Any) -> dict[str, list[bool]]:
             if nid in stiff:
                 stiff[nid] = [True] * 6
 
-    for area in (getattr(md, "area_elements", None) or {}).values():
+    area_assignments = getattr(md, "area_assignments", None) or {}
+    area_props = getattr(md, "area_element_properties", None) or {}
+    layered = getattr(md, "layered_shell_sections", None) or {}
+    sections = getattr(md, "sections", None) or {}
+    for aid, area in (getattr(md, "area_elements", None) or {}).items():
         if getattr(area, "inactive", False):
             continue
         if getattr(area, "null", False) or getattr(area, "opening", False):
             continue
+        sec_name = area_assignments.get(aid, "")
+        sec = sections.get(sec_name)
+        if sec is None:
+            continue  # no section → no shell stiffness (mirrors the builder)
+        drilling = _area_shell_supplies_drilling(sec, area_props.get(aid), sec_name in layered)
+        if drilling is None:
+            continue  # loads-only area (mass but no shell stiffness)
         for nid in getattr(area, "node_ids", None) or []:
-            if nid in stiff:
-                for i in (0, 1, 2, 3, 4):
+            if nid not in stiff:
+                continue
+            for i in (0, 1, 2):
+                stiff[nid][i] = True
+            if drilling:
+                # Thick (MITC) shells carry Hughes–Brezzi drilling, so all
+                # three rotations are supplied — index 5 is not automatically
+                # null.
+                for i in (3, 4, 5):
                     stiff[nid][i] = True
+            else:
+                # Thin (DKT) shells leave the drilling rotation (about the
+                # local normal) null.  Mark the two bending rotations only;
+                # when the normal cannot be resolved, conservatively fall back
+                # to the legacy horizontal-shell assumption (R3 = index 5).
+                drill_idx = 5
+                normal = _area_normal(area, nodes)
+                if normal is not None:
+                    drill_idx = int(np.argmax(np.abs(normal))) + 3
+                for i in (3, 4, 5):
+                    if i != drill_idx:
+                        stiff[nid][i] = True
 
     link_props = getattr(md, "link_properties", None) or {}
     link_assigns = getattr(md, "link_assignments", None) or {}
@@ -401,12 +520,20 @@ def _node_dof_stiffness(md: Any) -> dict[str, list[bool]]:
             continue
         fixed = getattr(prop, "fixed", None) or [False] * 6
         ke = getattr(prop, "ke", None) or [0.0] * 6
+        # Link DOFs are authored in the link's local axes (1..3 translations,
+        # 4..6 rotations); map each to the global DOFs it supplies so a
+        # non-axis-aligned link's axial (local-1) stiffness lands on the right
+        # global translation rather than always global X.  An unresolved
+        # orientation falls back to the identity (axis-aligned) mapping.
+        dof_map = _link_dof_to_global(link, nodes)
         for nid in (getattr(link, "node_i", None), getattr(link, "node_j", None)):
             if not nid or nid not in stiff:
                 continue
             for i in range(6):
                 if fixed[i] or (ke[i] or 0.0) > 0.0:
-                    stiff[nid][i] = True
+                    targets = dof_map[i] if dof_map is not None else [i]
+                    for g in targets:
+                        stiff[nid][g] = True
 
     for js in getattr(md, "joint_springs", None) or []:
         nid = getattr(js, "node_id", None)
@@ -478,17 +605,23 @@ def link_release_mechanisms(md: Any) -> list[dict[str, Any]]:
             continue
         fixed = getattr(prop, "fixed", None) or [False] * 6
         ke = getattr(prop, "ke", None) or [0.0] * 6
+        # ``released`` holds *local* DOF indices; map them to the global DOFs
+        # the stiffness census covers so a released local DOF is matched
+        # against the right global free-DOF mask.
         released = [i for i in range(6) if not fixed[i] and (ke[i] or 0.0) <= 0.0]
         if not released:
             continue
+        dof_map = _link_dof_to_global(link, nodes)
         for nid in (getattr(link, "node_i", None), getattr(link, "node_j", None)):
             if not nid or nid not in stiff:
                 continue
             for i in released:
-                if not stiff[nid][i]:
-                    key = (nid, i)
-                    released_by.setdefault(key, set()).add(getattr(link, "link_id", "?"))
-                    prop_names.setdefault(key, getattr(prop, "name", "?"))
+                targets = dof_map[i] if dof_map is not None else [i]
+                for g in targets:
+                    if not stiff[nid][g]:
+                        key = (nid, g)
+                        released_by.setdefault(key, set()).add(getattr(link, "link_id", "?"))
+                        prop_names.setdefault(key, getattr(prop, "name", "?"))
 
     by_node: dict[str, set[int]] = {}
     for nid, dof in released_by:
@@ -664,10 +797,11 @@ def null_dof_nodes(md: Any) -> list[dict[str, Any]]:
 
     The generalisation of :func:`link_release_mechanisms`: instead of only the
     DOFs a *link* releases, report every node DOF with no stiffness contributor
-    — a shell's drilling rotation (``R3``, which ``ShellMITC4`` does not carry),
-    a member-end release, a missing support, a link-only pin.  Each is a null
-    DOF that makes the stiffness matrix singular (or near-singular, surfacing
-    as a diverging solver).
+    — a thin shell's drilling rotation (about the area's local normal, which
+    ``ShellDKGQ``/``ShellDKGT`` do not carry — ``ShellMITC4``/``ASDShellQ4``
+    do), a member-end release, a missing support, a link-only pin.  Each is a
+    null DOF that makes the stiffness matrix singular (or near-singular,
+    surfacing as a diverging solver).
 
     Args:
         md: Parsed model data (``SAPModelData`` or ``MeshModel``).

@@ -573,6 +573,12 @@ def split_elements(
                 if t_raw < 0.0 or t_raw > 1.0:
                     continue
                 t = compute_t_location(coord, a, b)
+                # Exclude a joint projected at a frame endpoint (``t`` at the
+                # boundary): a coincident endpoint node is handled by node
+                # merging/tying upstream, never a zero-length child here.  This
+                # mirrors the AtFrames guard's strictly-interior boundary.
+                if t <= t_tol or t >= 1.0 - t_tol:
+                    continue
                 # Omit splits inside a rigid end zone (see the AtFrames note).
                 if has_rigid_zone and not (t_i + t_tol < t < t_j - t_tol):
                     _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"joint {nid!r}")
@@ -588,15 +594,32 @@ def split_elements(
                     new_dist_loads.append(ld)
             continue
 
-        # Sort intermediate by t, then deduplicate by t within tolerance
+        # Sort intermediate by t, then deduplicate *coincident* nodes — a node
+        # at the same location, not merely the same parametric station.  Two
+        # distinct joints connected to attached frames that happen to project
+        # to nearly the same ``t`` must both survive, or the dropped node's
+        # frame reference goes stale.
         intermediate.sort(key=lambda x: x[1])
         deduped = []
         prev_t = None
+        prev_coord = None
         for nid, t in intermediate:
-            if prev_t is not None and abs(t - prev_t) <= t_tol:
-                continue  # skip — already have a node at this t
+            coord = node_coords[nid]
+            if (
+                prev_t is not None
+                and prev_coord is not None
+                and abs(t - prev_t) <= t_tol
+                and math.hypot(
+                    coord[0] - prev_coord[0],
+                    coord[1] - prev_coord[1],
+                    coord[2] - prev_coord[2],
+                )
+                <= tol
+            ):
+                continue  # a coincident duplicate of the retained node
             deduped.append((nid, t))
             prev_t = t
+            prev_coord = coord
         intermediate = deduped
 
         t_locs = [t for _, t in intermediate]
