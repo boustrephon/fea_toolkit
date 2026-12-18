@@ -66,6 +66,7 @@ Legend: ● have a real benchmark · ◐ exercised vs synthetic/semi-analytical 
 | Melo full-scale RC joint (C-noSLT, Joint3D) | beam-column joint · pushover | T3 | ⚠️ | [melo_joint_benchmark.md](melo_joint_benchmark.md) | `test_melo_joint.py` |
 | Melo full-scale RC joint + slab (C1/C-EC8, Joint3D) | beam-column joint · pushover | T3 | ⚠️ | [melo_slab_joint_benchmark.md](melo_slab_joint_benchmark.md) | `test_melo_slab_joint.py` |
 | RC wall pushover (LayeredShell + MVLEM) | shear wall · pushover | — | ✅ | [mvlem_wall_analysis.md](mvlem_wall_analysis.md), [shell_support.md](shell_support.md) | `test_wall_pushover.py` |
+| Orthotropic shell plate (one-way deck, `ElasticOrthotropic`) | shell · static | T1 | ✅ | [shell_support.md](shell_support.md) | `test_orthotropic_shell.py` |
 | E-Defense 5-storey base-isolated frame (LRB-CLB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_lrb_benchmark.md](e_defense_lrb_benchmark.md) | `test_e_defense_lrb.py` |
 | E-Defense 5-storey base-isolated frame (TPB) | base-isolated steel moment frame · modal/NLTHA | T4 | ⚠️ | [e_defense_tpb_benchmark.md](e_defense_tpb_benchmark.md) | `test_e_defense_tpb.py` |
 

@@ -58,6 +58,7 @@ published or shared.**
 | `pandas` (`[report]`) | BSD-3-Clause | optional |
 | `imageio` | BSD-2-Clause | optional |
 | `h5py` | BSD-3-Clause | optional |
+| `PyNiteFEA` (`[pynite]`) | MIT | optional — independent MIT-licensed verification solver |
 
 ## GPL source-offer
 

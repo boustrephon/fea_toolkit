@@ -379,6 +379,28 @@ Ritz frequencies are upper bounds (periods lower bounds).
 `workflow/verbs/ritz.py` + `workflow/registry.py`; `tests/test_ritz.py`;
 `tests/test_benchmark_shear_building.py` / `test_benchmark_cantilever.py` (validation).
 
+#### P69 — Orthotropic shell stiffness (anisotropic stiffness modifiers)
+
+Source: `docs/shell_support.md` → *Orthotropic shell section*; the FSP2
+`M22Mod = 0.001` one-way deck (a parsed fixture in `tests/test_parser.py`).
+
+**Status: ✅ Landed (2026-12-18).**  Anisotropic `ShellSection.stiffness_modifiers`
+(`M11Mod ≠ M22Mod` / `F11Mod ≠ F22Mod`) are now honoured: `is_orthotropic_section()`
+detects them and `_create_single_shell_section()` emits a three-layer
+`LayeredShell` of one `ElasticOrthotropic` material, driven by the bending
+modifiers (falling back to the membrane modifiers), with the directional
+bending stiffness reproduced exactly (the `(1-vxy·vyx)` → `(1-ν²)` correction).
+The Tcl export mirrors it, B2 no longer flags orthotropy, and
+`tests/test_orthotropic_shell.py` covers the round-trip, the one-way mechanism
+and the build path.  **Known limitation** (documented in `shell_support.md`):
+OpenSees couples a shell's membrane and bending stiffness through one set of
+material moduli, so the membrane becomes orthotropic too — full SAP-style
+membrane/bending decoupling needs a custom section.
+
+**Phase 2 (deferred).**  Fully anisotropic membrane (`F11Mod ≠ F22Mod`) or
+independent membrane+bending orthotropy — a custom section, or a
+rib-geometry-derived effective plate.
+
 #### P53 — Material coverage beyond steel: masonry (incl. infill) and timber analysis + capacity
 
 Source: `docs/philosophy.md` → "One principle, several materials";

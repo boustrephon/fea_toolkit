@@ -10,6 +10,36 @@ category: [archive]
 > [`_pending_work.md`](../_pending_work.md) on 2026-10-27.  Nothing here is
 > open work; the live plan lives in `_pending_work.md`.
 
+## DONE (2026-12-18 — orthotropic shell stiffness P69)
+
+#### Orthotropic shell stiffness — P69 (2026-12-18)
+
+Anisotropic `ShellSection.stiffness_modifiers` (`M11Mod ≠ M22Mod` / `F11Mod ≠
+F22Mod`) are now honoured rather than flagged.  `opensees/shell_families.py`
+gained `is_orthotropic_section()` (the predicate) and
+`orthotropic_plate_constants(E, nu, modifiers)` (the modifier → nine
+`ElasticOrthotropic` constants mapping, with the `(1-vxy·vyx)` → `(1-ν²)`
+correction so the directional bending stiffness is exact); `_create_single_shell_section()`
+branches to a new `_create_orthotropic_shell_section()` that emits a
+three-layer `LayeredShell` of one `ElasticOrthotropic` material at the bending
+thickness; `recorder.py` mirrors the branch in the Tcl export;
+`diagnostics.py` B2 no longer flags orthotropy; and the typings stub documents
+`ElasticOrthotropic`.  Tests: `tests/test_orthotropic_shell.py` (round-trip,
+one-way mechanism, build path) and `tests/test_diagnostics.py` (B2 no longer
+flags orthotropy).
+
+**Known limitation (documented in `shell_support.md` → *Orthotropic shell
+section*).**  OpenSees's stock shell sections couple membrane and bending
+stiffness through one set of material moduli, so the directional modifiers
+scale both — the membrane becomes orthotropic too.  A SAP2000 shell with an
+isotropic membrane and directional bending (the FSP2 `M22Mod = 0.001` one-way
+deck) is therefore reproduced exactly in bending but only approximately in
+membrane; full SAP-style decoupling needs a custom section (Phase 2, deferred).
+
+Also fixed a stale assertion in `tests/test_parser.py::test_create_single_shell_section`
+(the `EpModifier` argument had been added to the emitted `ElasticMembranePlateSection`
+call but the spy assertion still expected the old 4-arg form).
+
 ## DONE (2026-12-17 — planning-spine refresh: landed P-items relocated + the 12-15→12-17 tranche)
 
 Relocated from `_pending_work.md` on 2026-12-17.  The near-term physics/feature

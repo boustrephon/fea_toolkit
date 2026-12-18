@@ -1,20 +1,26 @@
 # fea_toolkit
 
-A toolkit for importing, analysing, and visualising structural
-engineering models.  Parses SAP2000 `.s2k`, ETABS `.e2k` / `.$et` and
-CSi SAFE `.f2k` / `.$sf` text models, builds OpenSees models for
-structural analysis, and exports to Rhino 3-D for visualisation and
-Grasshopper workflows.
+`fea_toolkit` is a toolkit for importing, analysing, and visualising structural
+engineering models.  It reads SAP2000 (`.s2k` / `.$2k`), ETABS (`.e2k` /
+`.$et`) and CSi SAFE (`.f2k` / `.$sf`) text exports — and a limited subset of
+OpenSees Tcl model scripts (SAC-style elastic plane frames; see
+[docs/tcl_import.md](docs/tcl_import.md)) — into one data model, builds
+OpenSees models for linear-static, modal, response-spectrum, pushover and
+nonlinear time-history analysis, and exports to [Rhino 8](docs/rhino_export.md)
+for 3-D visualisation and Grasshopper workflows.  A desktop [GUI](docs/gui.md)
+(`fea-gui`, optional) wraps the same pipeline.
 
 
 ## Project Summary
 
 ### Overview
 
-The goal is to create a Python package `fea_toolkit` that:
+The Python package `fea_toolkit` provides:
 
-- Parses SAP2000 `.s2k`, ETABS `.e2k` / `.$et`, and CSi SAFE `.f2k` / `.$sf`
+- Parses SAP2000 `.s2k` / `.$2k`, ETABS `.e2k` / `.$et`, and CSi SAFE `.f2k` / `.$sf`
   files into a common intermediate data model (`SAPModelData`).
+- Imports a limited subset of OpenSees Tcl model scripts (SAC-style elastic
+  plane frames) into the same data model.
 - Enriches section properties using a manufacturer database.
 - Splits frame elements at joints (and optionally at frame intersections)
   with parent‑child tracking.
@@ -30,6 +36,8 @@ The goal is to create a Python package `fea_toolkit` that:
   only in tests, never in the main workflow.
 - **Exports to Rhino 8** for 3-D visualisation with lightweight extrusion
   solids, section-based layers, and FEA metadata for Grasshopper.
+- Ships a desktop **GUI** (`fea-gui`, an optional `[gui]` extra) wrapping the
+  same pipeline — see [docs/gui.md](docs/gui.md).
 
 ### Design philosophy
 
@@ -165,35 +173,40 @@ the "Package tree (abbreviated)" section below for the full subpackage list
 ├── data/                     # (private) section_dict.pkl
 ├── examples/                 # [`examples/README.md`](examples/README.md)
 ├── src/fea_toolkit/
-│   ├── __init__.py
+│   ├── __init__.py           # Public API (lazy re-exports)
+│   ├── report.py             # generate_report() orchestration
+│   ├── spectrum.py           # ResponseSpectrum + GB 50011 / EC8 / IEC builders
+│   ├── seismic.py            # Ground-motion / spectrum input library
+│   ├── utils.py              # Re-export facade (unit scaling, load inference, CQC)
+│   ├── analysis/             # Type-specific analyses (linear, static, modal, RS, pushover, NL dynamic)
+│   ├── benchmarks/           # Paper-backed benchmark builders + catalogue
+│   ├── capacity/             # Code-specified member capacities (GB 50010, ASCE 41, …)
+│   ├── gui/                  # Qt desktop app (optional [gui] extra, Python 3.10+)
 │   ├── io/
-│   │   ├── s2k_parser.py     # SAP2000Parser with string IDs, numeric tags
+│   │   ├── s2k_parser.py     # SAP2000Parser (string IDs, numeric tags)
+│   │   ├── e2k_parser.py     # ETABSParser
+│   │   ├── f2k_parser.py     # SAFEF2KParser / SAFEDBParser
+│   │   ├── tcl_importer.py   # parse_tcl_model() — limited Tcl model import
+│   │   ├── model_loader.py   # load_model_data() multi-format loader
 │   │   ├── npz_writer.py     # Analysis results → NPZ archives
-│   │   ├── npz_reader.py     # NPZ / HDF5 readers (unified, auto-detect)
-│   │   ├── unified_writer.py # Combined NPZ/HDF5 writer
-│   │   ├── model_codec.py    # Lossless dataclass ⟷ JSON codec (round-trip)
-│   │   ├── stage_writer.py   # Self-describing model-stage file (SAP + mesh)
-│   │   ├── stage_reader.py   # read_model_stages() lossless round-trip
+│   │   ├── npz_reader.py     # NPZ / HDF5 readers
 │   │   ├── results_schema.py # NPZ key layout + SCHEMA_VERSION
-│   │   ├── report.py         # pandas summary tables
-│   │   └── helper.py         # File‑chooser utilities (tkinter/macOS)
+│   │   └── report.py         # pandas summary tables
+│   ├── mesh/                 # Mesh quality checks + Gmsh remeshing (optional)
 │   ├── model/
-│   │   ├── sap_data.py       # Dataclasses: Node, FrameElement, LoadPattern, JointLoad, FrameDistributedLoad, SAPModelData, and others
-│   │   ├── sections.py       # SectionLibrary with unit conversion (mm/in)
+│   │   ├── sap_data.py       # Dataclasses: Node, FrameElement, SAPModelData, …
+│   │   ├── sections.py       # SectionLibrary (unit conversion)
 │   │   ├── mesh_model.py     # Frozen post-preprocessor topology
-│   │   ├── source_resolver.py # SAPModelData / MeshModel / AnalysisBuilder / stage-file → ResolvedSource
-│   │   └── geometry.py       # SpatialGrid, point_on_segment, trapezoidal_force_split, split_elements (joint splitting + load redistribution)
+│   │   ├── selection.py      # Selection filter (AND/OR semantics)
+│   │   └── geometry.py       # SpatialGrid, split_elements, load redistribution
 │   ├── opensees/
 │   │   ├── preprocessor.py   # Preprocessor: topology mutations → MeshModel
-│   │   ├── analysis_builder.py  # AnalysisBuilder: OpenSees domain + analysis execution
-│   │   └── builder.py        # Tcl export functions (export_model_to_tcl, etc.)
-│   └── rhino/
-│       ├── __init__.py       # Public API (RhinoImporter)
-│       ├── colors.py         # SAP2000 colour conversion
-│       ├── groups.py         # Rhino group creation
-│       ├── importer.py       # Main RhinoImporter orchestrator
-│       ├── layers.py         # Section-based layer hierarchy
-│       └── geometry.py       # Centreline + extrusion geometry
+│   │   ├── analysis_builder.py  # AnalysisBuilder: OpenSees domain + analysis
+│   │   └── builder.py        # Tcl export functions
+│   ├── plotting/             # PyVista/Matplotlib visualisation (backend-agnostic)
+│   ├── pynite/               # PyNite verification backend (optional, Python 3.11+)
+│   ├── rhino/                # Rhino 8 export (layers, colouring, extrusions)
+│   └── workflow/             # Declarative recipes: steps.py, registry.py, verbs/
 ├── tests/                    # pytest suite — [`tests/README.md`](tests/README.md)
 ├── pyproject.toml
 └── README.md
@@ -225,28 +238,25 @@ the "Package tree (abbreviated)" section below for the full subpackage list
 | **Connectivity Diagnostics** | ✅ Complete | `check_model_connectivity()` (orphan nodes, shell-only base, floating sub-structures), `check_split_connectivity()` (zero-length elements), `check_mesh_connectivity()` (unrestrained mesh), `diagnose_singularity()` (tree-plot distribution). |
 | **Self-Weight Consistency** | ✅ Complete | `check_self_weight_consistency()` — compares analytical self-weight (element volumes × material unit weight) against applied load-pattern multipliers. |
 | **Model Export to Tcl** | ✅ Complete | `export_model_to_tcl()` — direct SAPModelData → Tcl script for standalone OpenSees execution; `RecordingOpenSees` proxy captures all `ops.*` calls as Python/Tcl; `xara_build()` classmethod for Xara/OpenSeesRT workflow. |
+| **Tcl Model Import** | ✅ Complete | `parse_tcl_model()` (`io/tcl_importer.py`) — imports a limited subset of OpenSees Tcl model scripts (SAC-style elastic plane frames: `model`/`node`/`fix`/`mass`/`set`/`geomTransf`/`element elasticBeamColumn`/`pattern Plain {load}`), lifted 2-D → planar 3-D. See [`docs/tcl_import.md`](docs/tcl_import.md). |
 | **Mesh Quality Checks** | ✅ Complete | `mesh/checks.py` — aspect ratios, skew, flatness diagnostics for quad shell elements. |
 | **Constrained Remeshing** | ✅ Complete | `mesh/remesh.py` — Gmsh-based constrained quadrilateral remeshing with line constraints from frame edges. |
 | **Shell Openings (Exact Cut-Out)** | ⚠️ Partial | `cut_cell` trims structured shell meshes around openings (conforming hole, boundary-node reuse) only for host areas with an enabled mesh assignment (`auto_mesh=True`, positive `max_size`); CSI `Type` → thin/thick shell family selection (`ShellDKGQ`/`ShellDKGT`, `ASDShellQ4`/`ASDShellT3`); openings filtered from the viewer's filled shells. See [`docs/shell_openings.md`](docs/shell_openings.md). |
 | **NDMaterial / LayeredShell** | ✅ Complete | Data model for nonlinear shear walls: `NDMaterial` (uniaxial/multiaxial), `LayeredShellSection`, `ShellFiberLayer` — parsed from SAP2000 area sections. |
 | **Backend-Agnostic Viewer** | ✅ Complete | `ModelViewer` + `RenderBackend` abstraction — renders via PyVista or exports to standalone HTML. `plot_interactive_viewer()` adds radio buttons, sliders, click-to-inspect. |
 | **NPZ/H5 Rhino Colouring** | ✅ Complete | `apply_results()`, `colour_from_npz()`, `colour_shells_from_results()`, `create_deformed_geometry()` — colour frames/shells and overlay deformed shapes from `.npz`/`.h5` results or stage files. `colour_members=False` keeps the Mesh geometry in its section/layer colours; `scale_mode="stepped"` colours by discrete bands; `clip_pct` clips the scale to the inner percentiles so outliers don't wash the bulk out. |
-| **Brace Buckling (Approach A)** | ✅ Implemented | Subdivided element with imperfection + `Corotational`. |
-| **Brace Buckling (Approach B)** | ✅ Implemented | Truss + `Hysteretic` material — robust for pushover. |
-| **Brace Fatigue** | ✅ Implemented | `Fatigue` material wrapper for cyclic degradation. |
+| **Brace Buckling (Approach A)** | ✅ Implemented | Subdivided element with sinusoidal imperfection + `Corotational` geometry. Converges for pushover with HingeRadau integration. |
+| **Brace Buckling (Approach B)** | ✅ Implemented | Truss element with `Hysteretic` material (asymmetric tension/compression) — numerically robust. |
+| **Brace Fatigue** | ✅ Implemented | Optional `Fatigue` material wrapper for cyclic degradation (`brace_fatigue` config). |
 | **Load Handling** | ✅ Complete | Supports uniform and linear/trapezoidal distributed loads in global (gravity, X, Y, Z) and member-local (LocalX/LocalY/LocalZ) directions; projects global directions onto local axes using `get_SAP_vecxz`; handles split loads. |
 | **Parent‑Child Tracking** | ✅ Complete | Each split element stores `parent_id`, `child_ids`, `t_locations`; inactive flag prevents building of parent. |
 | **Unit Conversion** | ✅ Complete | `SectionLibrary` converts lengths, areas, inertias between `in` and `mm` based on catalogue metadata. |
 | **Rhino 3-D Export** | ✅ Complete | Full Rhino 8 module (`fea_toolkit.rhino`): centreline geometry (points/lines/Breps) and lightweight Extrusion solids (I/Box/Pipe/Channel/Rect/Circular) with section-based layers, FEA metadata (UserStrings), SAP group → Rhino group mapping, and joint colour-coding by restraint. See [`docs/rhino_export.md`](docs/rhino_export.md). |
-| **Brace Buckling (Approach A)** | ✅ Implemented | Subdivided element with sinusoidal imperfection + `Corotational` geometry. Converges for pushover with HingeRadau integration. |
-| **Brace Buckling (Approach B)** | ✅ Implemented | Truss element with `Hysteretic` material (asymmetric tension/compression) — numerically robust. |
-| **Brace Fatigue** | ✅ Implemented | Optional `Fatigue` material wrapper for cyclic degradation. |
-| **Pytest Suite** | ✅ Passing | [211 tests](tests/README.md): dataclass construction, geometry utilities, section enrichment, modal/RS/pushover analysis, CSM, brace buckling (Euler + eigenvalue FEA benchmark), parser, Rhino colour + layer utilities. |
+| **Pytest Suite** | ✅ Passing | [≈4,600 tests](tests/README.md): dataclass construction, geometry utilities, section enrichment, modal/RS/pushover analysis, CSM, brace buckling (Euler + eigenvalue FEA benchmark), parser, Rhino colour + layer utilities. |
 | **Load Cases (SAP2000)** | ✅ Complete | `get_load_cases()` parses LOAD CASE DEFINITIONS, CASE - RESPONSE SPECTRUM (general + load assignments), CASE - MODAL, CASE - STATIC into `LoadCase.case_data`. |
 | **Auto Load Data** | ✅ Complete | AUTO SEISMIC and AUTO WIND tables are parsed and attached to `LoadPattern.auto_data`. |
 | **Material Damping** | ✅ Complete | Damping parameters from MATERIAL PROPERTIES 06 are captured in `Material.extra`. |
 | **Area Element Mass** | ✅ Complete | `compute_seismic_masses()` now includes area element self-weight, area gravity loads (MultiplierZ), and area uniform loads. |
-| **Brace Fatigue** | ✅ Complete | Optional `Fatigue` material wrapper for cyclic degradation (`brace_fatigue` config). |
 
 #### 3. Notable Design Decisions
 
@@ -837,128 +847,39 @@ that section.
 
 ---
 
-### What Remains to Be Done (Next Steps)
+### What Remains to Be Done
 
 > The canonical, priority-ordered backlog lives in
-> [`docs/_pending_work.md`](docs/_pending_work.md).  Items below are
-> reconciled with that register; P-item cross-references are in brackets.
+> [`docs/_pending_work.md`](docs/_pending_work.md) ("PENDING — active"); the
+> ranked candidate build order is
+> [`docs/benchmark_roadmap.md`](docs/benchmark_roadmap.md).  The
+> highest-impact open items, in brief:
 
-#### High Priority
+- **ETABS `.e2k` / `.$et` input** — geometry, sections, materials, restraints,
+  loads, cases/combinations and mass sources are parsed and wired through
+  `load_model_data()`, the review CLI, the GUI and the examples; open gaps are
+  object auto-meshing (M6), `AUTOSECTION` lists, multi-tower elevations and
+  real-export section-name gaps.  See [`docs/e2k_import_plan.md`](docs/e2k_import_plan.md).
+- **CSi SAFE `.f2k` / `.$sf` input** — points, slabs/walls/beams/columns,
+  springs, tendons, design strips, loads, cases/combos and mass source are
+  parsed and wired through `load_model_data()`; tendons (prestress), design
+  strips and punching-shear overwrites are parse-only.  See
+  [`docs/safe_import.md`](docs/safe_import.md).
+- **Load combinations** — `Range Add` is not yet implemented
+  ([`docs/load_combinations.md`](docs/load_combinations.md)).
+- **Frame point loads** — parsed and visualised; OpenSees `eleLoad` propagation
+  is still open (**P14**).
+- **Desktop GUI** — 🚧 in progress (native Qt/PySide6, `[gui]` extra): element
+  labels, the Property Tree and window-layout persistence remain.  See
+  [`docs/gui_roadmap.md`](docs/gui_roadmap.md) and **P22**.
 
-1. **Frame‑Frame Intersection Splitting** ✅  
-   - `AtFrames=True` splitting at frame-frame intersections is implemented (`model/geometry_frames.py` `split_elements()`), parser-wired (`FRAME AUTO MESH ASSIGNMENTS` → `SAPModelData.frame_auto_mesh`), and unit-tested (`TestSplitElementsAtFrames` + parser round-trip tests).  
-
-2. **ETABS `.E2K` / `.$ET` input** ⚠️ Partial  
-   - `ETABSParser` (`io/e2k_parser.py`) reads geometry, sections, materials,
-     restraints, loads, load cases/patterns, mass sources and combinations from
-     an ETABS text export into the same `SAPModelData`, and is wired through
-     `load_model_data()`, the review CLI, the GUI file dialog and the examples.
-   - Open gaps: object auto-meshing (M6), `AUTOSECTION` auto-select lists,
-     multi-tower elevations, and real-export section-name gaps (storeys
-     `- FOR EACH TOWER`, split `SLAB`/`DECK`/`WALL` properties) that leave
-     geometry empty on real exports.  See `docs/e2k_import_plan.md`.
-
-3. **CSi SAFE `.f2k` / `.$sf` input** ⚠️ Partial
-   - `SAFEF2KParser` / `SAFEDBParser` (`io/f2k_parser.py`, `io/safe_db_parser.py`)
-     read SAFE tabular and native-database exports into the same `SAPModelData` —
-     points, slab/wall/beam/column objects, section assignments, point/line/area
-     springs, tendons, design strips, punching-shear overwrites, loads,
-     cases/combos, groups and mass source — and are wired through `load_model_data()`.
-   - Floor meshing (`mesh/floors.py`, gmsh) turns SAFE's `n`-gon slab objects
-     (with openings, drop panels and stiff zones) into buildable shell elements.
-   - Soil/foundation springs resolve to node-level `zeroLength` supports
-     (compression-only via `ENT` when `soil_spring_compression_only` is set).
-   - Parse-only (not yet analysis-modelled): tendons (prestress), design strips
-     and punching-shear overwrites.  See `docs/safe_import.md`.
-
-4. **Load Combinations and Analysis Types**  
-   - ~~`MassSource`~~ ✅ Parsed by `_get_mass_sources()` and stored in `SAPModelData.mass_sources`.  
-   - ~~`LoadCase`~~ ✅ Parsed by `get_load_cases()` — `LOAD CASE DEFINITIONS`, `CASE - RESPONSE SPECTRUM` (general + load assignments), `CASE - MODAL`, `CASE - STATIC` (see the "Key Components Implemented" table above).  \
-   - ~~`LoadCombination`~~ ✅ Parsed by `_get_load_combinations()` from the `COMBINATION DEFINITIONS` table and stored in `SAPModelData.load_combinations` — combo type, design overrides, and a **lossless, order- and duplicate-preserving** `entries` list of `LoadCombinationEntry` (name, factor, `kind` = case/combo/unknown, optional modal `Mode`).  
-   - ~~Load-combination trees & composite results~~ ✅ `model.load_combinations` materialises the reference graph (`build_combo_tree`), aggregates linear factors (`expand_linear_combination`) and generates **composite load cases** (`generate_combination_results`): a response-spectrum or SRSS term mixed with gravity forks into `+`/`−` composites, and `Envelope` yields a max/min pair or one composite per branch.  `generate_composite_results()` turns them into NPZ-ready result sets, so a combination can be visualised exactly like a load case.  See [`docs/load_combinations.md`](docs/load_combinations.md) (⚠️ `Range Add` not yet implemented).  \
-   - ~~Combination results export~~ ✅ `analysis.combinations.build_combination_results()` expands the model's combinations against the run load-case payloads, and `AnalysisBuilder.export_results(..., model=md, expand_combinations=True)` writes the composites into the NPZ as `static/{composite}/...` cases — ready for the force-diagram and viewer tools (tracked as **P12** in `docs/_pending_work.md`).
-
-5. **Advanced Analyses**  
-   - ~~Modal Analysis~~ ✅ `run_modal_analysis()` implemented — eigenvalue extraction with modal properties table.  
-   - ~~Response Spectrum~~ ✅ `run_response_spectrum_analysis()` + `extract_element_rs_forces()`; the rigid / missing-mass correction (`spectrum.cqc_base_shear(...)`) is wired into `AnalysisBuilder.run_response_spectrum_analysis()` behind the opt-in `config["missing_mass"]` gate.  
-   - ~~Nonlinear Static Pushover~~ ✅ `run_pushover_analysis()` implemented — see [`docs/pushover_analysis.md`](docs/pushover_analysis.md).  
-   - ~~HingeRadau integration~~ ✅ `beam_integration` config option (`'Lobatto'` / `'HingeRadau'`).  
-   - ~~Brace subdivision (Approach A)~~ ✅ `subdivide_elements()` in `geometry.py`, `set_brace_selection()` / `check_brace_buckling()` in builder.  
-   - ~~Brace buckling (Approach B — truss + Hysteretic)~~ ✅ `brace_truss` config option, `Hysteretic` material with asymmetric tension/compression. See [`docs/pushover_analysis.md`](docs/pushover_analysis.md).  
-   - ~~Configurable solver settings~~ ✅ `solver_test_tol`, `solver_test_max_iter`, `solver_algorithm`, `gravity_num_substeps` builder config options.  
-   - ~~Brace detection~~ ✅ `Selection.from_brace_sections()`.  
-   - ~~Buckling eigenvalue benchmark~~ ✅ SciPy-based independent validation — subdivided column buckling matches Euler within 0.01 %.  
-   - ~~Capacity Spectrum Method~~ ✅ `pushover_to_adrs()` + `compute_performance_point()` + `plot_capacity_spectrum()` — see [`docs/pushover_analysis.md`](docs/pushover_analysis.md).  
-   - ~~Nonlinear Time History~~ ✅ `run_nonlinear_dynamic_analysis()` implemented — ground-motion input + transient analysis via the **native Newmark runner** (`opensees/_runner_dynamic.py`), with Rayleigh damping from a preceding modal analysis; the Tcl/Xara export remains available for standalone Tcl (see [`docs/nonlinear_dynamic_analysis.md`](docs/nonlinear_dynamic_analysis.md)).  
-   - ~~Python-native transient integration~~ ✅ landed — native Newmark runner (gravity hand-off, Rayleigh damping, `UniformExcitation`, per-step base shear) with a `converged_steps = 0` → `metadata["error"]` failure path.
-
-5. **Joint Modeling** (for concrete frames) — a three-level tier, selected per joint by `joint_model` / the `set_joint_model` verb (see `docs/rc_joint_model.md`):  
-   - **Level 1** (rigid joint end zones) ✅ — `rigid_end_zones` auto-generates offsets (0.5 × intersecting depth) with `rigid_link_mpc` MPC links.  
-   - **Level 2** (shear-panel-only joint) ✅ — `joint_model="shear_panel"`: two rigid cores + one MCFT rotational spring (the benchmark's `build_rotational_joint`), the default nonlinear tier.  
-   - **Level 3** (native 13-spring `beamColumnJoint` / `BeamColumnJoint3d`) ✅ — `joint_model="lowes_altoontash"`.  
-   - **Panel-zone parser recognition** ✅ — `JOINT PANEL ZONE ASSIGNMENTS` (S2K) / `PANEL ZONE ASSIGNMENTS` (E2K) parse into `SAPModelData.joint_panel_zones`; a panel-zone joint defaults to the Level 2 tier.  
-   - **Bidirectional `Joint3D`** ✅ (build-and-run, via local OpenSeesPy rebuild) — the Altoontash–Deierlein 6-node joint; ⚠️ validated against the KLS strength formula + the Melo C-noSLT experimental anchor (`docs/melo_joint_benchmark.md`); the KLS 341-joint digitised cross-check is deferred (Appendix A omits the model inputs — see `docs/benchmark_roadmap.md` §A1).
-
-6. **Brace gusset plates / joint offsets**  
-   - ✅ Rigid offset segments between working point and brace physical end (`brace_end_offset` / `subdivide_elements(end_offset=...)`).  
-   - Open: gusset plate flexibility as rotational springs at brace ends.  
-   - See `docs/pushover_analysis.md` for discussion of approaches.
-
-7. **Rhino Importer Refactoring** ✅ — `rhino/importer.py` (`RhinoImporter`)
-   reads `SAPModelData` directly and creates lightweight Extrusions;
-   `rhino/layers.py` + `rhino/colors.py` handle section-based layers and
-   FEA metadata.
-
-### Getting started
-
-See [`examples/README.md`](examples/README.md) for quick-start examples.
-
-### Documentation index
-
-All feature‑specific documentation (analysis types, model features, export,
-visualisation, tool‑specific workflows) is indexed in
-[`docs/documentation_index.md`](docs/documentation_index.md) — grouped by category with a tag‑based
-cross‑reference section.
-
-#### Medium Priority
-
-7. **Improved Load Handling**  
-   - **Point loads** on frames (`FRAME LOADS - POINT`) — parsed into `frame_point_loads` and visualised (⚠️ OpenSees `eleLoad` propagation still open, **P14** in `docs/_pending_work.md`).  
-   - **Area uniform loads** — visualised as a grid of arrows or a one-sided extrusion flag over the shell face, with an optional pressure colour-fill that recolours the shells themselves and per-element load values in the GUI Inspector.  Applied-load glyphs draw only on the elements they act on, so hiding a beam/slab/node hides its loads.  
-   - **Temperature loads** — only if needed (no current demand; P14).  
-   - Option to convert linear loads to uniform (simplification) via config flag.
-
-8. **Result Extraction**  
-   - Extend the analysis runners to return reactions, internal forces, and mode shapes where not already returned.  
-   - Deeper `opstool` integration — closed as **no current demand** (see `docs/report_generation.md`; NPZ ↔ opstool ODB converter deferred).
-
-9. **Documentation**  
-   - Write full API docs (Google style already in code).  
-   - Create a user guide (examples, how to run different analyses).
-
-10. **Testing**  
-    - ~~`test_model.py` is yet to be populated~~ ✅ Populated — CSM/bilinearization (`test_csm.py`), Euler buckling benchmark (`test_buckling.py`), load dataclasses (`test_sap_data.py`), Mander confinement wiring (`test_confinement.py`, `test_analysis_csm.py`), mesh edge-restraint propagation.  
-    - ~~Add unit tests for `SectionLibrary`, `SAPModelData` dataclasses, and geometry utilities~~ ✅ Covered in `test_sections_selection.py`, `test_sap_data.py`, `test_geometry_core_frames.py`, `test_mesh_units.py`, `test_confinement.py`.  
-    - ~~Add integration tests for the two-stage pipeline~~ ✅ Covered in `test_workflows.py`, `test_rc_pushover.py`, `test_layered_shell.py`, `test_wall_pushover.py`.  
-    - ~~Add tests for `split_elements`~~ ✅ `TestParserModelIntegration::test_split_elements{,_tracking}` and `TestBuildWorkflow::test_build_with_split_elements`; trapezoidal-load decomposition remains an open sub-item.
-    - ~~De-duplicate repeated visualisation-test boilerplate~~ ✅ Centralised in `tests/conftest.py`: the matplotlib **Agg** backend (autouse, module-scoped) and the suite-wide PyVista probe + `OFF_SCREEN`; per-file `_has_pyvista` / `_skip_if_no_pyvista` / `_needs_pyvista` guards and duplicate notebook-warning filters were replaced by the **`@pytest.mark.needs_pyvista`** marker (registered in `pyproject.toml`). See `.clinerules` §5.5.
-
-#### Low Priority
-
-11. **Parallel Processing** – Not planned (large-model splitting/analysis parallelisation).
-12. **Graphical User Interface** – 🚧 In progress: native Qt (PySide6)
-    desktop app, shipped as an optional `[gui]` extra.  See
-    [`docs/gui_roadmap.md`](docs/gui_roadmap.md) and **P22** in
-    [`docs/_pending_work.md`](docs/_pending_work.md).
-13. **Other FEA Formats** – Abaqus `.inp`, Ansys `.cdb` – not planned.
+See [`docs/_pending_work.md`](docs/_pending_work.md) for the complete register.
 
 ---
 
 ### Conclusion
 
 The **SAP2000 → OpenSees pipeline** is now **largely functional**. You can parse a model, split elements and loads (including frame-frame intersections), build an OpenSees model, and run linear static, modal, response-spectrum, pushover and nonlinear dynamic (time-history) analyses. The code is modular and well‑structured; the priority-ordered backlog lives in `docs/_pending_work.md`.
-
-The project is well on track to meet your original goals. Let me know which of the remaining tasks you would like to tackle next, and I will provide the necessary code and guidance.
 
 ---
 
@@ -1006,7 +927,11 @@ Run `Developer: Reload Window` in VS Code so Pylance picks up the changes.
 
 ---
 
-## TODO / Future Work
+## Historical Reference Notes
+
+> Retained for reference.  Most items below are now implemented — see the
+> status note under each heading and [`docs/_pending_work.md`](docs/_pending_work.md)
+> for the active backlog.
 
 ### Nonlinear Dynamic (Time‑History) Analysis
 
@@ -1113,7 +1038,7 @@ The following items are the highest-impact improvements identified during a code
    standalone Tcl-export functions.
 
 6. **Add unit tests** — ✅ **Largely done**: `tests/` mirrors `src/` with
-   1,600+ tests covering the pipeline, pushover, CSM, capacity, storey
+   ≈4,600 tests covering the pipeline, pushover, CSM, capacity, storey
    response, meshing, and the extracted modules.  Shared visualisation-test
    infrastructure (matplotlib `Agg`, the suite-wide PyVista probe and the
    `needs_pyvista` marker) lives in `tests/conftest.py` — see `.clinerules`
@@ -1225,6 +1150,12 @@ pip install -e ".[report]"       # add [mesh-remesh] for Gmsh remeshing
 | `[mesh-remesh]` | gmsh -- constrained quadrilateral remeshing | >= 3.9 |
 | `[gui]` | PySide6 + pyvistaqt + qtpy -- the desktop GUI (plus pyobjc on macOS, for the Application-menu item titles) | **>= 3.10** |
 | `[docs]` | the mkdocs toolchain | >= 3.9 |
+| `[pynite]` | PyNiteFEA -- independent MIT-licensed verification solver (static/modal) | **>= 3.11** |
+
+> The `[nga-download]` extra (Selenium) is deliberately omitted here: it
+> exists only to drive the one-off PEER NGA-West2 record-fetch script
+> (`scripts/fetch_peer_records.py`) and is not part of the supported user
+> surface — see [`docs/nga_west2_download_guidance.md`](docs/nga_west2_download_guidance.md).
 
 #### Desktop GUI (optional)
 
@@ -1292,6 +1223,26 @@ fea-gui path/to/model.s2k  # or open a SAP2000 model
   preprocess, analyse, report, Rhino) runs on 3.9.
 * `PySide6` is a large download (hundreds of MB); anyone who only parses or
   analyses models never pays for it.
+
+#### PyNite verification backend (optional)
+
+[**PyNiteFEA**](https://github.com/JWock82/Pynite) (import `Pynite`, by
+JWock82) — an **MIT-licensed**, pure-Python 3-D elastic finite-element library —
+powers an optional **independent verification** backend for the linear tier
+(static and modal): the same frozen `MeshModel` is solved by a second,
+separately-written solver, so agreement with OpenSees is genuine cross-validation.
+It is complementary, not a replacement — the nonlinear tier (pushover / NLTHA /
+IDA) remains OpenSees-only.  Design note:
+[`docs/pynite_backend.md`](docs/pynite_backend.md).
+
+```bash
+pip install -e ".[pynite]"   # PyNiteFEA (MIT) — requires Python >= 3.11
+```
+
+Select it with the `backend` parameter on the `modal` / `run_static` verbs, the
+`run_modal_analysis(..., backend="pynite")` facade, or the GUI's **Solver
+engine** selector (`"auto"` prefers OpenSees and falls back to PyNite when
+OpenSees is absent).
 
 It is **not published on PyPI** — `pip install fea_toolkit` will not find it,
 and there is no released wheel to install.  Because distribution is
