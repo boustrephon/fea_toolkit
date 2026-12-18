@@ -78,8 +78,10 @@ CONNECTIVITY_PARAMS: dict[str, ParamSpec] = {
 
 #: Name prefixes for the diagnostic selections this check publishes — one per
 #: floating (disconnected) structure and one per orphaned node.  A re-run clears
-#: any name under these prefixes before re-creating them, so the store never
-#: accumulates stale diagnostics from an earlier, differently-shaped model.
+#: only the selections this check previously generated (tracked by their
+#: ``NamedSelection.source`` tag, see ``_CONNECTIVITY_SOURCE`` below), so the
+#: store never accumulates stale diagnostics from an earlier, differently-shaped
+#: model.
 _FLOATING_SEL_PREFIX = "Floating component "
 _ORPHAN_SEL_PREFIX = "Orphan node "
 
@@ -87,6 +89,14 @@ _ORPHAN_SEL_PREFIX = "Orphan node "
 #: one per node with a free degree of freedom (a shell's drilling rotation, a
 #: missing support, …).
 _NULL_DOF_SEL_PREFIX = "Null DOF node "
+
+#: Source tags identifying which check owns a published diagnostic selection.
+#: A re-run deletes only the selections carrying *its own* tag (tracked on
+#: ``NamedSelection.source``, not by name prefix), so the connectivity and mesh
+#: checks never delete each other's diagnostics, and a user-authored selection
+#: that shares a generated name is never overwritten.
+_CONNECTIVITY_SOURCE = "check_connectivity"
+_MESH_CONNECTIVITY_SOURCE = "check_mesh_connectivity"
 
 MESH_CONNECTIVITY_PARAMS: dict[str, ParamSpec] = {
     "make_selections": ParamSpec(
@@ -289,15 +299,52 @@ def _num(value: Any) -> str:
     return str(value)
 
 
+def _publish_selections(context: StepContext, source: str, items: list[tuple[str, Any]]) -> int:
+    """Replace the diagnostic selections owned by *source* with *items*.
+
+    Deletes only the named selections this check previously generated (tracked
+    by their ``NamedSelection.source`` tag), leaving the other check's
+    diagnostics and any user-authored selection untouched.  A generated name
+    that collides with a selection this check does not own is skipped rather
+    than overwritten.
+
+    Args:
+        context: The run's working state; ``named_selections`` is written and
+            the document marked dirty when anything is created.
+        source: The owning check's source tag.
+        items: ``[(name, NamedSelection)]`` pairs to publish.
+
+    Returns:
+        The number of selections created.
+    """
+    for name in list(context.named_selections):
+        if getattr(context.named_selections[name], "source", None) == source:
+            del context.named_selections[name]
+
+    created = 0
+    for name, selection in items:
+        existing = context.named_selections.get(name)
+        if existing is not None and getattr(existing, "source", None) != source:
+            # A user-authored (or the other check's) selection already uses this
+            # name — do not overwrite it.
+            continue
+        context.named_selections[name] = selection
+        created += 1
+
+    if created:
+        context.document_dirty = True
+    return created
+
+
 def _publish_diagnostic_selections(context: StepContext, result: dict[str, Any]) -> int:
     """Publish one named selection per floating structure and orphaned node.
 
     The connectivity check names its findings so the user can review (and then
     fix) them one at a time: each disconnected (floating) component becomes a
     named selection carrying its frames and nodes, and each orphaned node a
-    named selection carrying that node.  Selections published by an earlier run
-    are cleared first, so a re-run on a changed model refreshes rather than
-    accumulates.
+    named selection carrying that node.  Selections this check published in an
+    earlier run are cleared first (only its own, tracked by ``source``), so a
+    re-run on a changed model refreshes rather than accumulates.
 
     Args:
         context: The run's working state; its ``named_selections`` store is
@@ -310,32 +357,29 @@ def _publish_diagnostic_selections(context: StepContext, result: dict[str, Any])
     """
     from ...model.named_selection import NamedSelection
 
-    for name in list(context.named_selections):
-        if name.startswith((_FLOATING_SEL_PREFIX, _ORPHAN_SEL_PREFIX)):
-            del context.named_selections[name]
-
-    created = 0
+    items: list[tuple[str, Any]] = []
     for i, comp in enumerate(result.get("floating_components") or [], start=1):
         name = f"{_FLOATING_SEL_PREFIX}{i}"
-        context.named_selections[name] = NamedSelection(
-            name=name,
-            element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
-            node_ids=list(comp.get("nodes") or []),
+        items.append(
+            (
+                name,
+                NamedSelection(
+                    name=name,
+                    source=_CONNECTIVITY_SOURCE,
+                    element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
+                    node_ids=list(comp.get("nodes") or []),
+                ),
+            )
         )
-        created += 1
     for orphan in result.get("orphan_nodes") or []:
         nid = orphan.get("node_id")
         if not nid:
             continue
         name = f"{_ORPHAN_SEL_PREFIX}{nid}"
-        context.named_selections[name] = NamedSelection(
-            name=name,
-            node_ids=[nid],
-        )
-        created += 1
+        items.append((name, NamedSelection(name=name, source=_CONNECTIVITY_SOURCE, node_ids=[nid])))
 
+    created = _publish_selections(context, _CONNECTIVITY_SOURCE, items)
     if created:
-        context.document_dirty = True
         context.log(f"connectivity: created {created} diagnostic selection(s)")
     return created
 
@@ -391,9 +435,10 @@ def _publish_mesh_diagnostic_selections(context: StepContext, result: dict[str, 
     The mesh connectivity check's diagnostic selections: each node with a free
     degree of freedom (a shell's drilling rotation, a missing support) becomes a
     named selection carrying that node, and each floating (disconnected)
-    structure a named selection carrying its frames and nodes.  Selections
-    published by an earlier run are cleared first, so a re-run on a changed
-    mesh refreshes rather than accumulates.
+    structure a named selection carrying its frames and nodes.  Selections this
+    check published in an earlier run are cleared first (only its own, tracked
+    by ``source``), so a re-run on a changed mesh refreshes rather than
+    accumulates.
 
     Args:
         context: The run's working state; its ``named_selections`` store is
@@ -406,29 +451,31 @@ def _publish_mesh_diagnostic_selections(context: StepContext, result: dict[str, 
     """
     from ...model.named_selection import NamedSelection
 
-    for name in list(context.named_selections):
-        if name.startswith((_NULL_DOF_SEL_PREFIX, _FLOATING_SEL_PREFIX)):
-            del context.named_selections[name]
-
-    created = 0
+    items: list[tuple[str, Any]] = []
     for entry in result.get("null_dof_nodes") or []:
         nid = entry.get("node_id")
         if not nid:
             continue
         name = f"{_NULL_DOF_SEL_PREFIX}{nid}"
-        context.named_selections[name] = NamedSelection(name=name, node_ids=[nid])
-        created += 1
+        items.append(
+            (name, NamedSelection(name=name, source=_MESH_CONNECTIVITY_SOURCE, node_ids=[nid]))
+        )
     for i, comp in enumerate(result.get("floating_components") or [], start=1):
         name = f"{_FLOATING_SEL_PREFIX}{i}"
-        context.named_selections[name] = NamedSelection(
-            name=name,
-            element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
-            node_ids=list(comp.get("nodes") or []),
+        items.append(
+            (
+                name,
+                NamedSelection(
+                    name=name,
+                    source=_MESH_CONNECTIVITY_SOURCE,
+                    element_ids=[f"Frame:{fid}" for fid in comp.get("frames") or []],
+                    node_ids=list(comp.get("nodes") or []),
+                ),
+            )
         )
-        created += 1
 
+    created = _publish_selections(context, _MESH_CONNECTIVITY_SOURCE, items)
     if created:
-        context.document_dirty = True
         context.log(f"check_mesh_connectivity: created {created} diagnostic selection(s)")
     return created
 

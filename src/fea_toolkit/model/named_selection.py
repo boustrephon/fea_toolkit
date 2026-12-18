@@ -69,12 +69,19 @@ class NamedSelection:
             explicit ids were picked).
         element_ids: Explicit frame/area ids from a graphical pick.
         node_ids: Explicit node ids from a graphical pick.
+        source: The verb/check that generated the selection (``None`` for a
+            user-authored one); used to scope a diagnostic check's re-run
+            cleanup and never serialised.
     """
 
     name: str
     selection: Selection = field(default_factory=Selection)
     element_ids: list[str] = field(default_factory=list)
     node_ids: list[str] = field(default_factory=list)
+    #: The verb/check that generated this selection (``None`` for a
+    #: user-authored selection).  Not serialised — it tracks ownership so a
+    #: re-run of a diagnostic check deletes only its own selections.
+    source: Optional[str] = field(default=None, repr=False, compare=False)
 
     def to_dict(self) -> dict:
         """A JSON-native mapping — the ``select`` verb's serialised form.
