@@ -651,7 +651,7 @@ def test_shell_subdiv_skips_offset_exclusion_for_beam_method():
     pre = Preprocessor({"rigid_offset_method": "beam"})
     with warnings.catch_warnings(record=True) as caught:
         warnings.simplefilter("always")
-        new_frames, _, _, _, _ = pre._split_frames_at_shell_subdiv(
+        new_frames, _, _, _, _, _ = pre._split_frames_at_shell_subdiv(
             md, dict(md.frame_elements), dict(md.frame_assignments), [], {}
         )
 
@@ -661,6 +661,71 @@ def test_shell_subdiv_skips_offset_exclusion_for_beam_method():
     child_j_nodes = {c.node_j for c in new_frames.values() if getattr(c, "parent_id", None) == "1"}
     assert "S" in child_j_nodes
     assert not any("rigid end zone" in str(w.message) for w in caught)
+
+
+def test_shell_node_coincident_with_frame_end_is_tied_not_split():
+    """A shell node on top of a frame end is tied via an equalDOF, not split.
+
+    ``split_areas_at_frame_edges`` can create an ``*_af_*`` corner node exactly
+    on top of an existing frame joint (the shell mesh rounds coordinates, so the
+    pair is coincident only within a small epsilon).  Splitting the frame there
+    produced a degenerate zero-length child, and the epsilon made it happen on
+    one half of a symmetric model but not the mirror.  The pair is now recorded
+    as a coincident tie and no zero-length child is emitted.
+    """
+    import math
+
+    from fea_toolkit.opensees.preprocessor import Preprocessor
+
+    nodes = {
+        "I": Node("I", 1, 0.0, 0.0, 0.0),
+        "J": Node("J", 2, 0.0, 0.0, 4.0),
+        # Coincident with J to within the mesh rounding epsilon.
+        "S": Node("S", 3, 0.0, 0.0, 4.000000000000001),
+        "a": Node("a", 4, -1.0, 0.0, 0.0),
+        "b": Node("b", 5, 1.0, 0.0, 0.0),
+        "c": Node("c", 6, 1.0, 0.0, 4.0),
+        "d": Node("d", 7, -1.0, 0.0, 4.0),
+    }
+    md = SAPModelData(
+        nodes=nodes,
+        restraints={},
+        materials={"M": Material(name="M", type="Steel", E_mod=200e6)},
+        sections={
+            "BEAM": RectangularSection(
+                name="BEAM",
+                shape="Rectangular",
+                material="M",
+                depth=0.4,
+                bf=0.3,
+                A=0.12,
+                I33=1.6e-3,
+                I22=9.0e-4,
+                J=2.0e-3,
+            )
+        },
+        frame_elements={"1": FrameElement("1", 10, "I", "J")},
+        area_elements={"S1": AreaElement("S1", 20, ["a", "b", "c", "d", "S"], thickness=0.2)},
+        frame_assignments={"1": "BEAM"},
+        area_assignments={"S1": "BEAM"},
+        groups={},
+        frame_auto_mesh={"1": {"AtJoints": True}},
+    )
+    pre = Preprocessor({})
+    new_frames, _, _, _, _, ties = pre._split_frames_at_shell_subdiv(
+        md, dict(md.frame_elements), dict(md.frame_assignments), [], {}
+    )
+
+    # The coincident shell node is tied to the frame's J end, not split into a
+    # zero-length child.
+    assert ("J", "S") in ties or ("I", "S") in ties
+    active = {eid: e for eid, e in new_frames.items() if not getattr(e, "inactive", False)}
+    for eid, elem in active.items():
+        ni = nodes[elem.node_i]
+        nj = nodes[elem.node_j]
+        assert math.dist((ni.x, ni.y, ni.z), (nj.x, nj.y, nj.z)) > 1e-9, (
+            f"zero-length child {eid!r} was emitted for a coincident shell node"
+        )
 
 
 def test_span_load_redistribution_maps_full_span_to_children():

@@ -213,6 +213,7 @@ class AnalysisBuilder(
         self._frame_element_types: dict[str, str] = dict(self.mesh_model.frame_element_types)
         self._area_element_types: dict[str, str] = dict(self.mesh_model.area_element_types)
         self._offset_rigid_links: list[tuple] = list(self.mesh_model.offset_rigid_links)
+        self._coincident_shell_ties: list[tuple] = list(self.mesh_model.coincident_shell_ties)
         self._edge_constraint_method: Optional[str] = None
         # Whether rigid diaphragms have been applied to the current OpenSees
         # domain.  Reset by ``build_domain`` after ``ops.wipe()``; read by

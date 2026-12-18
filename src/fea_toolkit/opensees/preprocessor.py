@@ -293,6 +293,18 @@ def _leaf_longitudinal_offsets(
     return end_i, end_j
 
 
+def _nodes_coincident(a: Any, b: Any, tol: float = 1e-4) -> bool:
+    """Whether two nodes share a location within *tol* in every axis.
+
+    Used to recognise an area-mesh corner node created exactly on top of an
+    existing frame joint, so the pair can be tied with an ``equalDOF`` instead
+    of a degenerate zero-length beam child.
+    """
+    if a is None or b is None:
+        return False
+    return abs(a.x - b.x) <= tol and abs(a.y - b.y) <= tol and abs(a.z - b.z) <= tol
+
+
 #: BODY-constraint DOF flags, in OpenSees DOF order (1..6).
 _BODY_DOF_KEYS = ("UX", "UY", "UZ", "RX", "RY", "RZ")
 
@@ -1032,6 +1044,7 @@ class Preprocessor:
         }
 
         # ── 5. Mesh area elements ─────────────────────────────────
+        coincident_shell_ties: list[tuple[str, str]] = []
         if create_shells:
             self._mesh_areas(
                 md,
@@ -1052,6 +1065,7 @@ class Preprocessor:
                     split_dist_loads,
                     frame_element_types,
                     edge_loads_from_areas,
+                    _ties,
                 ) = self._split_frames_at_shell_subdiv(
                     md,
                     new_elems,
@@ -1061,6 +1075,7 @@ class Preprocessor:
                     edge_loads=edge_loads_from_areas,
                     exclude_area_ids=loads_only_area_ids,
                 )
+                coincident_shell_ties.extend(_ties)
                 _after = len(new_elems)
                 if _after > _before:
                     self._log.debug(
@@ -1081,6 +1096,7 @@ class Preprocessor:
                     split_dist_loads,
                     frame_element_types,
                     edge_loads_from_areas,
+                    _ties,
                 ) = self._split_frames_at_shell_subdiv(
                     md,
                     new_elems,
@@ -1090,6 +1106,7 @@ class Preprocessor:
                     edge_loads=edge_loads_from_areas,
                     exclude_area_ids=loads_only_area_ids,
                 )
+                coincident_shell_ties.extend(_ties)
                 self._merge_coincident_nodes(md)
 
             # Classify areas after meshing (always-on geometric role)
@@ -1477,6 +1494,7 @@ class Preprocessor:
             diaphragm_components=diaphragm_components,
             rigid_body_components=rigid_body_components,
             offset_rigid_links=offset_rigid_links,
+            coincident_shell_ties=coincident_shell_ties,
             frame_end_offsets=carried_offsets,
             frame_element_types=frame_element_types,
             frame_segments=frame_segments,
@@ -3352,7 +3370,10 @@ class Preprocessor:
 
         Returns:
             ``(new_elements, new_assignments, new_dist_loads,
-            frame_element_types, new_edge_loads)`` tuple.
+            frame_element_types, new_edge_loads, coincident_ties)`` tuple —
+            ``coincident_ties`` is a list of ``(frame_node_id, shell_node_id)``
+            pairs for shell nodes found on top of a frame end node (emitted as
+            ``equalDOF`` by the builder instead of a zero-length child).
         """
 
         from ..model.geometry import SpatialGrid, compute_t_location, point_on_segment
@@ -3418,6 +3439,11 @@ class Preprocessor:
         # Track new child types
         updated_types: dict[str, str] = dict(frame_element_types)
 
+        # Coincident shell↔frame node pairs discovered while splitting: a shell
+        # node that sits on top of the frame's own end node is tied via an
+        # equalDOF by the builder rather than split into a zero-length child.
+        coincident_ties: list[tuple[str, str]] = []
+
         _split_count = 0
         _at_joints_count = sum(1 for v in _at_joints.values() if v)
 
@@ -3465,13 +3491,28 @@ class Preprocessor:
             for snid, scoord in candidates:
                 if snid in (elem.node_i, elem.node_j):
                     continue
-                if point_on_segment(scoord, p1, p2, tol=tol):
-                    t = compute_t_location(scoord, p1, p2)
-                    if 0 < t < 1:
-                        if has_rigid_zone and not (t_i + 1e-6 < t < t_j - 1e-6):
-                            _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"shell node {snid!r}")
-                            continue
-                        t_values.append((t, snid))
+                if not point_on_segment(scoord, p1, p2, tol=tol):
+                    continue
+                t = compute_t_location(scoord, p1, p2)
+                # A shell node coincident with the frame's own end node is tied
+                # via an equalDOF rather than split into a zero-length child.
+                # The distance test (not the ``0 < t < 1`` boundary) is the
+                # robust one: the shell mesh rounds coordinates, so a coincident
+                # node can sit a hair off the segment and its ``t`` may be
+                # exactly 0.0 or ~1e-16 — which previously split one half of a
+                # symmetric model and skipped the mirror, decoupling one side.
+                shell_nd = sub_nodes.get(snid)
+                if _nodes_coincident(ni, shell_nd, tol):
+                    coincident_ties.append((elem.node_i, snid))
+                    continue
+                if _nodes_coincident(nj, shell_nd, tol):
+                    coincident_ties.append((elem.node_j, snid))
+                    continue
+                if 0 < t < 1:
+                    if has_rigid_zone and not (t_i + 1e-6 < t < t_j - 1e-6):
+                        _warn_split_in_rigid_zone(eid, t, end_i, end_j, f"shell node {snid!r}")
+                        continue
+                    t_values.append((t, snid))
 
             if not t_values:
                 new_frames[eid] = elem
@@ -3583,9 +3624,26 @@ class Preprocessor:
             "preprocessor",
             f"[_split_frames_at_shell_subdiv] {len(sub_nodes)} total sub-nodes "
             f"({_mesh_ids} mesh-created), {_at_joints_count} frames with AtJoints=True, "
-            f"{_split_count} frames split into children",
+            f"{_split_count} frames split into children, "
+            f"{len(coincident_ties)} coincident shell↔frame tie(s)",
         )
-        return new_frames, new_assigns, new_loads, updated_types, new_edge_loads
+        # Deduplicate coincident ties (a shell node shared by two frames is
+        # discovered once per frame), preserving discovery order.
+        seen: set[tuple[str, str]] = set()
+        unique_ties: list[tuple[str, str]] = []
+        for tie in coincident_ties:
+            if tie in seen:
+                continue
+            seen.add(tie)
+            unique_ties.append(tie)
+        return (
+            new_frames,
+            new_assigns,
+            new_loads,
+            updated_types,
+            new_edge_loads,
+            unique_ties,
+        )
 
     def _detect_constraint_edges(self, md, frame_elements, frame_assignments) -> list:
         """Detect constraint edges where coarse and fine meshes meet."""

@@ -512,6 +512,12 @@ class MeshModel:
     # ``"jntOffset"`` — the default).  Empty when the Preprocessor applies
     # the offsets itself as stiff links / MPCs (``"beam"`` / ``"mpc"``).
     frame_end_offsets: dict[str, FrameEndOffset] = field(default_factory=dict)
+    # Coincident shell↔frame node ties — ``(frame_node_id, shell_node_id)``
+    # pairs where an area-mesh corner node (``*_af_*``) was created exactly on
+    # top of an existing frame joint.  Emitted as ``equalDOF`` constraints by
+    # the builder instead of a degenerate zero-length beam, and populated
+    # mirror-symmetrically so the two halves of a symmetric model stay coupled.
+    coincident_shell_ties: list[tuple] = field(default_factory=list)
     # Frame end releases / partial fixity keyed by (active) frame id.  When a
     # released frame is split by the Preprocessor the release is re-mapped
     # onto the first/last leaf element so the key remains an active element.

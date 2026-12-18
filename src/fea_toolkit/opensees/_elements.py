@@ -928,6 +928,24 @@ class ElementMixin:
                 )
                 self._rigid_link_elems[_link_id] = link_tag
 
+        # Coincident shell↔frame node ties — the Preprocessor records a
+        # ``(frame_node_id, shell_node_id)`` pair when an area-mesh corner node
+        # was created on top of an existing frame joint.  Tying the two with an
+        # equalDOF (rather than emitting a zero-length elastic beam) keeps the
+        # shell coupled to the frame without a degenerate, ill-conditioned
+        # element, and is populated mirror-symmetrically.
+        for frame_id, shell_id in self._coincident_shell_ties:
+            nd_f = self.mesh_model.nodes.get(frame_id)
+            nd_s = self.mesh_model.nodes.get(shell_id)
+            if nd_f is None or nd_s is None:
+                continue
+            ops.equalDOF(nd_f.node_tag, nd_s.node_tag, 1, 2, 3, 4, 5, 6)
+        if self._coincident_shell_ties:
+            self._log.info(
+                "elements",
+                f"Tied {len(self._coincident_shell_ties)} coincident shell↔frame node pair(s)",
+            )
+
         n = len([e for e in elements.values() if not getattr(e, "inactive", False)])
         self._log.info("elements", f"Created {n} frame elements")
 
