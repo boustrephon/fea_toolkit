@@ -60,10 +60,13 @@ capped eigenvalue probe; B2/C1/C2/C3 read config + mesh directly.
 
 ### The eigenvalue probe degrades gracefully
 
-`_probe_eigenvalues` runs `ops.eigen` only when the domain is built, wraps the
-call in `try/except`, and computes λ_max (the full eigen, O(n³)) only for small
-models (≤ 1200 free DOF).  For larger models it still computes λ_min cheaply
-(the mechanism check), and B1 simply reports nothing rather than guess.
+`_probe_eigenvalues` runs only when the domain is built and only for small
+models (≤ 1200 free DOF) — a full `fullGenLapack` eigen is O(n³), so above that
+it returns `(None, None)` and the static A1/A2 checks still carry mechanism
+detection.  It poses the *standard* eigenproblem `Kφ = λφ` by temporarily giving
+every free DOF a unit mass (`M = I`) and restoring the real masses afterwards,
+so it works on a massless model and reports the true zero eigenvalue of a
+rigid-body mechanism (ARPACK returns a spurious value on a singular matrix).
 
 ## The shell-section fields B2 audits
 
@@ -79,7 +82,7 @@ B2 depends on three `ShellSection` fields the `.s2k` parser now reads from
 `bend_thick` is **honoured** — the elastic shell section applies it as an
 ``EpModifier`` (see ``shell_support.md`` → *Shell-section stiffness*).
 `stiffness_modifiers` is **honoured**: anisotropic modifiers (`M11Mod ≠ M22Mod`
-or `F11Mod ≠ F22Mod`) are emitted as an orthotropic ``LayeredShell`` (see
+or `F11Mod ≠ F22Mod`) are emitted as an orthotropic ``PlateFiber`` section (see
 ``shell_support.md`` → *Orthotropic shell section*), so B2 no longer flags
 orthotropy — it still flags a *distinct ``BendThick``* and an *extreme*
 modifier (below 0.5 or above 2.0), to confirm the reduction.
@@ -101,5 +104,7 @@ As a recipe step:
 ```
 
 The `diagnose` verb is a `TABLE` step requiring a prepared `geometry` (a prior
-`mesh` step).  `build_domain: true` opts into the eigenvalue checks; `false`
-(the default) keeps the verb read-only over the mesh.
+`mesh` step).  `build_domain: true` opts into the eigenvalue checks — the build
+and probe run in an **isolated subprocess** so they never wipe the caller's
+live OpenSees domain (and so the verb works in the "separate" build without
+openseespy); `false` (the default) keeps the verb read-only over the mesh.

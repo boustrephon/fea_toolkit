@@ -18,7 +18,10 @@ analysis with the same analysis-layer functions the in-process verbs use:
   :func:`~fea_toolkit.analysis.rs.run_response_spectrum_analysis` and
   :func:`~fea_toolkit.analysis.pushover.run_pushover_analysis`, whose
   :class:`~fea_toolkit.analysis.base.AnalysisResult` is written to ``meta.json``
-  via :mod:`fea_toolkit.opensees._exchange`.
+  via :mod:`fea_toolkit.opensees._exchange`;
+* ``diagnose`` — :func:`~fea_toolkit.opensees.diagnostics.diagnose_static_failure`,
+  whose :class:`~fea_toolkit.opensees.diagnostic_types.AnalysisDiagnostic` is
+  written to ``meta.json`` (mode / summary / findings).
 
 The modal / rs / pushover keyword arguments travel in a ``--params-file`` JSON
 file (not the command line — a mode-shape payload can exceed ``ARG_MAX``), and
@@ -55,6 +58,13 @@ def _load_sap_json(model_path: str) -> Any:
     from ..model.sap_data import SAPModelData
 
     return json_to_model(Path(model_path).read_text(encoding="utf-8"), cls=SAPModelData)
+
+
+def _load_mesh(model_path: str) -> Any:
+    """Load just the ``mesh`` stage from a stage file (``diagnose``)."""
+    from ..io.stage_reader import read_model_stages
+
+    return read_model_stages(model_path, "mesh")
 
 
 def _run_check_hysteretic(sap: Any, tol: float) -> list:
@@ -174,6 +184,50 @@ def _write_analysis_result(out_dir: str, result: Any) -> None:
     (target / "meta.json").write_text(json.dumps(meta, sort_keys=True), encoding="utf-8")
 
 
+def _run_diagnose(mesh: Any, params: dict) -> Any:
+    """Build the OpenSees domain and run the static-failure diagnostic."""
+    from .analysis_builder import AnalysisBuilder
+    from .diagnostics import diagnose_static_failure
+
+    params = dict(params)
+    builder = AnalysisBuilder(mesh, dict(params.get("config") or {}))
+    # Mirror the in-process verb: probe the eigen checks only after a successful
+    # build; a failed build folds the error into the diagnostic summary and skips
+    # the eigen probe rather than touching a partial domain.
+    probe = False
+    build_error = None
+    try:
+        builder.build_domain()
+        probe = True
+    except Exception as exc:  # pragma: no cover — depends on the model
+        build_error = exc
+    return diagnose_static_failure(
+        builder, mode=params.get("mode", "failed"), probe=probe, last_error=build_error
+    )
+
+
+def _write_diagnostic(out_dir: str, diag: Any) -> None:
+    """Persist an :class:`AnalysisDiagnostic` as ``meta.json``."""
+    target = Path(out_dir)
+    target.mkdir(parents=True, exist_ok=True)
+    meta = {
+        "kind": "diagnostic",
+        "mode": diag.mode,
+        "summary": diag.summary,
+        "findings": [
+            {
+                "code": f.code,
+                "severity": f.severity,
+                "title": f.title,
+                "detail": f.detail,
+                "recommendation": f.recommendation,
+            }
+            for f in diag.findings
+        ],
+    }
+    (target / "meta.json").write_text(json.dumps(meta, sort_keys=True), encoding="utf-8")
+
+
 def main(argv: Optional[list] = None) -> int:
     """Parse the CLI, run one analysis, and write the results.
 
@@ -188,7 +242,7 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument(
         "--analysis",
         required=True,
-        choices=("static", "modal", "rs", "pushover", "check_hysteretic"),
+        choices=("static", "modal", "rs", "pushover", "check_hysteretic", "diagnose"),
         help="Analysis type.",
     )
     parser.add_argument("--cases", default="{}", help="JSON {case: {pattern: factor}} (static).")
@@ -211,6 +265,14 @@ def main(argv: Optional[list] = None) -> int:
             rows = _run_check_hysteretic(sap, params["tol"])
             _write_check_rows(args.out_dir, rows)
             print(f"subprocess_driver: checked {len(rows)} backbone(s)")
+            return 0
+
+        if args.analysis == "diagnose":
+            mesh = _load_mesh(args.model)
+            params = json.loads(Path(args.params_file).read_text(encoding="utf-8"))
+            diag = _run_diagnose(mesh, params)
+            _write_diagnostic(args.out_dir, diag)
+            print(f"subprocess_driver: diagnose complete ({diag.summary})")
             return 0
 
         sap, mesh = _load_model(args.model)

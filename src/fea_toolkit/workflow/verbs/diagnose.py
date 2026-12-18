@@ -44,8 +44,10 @@ DIAGNOSE_PARAMS: dict[str, ParamSpec] = {
         label="Build domain",
         help=(
             "Build the OpenSees domain first so the eigenvalue-based checks "
-            "(mechanism A3, stiffness contrast B1) run.  Off (default) keeps the "
-            "verb read-only over the mesh, and those checks are simply skipped."
+            "(mechanism A3, stiffness contrast B1) run — in an isolated "
+            "subprocess, so the build never wipes the caller's live domain.  "
+            "Off (default) keeps the verb read-only over the mesh, and those "
+            "checks are simply skipped."
         ),
     ),
 }
@@ -75,34 +77,28 @@ def run_diagnose(context: StepContext, step: Step) -> list[StepResult]:
     Raises:
         ValueError: If a parameter is not declared by this verb.
     """
-    from ...opensees.analysis_builder import AnalysisBuilder
-    from ...opensees.diagnostics import diagnose_static_failure
-
     params: dict[str, Any] = validate_params("diagnose", DIAGNOSE_PARAMS, step.params)
     mesh = context.model
     if mesh is None:
         context.log("Diagnose: no prepared topology — run a mesh step first")
         return []
 
-    builder = AnalysisBuilder(mesh, dict(params["config"] or {}))
-    # Probe the eigenvalue-based checks (A3 / B1) only after the requested
-    # domain has built successfully.  A mesh-only run (``build_domain`` off) or
-    # a failed build must not let the diagnostic touch a partial/live OpenSees
-    # domain — instead the eigen checks are skipped and, for a failed build,
-    # the build error is folded into the diagnostic summary.
-    probe = False
-    build_error = None
     if params["build_domain"]:
-        try:
-            builder.build_domain()
-            probe = True
-        except Exception as exc:
-            build_error = exc
-            context.log(f"Diagnose: build_domain failed ({exc}) — eigen checks skipped")
+        # Building the domain calls ``ops.wipe()``, which would destroy the
+        # caller's live OpenSees state — so the build + eigen probe run in an
+        # isolated subprocess (also the only path the "separate" build, without
+        # openseespy, can take).
+        from ...opensees.delegate import run_diagnose_out_of_process
 
-    diag = diagnose_static_failure(
-        builder, mode=params["mode"], probe=probe, last_error=build_error
-    )
+        diag = run_diagnose_out_of_process(context, params["mode"], params["config"] or {})
+    else:
+        # Mesh/config-only checks read the mesh, not the OpenSees domain, so they
+        # stay in-process (``probe=False`` skips the eigen checks).
+        from ...opensees.analysis_builder import AnalysisBuilder
+        from ...opensees.diagnostics import diagnose_static_failure
+
+        builder = AnalysisBuilder(mesh, dict(params["config"] or {}))
+        diag = diagnose_static_failure(builder, mode=params["mode"], probe=False)
 
     if diag.findings:
         rows = tuple(tuple(row[c] for c in _DIAGNOSE_COLUMNS) for row in diag.to_table_rows())

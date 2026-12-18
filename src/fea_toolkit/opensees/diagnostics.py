@@ -17,13 +17,13 @@ can still import a ``diagnose`` verb's parameter form without loading OpenSees
 import contextlib
 import logging
 import math
-from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Optional
 
 import openseespy.opensees as ops
 
 from ..model.checks import check_mesh_connectivity, null_dof_nodes
 from ..model.sap_data import ShellSection
+from .diagnostic_types import AnalysisDiagnostic, Finding
 
 if TYPE_CHECKING:
     from .analysis_builder import AnalysisBuilder
@@ -31,56 +31,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 __all__ = ["AnalysisDiagnostic", "Finding", "diagnose_static_failure"]
-
-
-# ═══════════════════════════════════════════════════════════════════
-# Result containers
-# ═══════════════════════════════════════════════════════════════════
-
-
-@dataclass
-class Finding:
-    """A single diagnosed problem, with a code, severity and recommendation."""
-
-    code: str  # e.g. "A1" .. "C3"
-    severity: str  # "CRITICAL" | "WARNING" | "INFO"
-    title: str  # short headline
-    detail: str  # what was found, with the offending node/section ids
-    recommendation: str  # what to change
-
-
-@dataclass
-class AnalysisDiagnostic:
-    """The full read-only assessment produced by :func:`diagnose_static_failure`."""
-
-    mode: str  # "failed" | "ill_conditioned"
-    findings: list[Finding] = field(default_factory=list)
-    summary: str = ""
-
-    def render(self) -> str:
-        """Render the findings as a plain-text report."""
-        if not self.findings:
-            return f"{self.summary} (no issues found)"
-        lines = [self.summary, ""]
-        for f in self.findings:
-            lines.append(f"{f.severity:8} {f.code}: {f.title}")
-            lines.append(f"            {f.detail}")
-            lines.append(f"            → {f.recommendation}")
-            lines.append("")
-        return "\n".join(lines).rstrip()
-
-    def to_table_rows(self) -> list[dict[str, str]]:
-        """Flatten the findings into rows a ``Table`` verb can render."""
-        return [
-            {
-                "Code": f.code,
-                "Severity": f.severity,
-                "Issue": f.title,
-                "Detail": f.detail,
-                "Recommendation": f.recommendation,
-            }
-            for f in self.findings
-        ]
 
 
 # ═══════════════════════════════════════════════════════════════════

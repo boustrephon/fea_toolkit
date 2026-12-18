@@ -37,6 +37,7 @@ from .runtime import resolve_opensees_python, run_python
 
 __all__ = [
     "run_check_hysteretic_out_of_process",
+    "run_diagnose_out_of_process",
     "run_modal_out_of_process",
     "run_pushover_out_of_process",
     "run_rs_out_of_process",
@@ -375,3 +376,75 @@ def _run_analysis_out_of_process(context: Any, analysis: str, params: dict) -> A
 
         meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
         return analysis_result_from_jsonable(meta["result"])
+
+
+def run_diagnose_out_of_process(context: Any, mode: str, config: dict) -> Any:
+    """Delegate the static-failure diagnostic to the runtime interpreter.
+
+    Builds the OpenSees domain and runs the eigenvalue-based checks in a fresh
+    process, so a *proactive* ``diagnose`` step never wipes the caller's live
+    OpenSees domain (:func:`AnalysisBuilder.build_domain` calls ``ops.wipe()``).
+    Rebuilds the :class:`~fea_toolkit.opensees.diagnostic_types.AnalysisDiagnostic`
+    from ``meta.json`` without importing OpenSees here, so the "separate" build
+    can call it too.
+
+    Args:
+        context: The recipe :class:`~fea_toolkit.workflow.steps.StepContext` —
+            supplies ``model``, ``model_data``, ``opensees_python`` and ``log``.
+        mode: ``"failed"`` or ``"ill_conditioned"``.
+        config: ``AnalysisBuilder`` config dict (may be empty).
+
+    Returns:
+        The :class:`~fea_toolkit.opensees.diagnostic_types.AnalysisDiagnostic`
+        the subprocess produced.
+
+    Raises:
+        ValueError: If no topology has been prepared.
+        RuntimeError: If the subprocess exits non-zero (its trailing output is
+            included in the message).
+    """
+    from ..io.stage_writer import write_model_file
+    from .diagnostic_types import AnalysisDiagnostic, Finding
+
+    mesh = context.model
+    if mesh is None:
+        raise ValueError("diagnose needs a prepared topology — run a 'mesh' step first")
+
+    python = resolve_opensees_python(context.opensees_python)
+    context.log(f"delegating diagnose to {python} (isolated from the live domain)")
+
+    with tempfile.TemporaryDirectory(prefix="fea_toolkit_diagnose_") as tmp:
+        tmp_path = Path(tmp)
+        model_file = tmp_path / "model.npz"
+        params_file = tmp_path / "params.json"
+        out_dir = tmp_path / "out"
+        write_model_file(str(model_file), sap=context.model_data, mesh=mesh, fmt="npz")
+        params_file.write_text(
+            json.dumps({"mode": mode, "config": config}, sort_keys=True), encoding="utf-8"
+        )
+
+        args = [
+            "-m",
+            "fea_toolkit.opensees.subprocess_driver",
+            "--model",
+            str(model_file),
+            "--analysis",
+            "diagnose",
+            "--params-file",
+            str(params_file),
+            "--out-dir",
+            str(out_dir),
+        ]
+        code, output = run_python(python, args, log=context.log)
+        if code != 0:
+            tail = "\n".join(output.splitlines()[-_TRACEBACK_TAIL:]) if output else ""
+            raise RuntimeError(
+                f"out-of-process diagnose failed (exit {code}) in {python!r}:\n{tail}"
+            )
+
+        meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+        return AnalysisDiagnostic(
+            mode=meta["mode"],
+            summary=meta["summary"],
+            findings=[Finding(**f) for f in meta["findings"]],
+        )

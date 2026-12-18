@@ -242,6 +242,26 @@ def test_diagnose_verb_is_registered():
     assert "diagnostics.md" in spec.docs
 
 
+def test_diagnose_build_domain_delegates_out_of_process():
+    """``build_domain=True`` runs the build + eigen probe in an isolated subprocess.
+
+    The build calls ``ops.wipe()``, so a proactive ``diagnose`` step must not run
+    it in-process and wipe the caller's live domain — it delegates to the
+    ``subprocess_driver`` and reads the diagnostic back from ``meta.json``.
+    """
+    from fea_toolkit.workflow.steps import TABLE, Step, StepContext
+    from fea_toolkit.workflow.verbs import run_diagnose
+
+    mm = preprocess_model(_cantilever_md(), {"split_elements": False})
+    context = StepContext(model_data=_cantilever_md(), model=mm)
+    results = run_diagnose(context, Step(verb="diagnose", params={"build_domain": True}))
+    assert len(results) == 1
+    assert results[0].kind == TABLE
+    # A healthy cantilever has no findings, so the diagnostic reports OK.
+    ok_row = ("—", "OK", "No issues found — the model should solve.", "", "")
+    assert results[0].payload.rows == (ok_row,)
+
+
 def test_bending_thickness_modifier():
     """EpModifier = (bend_thick / thickness)³ when a distinct BendThick exists."""
     from fea_toolkit.opensees.shell_families import bending_thickness_modifier
