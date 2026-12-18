@@ -6,11 +6,11 @@ from typing import Optional
 import openseespy.opensees as ops
 
 from ..model.sap_data import ShellSection
-from ..utils import stress_scale_factor
+from ..utils import DEFAULT_E_S_PA, stress_scale_factor
 from ._fiber_role_materials import resolve_fiber_role_material
 from .shell_families import (
-    bending_thickness_modifier,
     is_orthotropic_section,
+    isotropic_membrane_plate_section,
     orthotropic_plate_constants,
     quad_to_tri,
     resolved_shell_element,
@@ -617,22 +617,26 @@ class SectionMixin:
         A section with **anisotropic** stiffness modifiers (``M11Mod ≠ M22Mod``
         or ``F11Mod ≠ F22Mod``) is emitted as an orthotropic ``PlateFiber`` —
         see :meth:`_create_orthotropic_shell_section`.  Otherwise an isotropic
-        ``ElasticMembranePlateSection`` is created, with a distinct bending
-        thickness (``BendThick``) honoured through its ``EpModifier`` argument —
-        see :func:`~fea_toolkit.opensees.shell_families.bending_thickness_modifier`.
+        ``ElasticMembranePlateSection`` is created with the section's isotropic
+        modifiers (``F11Mod``/``M11Mod``) and a distinct bending thickness
+        (``BendThick``) applied — see
+        :func:`~fea_toolkit.opensees.shell_families.isotropic_membrane_plate_section`.
         """
         if is_orthotropic_section(sec):
             factor = self._get_type_factor(etype) if etype else 1.0
             self._create_orthotropic_shell_section(sec, mat, tag, factor=factor)
             return
-        E_mod = mat.E_mod or 200e9
+        E_mod = (
+            mat.E_mod
+            if (mat.E_mod or 0.0) > 0.0
+            else DEFAULT_E_S_PA * stress_scale_factor(self.units)
+        )
         nu_val = mat.nu or 0.2
         factor = self._get_type_factor(etype) if etype else 1.0
-        thickness = getattr(sec, "thickness", 0.0) or 1.0
         if factor != 1.0:
             E_mod *= factor
-        ep_mod = bending_thickness_modifier(sec)
-        ops.section("ElasticMembranePlateSection", tag, E_mod, nu_val, thickness, 0.0, ep_mod)
+        e_eff, h, ep_mod = isotropic_membrane_plate_section(sec, E_mod, nu_val)
+        ops.section("ElasticMembranePlateSection", tag, e_eff, nu_val, h, 0.0, ep_mod)
 
     def _create_orthotropic_shell_section(self, sec, mat, tag, factor=1.0) -> None:
         """Create an orthotropic ``PlateFiber`` section for a shell with anisotropic modifiers.
@@ -654,7 +658,11 @@ class SectionMixin:
            exactly, while the membrane becomes orthotropic too.  See
            ``docs/shell_support.md`` → *Orthotropic shell section*.
         """
-        E_mod = (mat.E_mod or 200e9) * factor
+        E_mod = (
+            mat.E_mod
+            if (mat.E_mod or 0.0) > 0.0
+            else DEFAULT_E_S_PA * stress_scale_factor(self.units)
+        ) * factor
         nu_val = mat.nu or 0.2
         consts = orthotropic_plate_constants(E_mod, nu_val, sec.stiffness_modifiers)
         h = getattr(sec, "bend_thick", None) or getattr(sec, "thickness", 0.0) or 1.0

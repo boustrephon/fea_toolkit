@@ -79,8 +79,9 @@ B2 depends on three `ShellSection` fields the `.s2k` parser now reads from
 | `stiffness_modifiers` | `F11/F22/F12`, `M11/M22/M12`, `V13/V23` | membrane/bending/shear modifiers |
 | `drill_dof` | `DrillDOF` | drilling DOF retained |
 
-`bend_thick` is **honoured** — the elastic shell section applies it as an
-``EpModifier`` (see ``shell_support.md`` → *Shell-section stiffness*).
+`bend_thick` is **honoured** — the elastic shell section applies it through the
+three-knob ``isotropic_membrane_plate_section`` mapping (see
+``shell_support.md`` → *Shell-section stiffness*).
 `stiffness_modifiers` is **honoured**: anisotropic modifiers (`M11Mod ≠ M22Mod`
 or `F11Mod ≠ F22Mod`) are emitted as an orthotropic ``PlateFiber`` section (see
 ``shell_support.md`` → *Orthotropic shell section*), so B2 no longer flags

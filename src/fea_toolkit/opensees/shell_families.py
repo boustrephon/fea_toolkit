@@ -11,11 +11,13 @@ mixing a thick quad with a thin triangle at the same interface:
 ``ShellMITC4`` is the legacy quad-only spelling (there is no ``ShellMITC3``);
 it is mapped into the thick family with ``ASDShellT3`` as its triangle sibling.
 
-The section-stiffness helpers live here too: :func:`bending_thickness_modifier`
-maps a distinct ``BendThick`` to the ``ElasticMembranePlateSection``
-``EpModifier``, and the orthotropic pair :func:`is_orthotropic_section` /
-:func:`orthotropic_plate_constants` maps anisotropic ``stiffness_modifiers`` to
-an orthotropic ``PlateFiber``.  See ``docs/shell_support.md``.
+The section-stiffness helpers live here too: :func:`isotropic_membrane_plate_section`
+maps isotropic ``stiffness_modifiers`` (``F11Mod``/``M11Mod``) and a distinct
+``BendThick`` onto the ``ElasticMembranePlateSection``'s three knobs
+(``E``/``h``/``EpModifier``), and the orthotropic pair
+:func:`is_orthotropic_section` / :func:`orthotropic_plate_constants` maps
+anisotropic ``stiffness_modifiers`` to an orthotropic ``PlateFiber``.  See
+``docs/shell_support.md``.
 
 This module is pure data — it imports no ``ops`` — so the Preprocessor can
 read it without loading OpenSees.
@@ -126,22 +128,80 @@ def shell_normal(area, nodes) -> Optional[np.ndarray]:
     return polygon_unit_normal(pts)
 
 
-def bending_thickness_modifier(sec: ShellSection) -> float:
-    """Return the ``EpModifier`` mapping a shell's membrane thickness to its bending thickness.
+def isotropic_membrane_plate_section(
+    sec: ShellSection, E: float, nu: float
+) -> tuple[float, float, float]:
+    """``(E_effective, h, EpModifier)`` for an isotropic ``ElasticMembranePlateSection``.
 
-    ``ElasticMembranePlateSection`` carries one thickness ``h`` that drives both
-    membrane (∝ h) and bending (∝ h³) stiffness.  Its optional ``EpModifier``
-    argument scales the bending (and transverse-shear) stiffness only, so
-    ``EpModifier = (bend_thick / h)³`` reproduces a shell authored with a
-    distinct ``BendThick`` exactly, leaving the membrane stiffness at ``h``.
-    Returns ``1.0`` (no modification) when the section has no distinct positive
-    bending thickness.
+    Applies the section's *isotropic* stiffness modifiers (``F11Mod`` =
+    membrane, ``M11Mod`` = bending) and a distinct ``BendThick``, preserving
+    membrane (∝ E·h), bending (∝ E·h³·EpModifier) and transverse-shear
+    (∝ E·h·EpModifier) stiffness exactly:
+
+        h           = bend_thick (falling back to thickness)
+        E_effective = E × F11Mod × (thickness / h)
+        EpModifier  = (h / thickness) × (M11Mod / F11Mod)
+
+    Equal thicknesses and unity modifiers reduce to ``(E, thickness, 1.0)`` —
+    the unity behaviour.  A modifier combination the isotropic section cannot
+    represent — a non-unity transverse-shear modifier (``V13Mod``/``V23Mod``),
+    or a membrane-shear / twisting modifier that differs from its direct
+    counterpart (``F12Mod ≠ F11Mod``, ``M12Mod ≠ M11Mod``) — raises
+    ``ValueError`` (route such sections through the orthotropic ``PlateFiber``
+    path instead).
+
+    Args:
+        sec: A :class:`~fea_toolkit.model.sap_data.ShellSection`.
+        E: Base isotropic elastic modulus (model units).
+        nu: Base Poisson ratio (unused — passed for a uniform signature).
+
+    Returns:
+        ``(E_effective, h, EpModifier)`` for the emitted section.
     """
-    h = getattr(sec, "thickness", 0.0) or 0.0
+    mods = getattr(sec, "stiffness_modifiers", None) or {}
+    t = float(getattr(sec, "thickness", 0.0) or 0.0)
     bend = getattr(sec, "bend_thick", None)
-    if not bend or bend <= 0.0 or h <= 0.0:
-        return 1.0
-    return (bend / h) ** 3
+    h = float(bend) if bend and bend > 0.0 else t
+    if h <= 0.0:
+        h = 1.0
+    if t <= 0.0:
+        t = h
+    f11 = _present_or_one(mods, "F11Mod")
+    m11 = _present_or_one(mods, "M11Mod")
+    f12 = mods.get("F12Mod")
+    m12 = mods.get("M12Mod")
+    v13 = mods.get("V13Mod")
+    v23 = mods.get("V23Mod")
+    if (
+        (f12 is not None and abs(float(f12) - f11) > 1e-12)
+        or (m12 is not None and abs(float(m12) - m11) > 1e-12)
+        or (v13 is not None and abs(float(v13) - 1.0) > 1e-12)
+        or (v23 is not None and abs(float(v23) - 1.0) > 1e-12)
+    ):
+        raise ValueError(
+            "The isotropic ElasticMembranePlateSection cannot represent a "
+            "non-unity transverse-shear (V13Mod/V23Mod) or a membrane-shear / "
+            f"twisting modifier that differs from its direct counterpart "
+            f"(F12Mod={f12}, M12Mod={m12}); use the orthotropic PlateFiber "
+            "section for such a section."
+        )
+    e_eff = E * f11 * (t / h)
+    ep_mod = (h / t) * (m11 / f11)
+    return e_eff, h, ep_mod
+
+
+def bending_thickness_modifier(sec: ShellSection) -> float:
+    """The ``EpModifier`` component of the isotropic section mapping.
+
+    ``EpModifier = (bend_thick / thickness) × (M11Mod / F11Mod)`` — the
+    bending-scaling half of :func:`isotropic_membrane_plate_section` (the
+    membrane half scales ``E`` by ``thickness / bend_thick × F11Mod``).  This
+    three-knob mapping preserves membrane, bending *and* transverse-shear
+    stiffness exactly.  Returns ``1.0`` when the section has no distinct
+    positive bending thickness and unity modifiers.
+    """
+    _e, _h, ep_mod = isotropic_membrane_plate_section(sec, 1.0, 0.0)
+    return ep_mod
 
 
 def _present_or_one(mods: dict, key: str) -> float:

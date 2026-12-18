@@ -58,8 +58,8 @@ from ..utils import (
 )
 from ._fiber_role_materials import fiber_role_material_tcl
 from .shell_families import (
-    bending_thickness_modifier,
     is_orthotropic_section,
+    isotropic_membrane_plate_section,
     orthotropic_plate_constants,
 )
 
@@ -557,11 +557,12 @@ def export_mesh_model_to_tcl(
       Avy, Avz)`` with the material's shear modulus (a fiber section carries no
       shear term), matching the in-process ``_add_elastic_timoshenko``.
     * **``section Elastic`` / ``ElasticMembranePlateSection`` fall back to a SI
-      steel ``E = 2.0e11 Pa`` when a section's material has no ``E_mod``.**  This
-      default is unit-correct only for SI (N·m) models and is dead for parsed
-      models — the Preprocessor fills every material's ``E_mod`` (via
-      ``apply_material_defaults``), so the fallback fires only for a
-      hand-built ``MeshModel`` whose material omits ``E_mod``.  The
+      steel ``E = 200e9 Pa`` scaled to the model's stress units
+      (``DEFAULT_E_S_PA × stress_scale_factor(units)`` — i.e. 200 000 N/mm² for
+      an N/mm model) when a section's material has no positive ``E_mod``.**  This
+      fallback is dead for parsed models — the Preprocessor fills every
+      material's ``E_mod`` (via ``apply_material_defaults``) — so it fires only
+      for a hand-built ``MeshModel`` whose material omits ``E_mod``.  The
       ``ElasticTimoshenkoBeam`` explicit-properties path (above) instead
       **rejects** a missing ``E_mod``, because its ``E`` is passed as an
       explicit number alongside ``G``.
@@ -896,7 +897,7 @@ def export_mesh_model_to_tcl(
             # modifiers, otherwise an ElasticMembranePlateSection.
             area_sec = mesh_model.sections.get(sec_name)
             if area_sec is not None and is_orthotropic_section(area_sec):
-                E_mod = 2.0e11
+                E_mod = DEFAULT_E_S_PA * _stress_factor
                 mat = mesh_model.materials.get(area_sec.material)
                 if mat and mat.E_mod and mat.E_mod > 0:
                     E_mod = mat.E_mod
@@ -919,20 +920,20 @@ def export_mesh_model_to_tcl(
                     f"section PlateFiber {shell_sec_tags[sec_name]} {_ortho_mat_tag} {h:g}"
                 )
             elif area_sec is not None:
-                E_mod = 2.0e11
+                E_mod = DEFAULT_E_S_PA * _stress_factor
                 mat = mesh_model.materials.get(area_sec.material)
                 if mat and mat.E_mod and mat.E_mod > 0:
                     E_mod = mat.E_mod
                 nu = mat.nu if mat and mat.nu and mat.nu > 0 else 0.2
-                t = getattr(area_sec, "thickness", getattr(area_sec, "t", 0.2))
-                ep_mod = bending_thickness_modifier(area_sec)
+                e_eff, h, ep_mod = isotropic_membrane_plate_section(area_sec, E_mod, nu)
                 lines.append(
                     f"section ElasticMembranePlateSection "
-                    f"{shell_sec_tags[sec_name]} {E_mod:g} {nu:g} {t:g} 0.0 {ep_mod:g}"
+                    f"{shell_sec_tags[sec_name]} {e_eff:g} {nu:g} {h:g} 0.0 {ep_mod:g}"
                 )
             else:
                 lines.append(
-                    f"section ElasticMembranePlateSection {shell_sec_tags[sec_name]} 2.0e11 0.2 0.2"
+                    f"section ElasticMembranePlateSection {shell_sec_tags[sec_name]} "
+                    f"{DEFAULT_E_S_PA * _stress_factor:g} 0.2 0.2"
                 )
 
         # Allocate shell element tags sequentially after the highest frame

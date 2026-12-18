@@ -19,44 +19,52 @@ Shell elements (``ShellMITC4``) are created with
 ## Shell-section stiffness — BendThick and modifiers
 
 `ElasticMembranePlateSection` carries **one** thickness `h` that drives both
-membrane (∝ `h`) and bending (∝ `h³`) stiffness.  A shell authored with a
-distinct bending thickness (SAP2000 `BendThick`) is honoured through the
-section's optional `EpModifier` argument, which scales bending (and transverse
-shear) only:
+membrane (∝ `h`) and bending (∝ `h³`) stiffness, and its optional `EpModifier`
+argument scales bending (and transverse shear) only:
 
 ```text
 section ElasticMembranePlateSection $tag $E $nu $h $rho $EpModifier
 ```
 
-`bending_thickness_modifier(sec)` in `opensees/shell_families.py` returns
-`EpModifier = (bend_thick / thickness)³`, so the membrane stiffness stays at
-`thickness` while bending becomes ∝ `bend_thick³`.  This is **exact** for thin
-shells (Kirchhoff has no transverse-shear deformation) and a minor approximation
-for thick shells (the transverse shear is also scaled by `EpModifier`).  A
-section with no distinct positive `BendThick` returns `1.0` — a no-op.
+A shell with a distinct bending thickness (SAP2000 `BendThick`) and/or isotropic
+stiffness modifiers is honoured through `isotropic_membrane_plate_section(sec,
+E, nu)` in `opensees/shell_families.py`, which returns the section's three knobs
+so that membrane, bending **and** transverse-shear stiffness are all preserved
+exactly:
 
-### The stiffness modifiers: anisotropic applied, isotropic deferred
+```text
+h           = bend_thick (falling back to thickness)
+E_effective = E × F11Mod × (thickness / h)
+EpModifier  = (h / thickness) × (M11Mod / F11Mod)
+```
+
+Equal thicknesses and unity modifiers reduce to `(E, thickness, 1.0)` — the
+no-op.  The earlier `EpModifier = (bend_thick / thickness)³` mapping was exact
+for thin shells (Kirchhoff has no transverse-shear deformation) but under-counted
+the transverse shear by `(bend/t)²` for thick shells; the three-knob form fixes
+that.  `isotropic_membrane_plate_section` **rejects** a modifier combination the
+isotropic section cannot represent — a non-unity transverse-shear modifier
+(`V13Mod`/`V23Mod`) or a membrane-shear / twisting modifier that differs from its
+direct counterpart (`F12Mod ≠ F11Mod`, `M12Mod ≠ M11Mod`) — with a `ValueError`
+directing the section to the orthotropic `PlateFiber` path.
+
+### The stiffness modifiers: anisotropic and isotropic both applied
 
 `ShellSection.stiffness_modifiers` (`F11/F22/F12`, `M11/M22/M12`, `V13/V23`) is
 parsed.  **Anisotropic** modifiers (`M11Mod ≠ M22Mod` / `F11Mod ≠ F22Mod`) are
-now **applied** — emitted as an orthotropic `PlateFiber` section (Tier 2, below).
-**Isotropic** non-unity modifiers (Tier 1, below) are still deferred.
+emitted as an orthotropic `PlateFiber` section (Tier 2, below).  **Isotropic**
+modifiers — `F11Mod == F22Mod == F12Mod` and `M11Mod == M22Mod == M12Mod` with
+`V13Mod`/`V23Mod` unity — are applied through `isotropic_membrane_plate_section`
+(Tier 1, below) in `_create_single_shell_section` and the `recorder.py` Tcl
+export.
 
-Two tiers close the gap:
-
-**Tier 1 — isotropic modifiers (deferred, cheap, exact).**  When `F11Mod == F22Mod ==
-F12Mod` and `M11Mod == M22Mod == M12Mod`, the section's two knobs map exactly:
-
-```text
-E_effective = E × F11Mod
-EpModifier  = (bend_thick / thickness)³ × (M11Mod / F11Mod)
-```
-
-(the `÷ F11Mod` cancels the membrane scaling leaking into bending).  Apply in
-`_create_single_shell_section` and the `recorder.py` Tcl export, guarded so it
-only fires when the modifiers are isotropic.  `V13Mod`/`V23Mod` cannot be
-applied independently — they ride on `EpModifier` (≈ `M11Mod`), which is
-irrelevant for thin shells but a caveat for thick shells.
+**Tier 1 — isotropic modifiers (implemented).**  When the modifiers are
+isotropic, the section's two knobs map through the three-knob form above
+(`F11Mod` scales `E_effective`, `M11Mod` scales `EpModifier`, and the `÷ F11Mod`
+in `EpModifier` cancels the membrane scaling leaking into bending).  A non-unity
+`V13Mod`/`V23Mod` (or an `F12Mod`/`M12Mod` that differs from its direct
+counterpart) cannot be represented by the isotropic section and is rejected —
+route those sections through the orthotropic path.
 
 **Tier 2 — anisotropic modifiers (implemented).**  `M11Mod ≠ M22Mod` (the FSP2
 `M22Mod = 0.001` one-way deck) needs an **orthotropic** section.  This is now
@@ -118,7 +126,7 @@ M11Mod·E·h³/(12(1-ν²))` exactly.
 
 **The inversion (pure function).**  `orthotropic_plate_constants(E, nu,
 modifiers)` in `opensees/shell_families.py` (ops-free, next to
-`bending_thickness_modifier`) returns the nine `ElasticOrthotropic` arguments
+`isotropic_membrane_plate_section`) returns the nine `ElasticOrthotropic` arguments
 (`Ex, Ey, Ez, vxy, vyz, vzx, Gxy, Gyz, Gzx`); `is_orthotropic_section(sec)` is
 the gate.
 

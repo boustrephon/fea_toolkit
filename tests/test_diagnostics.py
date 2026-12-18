@@ -263,13 +263,20 @@ def test_diagnose_build_domain_delegates_out_of_process():
 
 
 def test_bending_thickness_modifier():
-    """EpModifier = (bend_thick / thickness)³ when a distinct BendThick exists."""
+    """EpModifier = bend_thick / thickness when a distinct BendThick exists.
+
+    The three-knob mapping (E scaled by thickness/bend_thick, h = bend_thick,
+    EpModifier = bend_thick/thickness) preserves membrane, bending and
+    transverse-shear stiffness exactly; the EpModifier component is
+    ``bend_thick / thickness`` (not cubed — the cubed form under-counted the
+    transverse shear by ``(bend/t)²``).
+    """
     from fea_toolkit.opensees.shell_families import bending_thickness_modifier
 
     fsp2 = ShellSection(
         name="FSP2", shape="Shell", material="Q355", thickness=0.00612, bend_thick=0.04714
     )
-    assert bending_thickness_modifier(fsp2) == pytest.approx((0.04714 / 0.00612) ** 3)
+    assert bending_thickness_modifier(fsp2) == pytest.approx(0.04714 / 0.00612)
 
     # No distinct bend_thick → 1.0 (no change — the pre-fix behaviour).
     plain = ShellSection(name="Slab", shape="Shell", material="C30", thickness=0.2)
@@ -282,6 +289,44 @@ def test_bending_thickness_modifier():
     # bend_thick <= 0 → treated as unspecified (1.0), never zeroing the bending.
     zero = ShellSection(name="Zero", shape="Shell", material="C30", thickness=0.2, bend_thick=0.0)
     assert bending_thickness_modifier(zero) == 1.0
+
+
+def test_isotropic_membrane_plate_section_applies_modifiers():
+    """The isotropic emitter applies F11Mod/M11Mod/BendThick, preserving stiffness."""
+    from fea_toolkit.opensees.shell_families import isotropic_membrane_plate_section
+
+    # Unity modifiers + no BendThick → (E, thickness, 1.0).
+    plain = ShellSection(name="Slab", shape="Shell", material="C30", thickness=0.2)
+    e_eff, h, ep = isotropic_membrane_plate_section(plain, 3.0e10, 0.2)
+    assert e_eff == pytest.approx(3.0e10)
+    assert h == pytest.approx(0.2)
+    assert ep == pytest.approx(1.0)
+
+    # Isotropic reduction: F11Mod=0.5, M11Mod=0.5 → E halved, EpModifier = 1.0.
+    reduced = ShellSection(
+        name="Red",
+        shape="Shell",
+        material="C30",
+        thickness=0.2,
+        stiffness_modifiers={"F11Mod": 0.5, "M11Mod": 0.5},
+    )
+    e_eff, h, ep = isotropic_membrane_plate_section(reduced, 3.0e10, 0.2)
+    assert e_eff == pytest.approx(1.5e10)
+    assert h == pytest.approx(0.2)
+    assert ep == pytest.approx(1.0)
+
+    # A non-unity transverse-shear modifier is not representable → rejected.
+    from pytest import raises
+
+    bad = ShellSection(
+        name="Bad",
+        shape="Shell",
+        material="C30",
+        thickness=0.2,
+        stiffness_modifiers={"V13Mod": 0.5},
+    )
+    with raises(ValueError):
+        isotropic_membrane_plate_section(bad, 3.0e10, 0.2)
 
 
 def test_b2_does_not_flag_orthotropic_modifiers_when_applied():
