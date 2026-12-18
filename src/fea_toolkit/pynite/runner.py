@@ -731,6 +731,7 @@ def run_static_pynite_cases(
                             "element_forces": out["element_forces"],
                             "span_loads": _span_load_records(mesh_model, patterns),
                             "point_loads": _span_point_records(mesh_model, patterns),
+                            "reactions": out["reactions"],
                         }
                     except Exception as exc:
                         failed.append(case_name)

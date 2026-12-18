@@ -283,6 +283,10 @@ def test_runs_each_case_and_fills_raw_out(sample_mesh):
     assert set(raw) == {"DEAD", "WIND"}
     # The shape results_arrays() consumes as static_results.
     assert raw["DEAD"]["nodal_displacements"]
+    # Reactions flow through raw_out too — the GUI's Analysis ▸ Run path reads
+    # them from here, so a support node's reaction report must not be dropped
+    # on the way to results_arrays().
+    assert raw["DEAD"]["reactions"], "raw_out must carry the per-node reactions"
     assert abs(rows[0]["Fz"]) > 0.0  # a real solve, not the zeroed fallback
 
 

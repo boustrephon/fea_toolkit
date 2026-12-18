@@ -766,6 +766,7 @@ def run_static_cases(
                     "nodal_displacements": results.get("nodal_displacements", {}),
                     "span_loads": results.get("span_loads", []),
                     "point_loads": results.get("point_loads", []),
+                    "reactions": results.get("reactions", {}),
                 }
                 try:
                     # Component-keyed arrays ordered to match the exported
