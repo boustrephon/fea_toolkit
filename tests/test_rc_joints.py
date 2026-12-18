@@ -24,6 +24,54 @@ from fea_toolkit.model.sap_data import (
 )
 from fea_toolkit.opensees.preprocessor import preprocess_model
 
+# ── Joint3D binding probe ─────────────────────────────────────────
+# The stock OpenSeesPy 3.8.0 wheel routes the ``Joint3D`` element's 12-arg
+# no-damage form to the unimplemented ``-damage`` branch ("damage not
+# implemented in this version"); a locally rebuilt wheel (one-line ``== 12`` →
+# ``== 0`` fix in ``SRC/element/joint/Joint3D.cpp``) constructs it.  Probed once
+# at import so the ``joint3d``-tier build tests *xfail* on the stock wheel while
+# *passing* on the rebuilt one (see ``docs/benchmark_roadmap.md`` §A1; the same
+# probe lives in ``test_joint3d_bidirectional.py``).
+
+
+def _joint3d_binding_works() -> bool:
+    import openseespy.opensees as ops
+
+    try:
+        ops.wipe()
+        ops.model("basic", "-ndm", 3, "-ndf", 6)
+        for i, (x, y, z) in enumerate(
+            [
+                (-1.0, 0.0, 0.0),
+                (1.0, 0.0, 0.0),
+                (0.0, -1.0, 0.0),
+                (0.0, 1.0, 0.0),
+                (0.0, 0.0, -1.0),
+                (0.0, 0.0, 1.0),
+            ]
+        ):
+            ops.node(i + 1, x, y, z)
+        for tag in (20, 21, 22):
+            ops.uniaxialMaterial("Elastic", tag, 1.0e9)
+        ops.element("Joint3D", 100, 1, 2, 3, 4, 5, 6, 1000, 20, 21, 22, 0)
+        return True
+    except Exception:
+        return False
+    finally:
+        ops.wipe()
+
+
+_JOINT3D_BINDING_REASON = (
+    "OpenSeesPy element('Joint3D') no-damage form is broken (routes to the "
+    "unimplemented -damage branch); fixed by a local rebuild, upstream "
+    "OpenSees/OpenSees PR #1882 pending"
+)
+
+joint3d_build = pytest.mark.xfail(
+    not _joint3d_binding_works(), reason=_JOINT3D_BINDING_REASON, strict=True
+)
+
+
 UNITS = {"F": "N", "L": "m", "T": "C"}
 
 #: A minimal MCFT shear-panel envelope (SI Pa / distortion) for the Pinching4
@@ -575,6 +623,7 @@ def test_joint_with_load_keeps_joint_node():
     assert "2" in mm.nodes
 
 
+@joint3d_build
 def test_builder_ties_joint_node_to_bottom_face():
     """A retained joint node is tied to the bottom column face via a stiff link."""
     import openseespy.opensees as ops
@@ -608,6 +657,7 @@ def test_builder_ties_joint_node_to_bottom_face():
     assert len(tie) == 1
 
 
+@joint3d_build
 def test_joint_load_reaches_frame_reactions_balance():
     """A joint load applied at the split joint reaches the frame (reactions balance)."""
     import openseespy.opensees as ops
@@ -704,7 +754,7 @@ def test_rigid_tier_applies_end_zones_at_selected_joint():
 #: element each emits (``None`` = no joint element — rigid end zones only).
 _JOINT_TIERS = [
     ("rigid", None),
-    ("joint3d", "Joint3D"),
+    pytest.param("joint3d", "Joint3D", marks=joint3d_build),
     ("shear_panel", "zeroLength"),
     ("lowes_altoontash", "beamColumnJoint"),
 ]
