@@ -1088,8 +1088,11 @@ class ConstraintMixin:
         has drilling stiffness and ``None`` is returned.  Otherwise the drilling
         rotation is about the area's local normal, mapped to the dominant global
         axis (``4`` = RX, ``5`` = RY, ``6`` = RZ); it is returned only when every
-        thin area's normal is (near-)parallel, because mixed orientations make
-        the rotation axis ambiguous (left to the connectivity check).
+        thin area's normal is (near-)parallel **and axis-aligned**, because a
+        mixed orientation makes the rotation axis ambiguous and a
+        non-axis-aligned normal would need a local-basis restraint that is not
+        yet supported (constraining its largest Cartesian component would
+        wrongly impose a bending restraint).
 
         Args:
             node_id: The SAP node id of the shell-only node.
@@ -1098,6 +1101,8 @@ class ConstraintMixin:
 
         normals: list = []
         for aid, area in self.mesh_model.area_elements.items():
+            if getattr(area, "inactive", False):
+                continue  # an inactive (subdivided) parent is not emitted
             if node_id not in (getattr(area, "node_ids", None) or []):
                 continue
             sec_name = self.mesh_model.area_assignments.get(aid, "")
@@ -1122,4 +1127,19 @@ class ConstraintMixin:
                 "skipping the drilling fix (ambiguous rotation axis)",
             )
             return None
-        return int(np.argmax(np.abs(ref))) + 4
+        dominant = int(np.argmax(np.abs(ref)))
+        # Only an axis-aligned normal has a drilling rotation that coincides
+        # with a single global rotation DOF.  A non-axis-aligned normal's
+        # drilling would need a local-basis restraint (not yet supported), so
+        # constraining its largest Cartesian component would wrongly impose a
+        # bending restraint.  Reject it instead.
+        if abs(abs(ref[dominant]) - 1.0) > 1e-6 or any(
+            abs(ref[i]) > 1e-6 for i in range(3) if i != dominant
+        ):
+            self._log.warning(
+                "constraints",
+                f"shell-only node {node_id} has a non-axis-aligned normal — "
+                "skipping the drilling fix (local-basis restraint unsupported)",
+            )
+            return None
+        return dominant + 4

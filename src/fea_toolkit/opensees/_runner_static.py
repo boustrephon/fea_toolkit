@@ -161,7 +161,13 @@ class StaticRunnerMixin:
         false *nonlinear* verdict merely falls back to the iterative Newton chain
         (safe, just slower — no worse than the pre-``Linear`` behaviour).
         """
-        cfg = self.config
+        # The domain may have been built with temporary overrides (a pushover
+        # fiber rebuild sets ``element_type`` / ``create_fiber_sections`` and
+        # then restores ``self.config``).  The classification must reflect the
+        # *built* domain, so merge the most recent build overrides into the
+        # config read here (mirroring ``_rejects_partial_span_eleload``).
+        cfg = dict(self.config)
+        cfg.update(getattr(self, "_last_build_overrides", None) or {})
         # Fiber sections introduce yielding stress-strain materials.
         if cfg.get("create_fiber_sections", False):
             return False
@@ -198,14 +204,14 @@ class StaticRunnerMixin:
         if cfg.get("bond_slip", False):
             return False
         # Elwood-Moehle limit-state springs (axial + shear, in series).
-        if cfg.get("limit_state_columns", None):
+        if cfg.get("limit_state_columns"):
             return False
         # Compression-only (elastic-no-tension) soil springs.
         if cfg.get("soil_spring_compression_only", False):
             return False
         # RC joint shear-panel springs.  This is the last nonlinearity trigger,
         # so the model is linear only when it is absent.
-        return not cfg.get("joint_shear_panel", None)
+        return not cfg.get("joint_shear_panel")
 
     def _failure_diagnostics_text(self) -> str:
         """Render the read-only failure diagnostics for a failed static solve.

@@ -319,7 +319,15 @@ class LinkMixin:
         # The MPC path is skipped — falling back to the stiff beam — for a link
         # that is not a clean rigid tie (a released DOF, a grounded/coincident
         # link, or an endpoint already tied by another MPC).
-        use_rigid_mpc = self._link_method() == "mpc"
+        # MPC emission (``rigidLink``) needs a constraint handler that can
+        # process multi-point constraints.  The Plain handler handles only
+        # single-point constraints, so a fully-rigid link built under
+        # ``solver_constraints="Plain"`` must fall back to the stiff-element
+        # representation below rather than emit a rigidLink the handler drops.
+        use_rigid_mpc = (
+            self._link_method() == "mpc"
+            and self.config.get("solver_constraints", "Transformation") != "Plain"
+        )
         mpc_conflict_nodes = self._link_mpc_conflict_nodes() if use_rigid_mpc else set()
 
         # A pin link (translations Fixed, rotations Free) leaves the released

@@ -933,13 +933,58 @@ class ElementMixin:
         # was created on top of an existing frame joint.  Tying the two with an
         # equalDOF (rather than emitting a zero-length elastic beam) keeps the
         # shell coupled to the frame without a degenerate, ill-conditioned
-        # element, and is populated mirror-symmetrically.
+        # element, and is populated mirror-symmetrically.  An offset-frame
+        # endpoint that is already a ``rigidLink`` slave cannot be the retained
+        # node of another MPC (the Transformation handler cannot chain it), so
+        # such a pair is tied with a stiff ``zeroLength`` connector — an
+        # element, not an MPC — while independent node pairs keep the direct
+        # equalDOF.
+        offset_mpc_slaves: set[str] = set()
+        if self._rigid_offset_method() == "mpc":
+            for _lid, _ni, _nj, _tag in self._offset_rigid_links:
+                if _ni.endswith(("_off_i", "_off_j")):
+                    offset_mpc_slaves.add(_ni)
+                if _nj.endswith(("_off_i", "_off_j")):
+                    offset_mpc_slaves.add(_nj)
+        if offset_mpc_slaves:
+            _E, _A, _I, _G, _J = self._rigid_section_properties()
+            _L = _model_characteristic_length(self.mesh_model) or 1.0
+            _k_t = max(_E * _A / _L, 1.0e3)
+            _k_r = max(_E * _I / _L, 1.0e3)
+            _mat_base = max(self.material_tags.values(), default=0) + 100_000
+            try:
+                _elem_base = max(ops.getEleTags(), default=0) + 1
+            except Exception:
+                _elem_base = max(self.frame_tag_map.values(), default=0) + 1
         for frame_id, shell_id in self._coincident_shell_ties:
             nd_f = self.mesh_model.nodes.get(frame_id)
             nd_s = self.mesh_model.nodes.get(shell_id)
             if nd_f is None or nd_s is None:
                 continue
-            ops.equalDOF(nd_f.node_tag, nd_s.node_tag, 1, 2, 3, 4, 5, 6)
+            if frame_id in offset_mpc_slaves:
+                _mats = []
+                for _k in (_k_t, _k_t, _k_t, _k_r, _k_r, _k_r):
+                    ops.uniaxialMaterial("Elastic", _mat_base, _k)
+                    _mats.append(_mat_base)
+                    _mat_base += 1
+                ops.element(
+                    "zeroLength",
+                    _elem_base,
+                    nd_f.node_tag,
+                    nd_s.node_tag,
+                    "-mat",
+                    *_mats,
+                    "-dir",
+                    1,
+                    2,
+                    3,
+                    4,
+                    5,
+                    6,
+                )
+                _elem_base += 1
+            else:
+                ops.equalDOF(nd_f.node_tag, nd_s.node_tag, 1, 2, 3, 4, 5, 6)
         if self._coincident_shell_ties:
             self._log.info(
                 "elements",
