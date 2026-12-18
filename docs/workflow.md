@@ -276,7 +276,7 @@ The legacy single‑stage ``OpenSeesBuilder`` has been removed.
   2e  │ _create_sections()       │ ops.section('Elastic', tag, …)  │ includes ShellSections
   2f  │ _create_shell_elements() │ ops.element('ShellMITC4', …)    │
       │                          │ ops.section('ElasticMembranePlateSection', …)
-      │                          │   or LayeredShell (orthotropic modifiers)
+      │                          │   or PlateFiber (orthotropic modifiers)
   2g  │ _create_lumped_hinges()  │ ops.uniaxialMaterial(…)         │ optional
       │                          │ ops.element('zeroLength', …)    │
   2h  │ _create_elements()       │ ops.element('elasticBeamColumn')│ 🔗 Check D

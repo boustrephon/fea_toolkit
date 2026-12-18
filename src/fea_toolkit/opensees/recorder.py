@@ -892,7 +892,7 @@ def export_mesh_model_to_tcl(
                 continue
             shell_sec_tags[sec_name] = _next_tag
             _next_tag += 1
-            # Emit the shell section: an orthotropic LayeredShell for anisotropic
+            # Emit the shell section: an orthotropic PlateFiber for anisotropic
             # modifiers, otherwise an ElasticMembranePlateSection.
             area_sec = mesh_model.sections.get(sec_name)
             if area_sec is not None and is_orthotropic_section(area_sec):
@@ -916,7 +916,7 @@ def export_mesh_model_to_tcl(
                     f"{consts['Gxy']:g} {consts['Gyz']:g} {consts['Gzx']:g}"
                 )
                 lines.append(
-                    f"section LayeredShell {shell_sec_tags[sec_name]} 3 {_ortho_mat_tag} {h:g}"
+                    f"section PlateFiber {shell_sec_tags[sec_name]} {_ortho_mat_tag} {h:g}"
                 )
             elif area_sec is not None:
                 E_mod = 2.0e11

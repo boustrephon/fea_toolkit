@@ -1,9 +1,9 @@
-"""Orthotropic shell-section stiffness (P69) — ``ElasticOrthotropic`` + ``LayeredShell``.
+"""Orthotropic shell-section stiffness (P69) — ``ElasticOrthotropic`` + ``PlateFiber``.
 
 Verifies the mapping from SAP2000 anisotropic ``stiffness_modifiers`` to the
 ``nDMaterial ElasticOrthotropic`` constants, and that the builder emits an
-orthotropic ``LayeredShell`` for such sections (rather than silently dropping
-the directional modifiers).
+orthotropic ``PlateFiber`` section for such sections (rather than silently
+dropping the directional modifiers).
 """
 
 import openseespy.opensees as ops
@@ -156,7 +156,8 @@ class TestOrthotropicShellBuild:
     def teardown_method(self):
         ops.wipe()
 
-    def test_build_emits_orthotropic_layered_shell(self):
+    def test_build_emits_orthotropic_plate_fiber(self):
+        """An anisotropic section builds an ElasticOrthotropic + PlateFiber section."""
         mesh = _orthotropic_quad_mesh({"M11Mod": 1.0, "M22Mod": 0.001})
         builder = AnalysisBuilder(mesh, {"create_shells": True, "verbose": False})
         builder.build_domain()
@@ -175,8 +176,13 @@ class TestOrthotropicShellBuild:
 # ── Closed-form / mechanism — one-way bending ───────────────────────────
 
 
-def _solve_simply_supported_square(constants, h):
-    """Build and solve a simply-supported square plate of the orthotropic material."""
+def _solve_simply_supported_square(constants, h, section="platefiber"):
+    """Build and solve a simply-supported square plate of the orthotropic material.
+
+    ``section`` selects the OpenSees wrapper around the material: ``"platefiber"``
+    (default, exact ``h³/12`` through-thickness integration) or ``"layered"``
+    (the old three-layer ``LayeredShell`` midpoint rule, ``h³/13.5``).
+    """
     ops.wipe()
     ops.model("basic", "-ndm", 3, "-ndf", 6)
     n = 4
@@ -200,7 +206,10 @@ def _solve_simply_supported_square(constants, h):
         constants["Gyz"],
         constants["Gzx"],
     )
-    ops.section("LayeredShell", 1, 3, 10, h)
+    if section == "layered":
+        ops.section("LayeredShell", 1, 3, 10, h)
+    else:
+        ops.section("PlateFiber", 1, 10, h)
     et = 100
     for j in range(n):
         for i in range(n):
@@ -253,3 +262,36 @@ def test_one_way_bending_deflects_more():
     # One-way (soft in the 2-direction) spans only one way, so it deflects more
     # than the two-way isotropic plate.
     assert abs(d_oneway) > 1.3 * abs(d_iso)
+
+
+def test_plate_fiber_gives_exact_h3_12_not_layered_midpoint():
+    """PlateFiber integrates h³/12 exactly; the 3-layer LayeredShell is 12.5 % soft."""
+    E, nu, h = 2.0e9, 0.25, 0.01
+    iso = orthotropic_plate_constants(E, nu, {"M11Mod": 1.0, "M22Mod": 1.0})
+    try:
+        d_pf = _solve_simply_supported_square(iso, h, section="platefiber")
+        d_ls = _solve_simply_supported_square(iso, h, section="layered")
+    finally:
+        ops.wipe()
+    # The 3-layer midpoint rule under-counts Σ t·z² = h³/13.5 vs the exact h³/12,
+    # so the LayeredShell deflects 13.5/12 ≈ 1.125× more than PlateFiber.
+    assert abs(d_ls) / abs(d_pf) == pytest.approx(13.5 / 12.0, rel=1e-2)
+
+
+def test_tcl_export_emits_plate_fiber_not_layered(tmp_path):
+    """The Tcl-export mirror of the orthotropic section emits ``PlateFiber``.
+
+    ``_sections.py`` and ``recorder.py`` are two spellings of the same section;
+    this test keeps the Tcl mirror from drifting back to the old 3-layer
+    ``LayeredShell`` (which was ~12.5 % soft in bending).
+    """
+    from fea_toolkit.opensees.recorder import export_mesh_model_to_tcl
+
+    mesh = _orthotropic_quad_mesh({"M11Mod": 1.0, "M22Mod": 0.001})
+    tcl_path = str(tmp_path / "ortho.tcl")
+    export_mesh_model_to_tcl(mesh, tcl_path)
+    with open(tcl_path) as f:
+        content = f.read()
+    assert "nDMaterial ElasticOrthotropic" in content
+    assert "section PlateFiber" in content
+    assert "section LayeredShell" not in content

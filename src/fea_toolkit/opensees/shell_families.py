@@ -15,7 +15,7 @@ The section-stiffness helpers live here too: :func:`bending_thickness_modifier`
 maps a distinct ``BendThick`` to the ``ElasticMembranePlateSection``
 ``EpModifier``, and the orthotropic pair :func:`is_orthotropic_section` /
 :func:`orthotropic_plate_constants` maps anisotropic ``stiffness_modifiers`` to
-an orthotropic ``LayeredShell``.  See ``docs/shell_support.md``.
+an orthotropic ``PlateFiber``.  See ``docs/shell_support.md``.
 
 This module is pure data — it imports no ``ops`` — so the Preprocessor can
 read it without loading OpenSees.
@@ -109,7 +109,7 @@ def is_orthotropic_section(sec: ShellSection) -> bool:
     only one modifier — e.g. ``M11Mod=0.5`` with ``M22Mod`` absent — is still
     detected as anisotropic.  Such a section cannot be represented by the
     isotropic ``ElasticMembranePlateSection`` and is emitted as an orthotropic
-    ``LayeredShell`` instead — see :func:`orthotropic_plate_constants`.
+    ``PlateFiber`` instead — see :func:`orthotropic_plate_constants`.
 
     Args:
         sec: A :class:`~fea_toolkit.model.sap_data.ShellSection` (or any object

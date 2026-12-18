@@ -39,7 +39,7 @@ section with no distinct positive `BendThick` returns `1.0` — a no-op.
 
 `ShellSection.stiffness_modifiers` (`F11/F22/F12`, `M11/M22/M12`, `V13/V23`) is
 parsed.  **Anisotropic** modifiers (`M11Mod ≠ M22Mod` / `F11Mod ≠ F22Mod`) are
-now **applied** — emitted as an orthotropic `LayeredShell` (Tier 2, below).
+now **applied** — emitted as an orthotropic `PlateFiber` section (Tier 2, below).
 **Isotropic** non-unity modifiers (Tier 1, below) are still deferred.
 
 Two tiers close the gap:
@@ -66,7 +66,7 @@ implemented — see below.
 
 > ✅ **Implemented (2026-12-18).**  `is_orthotropic_section()` detects
 > anisotropic modifiers and `_create_single_shell_section()` emits an
-> orthotropic `LayeredShell`; the B2 diagnostic no longer flags orthotropy.
+> orthotropic `PlateFiber` section; the B2 diagnostic no longer flags orthotropy.
 > Tracked as `_pending_work.md` P69.
 
 **Fit.**  This is a branch, not a subsystem:
@@ -81,17 +81,16 @@ implemented — see below.
 
 **OpenSees facts (verified 2026-12-18).**  `nDMaterial ElasticOrthotropic` works
 *native* (plate-fiber), wrapped in `PlateFiber`, and wrapped in
-`PlateFromPlaneStress` — all identical.  `LayeredShell` requires **≥ 3 layers**
-(2 is rejected).  A `LayeredShell` of orthotropic layers builds, runs, and
-shows **one-way action** (a simply-supported square plate deflects 1.78× more
-when `Ey → 0.001E`).  The 3-layer midpoint rule under-counts bending
-(`Σ t·z² = h³/13.5` vs the exact `h³/12`, ~11% soft) — but this only matters
-for the isotropic-limit *absolute* cross-check; the orthotropic path reproduces
-the *relative* directionality exactly.
+`PlateFromPlaneStress` — all identical.  The orthotropic material shows
+**one-way action** (a simply-supported square plate deflects 1.78× more when
+`Ey → 0.001E`) regardless of the section wrapper.  The wrapper is a
+`PlateFiber`, which integrates through the thickness **exactly** (`h³/12`); the
+previous three-layer `LayeredShell` midpoint rule under-counted bending
+(`Σ t·z² = h³/13.5`, ~11% soft).
 
-**Design.**  An anisotropic section is emitted as a **three-layer
-`LayeredShell` of one `ElasticOrthotropic` material** (native plate-fiber), at
-the section's bending thickness (`BendThick`, falling back to `thickness`).
+**Design.**  An anisotropic section is emitted as a **`PlateFiber` of one
+`ElasticOrthotropic` material** (native plate-fiber), at the section's bending
+thickness (`BendThick`, falling back to `thickness`).
 The material's directional moduli are driven by the **bending** modifiers
 (`M11Mod`/`M22Mod`/`M12Mod`) — the dominant shell behaviour and the one-way
 deck — falling back to the **membrane** modifiers (`F11Mod`/`F22Mod`/`F12Mod`)
@@ -132,7 +131,7 @@ the gate.
 - **B — one-way mechanism:** a simply-supported square plate with `M22Mod = 0.01`
   deflects > 1.3× the isotropic plate.
 - **C — build:** `build_domain()` on an orthotropic quad mesh emits
-  `ElasticOrthotropic` + `LayeredShell`; an isotropic section still emits
+  `ElasticOrthotropic` + `PlateFiber`; an isotropic section still emits
   `ElasticMembranePlateSection`.
 
 **Phase 2 (deferred).**  Independent membrane+bending orthotropy — a custom

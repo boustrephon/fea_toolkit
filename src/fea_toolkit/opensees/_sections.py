@@ -619,7 +619,7 @@ class SectionMixin:
         """Create a single shell section in OpenSees.
 
         A section with **anisotropic** stiffness modifiers (``M11Mod ≠ M22Mod``
-        or ``F11Mod ≠ F22Mod``) is emitted as an orthotropic ``LayeredShell`` —
+        or ``F11Mod ≠ F22Mod``) is emitted as an orthotropic ``PlateFiber`` —
         see :meth:`_create_orthotropic_shell_section`.  Otherwise an isotropic
         ``ElasticMembranePlateSection`` is created, with a distinct bending
         thickness (``BendThick``) honoured through its ``EpModifier`` argument —
@@ -639,13 +639,16 @@ class SectionMixin:
         ops.section("ElasticMembranePlateSection", tag, E_mod, nu_val, thickness, 0.0, ep_mod)
 
     def _create_orthotropic_shell_section(self, sec, mat, tag, factor=1.0) -> None:
-        """Create an orthotropic ``LayeredShell`` for a shell with anisotropic modifiers.
+        """Create an orthotropic ``PlateFiber`` section for a shell with anisotropic modifiers.
 
         Emits one ``ElasticOrthotropic`` nD material (native plate-fiber) and a
-        three-layer ``LayeredShell`` of it, at the section's bending thickness
+        ``PlateFiber`` section of it, at the section's bending thickness
         (``BendThick``, falling back to ``thickness``).  The material's
         directional moduli come from
         :func:`~fea_toolkit.opensees.shell_families.orthotropic_plate_constants`.
+        A ``PlateFiber`` integrates through the thickness exactly (``h³/12``),
+        whereas the previous three-layer ``LayeredShell`` midpoint rule
+        under-counted bending by ~12.5% (``Σ t·z² = h³/13.5``).
 
         .. note::
 
@@ -684,7 +687,7 @@ class SectionMixin:
             consts["Gyz"],
             consts["Gzx"],
         )
-        ops.section("LayeredShell", tag, 3, mat_tag, h)
+        ops.section("PlateFiber", tag, mat_tag, h)
 
     def _get_type_factor(self, etype: str) -> float:
         """Return stiffness reduction factor for a structural type."""
