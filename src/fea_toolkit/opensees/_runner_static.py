@@ -184,6 +184,11 @@ class StaticRunnerMixin:
         # Layered (fiber-through-thickness) shell sections.
         if getattr(self.mesh_model, "layered_shell_sections", None):
             return False
+        # Wall macro-elements (SFI_MVLEM_3D / E_SFI_MVLEM_3D / MVLEM_3D) carry
+        # nonlinear fibre materials (ConcreteCM / Steel02) with load-dependent
+        # tangents — never a constant stiffness matrix.
+        if getattr(self.mesh_model, "wall_elements", None):
+            return False
         # Nonlinear shear aggregation along the section (elastic aggregation is
         # still linear, but it also requires force-based elements which already
         # fail the element_type check above).

@@ -105,6 +105,22 @@ def test_model_is_linear_rejects_lumped_hinges():
     assert ab._model_is_linear() is False
 
 
+def test_model_is_linear_rejects_wall_macro_element():
+    """A wall macro-element (SFI_MVLEM_3D / MVLEM_3D) makes the model nonlinear.
+
+    The wall fibre materials (ConcreteCM / Steel02) have load-dependent
+    tangents, so ``auto`` must not select ``Linear`` for a wall-only model even
+    when no frame-section or layered-shell nonlinearity is present.
+    """
+    md = _cantilever_md()
+    mm = preprocess_model(md, {"split_elements": False})
+    # A wall-only model: drop the frames and attach one wall macro-element.
+    mm.frame_elements = {}
+    mm.wall_elements = {"W1": object()}
+    ab = AnalysisBuilder(mm, {"element_type": "elasticBeamColumn", "verbose": False})
+    assert ab._model_is_linear() is False
+
+
 def test_run_static_uses_linear_for_linear_model():
     """A linear-elastic model solves with a direct ``Linear`` solve under ``auto``."""
     ab = _builder(_cantilever_md(), {"element_type": "elasticBeamColumn"})
