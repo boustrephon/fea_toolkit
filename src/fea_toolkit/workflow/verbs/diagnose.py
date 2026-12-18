@@ -93,11 +93,22 @@ def run_diagnose(context: StepContext, step: Step) -> list[StepResult]:
         diag = run_diagnose_out_of_process(context, params["mode"], params["config"] or {})
     else:
         # Mesh/config-only checks read the mesh, not the OpenSees domain, so they
-        # stay in-process (``probe=False`` skips the eigen checks).
-        from ...opensees.analysis_builder import AnalysisBuilder
+        # stay in-process (``probe=False`` skips the eigen checks).  When
+        # OpenSeesPy is unavailable in-process (the "separate" build, or an
+        # external ``context.opensees_python`` interpreter), a lightweight
+        # wrapper supplies ``mesh_model`` / ``config`` so those checks still run
+        # without importing ``AnalysisBuilder`` — and ``build_domain=False``
+        # never constructs a domain either way.
+        from types import SimpleNamespace
+
         from ...opensees.diagnostics import diagnose_static_failure
 
-        builder = AnalysisBuilder(mesh, dict(params["config"] or {}))
+        try:
+            from ...opensees.analysis_builder import AnalysisBuilder
+
+            builder = AnalysisBuilder(mesh, dict(params["config"] or {}))
+        except ImportError:
+            builder = SimpleNamespace(mesh_model=mesh, config=dict(params["config"] or {}))
         diag = diagnose_static_failure(builder, mode=params["mode"], probe=False)
 
     if diag.findings:

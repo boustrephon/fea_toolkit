@@ -8,18 +8,17 @@ Each check is an independent ``(builder) -> list[Finding]`` function, so new
 checks can be appended without reworking the orchestrator
 (:func:`diagnose_static_failure`) — the two eigenvalue-based checks (A3/B1) are
 the one exception: they share a single precomputed spectrum and take
-``lam_min``/``lam_max`` instead of ``builder``.  The module imports ``ops`` at
-module level — it is the *implementation*, not the workflow manifest, so a GUI
-can still import a ``diagnose`` verb's parameter form without loading OpenSees
-(the verb imports this module lazily inside its function).
+``lam_min``/``lam_max`` instead of ``builder``.  ``ops`` is imported *lazily* —
+only inside the eigenvalue probe (:func:`_probe_eigenvalues`) — so the
+mesh/config-only checks (``probe=False``) never load OpenSeesPy at import time,
+and a GUI can import a ``diagnose`` verb's parameter form without loading
+OpenSees (the verb imports this module lazily inside its function).
 """
 
 import contextlib
 import logging
 import math
 from typing import TYPE_CHECKING, Optional
-
-import openseespy.opensees as ops
 
 from ..model.checks import check_mesh_connectivity, null_dof_nodes
 from ..model.sap_data import ShellSection
@@ -83,6 +82,8 @@ def _probe_eigenvalues(builder: "AnalysisBuilder") -> tuple[Optional[float], Opt
     which returns the true zero eigenvalue of a rigid-body mechanism rather
     than the spurious value the iterative ARPACK reports on a singular matrix.
     """
+    import openseespy.opensees as ops  # lazy — only the eigen probe needs it
+
     mesh = builder.mesh_model
     nodes = getattr(mesh, "nodes", None) or {}
     # Bound the eigen request by the free-DOF count.  ``ops.systemSize()`` would
