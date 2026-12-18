@@ -1483,3 +1483,76 @@ lever worth recommending is the existing `pushover_step_stride` (and turning off
 change was made.
 
 
+## 36. Shell drilling stiffness — thin vs thick (verified)
+
+Measured 2026-12-18 on OpenSeesPy 3.8.0.0.  The build-time options
+`fix_shell_drilling` (fix global `R3` on every shell-only node) and
+`fix_shell_only_base` (upgrade shell-only base nodes to full fixity) both rest
+on one claim, repeated in four places: *"a shell has no drilling stiffness, so
+its unconstrained drilling rotation is a mechanism"*.  That claim is **half
+right** — true for the **thin** family, false for the **thick** family — and
+the failure those options paper over is **two** distinct mechanisms, only one of
+which is drilling.
+
+### 36.1 What was measured
+
+A one-quad shell whose base (or edge) nodes are pinned `[1,1,1,0,0,0]`
+(translations fixed, all three rotations free) is the minimal reproduction of
+the "shell-only pinned base" the options target.  Posing `M = I` and running
+`fullGenLapack` (the standard eigenproblem `Kφ = λφ`) exposes the genuine null
+DOFs, mapped to rotations via `ops.nodeEigenvector`.  Run for a vertical wall
+(X–Z, normal Y) and a horizontal slab (X–Y, normal Z), per family:
+
+| Family | null modes | mapped eigenvectors |
+|---|---|---|
+| `ShellDKGQ` (thin DKT) | **2** | ① rotation about the **normal** (all nodes `Ry`/`Rz`) — drilling; ② rigid rotation about the **pinned edge** (tips over) |
+| `ShellMITC4` (thick) | **1** | ② rigid rotation about the pinned edge **only** |
+| `ASDShellQ4` (thick) | **1** | ② same as `ShellMITC4` |
+
+### 36.2 The two mechanisms
+
+1. **Drilling (thin only).**  A pure rotation of every node about the shell
+   normal, with no in-plane displacement, is a zero-energy mode for the thin
+   DKT family — it has no drilling term, so the nodal drilling rotation is
+   unconstrained.  The thick family (`ShellMITC4`/`ASDShellQ4`) carries
+   Hughes–Brezzi drilling (`ASDShellQ4`'s AGQ6-I membrane; see
+   `shell_openings.md` §4), which anchors the nodal rotation to the membrane
+   rotation `ω = (∂v/∂x − ∂u/∂y)/2`; with translations pinned (`ω = 0`) that
+   anchors the drilling rotation to zero, so **thick shells have no drilling
+   mechanism**.
+2. **Tip-about-the-pinned-edge (both families).**  A single line of
+   `[1,1,1,0,0,0]` pins is a **hinge**: the shell rotates rigidly about that
+   edge.  This is a genuine under-support, present in thin and thick alike, and
+   is *not* a drilling defect.
+
+### 36.3 What this corrects
+
+- An earlier probe measured *relative* drilling stiffness (one node's rotation
+  against fully fixed neighbours) and concluded "every family has drilling
+  stiffness".  That measured the wrong quantity: the **rigid** drilling rotation
+  (all nodes rotate together) is what DKT leaves free, and it is what the eigen
+  probe above exposes.
+- The prose "a shell has no drilling stiffness" (`model/supports.py`,
+  `opensees/_constraints.py`, `opensees/_runner_modal.py`,
+  `opensees/analysis_builder.py`) should read: **a thin shell (DKT) has no
+  drilling stiffness; a thick shell (MITC4/ASDShellQ4) carries Hughes–Brezzi
+  drilling**.
+
+### 36.4 Consequence for `fix_shell_drilling` / `fix_shell_only_base`
+
+- `fix_shell_drilling` fixes global `R3` (DOF 6), which is the drilling rotation
+  only for a *horizontal* shell — for a vertical wall the normal is horizontal,
+  so `R3` is a bending rotation.  It is wrong twice: the axis is the **local
+  normal** (not global Z), and it applies to **all** families when only the
+  **thin** family has the null drilling DOF.
+- `fix_shell_only_base` fixes *all* rotations, masking **both** mechanisms: the
+  thin-only drilling and the both-family tip-about-the-edge.  The latter is a
+  genuine under-support that should be *reported* (the A2/connectivity check)
+  rather than silently repaired.
+
+The corrected shape — re-scope the drilling fix to thin-only and orientation-
+aware, and split the tip-about-the-edge under-support out to the connectivity
+diagnostic — is the #7/#8 plan; a regression test asserting the per-family null
+mode accompanies it.
+
+
