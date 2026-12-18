@@ -377,6 +377,29 @@ STATIC_SHELL_CORNER_ARRAYS = [
     "shell_corner_forces",
 ]
 
+#: The per-case node **reaction** block: the six restraint reactions per
+#: recorded support node, self-indexed by ``reaction_node_sap_id`` — the subset
+#: of nodes a static solve extracted reactions for (restrained joints plus
+#: soil/foundation point-spring anchors), so a node absent from the block is
+#: simply not a support rather than a support with a zero reaction.  Optional,
+#: like :data:`STATIC_SHELL_ARRAYS`: present only when a producer records
+#: reactions (``run_static_analysis(extract_reactions=True)``).  The component
+#: names reuse the frame-force spelling (``fx`` … ``mz``) but are **global**
+#: restraint forces, not element-local end forces.
+STATIC_REACTION_COMPONENT_ARRAYS = [
+    "reaction_fx",
+    "reaction_fy",
+    "reaction_fz",
+    "reaction_mx",
+    "reaction_my",
+    "reaction_mz",
+]
+
+STATIC_REACTION_ARRAYS = [
+    "reaction_node_sap_id",
+    *STATIC_REACTION_COMPONENT_ARRAYS,
+]
+
 MODAL_ARRAYS: dict[str, tuple] = {
     "modal/period": ("N_mode", "float"),
     "modal/frequency": ("N_mode", "float"),

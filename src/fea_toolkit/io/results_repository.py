@@ -436,6 +436,54 @@ class ResultsRepository(ABC):
             )
         return displacements
 
+    def has_reactions(self, case: str) -> bool:
+        """Whether *case* carries node reactions — the cheap pre-check.
+
+        Reaction recording is optional (only a static solve with
+        ``extract_reactions=True`` produces it), so a caller deciding whether to
+        *offer* a node-reaction report asks here rather than building the dict.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``True`` when the ``reaction_node_sap_id`` array is present for
+            *case*.
+        """
+        arrays = self.arrays_for(case)
+        return "reaction_node_sap_id" in arrays
+
+    def nodal_reactions(self, case: str) -> dict:
+        """``{node_id: np.ndarray([fx, fy, fz, mx, my, mz])}`` for *case*.
+
+        The six restraint reactions per recorded support node, keyed by the SAP
+        id the geometry names its nodes with.  Only support nodes are present,
+        so a node absent from the dict has no recorded reaction — it is either
+        not a support, or the solve recorded no reactions for it.
+
+        Args:
+            case: Static load-case label, as in :meth:`cases`.
+
+        Returns:
+            ``{node_id: np.ndarray}`` of ``(fx, fy, fz, mx, my, mz)`` in model
+            units, one entry per recorded support node.  Empty when the archive
+            recorded no reactions for *case* — a normal state, not an error.
+        """
+        arrays = self.arrays_for(case)
+        if "reaction_node_sap_id" not in arrays:
+            return {}
+        node_ids = _texts(arrays.get("reaction_node_sap_id"))
+        components = [
+            np.asarray(arrays.get(f"reaction_{component}"), dtype=float)
+            for component in ("fx", "fy", "fz", "mx", "my", "mz")
+        ]
+        reactions: dict = {}
+        for index, node_id in enumerate(node_ids):
+            reactions[node_id] = np.array(
+                [_at(component, index, 0.0) for component in components], dtype=float
+            )
+        return reactions
+
     def has_transient_displacements(self, case: str) -> bool:
         """Whether *case* carries transient nodal displacement history.
 

@@ -407,6 +407,47 @@ class TestShellCornerForces:
         assert repo.shell_corner_forces("DEAD") == {}
 
 
+class TestNodalReactions:
+    """The node reaction report's input: the six restraint reactions."""
+
+    def _repository(self, with_reactions=True):
+        from fea_toolkit.io.results_repository import NpzResultsRepository
+
+        data = {
+            "node_tag": np.array([1, 2], dtype=int),
+            "node_sap_id": np.array(["10", "20"], dtype=str),
+            "node_x": np.zeros(2),
+            "node_y": np.zeros(2),
+            "node_z": np.zeros(2),
+            "static_case_labels": np.array(["DEAD"], dtype=str),
+        }
+        if with_reactions:
+            data["static/DEAD/reaction_node_sap_id"] = np.array(["10"], dtype=str)
+            data["static/DEAD/reaction_fx"] = np.array([100.0])
+            data["static/DEAD/reaction_fy"] = np.array([-20.0])
+            data["static/DEAD/reaction_fz"] = np.array([800.0])
+            data["static/DEAD/reaction_mx"] = np.array([1.0])
+            data["static/DEAD/reaction_my"] = np.array([2.0])
+            data["static/DEAD/reaction_mz"] = np.array([3.0])
+        return NpzResultsRepository(data)
+
+    def test_has_reactions_is_the_cheap_pre_check(self):
+        repo = self._repository()
+        assert repo.has_reactions("DEAD") is True
+        assert repo.has_reactions("NOT_A_CASE") is False
+
+    def test_reactions_read_the_six_components_per_support_node(self):
+        repo = self._repository()
+        reactions = repo.nodal_reactions("DEAD")
+        assert set(reactions) == {"10"}
+        assert np.allclose(reactions["10"], [100.0, -20.0, 800.0, 1.0, 2.0, 3.0])
+
+    def test_without_reactions_returns_empty(self):
+        repo = self._repository(with_reactions=False)
+        assert repo.has_reactions("DEAD") is False
+        assert repo.nodal_reactions("DEAD") == {}
+
+
 # ═══════════════════════════════════════════════════════════════════
 # Transient (time-history) displacement — the animation input
 # ═══════════════════════════════════════════════════════════════════

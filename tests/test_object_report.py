@@ -22,6 +22,7 @@ from fea_toolkit.gui.controllers.object_report import (
     has_pushover_forces,
     length_unit_label,
     node_history_figure,
+    node_reaction_report,
     node_report,
     node_units_label,
     pushover_case_segment,
@@ -465,6 +466,53 @@ def test_node_report_returns_none_without_rotations():
     assert node_report(_node_repository(with_rotations=False), "DEAD", "10") is None
     # An unrecorded node reports nothing rather than fabricating zeros.
     assert node_report(_node_repository(), "DEAD", "missing") is None
+
+
+def _reaction_repository(*, with_reactions=True):
+    """A two-node archive whose support node ``10`` carries six reactions.
+
+    Node ``20`` has no reaction, so a report for it returns ``None`` — the
+    "not a support" case that keeps the menu action off non-support nodes.
+    """
+    data = {
+        "node_tag": np.array([1, 2], dtype=int),
+        "node_sap_id": np.array(["10", "20"], dtype=str),
+        "node_x": np.zeros(2),
+        "node_y": np.zeros(2),
+        "node_z": np.zeros(2),
+        "static_case_labels": np.array(["DEAD"], dtype=str),
+        "force_unit": np.array(["kN"], dtype=str),
+        "length_unit": np.array(["m"], dtype=str),
+    }
+    if with_reactions:
+        data.update(
+            {
+                "static/DEAD/reaction_node_sap_id": np.array(["10"], dtype=str),
+                "static/DEAD/reaction_fx": np.array([100.0]),
+                "static/DEAD/reaction_fy": np.array([-20.0]),
+                "static/DEAD/reaction_fz": np.array([800.0]),
+                "static/DEAD/reaction_mx": np.array([1.0]),
+                "static/DEAD/reaction_my": np.array([2.0]),
+                "static/DEAD/reaction_mz": np.array([3.0]),
+            }
+        )
+    return NpzResultsRepository(data)
+
+
+def test_node_reaction_report_builds_six_components():
+    table = node_reaction_report(_reaction_repository(), "DEAD", "10")
+
+    assert table is not None
+    assert table.title == "Node 10 \u00b7 DEAD"
+    assert table.columns == ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+    assert table.rows == (("100", "-20", "800", "1", "2", "3"),)
+
+
+def test_node_reaction_report_returns_none_for_a_non_support_node():
+    # Node 20 has no recorded reaction — the menu omits the action.
+    assert node_reaction_report(_reaction_repository(), "DEAD", "20") is None
+    # A case with no reactions at all reports nothing either.
+    assert node_reaction_report(_reaction_repository(with_reactions=False), "DEAD", "10") is None
 
 
 def test_length_unit_label_reads_the_length_unit():

@@ -35,6 +35,7 @@ __all__ = [
     "has_pushover_forces",
     "length_unit_label",
     "node_history_figure",
+    "node_reaction_report",
     "node_report",
     "node_units_label",
     "pushover_case_segment",
@@ -824,6 +825,41 @@ def node_report(repository: Any, case: str, node_id: str) -> Optional[Table]:
     return Table(
         title=f"Node {node_id} \u00b7 {case}",
         columns=tuple(label for _key, label in _NODE_DISPLACEMENT_COMPONENTS),
+        rows=(row,),
+    )
+
+
+def node_reaction_report(repository: Any, case: str, node_id: str) -> Optional[Table]:
+    """Tabular six-DOF restraint reactions for one node in *case*.
+
+    Reactions exist only at restrained (support) nodes, so a node without a
+    recorded reaction returns ``None`` — the caller omits the menu action
+    rather than showing an empty table.
+
+    Args:
+        repository: The results repository; its
+            :meth:`~fea_toolkit.io.results_repository.ResultsRepository.nodal_reactions`
+            supplies the ``(fx, fy, fz, mx, my, mz)`` values.
+        case: Static load-case label, as in ``repository.cases()``.
+        node_id: The node's SAP label, as the archive keys it.
+
+    Returns:
+        A one-row table over the six force/moment components (forces and
+        moments in the archive's units), or ``None`` when *case* recorded no
+        reaction for *node_id*.
+    """
+    if not repository.has_reactions(case):
+        return None
+    reactions = repository.nodal_reactions(case).get(node_id)
+    if reactions is None:
+        return None
+    row = tuple(
+        _format(reactions[i], cutoff=_component_cutoff(repository, key))
+        for i, (key, _label) in enumerate(_FORCE_COMPONENTS)
+    )
+    return Table(
+        title=f"Node {node_id} \u00b7 {case}",
+        columns=tuple(label for _key, label in _FORCE_COMPONENTS),
         rows=(row,),
     )
 

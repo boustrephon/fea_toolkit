@@ -451,6 +451,79 @@ def test_report_for_pick_reads_the_picked_nodes_displacements(window, tmp_path, 
     assert table.rows[0] == ("0.01", "0.02", "0.03", "0.001", "0.002", "0.003")
 
 
+def _open_node_reaction_archive(window, tmp_path):
+    """Open a two-node archive with reactions at node ``10`` (the support) only."""
+    path = tmp_path / "reactions.npz"
+    np.savez_compressed(
+        path,
+        node_tag=np.array([1, 2], dtype=int),
+        node_sap_id=np.array(["10", "20"], dtype=str),
+        node_x=np.array([0.0, 3.0]),
+        node_y=np.zeros(2),
+        node_z=np.zeros(2),
+        frame_eid=np.array([], dtype=int),
+        frame_sap_id=np.array([], dtype=str),
+        frame_sec_name=np.array([], dtype=str),
+        frame_parent_sap_id=np.array([], dtype=str),
+        frame_node_i=np.array([], dtype=int),
+        frame_node_j=np.array([], dtype=int),
+        static_case_labels=np.array(["DEAD"], dtype=str),
+        static_case_group=np.array(["DEAD"], dtype=str),
+        force_unit=np.array(["kN"], dtype=str),
+        length_unit=np.array(["m"], dtype=str),
+        **{
+            "static/DEAD/reaction_node_sap_id": np.array(["10"], dtype=str),
+            "static/DEAD/reaction_fx": np.array([100.0]),
+            "static/DEAD/reaction_fy": np.array([-20.0]),
+            "static/DEAD/reaction_fz": np.array([800.0]),
+            "static/DEAD/reaction_mx": np.array([1.0]),
+            "static/DEAD/reaction_my": np.array([2.0]),
+            "static/DEAD/reaction_mz": np.array([3.0]),
+        },
+    )
+    assert window.open_results_path(str(path)) is True
+    return "10", "20"
+
+
+def test_reaction_for_pick_reads_the_support_nodes_reactions(window, tmp_path, monkeypatch):
+    from fea_toolkit.gui.views.interactor import PickResult
+
+    _open_node_reaction_archive(window, tmp_path)
+    node_actor = window._backend.actors("nodes")[0]
+    monkeypatch.setattr(
+        window._interaction,
+        "pick_at",
+        lambda *_: PickResult(actor=node_actor, index=0, node=True),
+    )
+
+    action_label, table, units, scopes, diagram = window._reaction_for_pick(
+        window._interaction, (0.0, 0.0)
+    )
+
+    assert action_label == "Report reactions…"
+    assert scopes is None
+    assert diagram is None
+    assert units == "F: kN · M: kN·m"
+    assert table.columns == ("Fx", "Fy", "Fz", "Mx", "My", "Mz")
+    assert table.rows[0] == ("100", "-20", "800", "1", "2", "3")
+
+
+def test_reaction_for_pick_returns_none_without_reactions(window, tmp_path, monkeypatch):
+    from fea_toolkit.gui.views.interactor import PickResult
+
+    # A case with no reaction arrays omits the action for any node — the
+    # displacement-only archive has none, so the reaction report is not offered.
+    _open_node_archive(window, tmp_path)
+    node_actor = window._backend.actors("nodes")[0]
+    monkeypatch.setattr(
+        window._interaction,
+        "pick_at",
+        lambda *_: PickResult(actor=node_actor, index=0, node=True),
+    )
+
+    assert window._reaction_for_pick(window._interaction, (0.0, 0.0)) is None
+
+
 def _open_shell_archive(window, tmp_path):
     """Open a one-quad shell archive with corner forces and return area ``A1``."""
     path = tmp_path / "shells.npz"

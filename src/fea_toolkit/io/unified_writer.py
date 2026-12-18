@@ -54,8 +54,9 @@ def collect_static_arrays(
       "reactions": ...}`` (stored under case ``"1"``)
 
     Collects, per case, the frame end forces, nodal displacements, span loads,
-    point loads, section forces, and the optional shell resultants and shell
-    corner forces (the ``shell_forces`` / ``shell_corner_forces`` entries).
+    point loads, section forces, node reactions, and the optional shell
+    resultants and shell corner forces (the ``shell_forces`` /
+    ``shell_corner_forces`` entries).
 
     Args:
         static_results: Case-keyed (or flat) static results.
@@ -88,6 +89,8 @@ def collect_static_arrays(
                 _collect_case_shell_forces(arrays, case, data["shell_forces"])
             if data.get("shell_corner_forces"):
                 _collect_case_shell_corner_forces(arrays, case, data["shell_corner_forces"])
+            if data.get("reactions"):
+                _collect_case_reactions(arrays, case, data["reactions"])
     else:
         # Flat format — treat as single unnamed case
         case_labels = ["1"]
@@ -101,6 +104,8 @@ def collect_static_arrays(
             _collect_case_shell_forces(arrays, "1", static_results["shell_forces"])
         if static_results.get("shell_corner_forces"):
             _collect_case_shell_corner_forces(arrays, "1", static_results["shell_corner_forces"])
+        if static_results.get("reactions"):
+            _collect_case_reactions(arrays, "1", static_results["reactions"])
     arrays.update(case_meta_arrays(case_labels, case_meta))
 
     return arrays
@@ -323,6 +328,37 @@ def _collect_case_shell_corner_forces(
     arrays[make_static_key(case, "shell_corner_forces")] = np.array(
         [shell_corner_forces[aid].get("forces", [0.0] * 24) for aid in aids], dtype=float
     )
+
+
+#: The six restraint-reaction components, in 6-DOF order — the global-force
+#: counterpart of the frame-force spelling (``fx`` … ``mz``).
+_REACTION_COMPONENTS = ("fx", "fy", "fz", "mx", "my", "mz")
+
+
+def _collect_case_reactions(
+    arrays: dict[str, np.ndarray], case: str, reactions: dict[str, Any]
+) -> None:
+    """Collect one case's per-node reactions into ``static/<case>/reaction_*``.
+
+    The per-case block stores the six restraint reactions per recorded support
+    node, self-indexed by ``reaction_node_sap_id`` so a reader can re-key it
+    against the geometry's own ``node_sap_id``.  Only the support nodes a solve
+    extracted reactions for are written — a node without a reaction is absent,
+    so a caller can tell "not a support" from "support with a zero reaction".
+
+    Args:
+        arrays: The archive dict being assembled (mutated in place).
+        case: Static case label.
+        reactions: Dict from
+            :meth:`~fea_toolkit.opensees._runner_static.AnalysisBuilder.run_static_analysis`
+            — ``{node_sap_id: {fx, fy, fz, mx, my, mz}}``.
+    """
+    node_ids = list(reactions.keys())
+    arrays[make_static_key(case, "reaction_node_sap_id")] = np.array(node_ids, dtype=str)
+    for component in _REACTION_COMPONENTS:
+        arrays[make_static_key(case, f"reaction_{component}")] = np.array(
+            [reactions[node_id].get(component, 0.0) for node_id in node_ids], dtype=float
+        )
 
 
 def collect_modal_arrays(

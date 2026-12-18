@@ -233,6 +233,23 @@ def test_per_case_shell_corner_forces_flow_through_the_in_memory_arrays():
     assert arrays["static/DEAD/shell_corner_forces"][0, 23] == 24.0
 
 
+def test_per_case_reactions_flow_through_the_in_memory_arrays():
+    """A case's node reactions become ``static/<case>/reaction_*`` arrays."""
+    from fea_toolkit.io.npz_writer import results_arrays
+
+    md = make_sample_model()
+    reactions = {"24": {"fx": 1.0, "fy": 2.0, "fz": 3.0, "mx": 4.0, "my": 5.0, "mz": 6.0}}
+    arrays = results_arrays(md, static_results={"DEAD": {"reactions": reactions}})
+
+    assert arrays["static/DEAD/reaction_node_sap_id"].tolist() == ["24"]
+    assert arrays["static/DEAD/reaction_fx"].tolist() == [1.0]
+    assert arrays["static/DEAD/reaction_fy"].tolist() == [2.0]
+    assert arrays["static/DEAD/reaction_fz"].tolist() == [3.0]
+    assert arrays["static/DEAD/reaction_mx"].tolist() == [4.0]
+    assert arrays["static/DEAD/reaction_my"].tolist() == [5.0]
+    assert arrays["static/DEAD/reaction_mz"].tolist() == [6.0]
+
+
 def test_per_case_shell_forces_flow_through_the_in_memory_arrays():
     """A case's shell resultants become ``static/<case>/shell_*`` arrays.
 

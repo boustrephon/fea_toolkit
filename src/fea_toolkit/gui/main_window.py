@@ -104,6 +104,7 @@ from .controllers.object_report import (
     has_pushover_displacements,
     has_pushover_forces,
     node_history_figure,
+    node_reaction_report,
     node_report,
     node_units_label,
     pushover_case_segment,
@@ -1249,6 +1250,16 @@ class MainWindow(QMainWindow):
 
             report_action.triggered.connect(_trigger)
 
+        reaction = self._reaction_for_pick(interaction, device_xy)
+        if reaction is not None:
+            action_label, table, units, _scopes, _diagram = reaction
+            reaction_action = menu.addAction(action_label)
+
+            def _trigger_reaction(_checked=False, t=table, u=units):
+                self._show_object_report(t, u, None, None)
+
+            reaction_action.triggered.connect(_trigger_reaction)
+
         history = self._hysteresis_for_pick(interaction, device_xy)
         if history is not None:
             history_label, history_kind, history_payload = history
@@ -1333,6 +1344,38 @@ class MainWindow(QMainWindow):
             if table is not None:
                 return "Report corner forces…", table, force_unit_label(repository), None, None
         return None
+
+    def _reaction_for_pick(
+        self, interaction: Any, device_xy: Any
+    ) -> Optional[tuple[str, Any, str, Optional[dict], Any]]:
+        """``(action_label, table, units, scopes, diagram_builder)`` for a node reaction, or ``None``.
+
+        Complements :meth:`_report_for_pick` with the support-node reaction
+        table: reactions exist only at restrained (support) nodes, so this
+        returns ``None`` for any other category, or for a node the active case
+        recorded no reaction for — the menu then omits the action.
+        """
+        if self._viewer is None or self._selection_index is None:
+            return None
+        result = interaction.pick_at(*device_xy)
+        if not result.hit:
+            return None
+        category = self._backend.category_of_actor(result.actor)
+        if category != "nodes":
+            return None
+        label = self._selection_index.label(category, result.index)
+        if label is None:
+            return None
+        active = self._session.views.active
+        if active is None or active.kind != RESULTS or not active.case:
+            return None
+        repository = self._session.views.results(active.key)
+        if repository is None:
+            return None
+        table = node_reaction_report(repository, active.case, label)
+        if table is None:
+            return None
+        return "Report reactions…", table, force_unit_label(repository), None, None
 
     def _hysteresis_for_pick(
         self, interaction: Any, device_xy: Any

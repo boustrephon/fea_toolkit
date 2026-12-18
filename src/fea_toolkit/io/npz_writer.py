@@ -415,6 +415,14 @@ def _collect_static(
 
             _collect_case_shell_corner_forces(arrays, case, shell_corner_forces)
 
+        # Node reactions — a per-case ``reaction_*`` block, self-indexed by its
+        # own ``reaction_node_sap_id`` (shared collector in unified_writer).
+        reactions = data.get("reactions")
+        if reactions:
+            from .unified_writer import _collect_case_reactions
+
+            _collect_case_reactions(arrays, case, reactions)
+
         # Span loads (P19 Option A) — the element-local, case-scaled trapezoids
         # recorded by the builder.  Lazy import shares the model-review writer's
         # collector so the block cannot drift between the two write paths.
@@ -434,7 +442,12 @@ def _collect_static(
 
         # Scalar entries (including ``{"value": scalar}`` wrappers).
         # Keys already consumed above are skipped.
-        consumed = set(force_keys) | {"nodal_displacements", "shell_forces", "shell_corner_forces"}
+        consumed = set(force_keys) | {
+            "nodal_displacements",
+            "shell_forces",
+            "shell_corner_forces",
+            "reactions",
+        }
         for key, raw_val in data.items():
             if key in consumed:
                 continue

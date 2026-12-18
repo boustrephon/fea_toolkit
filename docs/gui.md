@@ -211,6 +211,9 @@ recorded:
   remembered between opens.
 * a **node** — **Report displacements…** opens the node's **six displacements**
   (`Dx Dy Dz Rx Ry Rz`, rotations in radians), with the length unit (`Units: m`).
+  When the node is a **support** the active case recorded a reaction for,
+  a second **Report reactions…** action opens the node's **six restraint
+  reactions** (`Fx Fy Fz Mx My Mz`), with the archive's units (`Units: kN · m`).
 * an **area** — **Report corner forces…** opens the area's **corner forces**, one
   row per corner (`Fx Fy Fz Mx My Mz`), each labelled with its node (`Corner 1
   (node 12)`), with the archive's units (`Units: kN · m`).
@@ -218,9 +221,10 @@ recorded:
 Each action appears only while a **results view** is active *and* the cursor is
 over an object the active case recorded that quantity for — a node report needs a
 case that recorded rotations (a static solve; a translations-only mode shape has
-none), an area report needs a case that recorded corner forces, and an object the
-archive drew but recorded nothing for reports nothing rather than fabricating
-zeros.  The rows are assembled by a Qt-free controller
+none), the node reaction action appears only for a support node the case recorded
+a reaction for (a static solve with reactions extracted), an area report needs a
+case that recorded corner forces, and an object the archive drew but recorded
+nothing for reports nothing rather than fabricating zeros.  The rows are assembled by a Qt-free controller
 (`gui/controllers/object_report.py`) from the active case's arrays through the
 same `ResultsRepository` seam the overlays read, and the dialog
 (`gui/views/object_report_dialog.py`) only lays them out.  The end forces and
